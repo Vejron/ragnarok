@@ -64,6 +64,7 @@ pub(super) const MORTAR: VehicleDef = VehicleDef {
         // Two axles, one fore and one aft, so it stands on four wheels and does not teeter on a pair at its middle.
         axles: &[-0.9, 0.9],
         hard_point_y: -0.25,
+        tail_up: 0.0,
         suspension_rest: 0.3,
         max_suspension_force: 30_000.0,
         engine_force: 0.0,

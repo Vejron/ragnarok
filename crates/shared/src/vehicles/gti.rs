@@ -57,6 +57,7 @@ pub(super) const GTI: VehicleDef = VehicleDef {
         track_half: GTI_TRACK_HALF,
         axles: &[-GTI_AXLE_Z, GTI_AXLE_Z],
         hard_point_y: GTI_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: GTI_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 10.5 m/s² away from a standstill.

@@ -55,6 +55,8 @@ pub const S_WASHED: u8 = 24;
 pub const S_ORDERED: u8 = 25;
 pub const S_SOLD: u8 = 26;
 pub const S_FRONT: u8 = 27;
+pub const S_PROMOTED: u8 = 28;
+pub const S_TOLL: u8 = 29;
 
 /// `Hit` roles: whose feedback it is.
 /// You hurt something.
@@ -76,7 +78,7 @@ pub const OBJ_BUILDING: u8 = 1;
 /// A piece of a fence or wall (`shared::world::line_pieces`).
 pub const OBJ_LINE: u8 = 2;
 
-pub use crate::consts::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
+pub use crate::consts::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPITFIRE, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
 
 /// Whether `kind` is a drone: flown from a remote seat by whoever launched it (see the `Drones` mechanic).
 pub fn is_drone(kind: u8) -> bool {
@@ -484,9 +486,10 @@ messages! {
 
     /// `held` is the seconds they have carried the backpack (GAME-MODES.md#the-backpack), 0 where there is none, and
     /// `cash` what they have to spend: `STARTING_CASH` on joining, plus what they have earned
-    /// delivering (GAME-MODES.md#deliveries), less what they have bought (GAME-MODES.md#vehicle-dealers).
+    /// delivering (GAME-MODES.md#deliveries), less what they have bought (GAME-MODES.md#vehicle-dealers). `rank` is
+    /// the index in `ranks::RANKS` of what they have risen to in a battle (GAME-MODES.md#ranks).
     #[derive(Eq)]
-    [] Score { id: u32, kills: u16, deaths: u16, held: u16, cash: u32 }
+    [] Score { id: u32, kills: u16, deaths: u16, held: u16, cash: u32, rank: u8 }
 
     /// Sent on a reliable stream to a player who just joined.
     #[derive(Eq)]
@@ -666,6 +669,21 @@ messages! {
     /// the side's own, and `seen` the enemy's that someone of the side has in sight, or had a moment ago.
     #[derive(Eq)]
     [S_FRONT] Front { blue: String, red: String, places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle> }
+
+    /// Sent on a reliable stream to everyone in a battle when player `id` rises to `rank`, an index in
+    /// `ranks::RANKS`.
+    #[derive(Copy, Eq)]
+    [S_PROMOTED] Promoted { id: u32, rank: u8 }
+
+    /// How many of `kind` each side of a battle has lost, `KIND_SOLDIER` for its soldiers, and how many of the
+    /// enemy's the player it is sent to has killed or destroyed.
+    #[derive(Copy, Eq)]
+    [] Loss { kind: u8, blue: u16, red: u16, yours: u16 }
+
+    /// Sent on a reliable stream with every `Front`, to each player with their own share and merit: what the
+    /// battle has cost, a row for each kind the armies have, in the order of `ranks::LOSSES`.
+    #[derive(Eq)]
+    [S_TOLL] Toll { losses: Vec<Loss>, merit: u16 }
 
     /// Sent on a reliable stream to everyone when vehicles come out of a fuel station's wash, healed
     /// (VEHICLES.md#fuel): the ids of those that did this tick, so every client takes the dents, holes, scorch

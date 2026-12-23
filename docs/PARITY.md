@@ -41,7 +41,7 @@ A part moves up this list when it is touched: see [Moving a part](#moving-a-part
 `crates/looks` holds how things look and sound, read by the Quest as it is and generated into `client/src/render/looks.generated.json` (`UPDATE_PARITY=1 cargo test -p looks`), which the browser reads through `render/looks.ts`. Every kind in `VEHICLES` must have a row.
 
 - `looks::kinds`: each kind's paint, gun slide, turret gun's shot, hatch heads, lamps, closed seats (`enclosed`), rotor, propeller or screw, searchlight and tyre mark width.
-- `looks::spin`, `hull`, `wear`: how fast rotors and propellers turn; the marks on a hull and a blast's soot; a car's wear, and the pieces a wreck throws (`WRECK_PIECES`) and how hard.
+- `looks::spin`, `gear`, `hull`, `wear`: how fast rotors and propellers turn; how a plane's wheels fold away; the marks on a hull and a blast's soot; a car's wear, and the pieces a wreck throws (`WRECK_PIECES`) and how hard.
 - `looks::ground`, `sounds`: the ground as heard; the synthesised one-shots as recipes (the browser plays one when asked, the Quest renders each once at the start).
 - `looks::blasts`, `muzzles`, `effects`, `tracers`, `tyres`: each blast's layers and lights, each gun's muzzle, thrown colours, halos, splashes, blood, the particle budgets each client keeps (`ByClient`), each round's streak and smoke, and what tyres leave.
 - `looks::figure`, `ragdolls`: who wears what, held weapons, stride paces, where a figure is drawn coarser; a ragdoll's parts and a killing blow's throw.
@@ -76,7 +76,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 |---|---|---|---|
 | Wire messages | `net/codec.ts` over `messages.generated.ts` | `client-core/src/messages.rs` over `shared::protocol` | The fixture both decode; `messages.rs`'s test names any `S_*` it misses |
 | Frames of the reliable stream | `net/frames.ts` | `client-core/src/frames.rs` | Hand. Only snapshots go to the WASM; framing the reliable messages there would copy each in and out again |
-| Which vehicles' guns fly rounds, and how far | `presenters/guns.ts` | `quest/guns.rs` (from each kind's mounts) | Hand; the ranges are generated constants, and where the rounds go is `client_core::mounted` |
+| Which vehicles' guns fly rounds, from where and how far | `presenters/guns.ts` | `quest/guns.rs` (from each kind's mounts) | Hand; the ranges are generated constants, and where the rounds go is `client_core::mounted` |
 | The heartbeat and respawn countdown | `hud/aim.ts`, `hud.ts` | `client-core/src/feedback.rs` | Hand: a few lines in the drawing |
 | Each kind's model | `render/car.ts`, `heli.ts`, `titan.ts`, `kinds/` | `quest/models.rs` | Hand; the paint is `looks`; `models.rs` fails for a kind whose file it does not name |
 | Turret, wheels and rotors | `render/tank.ts`, `car.ts`, `rotor.ts` and the rest | `quest/turret.rs`, `spin.rs`, `recoil.rs`, `hatch.rs` | Hand; the slide, hatch heads and spin are `looks`, and how far a tracked vehicle's sprocket and idler turn is the `gearing` its model carries, which both read, as both swap its wheels for its `wheel_far` at `looks::tracks::FAR_WHEELS` |
@@ -97,6 +97,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | Shaders | `engine/src/**/*.wgsl.ts`, inline WGSL | `vkengine/src/shaders/*.slang` | Hand, and meant to differ (one pass on a tiled GPU; grass and bark read from textures worked out once) |
 | A battle's flags and emblems | `render/flags.ts`, `presenters/emblems.ts` | `quest/colours.rs` | Which flag is up, how far and how it ripples is `client_core::flag`, one copy; where the emblems are is `looks::emblems`; both draw `battle.glb`. The drawing by hand |
 | A battle's front: the bar, the maps' points and vehicles, the side picked | `front.ts`, `hud/panels.ts`, `hud/map.ts`, `App.vue` | `quest/wrist.rs`, `menu.rs` | Hand; what they draw is the `front` message |
+| A battle's losses, ranks and insignia | `scoreboard.ts`, `hud/panels.ts`, `hud/paint.ts` | `quest/wrist.rs` | The ranks are `shared::ranks` and the insignia `looks::ranks`, one copy each; the table and the drawing by hand |
 | HUD, minimap | `hud/`, `blips.ts` | `quest/wrist.rs` | Hand |
 | Settings | `profile.ts`, `settings/` | `quest/menu.rs` | The player colours are checked, and the wrist's outfits are the same list |
 | Engine sound | `sound/enginesynth.ts`, `gritsynth.ts` | `quest/synth.rs` | The kinds' engines are one table, `looks::engines`; the synths held by checks generated from the browser's |
@@ -159,6 +160,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
   - No blood in cars.
   - A Skua's thrusters blow nothing from its feet, lifting it or slowing it, and a round leaves no mark on it (its parts have no `hull::Surfaces`).
   - A Titan's arm is not knocked by the rounds striking it (`Animated::knock`): the Quest's hull marks do not say which part was struck.
+- **The scoreboard:** the Quest has no list of players, so in a battle only one's own rank is shown, and not how far the next one is.
 - **Blasts:** the tumbling chunks and the fragments that trail smoke (`Blast::chunks`), the shockwave over the ground, and the earth, sparks and fire thrown ahead the way the shell flew (`lean`).
 - **In a battle:** the marks in the view over friends and over the enemy's vehicles in sight; the wrist's map has the vehicles.
 - **In the air:** a golf ball's and a disc's flight and their faint streaks.

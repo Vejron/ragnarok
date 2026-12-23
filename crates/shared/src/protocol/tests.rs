@@ -93,7 +93,7 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         case("pong", S_PONG, &Pong { tag: S_PONG, nonce: 5 }),
         case("leave", S_LEAVE, &Leave { tag: S_LEAVE, id: 9 }),
         case("kill", S_KILL, &Kill { tag: S_KILL, killer: 7, victim: 3, weapon: WEAPON_ROADKILL, killer_kills: 5, victim_deaths: 2, style: DEATH_ROADKILL, yaw: -1571, power: 100 }),
-        case("scores", S_SCORES, &Scores { tag: S_SCORES, scores: vec![Score { id: 1, kills: 2, deaths: 3, held: 0, cash: 0 }, Score { id: 4, kills: 0, deaths: 900, held: 754, cash: 70_000 }] }),
+        case("scores", S_SCORES, &Scores { tag: S_SCORES, scores: vec![Score { id: 1, kills: 2, deaths: 3, held: 0, cash: 0, rank: 0 }, Score { id: 4, kills: 0, deaths: 900, held: 754, cash: 70_000, rank: 20 }] }),
         case("profiles", S_PROFILES, &Profiles { tag: S_PROFILES, players: vec![ProfileEntry { id: 7, name: "Åsa".into(), color: 3, team: 2, bot: true }, ProfileEntry { id: 8, name: String::new(), color: 0, team: 0, bot: false }] }),
         case("backpack", S_BACKPACK, &Backpack { tag: S_BACKPACK, x: -12_345, z: 67_890, radius: 7_500, carrier: 9, held: 301 }),
         case("jobs", S_JOBS, &Jobs {
@@ -113,6 +113,8 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
             vehicles: vec![FrontVehicle { id: 70_000, kind: 2, x: 4_000, z: -70_000 }],
             seen: vec![FrontVehicle { id: 70_001, kind: 3, x: -300, z: 5 }],
         }),
+        case("promoted", S_PROMOTED, &Promoted { tag: S_PROMOTED, id: 70_000, rank: 11 }),
+        case("toll", S_TOLL, &Toll { tag: S_TOLL, losses: vec![Loss { kind: 2, blue: 4, red: 6, yours: 2 }, Loss { kind: 0, blue: 41, red: 300, yours: 9 }], merit: 154 }),
         case("washed", S_WASHED, &Washed { tag: S_WASHED, vehicles: vec![7, 70_000] }),
         case("sold", S_SOLD, &Sold { tag: S_SOLD, by: 3, kind: 42, vehicle: 900, pay: 25, cash: 1_275, dealer: 2 }),
         case("ordered", S_ORDERED, &Ordered { tag: S_ORDERED, by: 3, kind: 42, vehicle: 900, cash: 1_250, dealer: 2 }),

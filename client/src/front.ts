@@ -9,6 +9,9 @@ import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
 
 export type Front = Extract<ServerMessage, { type: 'front' }>
 
+/** What a battle has cost each side, with the player's own share of it and the merit it has earned them (GAME-MODES.md#ranks). */
+export type Toll = Extract<ServerMessage, { type: 'toll' }>
+
 /** What the HUD and the maps show of it: the message, and the side the player is on. */
 export interface FrontView extends Front {
   side: number

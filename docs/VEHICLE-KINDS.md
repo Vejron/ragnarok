@@ -447,7 +447,7 @@ constants: the autopilot, the throttle settings, the ceiling and the turn back f
 
 #### Loops
 
-The triplane, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by holding S.
+The triplane, the Spitfire, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by holding S.
 
 - **The look is a frame of its own** (`aviator` in `client/src/cameras.ts`): the mouse turns it about
   the screen's own axes, so pulled back far enough it goes over the top, and its top leans after the
@@ -461,6 +461,28 @@ The triplane, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by
   upside down near the top of a half loop it rolls upright.
 - **S on its own** levels the wings only while the plane is more than half upright, so holding it
   flies a clean loop. A slow plane that pulls up stalls out of the top: the throttle carries it round.
+
+### Spitfire
+
+`spitfire.rs`, `KIND_SPITFIRE`. A one-seat fighter at its real size, flown exactly as the triplane, faster
+and tougher. It pitches and rolls a little more slowly, so the triplane still turns inside it. Its pilot sits
+behind glass, and it takes the same run of about 80 m to take off along. In a battle one stands in each base
+for people ([GAME-MODES.md](GAME-MODES.md)).
+
+- **Cannon.** One 20 mm in each wing, firing in turn, toed in to cross 100 m ahead of the nose
+  (`Aim::Converge`, `SPITFIRE_GUN_CONVERGE`): closer or further than that its rounds pass either side of the
+  sights. They heat and jam as the triplane's do.
+- **Bombs.** The triplane's rack and sight, under the belly. It has no rear gun.
+- **On the ground** it sits back on its tail wheel with its nose up, as `Spec::tail_up` hangs the rear wheels
+  higher in the hull than the main pair.
+- **Its wheels fold away** outwards into the wings well clear of the ground and come down again for a landing
+  (`looks::gear`). That is only drawn: the physics has them out all the time.
+- **Sound.** The Merlin's V12, with its supercharger's whine and a crackle as the throttle shuts.
+
+Model: `tools/vehicles/build_spitfire.py`, from a downloaded one (`CREDITS.md`), whose air force's rings and fin
+flash it paints over: outside a battle it is plain camouflage, and in one it wears its side's emblems
+(`looks::emblems`). Its nodes have the triplane's names, with `gear_L` and `gear_R` under the wings, hinged
+where they fold; `SpitfireModel` extends `PlaneModel`.
 
 ### Seaplane
 

@@ -132,6 +132,7 @@ pub(super) const STRV122: VehicleDef = VehicleDef {
         track_half: STRV122_TRACK_HALF,
         axles: &STRV122_AXLES_Z,
         hard_point_y: STRV122_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: STRV122_SUSPENSION_REST,
         max_suspension_force: 1_300_000.0,
         engine_force: 170_000.0,

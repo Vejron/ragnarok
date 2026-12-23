@@ -48,6 +48,7 @@ pub(super) const GOLF_CART: VehicleDef = VehicleDef {
         track_half: GOLF_CART_TRACK_HALF,
         axles: &[-GOLF_CART_AXLE_Z, GOLF_CART_AXLE_Z],
         hard_point_y: GOLF_CART_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: GOLF_CART_SUSPENSION_REST,
         max_suspension_force: 30_000.0,
         engine_force: 3_000.0,

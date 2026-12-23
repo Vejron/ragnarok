@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -1611,6 +1611,46 @@ fn in_the_bomb_sight_a_and_d_work_the_rudder_turning_it_gently_without_a_bank() 
         let swing = shared::quant::wrap_angle(turned.yaw() - start.yaw()) * side;
         assert!(swing > 0.1 && swing < 0.8, "it swings gently to the {side} side in 3 s: {swing}");
     }
+}
+
+#[test]
+fn a_spitfire_sits_back_on_its_tail_wheel_and_runs_straight_off_the_ground() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_SPITFIRE, [0.0, 2.05, 600.0], 0.0);
+    let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 180);
+    // Its model's wheels touch the ground: the main pair and the tail wheel, which stands far higher in the hull.
+    let [x, y, z, w] = rest.rotation;
+    for (foot, along) in [(SPITFIRE_MAIN_FOOT, SPITFIRE_AXLES_Z[0]), (SPITFIRE_TAIL_FOOT, SPITFIRE_AXLES_Z[1])] {
+        let over = rest.position[1] + (Rotation::from_xyzw(x, y, z, w) * Vector::new(0.0, -foot, along)).y;
+        assert!(over.abs() < 0.03, "a wheel {over} m over the ground: {rest:?}");
+    }
+    assert!(nose_pitch(&rest) > 0.2 && rest.velocity.iter().all(|v| v.abs() < 0.1), "{rest:?}");
+    let mut ticks = 0;
+    let off = loop {
+        let pose = run(&mut physics, pilot(1.0, 0.25, 0.0), 1);
+        ticks += 1;
+        if pose.position[1] > rest.position[1] + 1.0 || ticks > 600 {
+            break pose;
+        }
+    };
+    let run_length = rest.position[2] - off.position[2];
+    assert!(run_length < 80.0 && off.position[0].abs() < 0.5, "off the ground after {run_length} m: {off:?}");
+}
+
+#[test]
+fn a_spitfire_flies_faster_than_the_triplane() {
+    let speeds = |kind: u8| {
+        let mut physics = Physics::new(&airfield()).unwrap();
+        physics.add_car(1, kind, [0.0, 2.05, 600.0], 0.0);
+        airborne(&mut physics, 40.0);
+        let cruise = run(&mut physics, pilot(0.0, 0.0, 0.0), 60 * 13);
+        let flat_out = run(&mut physics, pilot(1.0, 0.0, 0.0), 60 * 20);
+        assert!(cruise.up_y > 0.99 && flat_out.up_y > 0.99, "level: {cruise:?} {flat_out:?}");
+        [cruise.forward_speed, flat_out.forward_speed]
+    };
+    let (spitfire, triplane) = (speeds(KIND_SPITFIRE), speeds(KIND_PLANE));
+    assert!((spitfire[0] - SPITFIRE_CRUISE_SPEED).abs() < 3.0, "{spitfire:?}");
+    assert!((0..2).all(|k| spitfire[k] > triplane[k] + 4.0), "{spitfire:?} against {triplane:?}");
 }
 
 #[test]

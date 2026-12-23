@@ -129,6 +129,7 @@ pub(super) const AMV: VehicleDef = VehicleDef {
         track_half: AMV_TRACK_HALF,
         axles: &AMV_AXLES_Z,
         hard_point_y: AMV_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: AMV_SUSPENSION_REST,
         // A tonne and a half on each of eight wheels, with room for landing off a crest.
         max_suspension_force: 400_000.0,

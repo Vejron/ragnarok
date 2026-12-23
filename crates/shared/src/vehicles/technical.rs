@@ -102,6 +102,7 @@ pub(super) const TECHNICAL: VehicleDef = VehicleDef {
         track_half: TECHNICAL_TRACK_HALF,
         axles: &TECHNICAL_AXLES_Z,
         hard_point_y: TECHNICAL_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: TECHNICAL_SUSPENSION_REST,
         max_suspension_force: 90_000.0,
         engine_force: 13_000.0,

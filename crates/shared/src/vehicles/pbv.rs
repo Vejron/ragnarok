@@ -129,6 +129,7 @@ pub(super) const PBV: VehicleDef = VehicleDef {
         track_half: PBV_TRACK_HALF,
         axles: &PBV_AXLES_Z,
         hard_point_y: PBV_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: PBV_SUSPENSION_REST,
         max_suspension_force: 820_000.0,
         engine_force: 110_000.0,

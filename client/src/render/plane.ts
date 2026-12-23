@@ -7,7 +7,7 @@ import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { Cockpit, type CockpitView } from './cockpit'
-import { coatsOf, followSpeed, lookOf, pick, propSpeed, slideBack, slideOf, type Prop, type Slide } from './looks'
+import { coatsOf, followSpeed, lookOf, pick, propSpeed, slideBack, slideOf, type Gear, type Prop, type Slide } from './looks'
 
 export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 
@@ -33,12 +33,15 @@ export async function parsePlaneModel(data: ArrayBuffer) {
   asset = parsePlaneAsset(data)
 }
 
+/** An aeroplane's windscreen glass, see-through; nothing for its other materials. */
+export function planeGlass(source: Material): Material | null {
+  if (source.name !== 'glass') return null
+  return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
+}
+
 /** An aeroplane's `.glb` as lit meshes, its windscreen glass see-through. */
 export function parsePlaneAsset(data: ArrayBuffer): Node {
-  return parseModel(data, (source) => {
-    if (source.name !== 'glass') return null
-    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
-  }, { merge: true })
+  return parseModel(data, planeGlass, { merge: true })
 }
 
 /**
@@ -83,7 +86,8 @@ export class PlaneModel implements VehicleModel {
   private readonly rudder: Node | undefined
   private readonly ailerons: [Node, Node] | undefined
   private readonly bombs: Node[]
-  private readonly paint: Material
+  /** Its coat of paint, or null for one drawn in its model's own colours (the Spitfire). */
+  private readonly paint: Material | null
   /** How its propeller turns (`KindLook.prop`), or `null` for a kind drawn as a plane with none (the Ion, the Anvil). */
   private readonly propLook: Prop | null
   private propSpeed = 0
@@ -94,6 +98,13 @@ export class PlaneModel implements VehicleModel {
   /** The orientation at the last update, to measure how fast it turns. */
   private readonly lastRotation = new Quaternion()
   private hasRotation = false
+  /** Its legs, left and right, and how they fold (`looks::gear`), for a model whose wheels do. */
+  private readonly legs: [Node, Node] | undefined
+  private readonly gear: Gear | null
+  /** How far its wheels are folded away, 0 down and 1 up. */
+  private folded = 0
+  /** How high its middle is over the ground or the water, metres (`setHeight`). */
+  private height = 0
   /** Smoothed turn rates in the plane's own frame, rad/s: + pitches up, + yaws left, + rolls right wing up. */
   readonly rates = new Vector3()
   /** Whoever sits at the ring, 0 for nobody. */
@@ -124,10 +135,13 @@ export class PlaneModel implements VehicleModel {
     this.blasters = look.blasters ?? false
     this.slide = slideOf(look.kind)
     this.propLook = lookOf(look.kind).prop
-    this.paint = litMaterial({ color: pick(coatsOf(look.kind), id), ...PAINTED })
-    model.traverse((node) => {
-      if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
-    })
+    const paint = lookOf(look.kind).paint ? litMaterial({ color: pick(coatsOf(look.kind), id), ...PAINTED }) : null
+    this.paint = paint
+    if (paint) {
+      model.traverse((node) => {
+        if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
+      })
+    }
     const part = (name: string) => model.getObjectByName(name) ?? undefined
     const needed = (name: string) => part(name) ?? fail(name)
     this.prop = part('prop')
@@ -144,7 +158,13 @@ export class PlaneModel implements VehicleModel {
     this.ailerons = left && right ? [left, right] : undefined
     this.bombs = Array.from({ length: PLANE_BOMBS }, (_, k) => part(`bomb_${k + 1}`)).filter((bomb) => bomb !== undefined)
     this.cockpit = Cockpit.of(model)
+    this.gear = lookOf(look.kind).gear
+    this.legs = this.gear ? [needed('gear_L'), needed('gear_R')] : undefined
+  }
 
+  /** How high its middle is over the ground or the water under it, metres: its wheels fold away well clear of it. */
+  setHeight(height: number) {
+    this.height = height
   }
 
   /**
@@ -188,6 +208,8 @@ export class PlaneModel implements VehicleModel {
       this.ailerons[1].rotation.x += (roll - this.ailerons[1].rotation.x) * ease
     }
 
+    if (this.legs && this.gear) this.fold(this.legs, this.gear, dt)
+
     const bombs = arms?.bombs ?? PLANE_BOMBS
     this.bombs.forEach((bomb, k) => (bomb.visible = k < bombs))
 
@@ -209,6 +231,13 @@ export class PlaneModel implements VehicleModel {
     if (!this.cockpit) return
     const lean = (rate: number, full: number) => Math.max(-1, Math.min(1, rate / full))
     this.cockpit.show(seen && { ...seen, stick: [lean(-this.rates.y, YAW_FULL), lean(-this.rates.x, PITCH_FULL)] })
+  }
+
+  /** Folds its legs into its wings well clear of the ground, and lets them down again for a landing. */
+  private fold(legs: [Node, Node], { axis: [x, y, z], angle, over, seconds }: Gear, dt: number) {
+    this.folded = followSpeed(this.folded, this.height > over ? 1 : 0, 1 / seconds, 1 / seconds, dt)
+    legs[0].quaternion.setFromAxisAngle(this.aim.set(x, y, z).normalize(), angle * this.folded)
+    legs[1].quaternion.setFromAxisAngle(this.aim.set(x, -y, -z).normalize(), angle * this.folded)
   }
 
   /** The turn rates from how the orientation changed since the last update, smoothed. */
@@ -288,7 +317,7 @@ export class PlaneModel implements VehicleModel {
 
   /** Frees what this plane owns; the model's geometry and other materials are shared by every one. */
   dispose() {
-    this.paint.dispose()
+    this.paint?.dispose()
     this.root.removeFromParent()
   }
 }

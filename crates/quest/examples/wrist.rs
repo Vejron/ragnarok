@@ -8,7 +8,7 @@
 //!
 //! The first argument is what the player is: `whole` (unhurt, a rifle in hand), `hurt` (an arm lost
 //! and a leg's stump bleeding, reloading, in a link that is reconnecting, after two kills),
-//! `driving` (in a car), `pilot` (flying a helicopter), `captain` (in a submarine at launch depth), `gunner` (at a tank's gun, loading), `dead` or `ghost`. The second is the file to write (`hud::write_lines`).
+//! `driving` (in a car), `pilot` (flying a helicopter), `captain` (in a submarine at launch depth), `gunner` (at a tank's gun, loading), `battle` (as a regementsförvaltare in one), `dead` or `ghost`. The second is the file to write (`hud::write_lines`).
 //! The map is of Umeå round 300, -528, the player facing north-east, with an ally to the south, a
 //! police car to the west and a bot that has just fired to the north.
 
@@ -16,13 +16,14 @@ use anyhow::{Result, bail};
 use client_core::messages::ServerMessage;
 use quest::wrist::{Gun, Life, Rotor, Seen, Voice, Wrist};
 use quest::wrist::Around;
-use shared::consts::{GHOST_BLOCK_ENEMY, HEAD_HP, KIND_POLICE_CAR, KIND_SOLDIER, LIMB_HP};
+use shared::consts::{GHOST_BLOCK_ENEMY, HEAD_HP, KIND_POLICE_CAR, KIND_SOLDIER, LIMB_HP, TEAM_BLUE, TEAM_RED};
+use shared::ranks::{LOSSES, RANKS};
 use shared::items::{ITEM_AK5, ITEM_BANDAGE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER};
-use shared::protocol::{ItemSlot, Kill, LIMB_ARM_L, LIMB_BLEED_SHIFT, LIMB_LEG_R, ProfileEntry, Profiles, S_KILL, S_PROFILES};
+use shared::protocol::{Front, FrontPlace, ItemSlot, Kill, Loss, S_FRONT, S_TOLL, Toll, LIMB_ARM_L, LIMB_BLEED_SHIFT, LIMB_LEG_R, ProfileEntry, Profiles, S_KILL, S_PROFILES};
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [state, out] = args.as_slice() else { bail!("usage: wrist <whole|hurt|driving|pilot|captain|gunner|dead|ghost> <out.lines>") };
+    let [state, out] = args.as_slice() else { bail!("usage: wrist <whole|hurt|driving|pilot|captain|gunner|battle|dead|ghost> <out.lines>") };
     let slots = [
         ItemSlot { item: ITEM_AK5, count: 1, ammo: 24 },
         ItemSlot { item: ITEM_REVOLVER, count: 1, ammo: 6 },
@@ -54,6 +55,14 @@ fn main() -> Result<()> {
         "pilot" => Seen { vehicle: Some(("Helicopter", 0.9)), rotor: Some(Rotor { lever: 0.53, speed: 0.97, low: false }), selected: 4, ..whole },
         "captain" => Seen { vehicle: Some(("Submarine", 1.0)), depth: Some(3.8), selected: 4, ..whole },
         "gunner" => Seen { vehicle: Some(("T-55", 0.8)), gun: Some(Gun { round: Some("HE"), range: Some(415.0), loaded: Some(0.4), ..Gun::default() }), selected: 4, ..whole },
+        "battle" => {
+            let place = |name: &str, owner: u8| FrontPlace { name: name.into(), x: 0, z: 0, pole_x: 0, pole_z: 0, radius: 4_500, owner, taker: 0, progress: 0, contested: name == "Bridge" };
+            let places = vec![place("West", TEAM_BLUE), place("Bridge", 0), place("Farm", TEAM_RED), place("East", TEAM_RED)];
+            wrist.heard(&ServerMessage::Front(Front { tag: S_FRONT, blue: "Blue".into(), red: "Red".into(), places, left: 754, blue_kills: 57, red_kills: 41, outcome: 0, vehicles: vec![], seen: vec![] }), me, 2.5);
+            let losses = LOSSES.iter().enumerate().map(|(n, &(kind, _))| Loss { kind, blue: 3 + n as u16 * 5, red: 40 - n as u16 * 5, yours: n as u16 % 4 }).collect();
+            wrist.heard(&ServerMessage::Toll(Toll { tag: S_TOLL, losses, merit: RANKS[10].merit }), me, 2.5);
+            whole
+        }
         "dead" => Seen { hp: 0, life: Life::Dead { rising: Some(2) }, ..whole },
         "ghost" => Seen { life: Life::Ghost { left: 37, block: GHOST_BLOCK_ENEMY }, slots: Some(&[ItemSlot { item: ITEM_NONE, count: 0, ammo: 0 }; 5]), ..whole },
         _ => bail!("no such state {state}"),

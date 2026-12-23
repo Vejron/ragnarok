@@ -6,7 +6,7 @@
 //! guns fire them and how far, and each one counted is flown from the muzzle here
 //! (`client_core::mounted`).
 
-use shared::mounts::{Fire, Show};
+use shared::mounts::{Fire, Muzzle, Show};
 use shared::protocol::*;
 use shared::vehicles::vehicle_def;
 use shared::vehicles::{amv::AMV_BARREL_LENGTH, cb90::CB90_CANNON_LENGTH, cb90::CB90_MG_LENGTH, mortar::MORTAR_BARREL_LENGTH, pak::PAK_BARREL_LENGTH, pbv::PBV_BARREL_LENGTH};
@@ -87,7 +87,7 @@ pub fn roof_gun(kind: u8) -> (Bang, f32) {
 
 /// Whether a kind's `arms` count a plane's forward guns.
 pub fn has_forward_guns(kind: u8) -> bool {
-    matches!(kind, KIND_PLANE | KIND_SEAPLANE | KIND_ION | KIND_ANVIL | KIND_SKUA)
+    matches!(kind, KIND_PLANE | KIND_SEAPLANE | KIND_SPITFIRE | KIND_ION | KIND_ANVIL | KIND_SKUA)
 }
 
 /// How a plane's forward guns are heard: an Ion's and an Anvil's are blasters, the rest
@@ -110,6 +110,19 @@ pub fn bullets(kind: u8, counter: Counter) -> Option<(f32, u8)> {
         Fire::Bullet { range, weapon, .. } => Some((range, weapon)),
         _ => None,
     })
+}
+
+/// Where round number `round` of a plane's forward guns leaves it and the way it goes, unit, in the hull
+/// frame: from each gun's muzzle in turn, as the server fires them, along the nose or toed in to where they
+/// cross. Nothing for a kind without them.
+pub fn forward_round(kind: u8, round: u8) -> Option<([f32; 3], [f32; 3])> {
+    let mount = vehicle_def(kind).mounts.iter().find(|mount| mount.show == Show::Guns)?;
+    let at = match mount.muzzle {
+        Muzzle::Turns(muzzles) => muzzles[usize::from(round) % muzzles.len()],
+        Muzzle::One(at) => at,
+        _ => return None,
+    };
+    Some((at, mount.aim.fixed(at)))
 }
 
 /// Every gun's count of rounds as last seen, by its vehicle and which of its guns.
@@ -152,6 +165,19 @@ mod tests {
         counts.begin();
         counts.begin();
         assert_eq!(counts.fired(7, Counter::Turret, 9), 0, "a gun not seen for a frame is forgotten, and seen again for the first time");
+    }
+
+    #[test]
+    fn a_planes_forward_rounds_leave_its_muzzles_in_turn_and_wing_guns_cross_ahead() {
+        for def in shared::vehicles::VEHICLES.iter().filter(|def| has_forward_guns(def.kind)) {
+            assert!(forward_round(def.kind, 0).is_some(), "{} fires from somewhere", def.name);
+        }
+        let ([left, up, front], way) = forward_round(KIND_SPITFIRE, 0).unwrap();
+        let ([right, ..], _) = forward_round(KIND_SPITFIRE, 1).unwrap();
+        assert!(left < -1.5 && right == -left, "{left} {right}");
+        let reach = shared::consts::SPITFIRE_GUN_CONVERGE / -way[2];
+        assert!((left + way[0] * reach).abs() < 1e-3 && (up + way[1] * reach).abs() < 1e-3, "{way:?} from {front}");
+        assert_eq!(forward_round(KIND_PLANE, 1).unwrap().1, [0.0, 0.0, -1.0], "the triplane's point along its nose");
     }
 
     #[test]

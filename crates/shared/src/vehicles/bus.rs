@@ -79,6 +79,7 @@ pub(super) const BUS: VehicleDef = VehicleDef {
         track_half: BUS_TRACK_HALF,
         axles: &[-BUS_AXLE_Z, BUS_AXLE_Z],
         hard_point_y: BUS_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: BUS_SUSPENSION_REST,
         max_suspension_force: 400_000.0,
         // About 3.5 m/s² away from a stop, under half a jeep's.

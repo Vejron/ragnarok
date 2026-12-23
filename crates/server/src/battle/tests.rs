@@ -339,6 +339,17 @@ fn dug(world: &World) {
     }
 }
 
+/// What the battle cost each side, and the merit and ranks its best fighters and its middling ones have come to.
+fn print_merit(world: &World) {
+    let battle = world.battle.as_ref().unwrap();
+    let losses = shared::ranks::LOSSES.iter().zip(battle.lost).map(|(&(kind, _), [blue, red])| format!("{} {blue}/{red}", if kind == shared::consts::KIND_SOLDIER { "men" } else { vehicle_def(kind).name }));
+    println!("LOST {}", losses.collect::<Vec<_>>().join(", "));
+    let mut merits: Vec<(u16, String)> = world.entities.all::<Player>().map(|(id, player)| (merit_of(world, id).points, player.name.clone())).collect();
+    merits.sort_by(|a, b| b.cmp(a));
+    let told = |n: usize| merits.get(n).map(|(points, name)| format!("{}. {name} {points} {}", n + 1, shared::ranks::RANKS[shared::ranks::rank_of(*points)].name)).unwrap_or_default();
+    println!("RANKS {}", [0, 1, 2, 5, 10, 20, 40, 60, 80].map(told).join(" | "));
+}
+
 /// Not a regression test: a whole battle of the armies alone, minute by minute, on world
 /// `RAGNAROK_WORLD` with the scenario beside it. `SEED` numbers its first entity, which makes it
 /// another battle, and `MINUTES` cuts it short.
@@ -421,6 +432,7 @@ fn a_battle_of_the_armies_alone() {
     looks.print();
     mortars.print();
     drones.print();
+    print_merit(&game.world);
     dug(&game.world);
     let ticks = took.len();
     println!("on foot {:.1} at a time, {:.1} of them standing still", on_foot as f32 / seconds as f32, still as f32 / seconds as f32);
@@ -473,11 +485,17 @@ fn field_between(army: Army, half: i32, height: impl Fn(i32, i32) -> i32, battle
 }
 
 fn join(game: &mut crate::game::Game, side: &'static str) -> u32 {
-    let (outbox, inbox) = tokio::sync::mpsc::channel(1 << 16);
+    let (id, inbox) = joined(game, side);
     std::mem::forget(inbox);
+    id
+}
+
+/// Joins on `side`, with what the server sends them.
+fn joined(game: &mut crate::game::Game, side: &'static str) -> (u32, tokio::sync::mpsc::Receiver<crate::game::Outgoing>) {
+    let (outbox, inbox) = tokio::sync::mpsc::channel(1 << 16);
     let (reply, mut response) = tokio::sync::oneshot::channel();
     game.handle(crate::game::Command::Join { outbox, reply, profile: crate::profile::Profile::from_query([("side", side)]) });
-    response.try_recv().unwrap().unwrap()
+    (response.try_recv().unwrap().unwrap(), inbox)
 }
 
 /// Everyone of `side`: people, and bots.
@@ -561,11 +579,13 @@ fn planes_are_sent_up_over_the_base_and_fly_for_minutes_without_meeting_the_grou
     use crate::game::{Seats, Vehicle};
     // No guns on the ground, so that all there is to fly into is the ground.
     let mut game = field_of(Army { platoons: vec![], planes: 2, infantry: 0, drones: 0 }, 1200);
-    let planes: Vec<u32> = game.world.entities.all::<Vehicle>().filter(|(_, vehicle)| vehicle.kind == shared::consts::KIND_PLANE).map(|(id, _)| id).collect();
-    assert_eq!(planes.len(), 6, "two a side with a pilot, and one each for people");
+    let of = |kind: u8| game.world.entities.all::<Vehicle>().filter(|(_, vehicle)| vehicle.kind == kind).map(|(id, _)| id).collect::<Vec<u32>>();
+    let (planes, spare) = (of(shared::consts::KIND_PLANE), of(shared::consts::KIND_SPITFIRE));
+    assert_eq!((planes.len(), spare.len()), (4, 2), "two a side with a pilot, and a Spitfire each for people");
     steps(&mut game, 2.0);
     let flown: Vec<u32> = planes.into_iter().filter(|&vid| !game.world.entities.of::<Seats>(vid).vacant()).collect();
     assert_eq!(flown.len(), 4);
+    assert!(spare.iter().all(|&vid| game.world.entities.of::<Seats>(vid).vacant()), "nobody takes the spare ones");
     for second in 0..300 {
         steps(&mut game, 1.0);
         for &vid in &flown {
@@ -941,5 +961,75 @@ fn a_places_flagpole_stands_beside_the_road_inside_its_circle_clear_of_the_parke
         assert!(director::off_roads(&game.world.map, pole) > 0.0, "{} at {pole:?}", place.name);
         assert!(parked.iter().all(|&at| director::far(at, pole) > 5.0), "{} at {pole:?}", place.name);
         assert!(game.world.map.trees.iter().all(|tree| director::far([tree.x, tree.z].map(|v| v as f32 / 100.0), pole) > 6.0), "{} at {pole:?}", place.name);
+    }
+}
+
+/// An army's vehicle of side `side`, emptied of its crew.
+fn emptied(game: &mut crate::game::Game, side: usize) -> u32 {
+    let vid = game.world.entities.all::<Enlisted>().find(|(vid, enlisted)| enlisted.0 == SIDES[side] && !game.world.entities.dead(*vid)).unwrap().0;
+    let crew: Vec<u32> = game.world.entities.of::<crate::game::Seats>(vid).riders().collect();
+    for bot in crew {
+        crate::mechanics::alight(&mut game.world, bot);
+    }
+    vid
+}
+
+/// What `side` has lost of `kind`.
+fn lost(game: &crate::game::Game, side: usize, kind: u8) -> u16 {
+    game.world.battle.as_ref().unwrap().lost[shared::ranks::loss_of(kind).unwrap()][side]
+}
+
+#[test]
+fn a_vehicle_destroyed_is_its_armys_loss_once_and_raises_whoever_of_the_enemy_did_it_in_rank() {
+    use shared::consts::KIND_TECHNICAL;
+    use shared::protocol::{Promoted, S_PROMOTED, S_TOLL, Toll, decode, peek_tag};
+    let mut game = field();
+    let (blue, mut inbox) = joined(&mut game, "blue");
+    let vid = emptied(&mut game, 1);
+    assert_eq!(merit_of(&game.world, blue).points, 0);
+    crate::mechanics::damage_vehicle(&mut game.world, vid, u8::MAX, Some(blue));
+    // It burns, and goes up a while later.
+    steps(&mut game, 6.0);
+    assert_eq!([lost(&game, 0, KIND_TECHNICAL), lost(&game, 1, KIND_TECHNICAL)], [0, 1]);
+    let merit = merit_of(&game.world, blue);
+    assert_eq!(merit.downed[shared::ranks::loss_of(KIND_TECHNICAL).unwrap()], 1);
+    let rank = shared::ranks::rank_of(merit.points);
+    assert!(rank > 0, "{merit:?}");
+    // And they are told so.
+    let (mut risen, mut toll) = (None, None);
+    while let Ok(sent) = inbox.try_recv() {
+        let crate::game::Outgoing::Reliable(bytes) = sent else { continue };
+        match peek_tag(&bytes) {
+            Some(S_PROMOTED) => risen = decode::<Promoted>(&bytes).filter(|promoted| promoted.id == blue).or(risen),
+            Some(S_TOLL) => toll = decode::<Toll>(&bytes),
+            _ => {}
+        }
+    }
+    assert_eq!(risen.map(|promoted| usize::from(promoted.rank)), Some(rank));
+    let toll = toll.unwrap();
+    let row = toll.losses.iter().find(|loss| loss.kind == KIND_TECHNICAL).unwrap();
+    assert_eq!((toll.merit, row.blue, row.red, row.yours), (merit.points, 0, 1, 1));
+}
+
+#[test]
+fn a_vehicle_lost_to_nobody_and_a_soldier_who_falls_are_losses_to_no_ones_credit() {
+    use shared::consts::{KIND_SOLDIER, KIND_TECHNICAL};
+    let mut game = field();
+    let red = join(&mut game, "red");
+    let vid = emptied(&mut game, 0);
+    crate::mechanics::damage_vehicle(&mut game.world, vid, u8::MAX, None);
+    let fell = game.world.entities.all::<Player>().find(|(_, player)| player.team == TEAM_BLUE && player.seat.is_none()).unwrap().0;
+    crate::mechanics::damage_entity(&mut game.world, fell, crate::mechanics::Harm::new(shared::consts::PLAYER_MAX_HP, None, 0));
+    game.step();
+    assert_eq!((lost(&game, 0, KIND_TECHNICAL), lost(&game, 0, KIND_SOLDIER)), (1, 1));
+    assert_eq!((merit_of(&game.world, red).points, game.world.battle.as_ref().unwrap().kills), (0, [0, 0]));
+}
+
+#[test]
+fn every_vehicle_an_army_can_have_is_counted_when_it_is_lost() {
+    let game = field_of(Army { platoons: vec![KINDS.map(|(_, kind)| kind).to_vec()], planes: 1, infantry: 0, drones: 0 }, 300);
+    for (vid, _) in game.world.entities.all::<Enlisted>() {
+        let kind = game.world.entities.of::<crate::game::Vehicle>(vid).kind;
+        assert!(shared::ranks::loss_of(kind).is_some(), "{}", vehicle_def(kind).name);
     }
 }

@@ -58,6 +58,20 @@ export interface KindLook {
   weathering: Weathering | null
   /** What its tracks' links look like (`tracks.ts`), or `null` for a kind that runs on none. */
   tracks: Tracks | null
+  /** How its wheels fold away in flight, or `null` for a kind whose legs do not fold. */
+  gear: Gear | null
+}
+
+/**
+ * How an aeroplane's legs, its model's `gear_L` and `gear_R`, fold (`looks::gear`): the left one by `angle`
+ * radians about the unit vector `axis` through its node, the right one as its mirror image, over `seconds`, while
+ * the hull's middle is more than `over` metres over what is under it.
+ */
+export interface Gear {
+  axis: Point
+  angle: number
+  over: number
+  seconds: number
 }
 
 /**
@@ -265,6 +279,15 @@ export interface Emblem {
 }
 
 const EMBLEMS = looks.emblems as unknown as readonly Emblem[]
+
+/** A stroke of a rank's insignia: its ends from the middle of the slide, x to the right and y up, its width, all of the slide's height, and its colour. */
+type Stroke = readonly [x0: number, y0: number, x1: number, y1: number, width: number, color: Rgb]
+
+/** The slide a rank's insignia are on, its width and its corners' radius of its height. */
+export const SLIDE: { width: number; corner: number } = looks.slide
+
+/** Each rank's insignia, in the order of `RANKS` (`sim/ranks.ts`): the slide's colour and the strokes on it (`looks::ranks`). */
+export const INSIGNIA = looks.insignia as unknown as readonly { slide: Rgb; strokes: readonly Stroke[] }[]
 
 /** The emblems a vehicle of `kind` wears in a battle; none for a kind no army has. */
 export const emblemsOf = (kind: number) => EMBLEMS.filter((emblem) => emblem.kind === kind)

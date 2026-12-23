@@ -103,8 +103,10 @@ describe('codec', () => {
     })
     expect(decodeServer(bytes('scores'))).toEqual({
       type: 'scores',
-      scores: [{ id: 1, kills: 2, deaths: 3, held: 0, cash: 0 }, { id: 4, kills: 0, deaths: 900, held: 754, cash: 70_000 }],
+      scores: [{ id: 1, kills: 2, deaths: 3, held: 0, cash: 0, rank: 0 }, { id: 4, kills: 0, deaths: 900, held: 754, cash: 70_000, rank: 20 }],
     })
+    expect(decodeServer(bytes('promoted'))).toEqual({ type: 'promoted', id: 70_000, rank: 11 })
+    expect(decodeServer(bytes('toll'))).toEqual({ type: 'toll', losses: [{ kind: 2, blue: 4, red: 6, yours: 2 }, { kind: 0, blue: 41, red: 300, yours: 9 }], merit: 154 })
     expect(decodeServer(encode([4, 7, 3]))).toBeNull()
     expect(decodeServer(encode([5, [[1, 2]]]))).toBeNull()
   })

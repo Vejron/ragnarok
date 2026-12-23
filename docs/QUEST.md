@@ -519,7 +519,8 @@ panel 14 × 9 cm and the map beside it, fading in as the wrist turns to the eyes
 from square on), so nothing is fixed in the view. It shows the body coloured by what is left of each
 part, the health, kills and deaths, what is in hand, the hotbar with the browser's icons, the seat's
 vehicle and gun, the link's trouble, the last kills, who speaks on the voice channel, and death or the
-ghost. **The map** is a disc showing 480 m round the player, held to the world (`wrist::north`) so
+ghost. In a battle it also has one's rank with its insignia, the front, and under that what each side has
+lost. **The map** is a disc showing 480 m round the player, held to the world (`wrist::north`) so
 left on the map is left in the world.
 
 The panel is one instanced draw of the engine's `hud`, its plates, bars and strokes worked out per

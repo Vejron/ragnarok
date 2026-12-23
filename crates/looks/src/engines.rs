@@ -162,6 +162,10 @@ const SILENT: KindSound = KindSound { kind: 0, chop: PLAIN_CHOP, engine: None };
 /// rev, through long pipes.
 pub const METEOR_V12: SynthSpec = SynthSpec { cylinders: 12.0, imbalance: 0.3, jitter: 0.15, pulse: 3.5, pipe: 2.8, resonance: 0.62, body: 170.0, intake: 0.35, mech: 0.12, crackle: 0.45, whine: 0.05, whine_ratio: 9.0, gain: 1.3, ..NONE };
 
+/// The Spitfire's Rolls-Royce Merlin, the same V12 with its supercharger, out through twelve short stubs: a
+/// harder, higher note than a tank's, the supercharger's whine over it, and a crackle as the throttle shuts.
+pub const MERLIN_V12: SynthSpec = SynthSpec { pulse: 2.8, pipe: 0.9, resonance: 0.5, body: 260.0, crackle: 0.6, whine: 0.16, whine_ratio: 14.0, ..METEOR_V12 };
+
 /// The Strv 103's six-cylinder diesel with its Boeing gas turbine whining over it: the two run
 /// together.
 pub const DIESEL_AND_TURBINE: SynthSpec = SynthSpec { cylinders: 6.0, imbalance: 0.22, jitter: 0.2, pulse: 2.5, knock: 0.6, pipe: 1.6, resonance: 0.5, body: 220.0, intake: 0.3, mech: 0.3, whine: 0.4, whine_ratio: 40.0, roar: 0.28, roar_hz: 2600.0, gain: 1.15, ..NONE };
@@ -516,4 +520,10 @@ pub const KINDS: &[KindSound] = &[
     },
     // On its legs its engines are shut: it is heard by its footfalls and its thrusters.
     KindSound { kind: KIND_SKUA_ROBOT, ..SILENT },
+    // The propeller beats lower than the triplane's, under its engine's roar.
+    KindSound {
+        kind: KIND_SPITFIRE,
+        chop: Chop { kind: ChopFilter::Bandpass, hz: 180.0 },
+        engine: Some(Motor { name: Drive::Rotary, synth: MERLIN_V12, idle: 700.0, redline: 3000.0, spin: 1.6, shifts: &[0.0], top: 52.0, level: 0.6, tracks: false }),
+    },
 ];

@@ -156,7 +156,7 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 ### Rules
 
-- **The armies.** Fifty-six fighters a side, in five platoons of three vehicles, two AMV mortar carriers, three triplanes, two drone operators and three riflemen on foot, and a triplane standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and a technical. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. One rifleman of each such pair, and one of those on foot, has a Carl Gustaf. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
+- **The armies.** Fifty-six fighters a side, in five platoons of three vehicles, two AMV mortar carriers, three triplanes, two drone operators and three riflemen on foot, and a Spitfire standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and a technical. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. One rifleman of each such pair, and one of those on foot, has a Carl Gustaf. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
 - **Joining.** The pause screen, and the Quest's menu, has **Your side**. Without a choice you get the side with fewer people. Picking the other side rejoins there.
 - **The points** all start as nobody's, and only the next one in line can be taken: the first one the side does not hold, counted from its own base. Where the lines meet that is the enemy's foremost. The side with more living fighters in the circle takes it, in 20 s for one more, down to 8 s for seven or more. Equal numbers freeze it, and left alone it slips back. Aircraft do not count.
 - **Winning.** A side that holds every point can take the enemy's base, in 60 s. When the time is out (20 minutes) the side with more points wins, then the one with more kills, and otherwise it is a draw.
@@ -164,6 +164,19 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 - **Drones.** Everyone's FPV drone comes back: the next is there 30 s after the last one is gone, and its slot in the hotbar counts the seconds.
 - **Seats.** A person may take a seat a bot of their side sits in: the bot moves to a free one or gets out. A vehicle with an enemy in it cannot be boarded, and an army's empty vehicle is not shot at by its own side.
 - **Afterwards.** The result stands for 20 s. Then the world is built again, undamaged, and everyone rejoins on the side they had. A battle also starts over once everyone has left.
+
+### Ranks
+
+Everyone in a battle, bots as well, starts as a menig and rises through the Swedish army's 21 ranks to general by **merit**, so much for each of the enemy's they kill or destroy:
+
+| Bot | Person | Technical | PBV 302 | AMV | Triplane, Spitfire | Strf 90 | Tank |
+|---|---|---|---|---|---|---|---|
+| 1 | 3 | 3 | 5 | 6 | 8 | 8 | 10 |
+
+- **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. The crew that goes up with a vehicle counts as well, each by themselves.
+- **What the ranks take** rises from 2 for a vicekorpral over 20 for a sergeant and 78 for a fänrik to 300 for a general. In a battle of bots alone the best ends about a förvaltare or a fänrik.
+- **What a side has lost** is every one of its soldiers killed and army vehicles destroyed, whatever did it, so a crash counts though it is nobody's doing. FPV drones do not count.
+- **Starting over.** A rank is never lost by dying. It starts over with the battle, and for whoever changes sides or joins again. Nothing counts once the battle is over.
 
 ### People in it
 
@@ -179,6 +192,8 @@ The bots are many and shoot well, so a battle gives the people in it more of a c
 ### On screen
 
 A bar at the top has the clock, the points in their owners' colours with how far the next is taken, and the kills. The minimap and the full map draw the points, your side's vehicles, however far off, and in red the enemy's that your side has in sight. In the view friends are marked, and the enemy's vehicles in sight have a red arrowhead over them. On the Quest the bar and the map are on the wrist, and nothing is marked in the view.
+
+Your rank is at the top left with its insignia and a bar for how far the next one is, and a notice says when you are promoted. While Tab is held, and for the 20 s after the battle, a table has what each side has lost, vehicles by kind and men, with how many of them were your doing. The scoreboard has the insignia of everyone's rank by their names. On the Quest the rank and the table are on the wrist.
 
 A flagpole, 8 m tall, stands at every point and in both bases, flying the flag of the side that holds the place. While a held point is being taken its flag comes down the pole for the first half and the taker's goes up for the second. At a point nobody holds the taker's goes up for the whole of it, and until someone starts on it the pole is bare. The armies' vehicles wear their side's emblem on both flanks, a plane on its wings as well. It says which army a vehicle belongs to, not who sits in it, and a wreck has none.
 
@@ -226,13 +241,14 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
 - **Server.** `Battle` (`crates/server/src/battle.rs`) is the rules alone: who holds what, the clock and the outcome. `Game::start_battle` puts it in `World::battle` with a `Director`, and `Game::step` runs both. A soldier's side is their team, `TEAM_BLUE` or `TEAM_RED`, so friendly fire and whom a bot shoots at need nothing of their own; an army's vehicle carries `Enlisted`. `ghosts` asks `Battle::may_return`.
 - **Wire.** `front` holds the points, the clock, the kills, the outcome, one's own side's vehicles and the enemy's it has in sight, twice a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)). An army's vehicle has the `side` component.
 - **Client.** The browser's `client/src/front.ts` keeps the last `front`, and `hud/panels.ts` (`frontBar`) and `hud/map.ts` draw it; `game.ts` (`foesMarked`) puts the marks over the enemy's vehicles. The Quest's is in `quest/wrist.rs`, and the side in `quest/menu.rs`.
+- **Ranks.** `shared::ranks` has the ranks and what everything is worth. `battle/merit.rs` counts each tick's `Died` and `Damaged`, a vehicle for the side it is `Enlisted` in, and keeps what someone has done in their `Merit`. `toll` tells each player the losses and their own share twice a second, `promoted` tells everyone of a new rank, and `scores` has the ranks for a joiner. `looks::ranks` describes each insignia as strokes on a shoulder slide, after the Armed Forces' own but simplified to read when small, and both clients draw those (`Painter.insignia` in `hud/paint.ts`, `draw_insignia` in `quest/wrist.rs`). A kind added to what an army may have needs a row in `LOSSES`.
 - **Flags.** Once the armies are parked `Battle::plant` finds each pole the open ground nearest the middle of its place that is beside the roads and clear of the vehicles, and of trees that would hide the flag. Poles are not solid. `client_core::flag` works out for both clients which flag is up, how far, and how its eight strips ripple in the wind; `render/flags.ts` and `quest/colours.rs` draw it, from 250 m off as one flat piece.
 - **Emblems.** `looks::emblems` says where on each kind they are. They are discs laid on the model, on its turret or wing where that is what moves, by `presenters/emblems.ts` and `quest/colours.rs`. A kind added to what an army may have needs a row there.
 - **The model.** `tools/vehicles/build_battle.py` cuts the flags and emblems out of `tools/vehicles/battle/flags.jpeg` into one picture of 1024 × 768 and puts it in `battle.glb` with the pole.
 
 ### Trying the balance
 
-`a_battle_of_the_armies_alone`, ignored, plays a whole battle with no people in it, many times faster than real time, and prints when the points changed hands, who won and what a tick took. `SEED` and `MINUTES` set which and how long:
+`a_battle_of_the_armies_alone`, ignored, plays a whole battle with no people in it, many times faster than real time, and prints when the points changed hands, who won, what each side lost, the ranks reached and what a tick took. `SEED` and `MINUTES` set which and how long:
 
 ```sh
 SEED=1 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone

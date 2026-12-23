@@ -84,6 +84,7 @@ pub(super) const SCANNER: VehicleDef = VehicleDef {
         track_half: SCANNER_TRACK_HALF,
         axles: &[-SCANNER_AXLE_Z, SCANNER_AXLE_Z],
         hard_point_y: SCANNER_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: SCANNER_SUSPENSION_REST,
         max_suspension_force: 60_000.0,
         engine_force: 18_000.0,

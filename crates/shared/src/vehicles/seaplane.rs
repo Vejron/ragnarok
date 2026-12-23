@@ -112,6 +112,7 @@ pub(super) const SEAPLANE: VehicleDef = VehicleDef {
         track_half: SEAPLANE_FLOAT_HALF_TRACK,
         axles: &SEAPLANE_AXLES_Z,
         hard_point_y: SEAPLANE_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: SEAPLANE_SUSPENSION_REST,
         max_suspension_force: 40_000.0,
         // The wheels only roll and steer; the propeller is a force on the body.

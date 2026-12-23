@@ -49,6 +49,8 @@ export const S_WASHED = 24
 export const S_ORDERED = 25
 export const S_SOLD = 26
 export const S_FRONT = 27
+export const S_PROMOTED = 28
+export const S_TOLL = 29
 
 /**
  * `Hit` roles: whose feedback it is.

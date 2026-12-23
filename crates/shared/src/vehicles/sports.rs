@@ -56,6 +56,7 @@ pub(super) const SPORTS: VehicleDef = VehicleDef {
         track_half: SPORTS_TRACK_HALF,
         axles: &[-SPORTS_AXLE_Z, SPORTS_AXLE_Z],
         hard_point_y: SPORTS_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: SPORTS_SUSPENSION_REST,
         max_suspension_force: 60_000.0,
         // About 12 m/s² away from a standstill: the quickest off the line.

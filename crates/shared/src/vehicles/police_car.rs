@@ -58,6 +58,7 @@ pub(super) const POLICE_CAR: VehicleDef = VehicleDef {
         track_half: POLICE_CAR_TRACK_HALF,
         axles: &[-POLICE_CAR_AXLE_Z, POLICE_CAR_AXLE_Z],
         hard_point_y: POLICE_CAR_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: POLICE_CAR_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 5 m/s² away from a standstill: it takes its time.

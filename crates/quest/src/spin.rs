@@ -39,6 +39,8 @@ pub struct Turning {
     /// How far each wheel on a spring (`Spinner::sprung`) is drawn ridden up from where the model
     /// has it, metres.
     lifts: [f32; MOST_SPRUNG],
+    /// How far an aeroplane's wheels are drawn folded away, 0 down and 1 up (`looks::gear`).
+    folded: f32,
 }
 
 /// What a vehicle is doing this frame, as far as its turning parts care.
@@ -106,6 +108,13 @@ impl Turning {
         for (index, lift) in self.lifts.iter_mut().enumerate() {
             *lift += (wanted.get(index).copied().unwrap_or(0.0) - *lift) * follow;
         }
+    }
+
+    /// Folds an aeroplane's wheels away as `gear` says over `seconds`, its middle `height` metres over what is
+    /// under it, and gives how far they are.
+    pub fn fold(&mut self, gear: &looks::gear::Gear, height: f32, seconds: f32) -> f32 {
+        self.folded = gear.follow(self.folded, height, seconds);
+        self.folded
     }
 
     /// How `spinner` is moved on its model: a wheel steered and rolled and ridden up on its spring,

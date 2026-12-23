@@ -2510,6 +2510,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 }
                             }
                             turning.ride(&lifts, seconds);
+                            // An aeroplane's wheels fold away well clear of the ground or the water, each on
+                            // its leg, which goes with the wing it is on.
+                            if let Some((legs, gear)) = parts.legs.zip(looks::look(shown.kind).and_then(|look| look.gear)) {
+                                let physics = &link.client.world.physics;
+                                let at = [x as f32, y as f32, z as f32];
+                                let under = physics.ground_under(at).into_iter().chain(physics.water_surface(at[0], at[2])).fold(f32::MIN, f32::max);
+                                let folded = turning.fold(&gear, at[1] - under, seconds);
+                                for (side, leg) in legs.iter().enumerate().filter(|(_, leg)| !wrecked && !part_gone(leg.shed_by)) {
+                                    let (position, orientation) = cockpit::turned(leg.leg.pivot, gear.turn(side == 0, folded)).on(position, orientation);
+                                    bodies.push(Body { shape: leg.leg.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                                }
+                            }
                             turned.push(shown.id);
                             let car = vehicle_def(shown.kind).car_wheels;
                             // From far off a tracked vehicle's wheels are its plain ones, which stand still,
@@ -2840,18 +2852,20 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 }
                             }
                         }
-                        // A plane's forward guns, each round from its nose.
+                        // A plane's forward guns, each round from the muzzle of the gun whose turn it was.
                         if let Some(arms) = &shown.entity.arms
                             && crate::guns::has_forward_guns(shown.kind)
                         {
                             let bang = crate::guns::forward_guns(shown.kind);
-                            let along = maths::rotate(orientation, [0.0, 0.0, -1.0]);
-                            let nose: [f64; 3] = std::array::from_fn(|k| [x, y, z][k] + f64::from(along[k] * half[2]));
-                            for _ in 0..gun_counts.fired(shown.id, crate::guns::Counter::Forward, arms.shots) {
-                                fired_guns.push((nose, bang, 1));
-                                effects::muzzle(&mut engine.particles, nose, along, crate::guns::forward_muzzle(shown.kind));
+                            // The server fires round n from gun n, then counts it: the last new one is one less than the count.
+                            let fired = gun_counts.fired(shown.id, crate::guns::Counter::Forward, arms.shots);
+                            for (at, way) in (1..=fired).rev().filter_map(|back| crate::guns::forward_round(shown.kind, arms.shots.wrapping_sub(back))) {
+                                let (at, along) = (maths::rotate(orientation, at), maths::rotate(orientation, way));
+                                let muzzle: [f64; 3] = std::array::from_fn(|k| [x, y, z][k] + f64::from(at[k]));
+                                fired_guns.push((muzzle, bang, 1));
+                                effects::muzzle(&mut engine.particles, muzzle, along, crate::guns::forward_muzzle(shown.kind));
                                 if let Some((range, weapon)) = crate::guns::bullets(shown.kind, crate::guns::Counter::Forward) {
-                                    gunfire.mounted.fire(&link.client.world.physics, shown.id, nose, along, range, weapon);
+                                    gunfire.mounted.fire(&link.client.world.physics, shown.id, muzzle, along, range, weapon);
                                 }
                             }
                         }

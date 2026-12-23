@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { Node, PointLights } from '@ragnarok/engine'
-import { ARMS_CUT, DAMAGE_WHEELS, KIND_MISSILE, KIND_PLANE, KIND_SEAPLANE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
+import { ARMS_CUT, DAMAGE_WHEELS, KIND_MISSILE, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
@@ -268,11 +268,15 @@ export class Vehicles implements Presenter<Frame> {
 
   /** What the pilot's dials read in vehicle `id` of `kind` drawn `at`, its throttle at `throttle`. */
   private cockpitView(id: number, kind: number, at: readonly [number, number, number], throttle: number, lift: number) {
-    const fx = this.world.fx()
     const v = this.motion.get(id)?.velocity
-    const water = fx.waterAt?.(at[0], at[2]) ?? Number.NaN
-    const under = Math.max(fx.groundAt(at[0], at[2]), Number.isNaN(water) ? -Infinity : water)
-    return { throttle, lift, speed: v ? v.length() : 0, height: Math.max(0, at[1] - vehicleDef(kind).halfExtents[1] - under) }
+    return { throttle, lift, speed: v ? v.length() : 0, height: Math.max(0, this.over(at) - vehicleDef(kind).halfExtents[1]) }
+  }
+
+  /** How high `at` is over the ground or the water under it, metres. */
+  private over([x, y, z]: readonly [number, number, number]) {
+    const fx = this.world.fx()
+    const water = fx.waterAt?.(x, z) ?? Number.NaN
+    return y - Math.max(fx.groundAt(x, z), Number.isNaN(water) ? -Infinity : water)
   }
 
   /**
@@ -322,6 +326,8 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof TitanModel) model.setLimbs(this.world.others?.() ?? null)
     // A Skua is drawn folding to the kind it now is, its legs reaching the ground or the roof under it.
     if (model instanceof SkuaModel) model.setForm(kind, this.world.dropBelow?.(x, y, z) ?? y - this.world.fx().groundAt(x, z), jets)
+    // An aeroplane whose wheels fold draws them up well clear of the ground.
+    if (model instanceof PlaneModel) model.setHeight(this.over(position))
     // Rocked by the rounds striking it, about the ground under it; a Titan's legs bend to keep its feet
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]
@@ -349,7 +355,7 @@ export class Vehicles implements Presenter<Frame> {
       const pilot = this.world.piloting?.() === id
       const helicopter = model instanceof RotorModel
       // An aeroplane's lever stands in the notch its pilot holds: back cut, upright cruising, ahead full.
-      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
+      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE || kind === KIND_SPITFIRE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
       // The lift lever: a helicopter's collective where its pilot left it, the Ion's held up to climb or down to sink.
       const lift = helicopter ? (mine?.lift ?? 0) : ((mine?.lift ?? 0) + 1) / 2
       const view = pilot ? this.cockpitView(id, kind, drawnAt, lever, lift) : null

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 131
+export const PROTOCOL_VERSION = 133
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -286,6 +286,12 @@ export const KIND_SKUA = 62
  * and folds back into `KIND_SKUA`.
  */
 export const KIND_SKUA_ROBOT = 63
+
+/**
+ * The Spitfire: a one-seat fighter that flies as the triplane does, faster and tougher, with a 20 mm cannon in
+ * each wing and the triplane's bombs.
+ */
+export const KIND_SPITFIRE = 64
 
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
@@ -4611,6 +4617,85 @@ export const BOOST_REFILL = 0.17
 
 /** The speed at which a car's steering lock has halved, m/s: the usual `Spec::steer_fade`. */
 export const STEER_FADE = 20.0
+
+/**
+ * The Spitfire at its real size, 11.2 m across: a pilot alone behind glass (seat 0), who fires the two 20 mm
+ * cannon in the wings and drops the triplane's bombs. It flies as the triplane does (see `wing` in
+ * `crates/sim`), faster and tougher but a little wider in a turn. Same body axes as the car; the numbers are
+ * measured off its model (`tools/vehicles/build_spitfire.py`).
+ */
+export const SPITFIRE_SEATS = 1
+
+/**
+ * The fuselage box, from the propeller back to where the tail narrows. The tail, its fin and the wings are
+ * weightless boxes beside it, in the hull frame.
+ */
+export const SPITFIRE_HALF_EXTENTS = [0.42, 0.55, 3.2] as const
+export const SPITFIRE_TAIL_CENTRE = [0.0, 0.15, 4.2] as const
+export const SPITFIRE_TAIL_HALF_EXTENTS = [0.2, 0.38, 1.0] as const
+export const SPITFIRE_FIN_CENTRE = [0.0, 0.7, 5.35] as const
+export const SPITFIRE_FIN_HALF_EXTENTS = [0.06, 0.75, 0.45] as const
+
+/**
+ * As the triplane's (`PLANE_WING_*`): the wings' box, the middle of it the fuselage carries, and what either
+ * side takes before it comes off, six 20 mm rounds.
+ */
+export const SPITFIRE_WING_CENTRE = [0.0, -0.47, -0.35] as const
+export const SPITFIRE_WING_HALF_EXTENTS = [5.6, 0.3, 1.1] as const
+export const SPITFIRE_WING_ROOT = 0.58
+export const SPITFIRE_WING_HP = 120
+
+/**
+ * The main wheels under the wings, just ahead of its balance, and the tail wheel, a pair in the physics,
+ * hung `SPITFIRE_TAIL_UP` higher: on the ground it sits back on it with its nose up. The front pair steers.
+ */
+export const SPITFIRE_WHEEL_RADIUS = 0.29
+export const SPITFIRE_TRACK_HALF = 0.95
+export const SPITFIRE_AXLES_Z = [-0.997, 5.18] as const
+export const SPITFIRE_HARD_POINT_Y = -1.53
+export const SPITFIRE_TAIL_UP = 1.585
+export const SPITFIRE_SUSPENSION_REST = 0.3
+export const SPITFIRE_MAX_STEER = 0.5
+
+/** How far below the hull's middle its main wheels' and its tail wheel's undersides are as it stands, metres. */
+export const SPITFIRE_MAIN_FOOT = 1.98
+export const SPITFIRE_TAIL_FOOT = 0.5
+
+/** Acceleration the engine gives at full throttle, m/s². */
+export const SPITFIRE_THRUST = 9.0
+
+/** Air drag per (m/s)², which tops a level flight out at about 62 m/s on full throttle and 48 at cruise. */
+export const SPITFIRE_DRAG = SPITFIRE_THRUST / (62.0 * 62.0)
+
+/** Its wings stall below this airspeed, carry it level above the next, and its controls are tuned for the last, m/s. */
+export const SPITFIRE_STALL_SPEED = 19.0
+export const SPITFIRE_LEVEL_SPEED = 32.0
+export const SPITFIRE_CRUISE_SPEED = 48.0
+
+/** Turn rates at full deflection, rad/s: it pitches and rolls a little more slowly than the triplane. */
+export const SPITFIRE_PITCH_RATE = 1.6
+export const SPITFIRE_ROLL_RATE = 3.4
+export const SPITFIRE_YAW_RATE = 0.6
+
+/** The most the wings can pull, m/s² (about 5.5 g). */
+export const SPITFIRE_MAX_LIFT = 56.0
+
+/**
+ * The muzzles of the two cannon, one in each wing, which fire in turn, and how far ahead of them their
+ * rounds cross in front of the nose, metres.
+ */
+export const SPITFIRE_GUN_PIVOTS = [[-2.032, -0.518, -2.481], [2.032, -0.518, -2.481]] as const
+export const SPITFIRE_GUN_CONVERGE = 100.0
+
+/** Twelve rounds a second between them, two more than the triplane's, which heat them as fast. */
+export const SPITFIRE_GUN_COOLDOWN_TICKS = 5
+export const SPITFIRE_GUN_HEAT = 10.0
+
+/** The bomb rack under the belly, between the radiators, which works as the triplane's does (`PLANE_BOMB*`). */
+export const SPITFIRE_BOMB_PIVOT = [0.0, -0.93, 0.1] as const
+
+/** The pilot under the hood. */
+export const SPITFIRE_SEAT_HEADS = [[0.0, 0.58, 0.72]] as const
 
 /**
  * The sports car (`KIND_SPORTS`): an Opel Manta GT/E, a low rear-drive coupé from the early eighties

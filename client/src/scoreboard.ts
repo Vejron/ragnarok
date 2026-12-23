@@ -16,6 +16,8 @@ export interface ScoreRow {
   held: number
   /** What they have earned delivering (GAME-MODES.md#deliveries). */
   cash: number
+  /** What they have risen to in a battle, an index in `RANKS` (GAME-MODES.md#ranks). */
+  rank: number
   you: boolean
 }
 
@@ -54,12 +56,15 @@ export function sides(rows: readonly ScoreRow[], teamOf: (id: number) => number)
 export const FEED_MS = 6000
 export const FEED_LENGTH = 5
 
+type Total = Omit<ScoreRow, 'id' | 'you'>
+const NOTHING: Total = { kills: 0, deaths: 0, held: 0, cash: 0, rank: 0 }
+
 /**
  * Totals and the recent kills. The server sends the new totals with every kill, so nothing is
  * counted here.
  */
 export class Scoreboard {
-  private readonly totals = new Map<number, { kills: number; deaths: number; held: number; cash: number }>()
+  private readonly totals = new Map<number, Total>()
   private feed: { killer: number; victim: number; weapon: number; at: number }[] = []
 
   clear() {
@@ -68,9 +73,9 @@ export class Scoreboard {
   }
 
   /** `scores` message: everyone's totals, sent once to a player who has just joined. */
-  replace(scores: readonly { id: number; kills: number; deaths: number; held: number; cash: number }[]) {
+  replace(scores: readonly Omit<ScoreRow, 'you'>[]) {
     this.totals.clear()
-    for (const { id, kills, deaths, held, cash } of scores) this.totals.set(id, { kills, deaths, held, cash })
+    for (const { id, kills, deaths, held, cash, rank } of scores) this.totals.set(id, { kills, deaths, held, cash, rank })
   }
 
   /** `backpack` message: its carrier's seconds with it, in all. */
@@ -81,6 +86,11 @@ export class Scoreboard {
   /** `delivered` message: what the one who handed it in has earned, in all. */
   cash(id: number, total: number) {
     this.entry(id).cash = total
+  }
+
+  /** `promoted` message: the player has risen to `rank` in the battle. */
+  promoted(id: number, rank: number) {
+    this.entry(id).rank = rank
   }
 
   forget(id: number) {
@@ -124,13 +134,13 @@ export class Scoreboard {
     if (localId !== null) ids.add(localId)
     for (const id of inView) ids.add(id)
     return [...ids]
-      .map((id) => ({ id, kills: this.kills(id), deaths: this.deaths(id), held: this.totals.get(id)?.held ?? 0, cash: this.totals.get(id)?.cash ?? 0, you: id === localId }))
+      .map((id) => ({ id, ...(this.totals.get(id) ?? NOTHING), you: id === localId }))
       .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.id - b.id)
   }
 
   private entry(id: number) {
     let total = this.totals.get(id)
-    if (!total) this.totals.set(id, (total = { kills: 0, deaths: 0, held: 0, cash: 0 }))
+    if (!total) this.totals.set(id, (total = { ...NOTHING }))
     return total
   }
 }

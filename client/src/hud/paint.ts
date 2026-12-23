@@ -1,4 +1,5 @@
 import { Texture, type HudLayer } from '@ragnarok/engine'
+import { INSIGNIA, SLIDE } from '@/render/looks'
 
 export const FONT = "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif"
 /** The HUD's dark ink, as the page's CSS had it. */
@@ -45,6 +46,9 @@ export function hexOf(css: string): number {
   }
   return 0xffffff
 }
+
+/** 0xRRGGBB to `#rrggbb`. */
+export const cssOf = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
 export function canvas2d(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D | null] {
   const canvas = document.createElement('canvas')
@@ -202,6 +206,8 @@ function disc(): Texture {
 export class Painter {
   readonly text = new TextCache()
   readonly disc = disc()
+  /** The insignia drawn so far, by rank and height. */
+  private readonly slides = new Map<string, CanvasSprite>()
   /** The view in the HUD's layout pixels: CSS pixels divided by `ui`. */
   width = 1
   height = 1
@@ -302,7 +308,43 @@ export class Painter {
     this.layer.quad(x, y, sprite.width, sprite.height, 0xffffff, alpha, sprite.texture)
   }
 
+  /** The insignia of `rank`, `h` high, with their left at `x` and their middle at `y`; returns their width. */
+  insignia(rank: number, x: number, y: number, h: number): number {
+    const w = h * SLIDE.width
+    const look = INSIGNIA[rank]
+    if (!look) return w
+    const key = `${rank}|${h}`
+    let slide = this.slides.get(key)
+    if (!slide) this.slides.set(key, (slide = new CanvasSprite(w, h, this.scale)))
+    slide.update(key, (g) => {
+      g.fillStyle = cssOf(look.slide)
+      g.beginPath()
+      g.roundRect(0, 0, w, h, SLIDE.corner * h)
+      g.fill()
+      g.translate(w / 2, h / 2)
+      g.lineCap = 'round'
+      for (const [x0, y0, x1, y1, width, color] of look.strokes) {
+        g.strokeStyle = g.fillStyle = cssOf(color)
+        g.lineWidth = width * h
+        g.beginPath()
+        // A canvas draws nothing for a line of no length: that one is a dot.
+        if (x0 === x1 && y0 === y1) {
+          g.arc(x0 * h, -y0 * h, (width * h) / 2, 0, Math.PI * 2)
+          g.fill()
+        } else {
+          g.moveTo(x0 * h, -y0 * h)
+          g.lineTo(x1 * h, -y1 * h)
+          g.stroke()
+        }
+      }
+    }, this.scale)
+    this.sprite(slide, x, y - h / 2)
+    return w
+  }
+
   dispose() {
+    for (const slide of this.slides.values()) slide.dispose()
+    this.slides.clear()
     this.text.clear()
     this.disc.dispose()
   }

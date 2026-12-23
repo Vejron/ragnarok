@@ -57,6 +57,7 @@ pub(super) const SAAB_900: VehicleDef = VehicleDef {
         track_half: SAAB_900_TRACK_HALF,
         axles: &[-SAAB_900_AXLE_Z, SAAB_900_AXLE_Z],
         hard_point_y: SAAB_900_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: SAAB_900_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 8 m/s² away from a standstill: the turbo is still waking.

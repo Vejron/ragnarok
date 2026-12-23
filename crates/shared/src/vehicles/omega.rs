@@ -56,6 +56,7 @@ pub(super) const OMEGA: VehicleDef = VehicleDef {
         track_half: OMEGA_TRACK_HALF,
         axles: &[-OMEGA_AXLE_Z, OMEGA_AXLE_Z],
         hard_point_y: OMEGA_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: OMEGA_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 7 m/s² away from a standstill.

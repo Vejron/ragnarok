@@ -67,6 +67,7 @@ pub(super) const SNOWRACER: VehicleDef = VehicleDef {
         track_half: SNOWRACER_TRACK_HALF,
         axles: &[-SNOWRACER_AXLE_Z, SNOWRACER_AXLE_Z],
         hard_point_y: SNOWRACER_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: SNOWRACER_SUSPENSION_REST,
         max_suspension_force: 6_000.0,
         // About 5 m/s²: it creeps up a 20° piste, where gravity and the snow take 4.1, and stalls on a 30° one.

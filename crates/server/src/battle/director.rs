@@ -6,11 +6,11 @@ mod platoon;
 
 use platoon::Platoon;
 
-use super::{Battle, Enlisted, Place, SIDES, count, side_of, spotting};
+use super::{Battle, Enlisted, Place, SIDES, count, merit, spotting};
 use crate::entities::{Respawn, With};
-use crate::game::{Bot, Crew, Died, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, starting_hotbar};
+use crate::game::{Bot, Crew, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, starting_hotbar};
 use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
-use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_PBV, KIND_PLANE, KIND_STRF, KIND_TANK, KIND_TECHNICAL, RED_COLOR, TICK_RATE};
+use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_TECHNICAL, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
 use shared::vec3;
@@ -196,7 +196,7 @@ impl Unit {
     }
 
     fn flies(&self) -> bool {
-        self.kind == KIND_PLANE
+        vehicle_def(self.kind).body.flies
     }
 }
 
@@ -397,14 +397,15 @@ impl Director {
         let mut ground = ground.into_iter();
         let mut pilots = Vec::new();
         for n in 0..=self.army.planes {
-            let Some((vid, spot)) = ground.by_ref().find_map(|spot| Some((park(&mut game.world, KIND_PLANE, spot, yaw)?, spot))) else { break };
+            // The last is a Spitfire for whoever wants to fly it, and has no post.
+            let kind = if n < self.army.planes { KIND_PLANE } else { KIND_SPITFIRE };
+            let Some((vid, spot)) = ground.by_ref().find_map(|spot| Some((park(&mut game.world, kind, spot, yaw)?, spot))) else { break };
             game.world.entities.insert(vid, Enlisted(team));
             stood.push(spot);
-            // The last is for whoever wants to fly it, and has no post.
             if n < self.army.planes {
                 pilots.push(Post::new(format!("Pilot {}", n + 1), stand(&game.world, base, n), Some((self.units[side].len(), DRIVER))));
             }
-            self.units[side].push(Unit::new(vid, KIND_PLANE));
+            self.units[side].push(Unit::new(vid, kind));
         }
         let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0)).take(self.army.infantry + self.army.drones).collect();
         let mut clear = clear.into_iter();
@@ -452,16 +453,7 @@ impl Director {
     /// One tick: the dead are counted, the front moves, and now and then everyone is told where to go.
     pub fn tick(&mut self, game: &mut Game) {
         let Some(mut battle) = game.world.battle.take() else { return };
-        let killers: Vec<(u32, Option<u32>)> = game.world.happened::<Died>().map(|died| (died.victim, died.killer)).collect();
-        for (victim, killer) in killers {
-            let side = |id: u32| game.world.entities.get::<Player>(id).and_then(|player| side_of(player.team));
-            if let (Some(lost), Some(by)) = (side(victim), killer.and_then(side))
-                && lost != by
-                && battle.ended.is_none()
-            {
-                battle.kills[by] += 1;
-            }
-        }
+        merit::count(game, &mut battle);
         let before = (battle.held, battle.ended.is_some());
         battle.step(|place| count(&game.world, place));
         if (battle.held, battle.ended.is_some()) != before {

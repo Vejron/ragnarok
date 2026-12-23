@@ -2,10 +2,12 @@ import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
 import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
-import { NOBODY, sideColor, sideName, type FrontView } from '@/front'
+import { NOBODY, sideColor, sideName, type FrontView, type Toll } from '@/front'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
-import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH } from '@/sim/consts'
+import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, KIND_SOLDIER, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { RANKS, rankOf, towardsNext } from '@/sim/ranks'
+import { vehicleDef } from '@/sim/vehicles'
 import { miniBottom, miniSize } from './map'
 import { GREEN_CSS, INK as INK_LINE, INK_CSS as INK, MARGIN, RED, TEAL, TEXT, type Painter, type TextStyle } from './paint'
 
@@ -54,12 +56,12 @@ const mark = (weapon: number) =>
     : weapon === WEAPON_REVOLVER ? '›‹' : '›'
 
 /** A run of text pieces and colour dots laid out left to right. */
-type Piece = { text: string; style: TextStyle } | { dot: number } | { tag: string }
+type Piece = { text: string; style: TextStyle } | { dot: number } | { tag: string } | { rank: number }
 
 const TAG: TextStyle = { size: TEXT.xs, weight: 700, color: '#fff', tracking: 0.05 }
 
 function pieceWidth(p: Painter, piece: Piece): number {
-  if ('dot' in piece) return 18
+  if ('dot' in piece || 'rank' in piece) return 18
   if ('tag' in piece) return p.measure(piece.tag, TAG) + 16
   return p.measure(piece.text, piece.style)
 }
@@ -67,6 +69,7 @@ function pieceWidth(p: Painter, piece: Piece): number {
 function drawPieces(p: Painter, pieces: Piece[], x: number, cy: number) {
   for (const piece of pieces) {
     if ('dot' in piece) p.dot(x + 7, cy, 5, piece.dot)
+    else if ('rank' in piece) p.insignia(piece.rank, x, cy, 25)
     else if ('tag' in piece) {
       const w = p.measure(piece.tag, TAG)
       p.box(x + 6, cy - 7, w + 10, 14, 4, 0x1d2b36)
@@ -119,6 +122,8 @@ export class Panels {
 
   draw(p: Painter, s: HudStats, now: number) {
     let pillsBottom = status(p, s)
+    // A battle that is over shows what it cost, with the outcome over it.
+    const over = s.front?.outcome && s.toll ? { front: s.front, toll: s.toll } : null
     for (const friend of s.friends ?? []) {
       const [x, y] = [friend.x * p.width, friend.y * p.height]
       p.dot(x, y, 4.5, 0xffffff, friend.alpha)
@@ -132,8 +137,11 @@ export class Panels {
         p.line(x + 7, y - 7, x, y, width, color, foe.alpha)
       }
     }
-    // On a wide screen the front has the top to itself, between the pills and the map.
-    if (s.front) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, p.width > WIDE ? 12 : pillsBottom + 10))
+    if (s.front && s.toll) pillsBottom = rankPill(p, s.toll, pillsBottom + 8)
+    // On a wide screen the front has the top to itself, between the pills and the map. The scoreboard covers it, and
+    // on a low screen what an ended battle cost takes its room.
+    const low = p.height < LOW
+    if (s.front && !s.board.length && !(over && low)) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, p.width > WIDE ? 12 : pillsBottom + 10))
     if (s.prompt) {
       const text = s.touch ? touchPrompt(s.prompt) : s.prompt
       const style: TextStyle = { size: 16, weight: 800, color: INK }
@@ -143,7 +151,9 @@ export class Panels {
       p.label(text, p.width / 2, y + 18, style, 'center')
     }
     this.hint(p, s, now)
-    if (s.ghost && !s.notices.outcome) ghostTitle(p, s.ghost, s.touch)
+    if (over) {
+      // Its table says enough: whoever is down stays so until the next one.
+    } else if (s.ghost && !s.notices.outcome) ghostTitle(p, s.ghost, s.touch)
     else if (s.dead && !s.notices.outcome) {
       p.rect(0, 0, p.width, p.height, 0x961414, 0.35)
       title(p, 'ELIMINATED', `Rising as a ghost in ${Math.ceil(s.respawnIn)}`)
@@ -157,8 +167,9 @@ export class Panels {
     if (s.notices.outcome) {
       const won = s.notices.outcome.won
       p.rect(0, 0, p.width, p.height, won ? 0x147850 : 0x961414, 0.3)
-      title(p, won ? 'VICTORY' : 'DEFEAT', s.notices.outcome.text)
+      if (!over) title(p, won ? 'VICTORY' : 'DEFEAT', s.notices.outcome.text)
     }
+    if (over && !s.board.length) summary(p, over.front, over.toll, s.notices.outcome, low ? 8 : pillsBottom + 16)
     // On a touch screen the minimap's corner is the gauges', so the feed goes under the pills.
     feed(p, s, s.touch ? pillsBottom + 10 : miniBottom(p.width, p.height) + 10)
     if (s.board.length) board(p, s)
@@ -216,6 +227,8 @@ export class Panels {
 
 /** A screen this wide has room for the front between the pills and the minimap, layout pixels. */
 const WIDE = 900
+/** A screen lower than this has no room for the front over a battle's losses, and sets their rows closer over the scoreboard, layout pixels. */
+const LOW = 520
 
 /**
  * The front along the top: the bases as squares and the points between them as discs in the colours of who
@@ -275,9 +288,10 @@ const GHOST_WHY: Record<number, string> = {
   [GHOST_BLOCK_FRONT]: 'Only in your base, or on a point your side holds with no enemy on it',
 }
 
-function title(p: Painter, heading: string, line: string) {
-  const size = Math.max(32, Math.min(72, p.width * 0.08))
-  const cy = p.height / 2
+const titleSize = (p: Painter) => Math.max(32, Math.min(72, p.width * 0.08, p.height * 0.1))
+
+function title(p: Painter, heading: string, line: string, cy = p.height / 2) {
+  const size = titleSize(p)
   p.label(heading, p.width / 2, cy - size * 0.35, { size, weight: 800, color: '#fff', shadow: true, tracking: 0.08 }, 'center')
   p.label(line, p.width / 2, cy + size * 0.45, { size: 20, weight: 700, color: '#fff', shadow: true }, 'center')
 }
@@ -345,7 +359,86 @@ function feed(p: Painter, s: HudStats, top: number) {
   }
 }
 
-/** The scoreboard, while Tab is held: every player by side. */
+/** The player's own rank in a battle, under the pills: its insignia, its name and how far it is to the next. Returns where it ends, downwards. */
+function rankPill(p: Painter, toll: Toll, top: number): number {
+  const rank = rankOf(toll.merit)
+  const style: TextStyle = { size: TEXT.md, weight: 800, color: INK }
+  const name = RANKS[rank]!.name
+  const w = 34 + Math.max(96, p.measure(name, style)) + 12
+  p.box(12, top, w, 42, 10, 0xffffff, 0.85)
+  p.insignia(rank, 18, top + 21, 34)
+  p.label(name, 44, top + 16, style)
+  p.round(44, top + 29, w - 44, 4, 2, INK_LINE, 0.15)
+  p.round(44, top + 29, (w - 44) * towardsNext(toll.merit), 4, 2, 0xc99700)
+  return top + 42
+}
+
+/** What a side has lost is counted by: a kind of vehicle, or its soldiers. */
+const lossName = (kind: number) => (kind === KIND_SOLDIER ? 'Men' : vehicleDef(kind).name)
+
+/** The table of a battle's losses: how wide its columns are, and how high its rows, its heading and the line of the player's rank under them. */
+const LOSS = { name: 104, side: 116, yours: 64, row: 22, foot: 34 } as const
+const LOSS_WIDTH = 32 + LOSS.name + 2 * LOSS.side + LOSS.yours
+const lossHeading = (p: Painter, front: FrontView) => [TEAM_BLUE, TEAM_RED].map((team) => wrap((t) => p.measure(t, LOSS_HEAD), sideName(team, front), LOSS.side - 22))
+const LOSS_HEAD: TextStyle = { size: TEXT.xs, weight: 800, color: INK }
+const LOSS_HEAD_LINE = 14
+
+/** How high the table of losses is with rows of `row`. */
+function lossesHeight(p: Painter, front: FrontView, toll: Toll, row: number = LOSS.row): number {
+  return 20 + Math.max(...lossHeading(p, front).map((lines) => lines.length)) * LOSS_HEAD_LINE + toll.losses.length * row + LOSS.foot
+}
+
+/** What each side of a battle has lost, how much of the enemy's losses the player caused, and the player's rank: centred, `top` down. */
+function losses(p: Painter, front: FrontView, toll: Toll, top: number, row: number = LOSS.row) {
+  const width = Math.min(LOSS_WIDTH, p.width - 16)
+  const x = (p.width - width) / 2
+  const height = lossesHeight(p, front, toll, row)
+  p.box(x, top, width, height, 14, 0xffffff, 0.92)
+  const right = [LOSS.yours + LOSS.side, LOSS.yours, 0].map((from) => x + width - 16 - from) as [number, number, number]
+  const names = lossHeading(p, front)
+  const headBottom = top + 8 + Math.max(...names.map((lines) => lines.length)) * LOSS_HEAD_LINE
+  p.label('Lost', x + 16, headBottom - LOSS_HEAD_LINE / 2, LOSS_HEAD)
+  p.label('By you', right[2], headBottom - LOSS_HEAD_LINE / 2, LOSS_HEAD, 'right')
+  names.forEach((lines, side) => {
+    lines.forEach((line, k) => p.label(line, right[side]!, headBottom - LOSS_HEAD_LINE * (lines.length - k - 0.5), LOSS_HEAD, 'right'))
+    p.round(right[side]! - 30, headBottom + 2, 30, 3, 1.5, sideColor(side === 0 ? TEAM_BLUE : TEAM_RED))
+  })
+  const size = row < 18 ? TEXT.xs : TEXT.md
+  const cell: TextStyle = { size, weight: 700, color: INK }
+  const faint: TextStyle = { ...cell, color: 'rgba(29, 43, 54, 0.4)' }
+  const mine: TextStyle = { ...cell, weight: 800, color: GREEN_CSS }
+  toll.losses.forEach((loss, n) => {
+    const y = headBottom + 8 + row * (n + 0.5)
+    p.label(lossName(loss.kind), x + 16, y, cell)
+    ;[loss.blue, loss.red, loss.yours].forEach((count, k) => p.label(count ? String(count) : '–', right[k]!, y, !count ? faint : k === 2 ? mine : cell, 'right'))
+  })
+  const rank = rankOf(toll.merit)
+  const next = RANKS[rank + 1]
+  const y = top + height - LOSS.foot / 2
+  p.rect(x + 16, top + height - LOSS.foot, width - 32, 1, 0x1d2b36, 0.15)
+  p.insignia(rank, x + 16, y, 26)
+  const named = p.label(RANKS[rank]!.name, x + 38, y, { size: TEXT.md, weight: 800, color: INK })
+  if (next) {
+    const left = next.merit - toll.merit
+    const line = `${left} ${left === 1 ? 'point' : 'points'} to ${next.name.toLowerCase()}`
+    const style: TextStyle = { size: TEXT.sm, weight: 700, color: 'rgba(29, 43, 54, 0.7)' }
+    if (38 + named + 12 + p.measure(line, style) + 16 <= width) p.label(line, x + width - 16, y, style, 'right')
+  }
+}
+
+/** A battle that is over: who won, for as long as that is told, and under it what it cost. Below `least`, and with its rows closer on a low screen. */
+function summary(p: Painter, front: FrontView, toll: Toll, outcome: HudStats['notices']['outcome'], least: number) {
+  const over = titleSize(p) * 1.6
+  // Clear of the hotbar.
+  const room = p.height - 64 - least - over
+  const row = Math.max(12, Math.min(LOSS.row, LOSS.row - (lossesHeight(p, front, toll) - room) / toll.losses.length))
+  const spare = p.height - over - lossesHeight(p, front, toll, row)
+  const top = Math.max(least, Math.min(spare / 2, spare - 64))
+  if (outcome) title(p, outcome.won ? 'VICTORY' : 'DEFEAT', outcome.text, top + over * 0.45)
+  losses(p, front, toll, top + over, row)
+}
+
+/** The scoreboard, while Tab is held: every player by side, in a battle under what it has cost. */
 function board(p: Painter, s: HudStats) {
   const head: TextStyle = { size: TEXT.sm, weight: 700, color: 'rgba(29, 43, 54, 0.7)' }
   const sideStyle: TextStyle = { size: TEXT.sm, weight: 700, color: INK }
@@ -357,22 +450,28 @@ function board(p: Painter, s: HudStats) {
     ...(s.backpack ? [{ name: 'Backpack', value: (t: Tally) => clock(t.held) }] : []),
     ...(s.delivery ? [{ name: 'Cash', value: (t: Tally) => money(t.cash) }] : []),
   ]
+  // Everyone wears their rank in a battle, the space of a dot wide.
+  const ranked = s.front ? 18 : 0
   const nameOf = (id: number, you: boolean) => (you ? `${nameFor(id)} (you)` : nameFor(id))
   let nameWidth = p.measure('Player', head)
   if (s.board.length > 1) for (const side of s.board) nameWidth = Math.max(nameWidth, p.measure(heading(side.team, s), sideStyle))
-  for (const side of s.board) for (const row of side.rows) nameWidth = Math.max(nameWidth, 18 + p.measure(nameOf(row.id, row.you), cell(row.you)) + (isBot(row.id) ? p.measure('BOT', TAG) + 16 : 0))
+  for (const side of s.board) for (const row of side.rows) nameWidth = Math.max(nameWidth, 18 + ranked + p.measure(nameOf(row.id, row.you), cell(row.you)) + (isBot(row.id) ? p.measure('BOT', TAG) + 16 : 0))
   const colWidth = 76
   const width = Math.max(320, 16 * 2 + nameWidth + 16 + columns.length * colWidth)
   const rowH = 28
   const rows = s.board.reduce((n, side) => n + side.rows.length + (s.board.length > 1 ? 1 : 0), 1)
   // A long board stops at the screen's edge, with a line for those left out.
-  const room = Math.max(3, Math.floor((p.height - 2 * MARGIN - 20) / rowH))
+  const lossRow = p.height < LOW ? 14 : LOSS.row
+  const above = s.front && s.toll ? lossesHeight(p, s.front, s.toll, lossRow) + 8 : 0
+  const room = Math.max(3, Math.floor((p.height - 2 * MARGIN - 20 - above) / rowH))
   const more = rows > room
   const players = s.board.reduce((n, side) => n + side.rows.length, 0)
   let drawn = 0
   const height = 20 + Math.min(rows, room) * rowH + (s.board.length > 1 ? s.board.length * 6 : 0)
   const x = p.width / 2 - width / 2
-  let y = Math.max(MARGIN, p.height / 2 - height / 2)
+  let y = Math.max(MARGIN, (p.height - height - above) / 2)
+  if (s.front && s.toll) losses(p, s.front, s.toll, y, lossRow)
+  y += above
   const bottom = y + height - 10 - (more ? rowH : 0)
   p.box(x, y, width, height, 14, 0xffffff, 0.92)
   const right = (k: number) => x + width - 16 - (columns.length - 1 - k) * colWidth
@@ -392,7 +491,7 @@ function board(p: Painter, s: HudStats) {
     for (const row of side.rows) {
       if (y + rowH > bottom + 0.5) break
       const style = cell(row.you)
-      const pieces: Piece[] = [{ dot: colorFor(row.id) }, { text: nameOf(row.id, row.you), style }]
+      const pieces: Piece[] = [{ dot: colorFor(row.id) }, ...(ranked ? [{ rank: row.rank }] : []), { text: nameOf(row.id, row.you), style }]
       if (isBot(row.id)) pieces.push({ tag: 'BOT' })
       drawPieces(p, pieces, x + 16, y + rowH / 2)
       columns.forEach((column, k) => p.label(column.value(row), right(k), y + rowH / 2, style, 'right'))

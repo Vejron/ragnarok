@@ -455,6 +455,28 @@ impl Game {
                 send_reliable(outbox, id, &fronts[side], &mut self.stalled);
             }
         }
+        self.send_toll(battle);
+    }
+
+    /// Tells everyone in `battle` what it has cost, each with their own share of it.
+    fn send_toll(&mut self, battle: &crate::battle::Battle) {
+        use crate::battle::{Enlisted, merit_of, side_of};
+        let fielded: Vec<u8> = self.world.entities.all::<Enlisted>().filter_map(|(vid, _)| Some(self.world.entities.get::<Vehicle>(vid)?.kind)).collect();
+        for (&id, outbox) in &self.outboxes {
+            if self.world.entities.get::<Player>(id).and_then(|player| side_of(player.team)).is_none() {
+                continue;
+            }
+            let merit = merit_of(&self.world, id);
+            let rows = shared::ranks::LOSSES.iter().zip(battle.lost).zip(merit.downed);
+            let losses = rows.filter(|((of, _), _)| of.0 == KIND_SOLDIER || fielded.contains(&of.0)).map(|((&(kind, _), [blue, red]), yours)| Loss { kind, blue, red, yours }).collect();
+            send_reliable(outbox, id, &Bytes::from(encode(&Toll { tag: S_TOLL, losses, merit: merit.points })), &mut self.stalled);
+        }
+    }
+
+    /// Player `id` has risen to `rank` (`shared::ranks::RANKS`) in the battle: everyone is told, and they in words.
+    pub fn promote(&mut self, id: u32, rank: usize) {
+        self.broadcast(encode(&Promoted { tag: S_PROMOTED, id, rank: rank as u8 }));
+        self.tell(id, NOTICE_SAY, &format!("You are promoted to {}", shared::ranks::RANKS[rank].name.to_lowercase()));
     }
 
     /// Whether the battle is over and its result has been shown, so that the world is to be put back.

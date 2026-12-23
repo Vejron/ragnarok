@@ -2,6 +2,7 @@
 //! it fires and how its shot looks at the muzzle, where its crew's heads show in their hatches, and
 //! whether it has lamps. Every kind in `shared::vehicles::VEHICLES` has a row in [`KINDS`].
 
+use crate::gear::{Gear, SPITFIRE_GEAR};
 use crate::muzzles::{self, Muzzle};
 use crate::spin::{LOITER_PROP, PLANE_PROP, Prop, RAFT_PROP, Rotor, SUBMARINE_SCREW};
 use crate::tracks::{self, Tracks};
@@ -120,6 +121,8 @@ pub struct KindLook {
     pub weathering: Option<Weathering>,
     /// What its tracks' links look like (`looks::tracks`), or `None` for a kind that runs on none.
     pub tracks: Option<&'static Tracks>,
+    /// How its wheels fold away in flight (`looks::gear`), or `None` for a kind whose legs do not fold.
+    pub gear: Option<Gear>,
 }
 
 /// None of a kind's seats is closed in.
@@ -167,6 +170,11 @@ impl KindLook {
         Self { prop: Some(prop), ..self }
     }
 
+    /// As it is, its wheels folding away in flight as `gear` says.
+    const fn folding(self, gear: Gear) -> Self {
+        Self { gear: Some(gear), ..self }
+    }
+
     /// Whether seat `seat` of it is closed in.
     pub fn enclosed(&self, seat: u8) -> bool {
         seat < 32 && self.enclosed & (1 << seat) != 0
@@ -189,7 +197,7 @@ const CAR_MARKS: f32 = 0.2;
 
 /// A kind with no gun that slides, no hatches, lamps, and a car's tyres.
 const fn plain(kind: u8, paint: Paint) -> KindLook {
-    KindLook { kind, paint, slide: None, driver_head: None, gunner_head: None, lamps: true, gun: None, marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: None, tracks: None }
+    KindLook { kind, paint, slide: None, driver_head: None, gunner_head: None, lamps: true, gun: None, marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: None, tracks: None, gear: None }
 }
 
 /// A kind with lamps and a gun that slides.
@@ -204,7 +212,7 @@ const fn unlit(kind: u8, paint: Paint) -> KindLook {
 
 /// A tank: camouflaged and weathered, its cannon on a slide, and its crew's heads in their hatches.
 const fn tank(kind: u8, camo: &'static [[u32; 4]], stroke: f32, driver_head: Option<[f32; 3]>, gunner_head: Option<[f32; 3]>) -> KindLook {
-    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), driver_head, gunner_head, lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: Some(weathering::IN_SERVICE), tracks: None }
+    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), driver_head, gunner_head, lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: Some(weathering::IN_SERVICE), tracks: None, gear: None }
 }
 
 /// Every vehicle kind, in `VEHICLES`'s order.
@@ -307,6 +315,8 @@ pub const KINDS: &[KindLook] = &[
     // folds into alike.
     plain(KIND_SKUA, Paint::Modelled).firing(&muzzles::AUTOCANNON).closed(EVERY),
     plain(KIND_SKUA_ROBOT, Paint::Modelled).firing(&muzzles::AUTOCANNON).closed(EVERY),
+    // Painted by its model's own picture, brown and green; its guns run back inside its wings.
+    gunned(KIND_SPITFIRE, Paint::Modelled, Slide::gun(0.04, 0.05)).marking(0.16).closed(EVERY).propelled(PLANE_PROP).folding(SPITFIRE_GEAR),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.

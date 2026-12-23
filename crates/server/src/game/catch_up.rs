@@ -29,7 +29,7 @@ fn batches<T>(items: impl IntoIterator<Item = T>, weight: impl Fn(&T) -> usize, 
 impl Game {
     /// Every player's score, whole.
     pub(super) fn scores(&self) -> Scores {
-        let scores = self.world.entities.all::<Player>().map(|(id, player)| Score { id, kills: player.score.kills, deaths: player.score.deaths, held: player.score.held, cash: player.score.cash }).collect();
+        let scores = self.world.entities.all::<Player>().map(|(id, player)| Score { id, kills: player.score.kills, deaths: player.score.deaths, held: player.score.held, cash: player.score.cash, rank: shared::ranks::rank_of(crate::battle::merit_of(&self.world, id).points) as u8 }).collect();
         Scores { tag: S_SCORES, scores }
     }
 

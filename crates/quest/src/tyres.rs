@@ -50,9 +50,9 @@ impl Wheels {
             return None;
         }
         let tracked = spec.tracked();
-        let down = spec.hard_point_y - spec.suspension_rest - spec.wheel_radius;
+        let down = |z: f32| spec.hard_point(z) - spec.suspension_rest - spec.wheel_radius;
         let axles: Vec<usize> = if tracked { vec![0, spec.axles.len() - 1] } else { (0..spec.axles.len()).collect() };
-        let contacts: Vec<([f32; 3], f32)> = axles.iter().flat_map(|&axle| [-1.0, 1.0].map(|side| ([side * spec.track_half, down, spec.axles[axle]], spec.steer_share(axle)))).collect();
+        let contacts: Vec<([f32; 3], f32)> = axles.iter().flat_map(|&axle| [-1.0, 1.0].map(|side| ([side * spec.track_half, down(spec.axles[axle]), spec.axles[axle]], spec.steer_share(axle)))).collect();
         let all = contacts.len();
         let driven = match (spec.lift, spec.drive) {
             // A plane is pulled by its propeller.

@@ -128,6 +128,8 @@ const LOCKED_FRICTION: f32 = 0.8;
 /// Side grip of the rear wheels and the tyres' friction, as `WheelTuning` sets them.
 const SIDE_GRIP: f32 = 1.0;
 const FRICTION_SLIP: f32 = 12.0;
+/// The share of its sideways slip that each of Rapier's wheels pushes back in a tick (its `contact_damping`).
+const RAPIER_SIDE_SHARE: f32 = 0.2;
 /// How high a track's end wheels ride over flat ground, metres: ground rising more than this under the
 /// nose or the tail lifts it.
 const TRACK_END_CLEAR: f32 = 0.25;
@@ -562,6 +564,19 @@ fn road_wheels(spec: &Spec) -> usize {
     2 * spec.axles.len()
 }
 
+/// The side grip a wheel `z` along the hull is hung with. Rapier's wheels each push back a fifth of their
+/// sideways slip as if the whole mass were over them, so far out on a light, short hull a pair pushes back
+/// several times what it slips and throws the tail from side to side. A plane's tail wheel gets only the
+/// grip that stops its slip in one tick.
+fn side_grip(spec: &Spec, z: f32) -> f32 {
+    if spec.tail_up == 0.0 {
+        return SIDE_GRIP;
+    }
+    let [hx, _, hz] = spec.half_extents;
+    let swing = 1.0 + z * z / ((hx * hx + hz * hz) / 3.0);
+    SIDE_GRIP.min(1.0 / (2.0 * RAPIER_SIDE_SHARE * swing))
+}
+
 /// Where a wheeled vehicle's hull centre settles over flat ground, metres: its wheels' reach below the
 /// hard points, less the sag under its weight on firm springs. Close enough to hang a track's end wheels from.
 fn ride_height(spec: &Spec) -> f32 {
@@ -868,9 +883,10 @@ impl Physics {
             max_suspension_force: spec.max_suspension_force,
         };
         for &z in spec.axles {
+            let tuning = WheelTuning { side_friction_stiffness: side_grip(spec, z), ..tuning };
             for side in [-1.0, 1.0] {
                 controller.add_wheel(
-                    Vector::new(side * spec.track_half, spec.hard_point_y, z),
+                    Vector::new(side * spec.track_half, spec.hard_point(z), z),
                     Vector::new(0.0, -1.0, 0.0),
                     // The axle points right so that `up × axle` (the rolling direction) is -Z.
                     Vector::new(1.0, 0.0, 0.0),
@@ -2048,9 +2064,9 @@ impl Physics {
         let filter = QueryFilter::exclude_dynamic().groups(super::past_fences()).predicate(&ground);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         for (height, [x, z]) in out.iter_mut().zip(hubs) {
-            let hard = Vector::from(position) + turn * Vector::new(x, spec.hard_point_y, z);
+            let hard = Vector::from(position) + turn * Vector::new(x, spec.hard_point(z), z);
             let length = queries.cast_ray(&Ray::new(hard, down), rest + spec.wheel_radius, true).map_or(rest, |(_, hit)| (hit - spec.wheel_radius).clamp(rest - spec.springs.travel, rest));
-            *height = spec.hard_point_y - length;
+            *height = spec.hard_point(z) - length;
         }
     }
 

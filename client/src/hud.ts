@@ -6,7 +6,7 @@ import type { NoticeView } from './notices'
 import type { Blip } from './blips'
 import type { BackpackView } from './backpack'
 import type { DeliveryView } from './deliveries'
-import type { FrontView } from './front'
+import type { FrontView, Toll } from './front'
 import type { FeedEntry, Side } from './scoreboard'
 import type { VoiceStatus } from './voice'
 
@@ -184,6 +184,8 @@ export interface HudStats {
   delivery: DeliveryView | null
   /** In a battle: how it stands; else null (GAME-MODES.md#the-battle). */
   front?: FrontView | null
+  /** What the battle has cost each side, and the player's merit; else null. */
+  toll?: Toll | null
   /** Friends in view in a battle: where to mark them, as fractions of the screen, and how strongly, 0..1. */
   friends?: readonly { x: number; y: number; alpha: number }[]
   /** The same for the enemy's vehicles that the player's side has in sight. */

@@ -131,6 +131,7 @@ pub(super) const TANK: VehicleDef = VehicleDef {
         track_half: TANK_TRACK_HALF,
         axles: &TANK_AXLES_Z,
         hard_point_y: TANK_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: TANK_SUSPENSION_REST,
         max_suspension_force: 800_000.0,
         engine_force: 100_000.0,

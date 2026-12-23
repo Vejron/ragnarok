@@ -4,7 +4,7 @@
 //! what is in hand with its rounds or how many, the hotbar with the slot in hand framed, the kills
 //! and deaths, and, dead, the count to rising and, a ghost, why it may not take shape. Over it stand
 //! the last kills and news, and anything wrong with the link to the server; under it, in a battle, its
-//! front. Beside it, towards the elbow, is
+//! front and what it has cost each side. Beside it, towards the elbow, is
 //! the map round the player (the browser's minimap), turned to the world as a map held to the
 //! ground is, with the player's arrow, their allies, where others have just fired, and the police
 //! and ambulances about.
@@ -17,10 +17,13 @@ use client_core::messages::ServerMessage;
 use shared::consts::TICK_DT;
 use shared::vehicles::submarine::SUB_LAUNCH_DEPTH;
 use shared::mounts::{Aim, Fire, Refill, Show};
-use shared::protocol::{Front, ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
+use shared::protocol::{Front, Toll, ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
 use shared::replicated::Replicated;
 use shared::quant::from_cm;
 use shared::quat::{rotate, times};
+use shared::ranks::{RANKS, rank_of};
+use shared::vehicles::vehicle_def;
+use looks::ranks::{SLIDE_CORNER, SLIDE_WIDTH, insignia};
 use std::collections::{HashMap, VecDeque};
 use vkengine::hud::{Align, Line, Sheet, rgb};
 
@@ -269,6 +272,8 @@ pub struct Wrist {
     shots: VecDeque<Shot>,
     /// How the battle stands, and when the server last said.
     front: Option<(Front, f64)>,
+    /// What it has cost each side, and the player's merit.
+    toll: Option<Toll>,
     sheet: Sheet,
 }
 
@@ -305,6 +310,7 @@ impl Wrist {
                 self.tell(line, mine, now);
             }
             ServerMessage::Front(front) => self.front = Some((front.clone(), now)),
+            ServerMessage::Toll(toll) => self.toll = Some(toll.clone()),
             // What the server says to everyone, or to the player alone, stands among the kills.
             ServerMessage::Notice(notice) if notice.kind != NOTICE_OBJECTIVE && !notice.text.is_empty() => {
                 let text = match notice.kind {
@@ -395,7 +401,11 @@ impl Wrist {
         }
 
         self.front = self.front.take().filter(|(_, heard)| now - heard < FRONT_STALE);
+        if self.front.is_none() {
+            self.toll = None;
+        }
         self.draw_front();
+        self.draw_toll();
         if let Some(around) = &seen.map {
             self.draw_map(around, me, now);
         }
@@ -453,7 +463,15 @@ impl Wrist {
         sheet.text([left + number + 0.002, 0.019], 0.0045, rgb(DIM, 1.0), "HP", Align::Left);
         sheet.bar([left, 0.0125], 0.042, 0.0032, share, part_colour(share), rgb(TEXT, 0.12));
         let (kills, deaths) = me.and_then(|me| self.tallies.get(&me)).copied().unwrap_or_default();
-        sheet.text([left, 0.002], 0.0042, rgb(DIM, 1.0), &format!("K {kills}  D {deaths}"), Align::Left);
+        // In a battle the rank stands there, and the tally over it beside the health.
+        if let Some(toll) = &self.toll {
+            let rank = rank_of(toll.merit);
+            let wide = draw_insignia(sheet, rank, [left, 0.0035], 0.0125);
+            sheet.text([left + wide + 0.0015, 0.0045], 0.0032, rgb(TEXT, 1.0), RANKS[rank].name, Align::Left);
+            sheet.text([left + wide + 0.0015, -0.001], 0.0032, rgb(DIM, 1.0), &format!("K {kills}  D {deaths}"), Align::Left);
+        } else {
+            sheet.text([left, 0.002], 0.0042, rgb(DIM, 1.0), &format!("K {kills}  D {deaths}"), Align::Left);
+        }
 
         // What is in hand, or the vehicle sat in.
         let in_hand = seen.slots.and_then(|slots| slots.get(seen.selected)).copied().filter(|slot| slot.item != ITEM_NONE);
@@ -700,6 +718,46 @@ impl Wrist {
     }
 }
 
+impl Wrist {
+    /// Under the front: what the battle has cost each side, by kind, and how much of the enemy's losses the
+    /// player caused (`losses` in `hud/panels.ts`).
+    fn draw_toll(&mut self) {
+        let Some(toll) = &self.toll else { return };
+        let sheet = &mut self.sheet;
+        let row = 0.0054;
+        let top = -SIZE[1] * 0.5 - 0.0225;
+        let height = row * (toll.losses.len() + 1) as f32 + 0.003;
+        sheet.plate([0.0, top - height * 0.5], [0.078, height], 0.004, 0.0, rgb(PLATE, 0.78));
+        let columns = [0.005, 0.0165, 0.0355];
+        let foot = |n: usize| top - 0.0015 - row * (n as f32 + 0.8);
+        sheet.text([-0.0355, foot(0)], 0.0034, rgb(DIM, 1.0), "Lost", Align::Left);
+        for (team, x) in [(TEAM_BLUE, columns[0]), (TEAM_RED, columns[1])] {
+            sheet.dot([x - 0.0015, foot(0) + 0.0017], 0.0032, rgb(side_colour(team), 1.0));
+        }
+        sheet.text([columns[2], foot(0)], 0.0034, rgb(DIM, 1.0), "By you", Align::Right);
+        for (n, loss) in toll.losses.iter().enumerate() {
+            let name = if loss.kind == KIND_SOLDIER { "Men" } else { vehicle_def(loss.kind).name };
+            sheet.text([-0.0355, foot(n + 1)], 0.0034, rgb(TEXT, 1.0), name, Align::Left);
+            for (count, x, colour) in [(loss.blue, columns[0], TEXT), (loss.red, columns[1], TEXT), (loss.yours, columns[2], ACCENT)] {
+                sheet.text([x, foot(n + 1)], 0.0034, rgb(if count == 0 { DIM } else { colour }, 1.0), &count.to_string(), Align::Right);
+            }
+        }
+    }
+}
+
+/// The insignia of `rank`, `height` high, with their left and middle at `at`. Gives how wide they are.
+fn draw_insignia(sheet: &mut Sheet, rank: usize, at: [f32; 2], height: f32) -> f32 {
+    let insignia = insignia(rank);
+    let width = height * SLIDE_WIDTH;
+    let middle = [at[0] + width * 0.5, at[1]];
+    sheet.plate(middle, [width, height], SLIDE_CORNER * height, 0.0, rgb(insignia.slide, 1.0));
+    for stroke in insignia.strokes {
+        let end = |p: [f32; 2]| [middle[0] + p[0] * height, middle[1] + p[1] * height];
+        sheet.line(end(stroke.from), end(stroke.to), stroke.width * height, rgb(stroke.colour, 1.0));
+    }
+    width
+}
+
 /// Whether players `a` and `b` are on the same side by their `profiles` (`allies` in `profile.ts`).
 fn allies(profiles: &HashMap<u32, Profile>, a: u32, b: u32) -> bool {
     let team = |id: u32| profiles.get(&id).map_or(0, |profile| profile.team);
@@ -890,7 +948,7 @@ mod tests {
         let mut wrist = Wrist::default();
         let profile = |id: u32, name: &str| ProfileEntry { id, name: name.into(), color: 0, team: 0, bot: false };
         wrist.heard(&ServerMessage::Profiles(Profiles { tag: S_PROFILES, players: vec![profile(1, "Quest"), profile(2, "Åsa")] }), Some(1), 0.0);
-        wrist.heard(&ServerMessage::Scores(Scores { tag: S_SCORES, scores: vec![Score { id: 1, kills: 2, deaths: 5, held: 0, cash: 0 }] }), Some(1), 0.0);
+        wrist.heard(&ServerMessage::Scores(Scores { tag: S_SCORES, scores: vec![Score { id: 1, kills: 2, deaths: 5, held: 0, cash: 0, rank: 0 }] }), Some(1), 0.0);
         let kill = Kill { tag: S_KILL, killer: 1, victim: 2, weapon: 0, killer_kills: 3, victim_deaths: 1, style: 0, yaw: 0, power: 0 };
         wrist.heard(&ServerMessage::Kill(kill.clone()), Some(1), 1.0);
         let slots = armed();
@@ -1019,6 +1077,8 @@ mod tests {
             seen: vec![shared::protocol::FrontVehicle { id: 6, kind: 2, x: -5_000, z: 0 }],
         };
         wrist.heard(&ServerMessage::Front(front), Some(1), 10.0);
+        let losses = vec![shared::protocol::Loss { kind: shared::consts::KIND_TANK, blue: 4, red: 6, yours: 2 }, shared::protocol::Loss { kind: KIND_SOLDIER, blue: 41, red: 57, yours: 9 }];
+        wrist.heard(&ServerMessage::Toll(Toll { tag: shared::protocol::S_TOLL, losses, merit: RANKS[5].merit }), Some(1), 10.0);
         wrist.heard(&ServerMessage::Notice(shared::protocol::Notice { tag: shared::protocol::S_NOTICE, kind: NOTICE_WON, text: "Blue has taken East".into() }), Some(1), 10.0);
         let slots = armed();
         let around = Around { at: [0.0, 0.0], facing: [0.0, -1.0], north: [0.0, 1.0], others: &[] };
@@ -1030,8 +1090,9 @@ mod tests {
         let (rings, vehicles, said) = marked(&mut wrist, 10.5);
         assert!(rings >= 1 && vehicles >= 1, "{rings} {vehicles}");
         assert!(said.contains("12:34  Bridge") && said.contains("VICTORY: Blue has taken East"), "{said}");
+        assert!(said.contains("Tank\n4\n6\n2\n") && said.contains("Men\n41\n57\n9\n") && said.contains(RANKS[5].name), "{said}");
         let (_, vehicles, said) = marked(&mut wrist, 16.0);
-        assert!(vehicles == 0 && !said.contains("Bridge"), "{said}");
+        assert!(vehicles == 0 && !said.contains("Bridge") && !said.contains("Men") && !said.contains(RANKS[5].name), "{said}");
     }
 
     #[test]

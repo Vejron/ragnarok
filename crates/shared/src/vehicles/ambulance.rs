@@ -59,6 +59,7 @@ pub(super) const AMBULANCE: VehicleDef = VehicleDef {
         track_half: AMBULANCE_TRACK_HALF,
         axles: &[-AMBULANCE_AXLE_Z, AMBULANCE_AXLE_Z],
         hard_point_y: AMBULANCE_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: AMBULANCE_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 4 m/s² away from a standstill: loaded, it crawls.

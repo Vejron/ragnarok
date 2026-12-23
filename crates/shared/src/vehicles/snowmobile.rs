@@ -61,6 +61,7 @@ pub(super) const SNOWMOBILE: VehicleDef = VehicleDef {
         track_half: SNOWMOBILE_TRACK_HALF,
         axles: &[-SNOWMOBILE_AXLE_Z, SNOWMOBILE_TRACK_Z, SNOWMOBILE_AXLE_Z],
         hard_point_y: SNOWMOBILE_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: SNOWMOBILE_SUSPENSION_REST,
         max_suspension_force: 25_000.0,
         engine_force: 16_000.0,

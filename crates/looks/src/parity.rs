@@ -15,6 +15,7 @@ use crate::paint::{APRON_WIDTH, BED, BED_EDGE, BED_EDGE_WIDTH, FLOORS, FOOT_SHAD
 use crate::prizes::LYING;
 use crate::emblems::{EMBLEMS, emblems};
 use crate::ragdolls::HEAD_LENGTH;
+use crate::ranks::{SLIDE_CORNER, SLIDE_WIDTH, insignia};
 use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
 use crate::trees::{BIRCH_BARK, BIRCH_BOW, LEAF_SPRAY, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, PINE_SPRAY, Part, ROCK_LEVELS, SINK, SPRUCE, SPRUCE_SPRAY, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
 use crate::tracers::{DISC_DRIVER, DISC_PUTTER, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
@@ -409,8 +410,9 @@ fn looks_json() -> String {
         };
         let weathering = look.weathering.map_or("null".into(), |w| format!("{{\"wear\": [{}, {}]}}", w.wear[0], w.wear[1]));
         let tracks = look.tracks.map_or("null".into(), |t| format!("{{\"pads\": {}, \"guides\": {}, \"steel\": {}, \"rubber\": {}, \"mud\": {}}}", t.pads, t.guides, t.steel, t.rubber, t.mud));
+        let gear = look.gear.map_or("null".into(), |g| format!("{{\"axis\": [{}], \"angle\": {}, \"over\": {}, \"seconds\": {}}}", list(g.axis, |c| c.to_string()), g.angle, g.over, g.seconds));
         format!(
-            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}}}",
+            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}, \"gear\": {gear}}}",
             look.kind,
             point(look.driver_head),
             point(look.gunner_head),
@@ -422,7 +424,7 @@ fn looks_json() -> String {
     }).collect();
     let kinds = kinds.join(",");
     format!(
-        "{{\n  \"kinds\": [{kinds}\n  ],\n  \"bodyColours\": [{}],\n  \"blood\": {BLOOD},\n  \"bloodThin\": {BLOOD_THIN},\n  \"crowd\": [{}, {}],\n  \"crowdShares\": [{}, {}],\n  \"thrusterRate\": {},\n  \"lying\": [{}],\n  \"emblems\": [{}],\n  {}\n}}\n",
+        "{{\n  \"kinds\": [{kinds}\n  ],\n  \"bodyColours\": [{}],\n  \"blood\": {BLOOD},\n  \"bloodThin\": {BLOOD_THIN},\n  \"crowd\": [{}, {}],\n  \"crowdShares\": [{}, {}],\n  \"thrusterRate\": {},\n  \"lying\": [{}],\n  \"emblems\": [{}],\n  \"slide\": {{\"width\": {SLIDE_WIDTH}, \"corner\": {SLIDE_CORNER}}},\n  \"insignia\": [{}],\n  {}\n}}\n",
         list(BODY_COLOURS, u32::to_string),
         CROWD.browser[0],
         CROWD.browser[1],
@@ -432,6 +434,10 @@ fn looks_json() -> String {
         list(LYING, |l| format!("{{\"kind\": {}, \"lift\": {}, \"scale\": {}}}", l.kind, l.lift, l.scale)),
         list(EMBLEMS.iter().flat_map(|&(kind, _)| emblems(kind).map(move |laid| (kind, laid))), |(kind, laid)| {
             format!("{{\"kind\": {kind}, \"node\": {}, \"at\": [{}], \"turn\": [{}], \"size\": {}}}", laid.node.map_or("null".into(), |node| format!("\"{node}\"")), list(laid.at, |c| c.to_string()), list(laid.turn, |c| c.to_string()), laid.size)
+        }),
+        list(0..shared::ranks::RANKS.len(), |rank| {
+            let insignia = insignia(rank);
+            format!("\n    {{\"slide\": {}, \"strokes\": [{}]}}", insignia.slide, list(insignia.strokes, |s| format!("[{}, {}, {}, {}, {}, {}]", s.from[0], s.from[1], s.to[0], s.to[1], s.width, s.colour)))
         }),
         effects_json()
     )

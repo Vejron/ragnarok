@@ -71,7 +71,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 2 | `pong` | datagram | `[2, nonce]`, the round trip |
 | 3 | `leave` | reliable | A player left the game |
 | 4 | `kill` | reliable | Killer, victim, weapon, both new totals, and how the body goes (`DEATH_*`, and the way and strength it is thrown), so every client stages the death alike. `killer` 0 is the world (a fall). To everyone |
-| 5 | `scores` | reliable | Every player's kills, deaths, seconds holding the backpack and cash. Whole, to a joiner and to everyone when a player joins |
+| 5 | `scores` | reliable | Every player's kills, deaths, seconds holding the backpack, cash and rank in a battle. Whole, to a joiner and to everyone when a player joins |
 | 6 | `destroyed` | reliable | Trees, buildings and pieces of fences and walls that are gone, with the way they fell and how violently, and how far each has grown back ([DESTRUCTION.md](DESTRUCTION.md)) |
 | 7 | `damaged` | reliable | A building entering a worse damage stage (0 whole to 3 worst; a building never comes down whole) |
 | 8 | `hit` | reliable | To one player: something they hurt (`role` 0, dealt) or something that hurt them (1, taken), summed once a tick per role and kind, with the bearing to the attacker and where the thing hit is. Drives the hit marker, sounds, flash and arcs |
@@ -94,6 +94,8 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
 | 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
+| 28 | `promoted` | reliable | A player has risen to a rank ([GAME-MODES.md](GAME-MODES.md#ranks)), an index into `shared::ranks::RANKS`. To everyone |
+| 29 | `toll` | reliable | What a battle has cost: for each kind an army has, soldiers among them, how many blue and red have lost and how many of them were the player's own doing, and the player's merit. To each player with `front` |
 
 ### The snapshot
 

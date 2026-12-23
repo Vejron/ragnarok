@@ -174,6 +174,7 @@ pub(super) const PLANE: VehicleDef = VehicleDef {
         track_half: PLANE_TRACK_HALF,
         axles: &PLANE_AXLES_Z,
         hard_point_y: PLANE_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: PLANE_SUSPENSION_REST,
         max_suspension_force: 30_000.0,
         // The wheels only roll and steer; the propeller is a force on the body.

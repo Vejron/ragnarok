@@ -166,7 +166,7 @@ import { Scoreboard, sides } from './scoreboard'
 import { Blips, DISC_CLAIM_RADIUS, emergencyBlips, type Blip } from './blips'
 import { BackpackTracker } from './backpack'
 import { DeliveryTracker, money } from './deliveries'
-import { sideName, sideOf, type Front, type SideName } from './front'
+import { sideName, sideOf, type Front, type SideName, type Toll } from './front'
 import { Bodies } from './bodies'
 import { Bricklayer } from './bricklayer'
 import { LocalPlayer } from './localplayer'
@@ -455,6 +455,7 @@ export class Game {
   private readonly deliveries = new DeliveryTracker()
   /** How the battle stands, in a world with one (GAME-MODES.md#the-battle). */
   private front: Front | null = null
+  private toll: Toll | null = null
   /** The side the player is on in it, asked for again whenever they join, so that they keep it from one battle to the next. */
   private side: SideName | null = null
   private readonly chase = new ChaseCam()
@@ -1010,6 +1011,7 @@ export class Game {
     this.backpack.clear()
     this.deliveries.clear()
     this.front = null
+    this.toll = null
     this.battleFlags?.dispose()
     this.battleFlags = null
     forgetAllPlayers()
@@ -1140,6 +1142,12 @@ export class Game {
       case 'front':
         this.front = message
         this.raiseFlags(message)
+        break
+      case 'toll':
+        this.toll = message
+        break
+      case 'promoted':
+        this.board.promoted(message.id, message.rank)
         break
       case 'armor':
         this.callouts.receive(message, now, this.vehicles.placed.get(message.vehicle)?.kind)
@@ -2178,6 +2186,7 @@ export class Game {
       backpack: this.backpack.view(this.localId),
       delivery: this.deliveries.view(this.board.cashOf(this.localId)),
       front: this.front && { ...this.front, side: teamFor(this.localId ?? 0) },
+      toll: this.toll,
       friends: this.front ? this.friendsMarked() : [],
       foes: this.front ? this.foesMarked() : [],
       phoneUp: this.input.phone !== null,

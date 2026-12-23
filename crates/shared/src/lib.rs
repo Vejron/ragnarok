@@ -27,6 +27,7 @@ pub mod movement;
 pub mod protocol;
 pub mod quant;
 pub mod quat;
+pub mod ranks;
 pub mod replicated;
 pub mod terrain;
 pub mod vehicles;

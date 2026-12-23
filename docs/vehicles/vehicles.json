@@ -4265,6 +4265,164 @@
     },
     {
       "airframe": {
+        "cruise": 48.0,
+        "floats": false,
+        "stall": 19.0,
+        "top": 62.0
+      },
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": true,
+        "modules": [
+          {
+            "hp": 120,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 120,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 120,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind glass",
+      "crewGuns": false,
+      "density": 440.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.100000023841858,
+      "hp": 170,
+      "kind": 64,
+      "length": 6.400000095367432,
+      "lift": "Wing",
+      "mass": 2601.98388671875,
+      "maxSpeed": 0.0,
+      "model": "spitfire",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "at": 100.0,
+            "type": "converge"
+          },
+          "ammo": null,
+          "cooldownS": 0.0833333358168602,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 26.0,
+          "needs": [],
+          "rpm": 720.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 4,
+            "refill": "regrow",
+            "refillS": 30.0
+          },
+          "cooldownS": 0.5,
+          "fire": {
+            "name": "Bombs",
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 6.0,
+                "name": "Bomb",
+                "pen": {
+                  "calibre": 250.0,
+                  "far": 60.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 60.0
+                }
+              }
+            ],
+            "type": "drop"
+          },
+          "jamRounds": null,
+          "needs": [
+            "4 m up"
+          ],
+          "rpm": 120.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Spitfire",
+      "rotor": null,
+      "seats": 1,
+      "slug": "spitfire",
+      "swim": null,
+      "topSpeed": 62.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 0.8399999737739563
+    },
+    {
+      "airframe": {
         "cruise": 35.0,
         "floats": true,
         "stall": 18.0,

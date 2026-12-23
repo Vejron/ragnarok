@@ -67,6 +67,7 @@ pub(super) const PAK: VehicleDef = VehicleDef {
         // The road wheels, and the trails' spades behind: it stands on both, as the real gun does.
         axles: &PAK_AXLES_Z,
         hard_point_y: -0.1,
+        tail_up: 0.0,
         suspension_rest: 0.2,
         max_suspension_force: 35_000.0,
         engine_force: 0.0,

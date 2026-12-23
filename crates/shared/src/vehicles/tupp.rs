@@ -65,6 +65,7 @@ pub(super) const TUPP: VehicleDef = VehicleDef {
         track_half: 0.0,
         axles: &[],
         hard_point_y: 0.0,
+        tail_up: 0.0,
         suspension_rest: 0.0,
         max_suspension_force: 0.0,
         engine_force: 0.0,

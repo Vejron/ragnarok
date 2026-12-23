@@ -68,7 +68,8 @@
     {"kind": 59, "name": "Ion", "hp": 80, "seats": 1, "halfExtents": [0.95, 0.95, 0.95], "gun": false, "arms": true, "carWheels": false, "trackHalf": 0, "axleZ": 0, "crew": "armoured", "crewGuns": false, "gunners": [0], "seatHeads": [[0, 0, -0.2]], "mountSeat": null, "legged": false, "tracked": false, "towed": false, "shedsTurret": false, "drone": false, "fists": false, "folds": false, "smoke": false, "board": null, "rotor": null, "slits": [], "doors": [], "drive": "all"},
     {"kind": 60, "name": "Anvil", "hp": 160, "seats": 2, "halfExtents": [0.8, 0.55, 6], "gun": true, "arms": true, "carWheels": false, "trackHalf": 0, "axleZ": 0, "crew": "armoured", "crewGuns": false, "gunners": [0, 1], "seatHeads": [[0, 0.75, -4.1], [0, 0.8, -2.4]], "mountSeat": null, "legged": false, "tracked": false, "towed": false, "shedsTurret": false, "drone": false, "fists": false, "folds": false, "smoke": false, "board": null, "rotor": null, "slits": [], "doors": [], "drive": "all"},
     {"kind": 62, "name": "Skua", "hp": 140, "seats": 1, "halfExtents": [1, 0.75, 3.5], "gun": false, "arms": true, "carWheels": false, "trackHalf": 0, "axleZ": 0, "crew": "armoured", "crewGuns": false, "gunners": [0], "seatHeads": [[0, 0.6, -4.6]], "mountSeat": null, "legged": false, "tracked": false, "towed": false, "shedsTurret": false, "drone": false, "fists": false, "folds": true, "smoke": false, "board": null, "rotor": null, "slits": [], "doors": [], "drive": "all"},
-    {"kind": 63, "name": "Skua (walking)", "hp": 140, "seats": 1, "halfExtents": [1.2, 0.75, 1.2], "gun": true, "arms": true, "carWheels": false, "trackHalf": 0, "axleZ": 0, "crew": "sealed", "crewGuns": false, "gunners": [0], "seatHeads": [], "mountSeat": null, "legged": true, "tracked": false, "towed": false, "shedsTurret": false, "drone": false, "fists": false, "folds": true, "smoke": false, "board": [0, -6.8, 0], "rotor": null, "slits": [], "doors": [], "drive": "all"}
+    {"kind": 63, "name": "Skua (walking)", "hp": 140, "seats": 1, "halfExtents": [1.2, 0.75, 1.2], "gun": true, "arms": true, "carWheels": false, "trackHalf": 0, "axleZ": 0, "crew": "sealed", "crewGuns": false, "gunners": [0], "seatHeads": [], "mountSeat": null, "legged": true, "tracked": false, "towed": false, "shedsTurret": false, "drone": false, "fists": false, "folds": true, "smoke": false, "board": [0, -6.8, 0], "rotor": null, "slits": [], "doors": [], "drive": "all"},
+    {"kind": 64, "name": "Spitfire", "hp": 170, "seats": 1, "halfExtents": [0.42, 0.55, 3.2], "gun": false, "arms": true, "carWheels": false, "trackHalf": 0.95, "axleZ": 5.18, "crew": "glazed", "crewGuns": false, "gunners": [0], "seatHeads": [[0, 0.58, 0.72]], "mountSeat": null, "legged": false, "tracked": false, "towed": false, "shedsTurret": false, "drone": false, "fists": false, "folds": false, "smoke": false, "board": null, "rotor": null, "slits": [], "doors": [], "drive": "all"}
   ],
   "treeKinds": [
     {"kind": 0, "name": "Birch", "radius": 15, "refHeight": 1200, "radiusPctOfCrown": 0, "maxRadius": 60, "colliderHeightPct": 50, "destructible": true},
@@ -106,6 +107,29 @@
     {"fire": "0011111111111111111111111111111111111110000000000000011000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "strike": {"at": 53, "power": 0.2, "curve": -1, "mishit": true}},
     {"fire": "001111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "strike": {"at": 76, "power": 0.2, "curve": 1, "mishit": true}},
     {"fire": "01111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001", "strike": {"at": 150, "power": 0.44000003, "curve": 1, "mishit": true}}
+  ],
+  "ranks": [
+    {"name": "Menig", "merit": 0},
+    {"name": "Vicekorpral", "merit": 2},
+    {"name": "Korpral", "merit": 5},
+    {"name": "Furir", "merit": 9},
+    {"name": "Överfurir", "merit": 14},
+    {"name": "Sergeant", "merit": 20},
+    {"name": "Översergeant", "merit": 27},
+    {"name": "Fanjunkare", "merit": 35},
+    {"name": "Överfanjunkare", "merit": 44},
+    {"name": "Förvaltare", "merit": 54},
+    {"name": "Regementsförvaltare", "merit": 65},
+    {"name": "Fänrik", "merit": 78},
+    {"name": "Löjtnant", "merit": 92},
+    {"name": "Kapten", "merit": 108},
+    {"name": "Major", "merit": 125},
+    {"name": "Överstelöjtnant", "merit": 144},
+    {"name": "Överste", "merit": 165},
+    {"name": "Brigadgeneral", "merit": 190},
+    {"name": "Generalmajor", "merit": 220},
+    {"name": "Generallöjtnant", "merit": 255},
+    {"name": "General", "merit": 300}
   ],
   "standardLoadout": [2, 5, 10, 8, 11],
   "consts": {

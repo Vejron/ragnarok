@@ -197,6 +197,9 @@ pub struct Spec {
     /// Z of each axle, front first.
     pub axles: &'static [f32],
     pub hard_point_y: f32,
+    /// How much higher than `hard_point_y` the wheels behind the hull's middle are hung, metres, so that it sits
+    /// back on them with its nose up: a tail wheel. 0 for a hull that stands level.
+    pub tail_up: f32,
     pub suspension_rest: f32,
     pub max_suspension_force: f32,
     /// Total engine force over all wheels, newtons.
@@ -297,6 +300,11 @@ impl Spec {
     pub const FLAT: f32 = 0.0;
     /// The `boost` of a kind whose run does not boost its engine.
     pub const NO_BOOST: Option<Boost> = None;
+
+    /// The height in the hull frame that a wheel `z` along it is hung from, metres: higher for a tail wheel (`tail_up`).
+    pub fn hard_point(&self, z: f32) -> f32 {
+        if z > 0.0 { self.hard_point_y + self.tail_up } else { self.hard_point_y }
+    }
 
     /// Whether it turns on the spot on tracks rather than steering its wheels.
     pub fn tracked(&self) -> bool {

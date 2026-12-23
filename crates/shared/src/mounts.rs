@@ -85,6 +85,20 @@ pub enum Aim {
     Pintle { yaw_limit: f32, pitch: (f32, f32), slew: f32 },
 }
 
+impl Aim {
+    /// The way a gun fixed in the hull points from its muzzle `at`, unit, in the hull frame: along the hull,
+    /// or toed in to cross its centre line (`Aim::Converge`).
+    pub fn fixed(&self, [x, y, _]: [f32; 3]) -> [f32; 3] {
+        match *self {
+            Aim::Converge { at: range } => {
+                let length = (x * x + y * y + range * range).sqrt();
+                [-x / length, -y / length, -range / length]
+            }
+            _ => [0.0, 0.0, -1.0],
+        }
+    }
+}
+
 /// A mortar's range dial: how far its bombs can be sent and how fast the dial walks. Its lobs are the
 /// high ones, the steeper of the two elevations that reach a range, so the shorter the range the closer
 /// to vertical the tube stands.

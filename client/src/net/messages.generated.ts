@@ -38,6 +38,8 @@ export const S_WASHED = 24
 export const S_ORDERED = 25
 export const S_SOLD = 26
 export const S_FRONT = 27
+export const S_PROMOTED = 28
+export const S_TOLL = 29
 
 export interface BulletSpawn {
   id: number
@@ -165,6 +167,7 @@ export interface Score {
   deaths: number
   held: number
   cash: number
+  rank: number
 }
 
 export interface Scores {
@@ -395,6 +398,25 @@ export interface Front {
   seen: FrontVehicle[]
 }
 
+export interface Promoted {
+  type: 'promoted'
+  id: number
+  rank: number
+}
+
+export interface Loss {
+  kind: number
+  blue: number
+  red: number
+  yours: number
+}
+
+export interface Toll {
+  type: 'toll'
+  losses: Loss[]
+  merit: number
+}
+
 export interface Washed {
   type: 'washed'
   vehicles: number[]
@@ -461,7 +483,7 @@ export interface Rtc {
   json: string
 }
 
-export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Front | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
+export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Front | Promoted | Toll | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
 
 function decodeHullMark(r: unknown): HullMark | undefined {
   if (!Array.isArray(r) || r.length !== 8) return undefined
@@ -478,14 +500,15 @@ function decodeHullMark(r: unknown): HullMark | undefined {
 }
 
 function decodeScore(r: unknown): Score | undefined {
-  if (!Array.isArray(r) || r.length !== 5) return undefined
+  if (!Array.isArray(r) || r.length !== 6) return undefined
   const id = w.int(r[0])
   const kills = w.int(r[1])
   const deaths = w.int(r[2])
   const held = w.int(r[3])
   const cash = w.int(r[4])
-  if (id === undefined || kills === undefined || deaths === undefined || held === undefined || cash === undefined) return undefined
-  return { id, kills, deaths, held, cash }
+  const rank = w.int(r[5])
+  if (id === undefined || kills === undefined || deaths === undefined || held === undefined || cash === undefined || rank === undefined) return undefined
+  return { id, kills, deaths, held, cash, rank }
 }
 
 function decodeProfileEntry(r: unknown): ProfileEntry | undefined {
@@ -658,6 +681,16 @@ function decodeFrontVehicle(r: unknown): FrontVehicle | undefined {
   const z = w.int(r[3])
   if (id === undefined || kind === undefined || x === undefined || z === undefined) return undefined
   return { id, kind, x: x / 100, z: z / 100 }
+}
+
+function decodeLoss(r: unknown): Loss | undefined {
+  if (!Array.isArray(r) || r.length !== 4) return undefined
+  const kind = w.int(r[0])
+  const blue = w.int(r[1])
+  const red = w.int(r[2])
+  const yours = w.int(r[3])
+  if (kind === undefined || blue === undefined || red === undefined || yours === undefined) return undefined
+  return { kind, blue, red, yours }
 }
 
 function decodeWelcome(r: readonly unknown[]): Welcome | undefined {
@@ -834,6 +867,22 @@ function decodeFront(r: readonly unknown[]): Front | undefined {
   return { type: 'front', blue, red, places, left, blueKills, redKills, outcome, vehicles, seen }
 }
 
+function decodePromoted(r: readonly unknown[]): Promoted | undefined {
+  if (r.length !== 3) return undefined
+  const id = w.int(r[1])
+  const rank = w.int(r[2])
+  if (id === undefined || rank === undefined) return undefined
+  return { type: 'promoted', id, rank }
+}
+
+function decodeToll(r: readonly unknown[]): Toll | undefined {
+  if (r.length !== 3) return undefined
+  const losses = w.list(r[1], decodeLoss)
+  const merit = w.int(r[2])
+  if (losses === undefined || merit === undefined) return undefined
+  return { type: 'toll', losses, merit }
+}
+
 function decodeWashed(r: readonly unknown[]): Washed | undefined {
   if (r.length !== 2) return undefined
   const vehicles = w.ints(r[1])
@@ -957,6 +1006,10 @@ export function decodeMessage(r: readonly unknown[]): ServerMessage | undefined 
       return decodeJobs(r)
     case S_FRONT:
       return decodeFront(r)
+    case S_PROMOTED:
+      return decodePromoted(r)
+    case S_TOLL:
+      return decodeToll(r)
     case S_WASHED:
       return decodeWashed(r)
     case S_ORDERED:

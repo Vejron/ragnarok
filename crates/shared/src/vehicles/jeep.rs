@@ -56,6 +56,7 @@ pub(super) const JEEP: VehicleDef = VehicleDef {
         track_half: JEEP_TRACK_HALF,
         axles: &[-JEEP_AXLE_Z, JEEP_AXLE_Z],
         hard_point_y: JEEP_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: JEEP_SUSPENSION_REST,
         max_suspension_force: 60_000.0,
         // About 7.7 m/s² away from a standstill.

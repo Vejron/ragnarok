@@ -39,14 +39,6 @@ fn aim_from(pose: &CarPose, pivot: [f32; 3], yaw: f32, pitch: f32) -> ([f32; 3],
     (pose.world_point(pivot), pose.world_dir(local))
 }
 
-/// The way, in the hull frame, a gun at `pivot` points to cross the hull's centre line `range` metres
-/// ahead of it (`Aim::Converge`).
-pub(super) fn toed_in(pivot: [f32; 3], range: f32) -> [f32; 3] {
-    let way = [-pivot[0], -pivot[1], -range];
-    let length = vec3::length(way);
-    way.map(|v| v / length)
-}
-
 /// Where point `at` of a turret at `yaw` on a ring at `ring` is, in the hull frame.
 fn on_turret(ring: [f32; 3], [x, y, z]: [f32; 3], yaw: f32) -> [f32; 3] {
     let (sin, cos) = yaw.sin_cos();
@@ -360,7 +352,7 @@ fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u
         Muzzle::One(_) | Muzzle::Turns(_) => {
             let at = pivot(def.muzzle, mount, turret_yaw);
             match def.aim {
-                Aim::Converge { at: range } => (pose.world_point(at), pose.world_dir(toed_in(at, range))),
+                Aim::Converge { .. } => (pose.world_point(at), pose.world_dir(def.aim.fixed(at))),
                 _ => aim_from(pose, at, mount.yaw, mount.pitch),
             }
         }

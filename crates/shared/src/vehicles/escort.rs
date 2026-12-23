@@ -56,6 +56,7 @@ pub(super) const ESCORT: VehicleDef = VehicleDef {
         track_half: ESCORT_TRACK_HALF,
         axles: &[-ESCORT_AXLE_Z, ESCORT_AXLE_Z],
         hard_point_y: ESCORT_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: ESCORT_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 5.5 m/s² away from a standstill.

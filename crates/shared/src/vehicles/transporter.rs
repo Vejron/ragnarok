@@ -58,6 +58,7 @@ pub(super) const TRANSPORTER: VehicleDef = VehicleDef {
         track_half: TRANSPORTER_TRACK_HALF,
         axles: &[-TRANSPORTER_AXLE_Z, TRANSPORTER_AXLE_Z],
         hard_point_y: TRANSPORTER_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: TRANSPORTER_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 4 m/s² away from a standstill: loaded, it crawls.

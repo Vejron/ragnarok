@@ -32,7 +32,7 @@ it and of its `Spec` is written out, with no `Default`; a new `Spec` field gets 
 behaviour (`Spec::FLAT`, `Spec::BOX`, `Spec::NO_BOOST`, `Spec::NO_FUEL`, `Springs::FIRM`). The add-vehicle
 skill is the checklist for a new kind.
 
-- **`Spec`** is the physics: the chassis (`half_extents`, `density`, `com_drop`), wheels and springs, the
+- **`Spec`** is the physics: the chassis (`half_extents`, `density`, `com_drop`), wheels and springs (`tail_up` for a tail wheel), the
   engine (`engine_force`, `drive`, `max_speed`, `boost`, `fuel`), steering (`steer_lock`, `steer_axles`,
   `steer_fade`, `steer_time`, `turn_rate`), the hull's shape (`profile`, `sweep`, `nose`, `bow`, `solids`),
   handling (`slide`, `roll`), and the table for any other way of moving (`airframe`, `rotor`, `runners`,
@@ -446,7 +446,7 @@ do not block the link.
 
 ## Bomb sight
 
-A plane's pilot (the triplane, the seaplane) holds aim (`SIGHT` on touch) to look down a bomb sight, as with
+A plane's pilot (the triplane, the Spitfire, the seaplane) holds aim (`SIGHT` on touch) to look down a bomb sight, as with
 a Norden sight: the plane flies straight and level, the pilot lines up with the rudder and drops on the marker.
 
 - **View.** A lens 1.2 m under the plane, looking down and ahead along the heading with no bank, at `DOWN_FOV`.
@@ -514,7 +514,7 @@ One interior serves every car `tools/vehicles/build_car.py` builds, seen from a 
 
 ## Cockpits
 
-The pilots of the Ion, the Anvil, the triplane, the seaplane and the three helicopters sit in a cockpit: a
+The pilots of the Ion, the Anvil, the triplane, the Spitfire, the seaplane and the three helicopters sit in a cockpit: a
 stick, levers for the left hand and two dials (speed to 300 km/h, height to 500 m). On the Quest the player
 grips and moves them; in the browser they move with the flying and show only to the pilot in first person
 (`PlaneModel.showCockpit`, `RotorModel.showCockpit`, while `VehicleWorld.piloting()`).
@@ -522,7 +522,7 @@ grips and moves them; in the browser they move with the flying and show only to 
 | Craft | Throttle lever | Lift lever |
 |---|---|---|
 | Ion, Anvil | Speed | Climb or sink; springs back to the middle |
-| Triplane, seaplane | Three notches: cut, cruise, full | None |
+| Triplane, Spitfire, seaplane | Three notches: cut, cruise, full | None |
 | Helicopters | None: the rotor is governed | The collective, staying where it is left |
 
 **Layout.** `crates/shared/src/cockpit.rs` lays it out from the pilot's eye (`seat_heads[0]`), so one layout
@@ -764,7 +764,7 @@ that has come off stays off, and a wreck stays a wreck. Elsewhere only a [car wa
 
 | Part | Health | Gone |
 |---|---|---|
-| A plane's wing (triplane, seaplane) | `PLANE_WING_HP`, `SEAPLANE_WING_HP` | Hurt, that side lifts 70 %. Gone, it lifts nothing and rolls the plane over (`PLANE_LOPSIDED_ROLL`) past the stick's help; both gone, it falls |
+| A plane's wing (triplane, Spitfire, seaplane) | `PLANE_WING_HP`, `SPITFIRE_WING_HP`, `SEAPLANE_WING_HP` | Hurt, that side lifts 70 %. Gone, it lifts nothing and rolls the plane over (`PLANE_LOPSIDED_ROLL`) past the stick's help; both gone, it falls |
 | The Ion's wing | `ION_WING_HP` | Hurt, 70 % push and turn. Gone, it tumbles down (`ION_TUMBLE_ROLL`, `ION_TUMBLE_PITCH`) |
 | A tail rotor, or the air ambulance's fan | `HELI_TAIL_ROTOR_HP` (four 20 mm rounds) | Hurt, 60 % push. Gone, torque spins the hull (`HELI_TAILLESS_TORQUE`) |
 | A walker's leg | `WALKER_LEG_HP` | It falls over that side |

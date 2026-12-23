@@ -56,6 +56,7 @@ pub(super) const KADETT: VehicleDef = VehicleDef {
         track_half: KADETT_TRACK_HALF,
         axles: &[-KADETT_AXLE_Z, KADETT_AXLE_Z],
         hard_point_y: KADETT_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: KADETT_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 7 m/s² away from a standstill.

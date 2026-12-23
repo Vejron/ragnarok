@@ -57,6 +57,7 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
         track_half: ROADSTER_TRACK_HALF,
         axles: &[-ROADSTER_AXLE_Z, ROADSTER_AXLE_Z],
         hard_point_y: ROADSTER_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: ROADSTER_SUSPENSION_REST,
         max_suspension_force: 60_000.0,
         engine_force: 18_000.0,

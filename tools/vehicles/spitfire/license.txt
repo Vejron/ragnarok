@@ -1,0 +1,11 @@
+Model Information:
+* title:	Spitfire P7370
+* source:	https://sketchfab.com/3d-models/spitfire-p7370-59c1b44c30234a41a81acb799dfa252e
+* author:	Ramhat (https://sketchfab.com/Ramhat)
+
+Model License:
+* license type:	CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)
+* requirements:	Author must be credited. No commercial use. Modified versions must have the same license.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Spitfire P7370" (https://sketchfab.com/3d-models/spitfire-p7370-59c1b44c30234a41a81acb799dfa252e) by Ramhat (https://sketchfab.com/Ramhat) licensed under CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)

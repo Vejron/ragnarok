@@ -10,7 +10,7 @@
 //! ([docs/VEHICLES.md#cockpits](../../../docs/VEHICLES.md#cockpits)). Positions are in the hull frame (+x right, +y up,
 //! -z ahead), metres.
 
-use crate::consts::{KIND_AIR_AMBULANCE, KIND_ANVIL, KIND_HELI, KIND_ION, KIND_PLANE, KIND_POLICE_HELI, KIND_SEAPLANE};
+use crate::consts::{KIND_AIR_AMBULANCE, KIND_ANVIL, KIND_HELI, KIND_ION, KIND_PLANE, KIND_POLICE_HELI, KIND_SEAPLANE, KIND_SPITFIRE};
 use crate::vehicles::vehicle_def;
 
 /// Where the stick's foot is from the pilot's eye, metres: it pivots there.
@@ -126,7 +126,7 @@ pub fn cockpit(kind: u8) -> Option<Cockpit> {
     // Which levers it has: a throttle, and a lift lever.
     let (throttle, lift) = match kind {
         KIND_ION | KIND_ANVIL => (true, true),
-        KIND_PLANE | KIND_SEAPLANE => (true, false),
+        KIND_PLANE | KIND_SEAPLANE | KIND_SPITFIRE => (true, false),
         KIND_HELI | KIND_POLICE_HELI | KIND_AIR_AMBULANCE => (false, true),
         _ => return None,
     };
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn everything_in_an_aeroplanes_cockpit_is_inside_its_fuselage() {
-        for kind in [KIND_PLANE, KIND_SEAPLANE] {
+        for kind in [KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE] {
             let cockpit = cockpit(kind).unwrap();
             let half = vehicle_def(kind).half_extents();
             for point in [cockpit.stick, cockpit.throttle.unwrap(), cockpit.throttle_knob(0.0).unwrap(), cockpit.throttle_knob(1.0).unwrap()] {

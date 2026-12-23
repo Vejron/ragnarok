@@ -12,9 +12,11 @@ use shared::vehicles::vehicle_def;
 
 mod director;
 pub mod favour;
+mod merit;
 mod spotting;
 
 pub use director::{Army, Director, KINDS, outfit};
+pub use merit::merit_of;
 pub use spotting::Spotted;
 
 /// How long one more fighter than the enemy takes over a point, and how long `CROWD` more or above
@@ -82,6 +84,8 @@ pub struct Battle {
     /// Enemies and friends in the way of it: whether each side's goal is being fought over.
     pub contested: [bool; 2],
     pub kills: [u32; 2],
+    /// How many each side has lost, by the rows of `shared::ranks::LOSSES`.
+    pub lost: [[u16; 2]; shared::ranks::LOSSES.len()],
     /// Ticks left to fight.
     pub left: u32,
     /// Set once it is over, with the ticks left of its aftermath.
@@ -92,7 +96,7 @@ impl Battle {
     pub fn new(bases: [Place; 2], points: Vec<Place>, minutes: f32) -> Self {
         let left = (minutes * 60.0 * TICK_RATE as f32) as u32;
         let poles = std::iter::once(&bases[0]).chain(&points).chain(&bases[1..]).map(|place| place.at).collect();
-        Self { names: ["Blue", "Red"].map(String::from), bases, points, poles, held: [0; 2], taking: [0.0; 2], contested: [false; 2], kills: [0; 2], left, ended: None }
+        Self { names: ["Blue", "Red"].map(String::from), bases, points, poles, held: [0; 2], taking: [0.0; 2], contested: [false; 2], kills: [0; 2], lost: Default::default(), left, ended: None }
     }
 
     /// Its places from blue's base to red's, as `poles` has them.

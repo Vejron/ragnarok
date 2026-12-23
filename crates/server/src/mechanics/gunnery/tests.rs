@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
+use shared::protocol::{PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, KIND_SPITFIRE, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -1584,7 +1584,7 @@ fn an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts() {
     // Every gun is toed in to the same point on the centre line ahead.
     let crossing = [0.0, 0.0, ION_GUN_PIVOTS[0][2] - ION_GUN_CONVERGE];
     for pivot in ION_GUN_PIVOTS {
-        let way = super::toed_in(pivot, ION_GUN_CONVERGE);
+        let way = shared::mounts::Aim::Converge { at: ION_GUN_CONVERGE }.fixed(pivot);
         let reaches = vec3::along(pivot, way, vec3::distance(pivot, crossing));
         assert!(vec3::distance(reaches, crossing) < 1e-3, "the gun at {pivot:?} crosses at {reaches:?}");
     }
@@ -1599,6 +1599,39 @@ fn an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts() {
     assert!(!hits.is_empty() && hits.iter().all(|shot| shot.shooter == vid), "struck as the Ion's blaster: {hits:?}");
     assert_eq!(game.world.entities.of::<Health>(vid).hp, hp, "its own bolts never hurt it");
     assert!(game.seen(vid).unwrap().arms.is_some() && game.seen(vid).unwrap().turret.is_none(), "the snapshot shows its guns as a pilot's");
+}
+
+#[test]
+fn a_spitfires_cannon_fire_from_either_wing_and_cross_a_hundred_metres_ahead() {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_SPITFIRE, [0.0, 2.05, 40.0], 0.0);
+    let (pilot, _inbox) = join(&mut game);
+    seat(&mut game, pilot, vid, 0);
+    let mut seq = 0;
+    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, 90);
+    // Each round as it is first seen, laid out in the hull frame: how far aside it is there, and how far off the
+    // centre line it passes where they cross.
+    let mut seen = std::collections::HashSet::new();
+    let mut rounds = Vec::new();
+    for _ in 0..40 {
+        aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_FIRE, 1);
+        let pose = game.world.physics.car_pose(vid).unwrap();
+        let [right, up, back] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|axis| pose.world_dir(axis));
+        for (id, round) in game.world.in_flight() {
+            if round.kind != PROJECTILE_BULLET || !seen.insert(id) {
+                continue;
+            }
+            let from = vec3::sub(round.position, pose.position);
+            let local = |v: [f32; 3]| [vec3::dot(v, right), vec3::dot(v, up), vec3::dot(v, back)];
+            let (at, going) = (local(from), local(round.velocity));
+            let left = (at[2] - (SPITFIRE_GUN_PIVOTS[0][2] - SPITFIRE_GUN_CONVERGE)) / -going[2];
+            rounds.push((at[0], (at[0] + going[0] * left).hypot(at[1] + going[1] * left)));
+        }
+    }
+    assert!(rounds.len() >= 6, "{rounds:?}");
+    let sides = rounds.iter().filter(|(aside, _)| *aside < 0.0).count();
+    assert!(sides.abs_diff(rounds.len() - sides) <= 1, "the wings take turns: {rounds:?}");
+    assert!(rounds.iter().all(|&(aside, off)| aside.abs() > 0.5 && off < 1.5), "{rounds:?}");
 }
 
 /// An Anvil standing 40 m out with its nose away from the middle of the test world, with `crewman` in

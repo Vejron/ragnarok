@@ -56,6 +56,7 @@ pub(super) const VOLVO_740: VehicleDef = VehicleDef {
         track_half: VOLVO_740_TRACK_HALF,
         axles: &[-VOLVO_740_AXLE_Z, VOLVO_740_AXLE_Z],
         hard_point_y: VOLVO_740_HARD_POINT_Y,
+        tail_up: 0.0,
         suspension_rest: VOLVO_740_SUSPENSION_REST,
         max_suspension_force: 50_000.0,
         // About 6.5 m/s² away from a standstill.
