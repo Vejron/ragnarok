@@ -163,14 +163,15 @@ impl<'a> Grid<'a> {
     }
 
     /// The cells `poly` reaches into, lowest and highest on each axis: a hair in from its edges, so a
-    /// face on a grid plane lies in one.
+    /// face on a grid plane lies in one. That is twice what `split_plane` takes for being on the plane, so
+    /// that a face in two cells always has a part on either side of the plane between them.
     fn box_of(&self, poly: &[P]) -> ([i64; 3], [i64; 3]) {
         let mut lo = [0i64; 3];
         let mut hi = [0i64; 3];
         for a in 0..3 {
             let (min, max) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p[a]), h.max(p[a])));
-            lo[a] = self.cell_of(min + EPS, a);
-            hi[a] = self.cell_of(max - EPS, a).max(lo[a]);
+            lo[a] = self.cell_of(min + 2.0 * EPS, a);
+            hi[a] = self.cell_of(max - 2.0 * EPS, a).max(lo[a]);
         }
         (lo, hi)
     }
@@ -551,6 +552,25 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_face_that_ends_a_hair_past_the_grid_is_cut_and_not_halved_for_ever() {
+        let (walls, roof) = house();
+        let shell = Shell::new(&walls, &roof).unwrap();
+        let grid = Grid::of(&shell);
+        let removed = vec![true; shell.untouched().len()];
+        let gone = Gone::new(&shell, &removed);
+        // As much past each plane as a cut takes for being on it, give or take what the sums round off.
+        for (k, past) in (1..shell.dims[0]).flat_map(|k| [-1.0, 1.0].map(|way| (k, way * EPS))) {
+            let end = grid.origin[0] + k as f64 * grid.cell + past;
+            for (from, to) in [(grid.origin[0], end), (end, grid.origin[0] + shell.dims[0] as f64 * grid.cell)] {
+                let face = vec![[from, 0.0, 0.0], [to, 0.0, 0.0], [to, 0.4, 0.0], [from, 0.4, 0.0]];
+                let mut stands = 0;
+                carve_poly(&grid, &gone, &removed, face, [0.0, 0.0, -1.0], &mut |_: &[P]| stands += 1);
+                assert_eq!(stands, 0, "every cell of it is gone");
+            }
+        }
     }
 
     #[test]
