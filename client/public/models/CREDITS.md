@@ -16,17 +16,3 @@ Every model in this folder is built by a script in `tools/` (Blender, headless) 
 - `battle.glb`: built by `tools/vehicles/build_battle.py`, its flags and emblems cut from the sheet `tools/vehicles/battle/flags.jpeg`.
 
 All but Mixamo's clips, the battle's flags and emblems and the sources of the Strv 122, the Strf 90, the helicopter, the technical and the Spitfire are CC0 1.0 (public domain); no attribution is required for those, it is given as a courtesy. The first three sources are CC-BY-4.0, which requires the credits above; the technical's is CC-BY-NC-4.0, which requires the credit and allows no commercial use; the Spitfire's is CC-BY-NC-SA-4.0, which requires the credit, allows no commercial use and has any changed copy, `spitfire.glb` among them, shared under the same licence.
-
-## Shaders
-
-- The trees' bark (`pineBark` and `birchBark` in `client/src/render/trees.ts`, `pine_bark` and `birch_bark` in `crates/vkengine/src/shaders/world.wgsl`) is ported from the bark and birch bark of Acurati's Procedural Materials (https://github.com/fresolina/unity-starter-kit/tree/main/packages/procedural-materials, `ProceduralMaterialsBarkSurface.hlsl`, `ProceduralMaterialsBirchBarkSurface.hlsl` and the noise and shapes they use), under the MIT licence:
-
-  > MIT License
-  >
-  > Copyright (c) 2026 Acurati
-  >
-  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-  >
-  > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-  >
-  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

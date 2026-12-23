@@ -9,37 +9,11 @@
 #include "frame.slang"
 #include "bark.slang"
 
-// The barks (`bark.rs`), a layer each, repeating: what the trunk's colour is multiplied by, and in
-// alpha the relief, metres. Read with `cloud_sampler`.
+// The barks (`bark.rs`), a layer each, repeating: what the trunk's colour is multiplied by.
+// Read with `cloud_sampler`.
 [[vk::binding(27, 0)]] Texture2DArray<float4> barks;
 
 static const uint PLAIN_BARK = 8u;
-
-// `normal` bent by the slope of the bark's `height` (metres) round and up the trunk, worked out from how
-// the height and the bark's place on the trunk (`dmx`, `dmy`, metres) change to the next pixel across
-// and down, the slope scaled by `flatten`. `world` is the pixel's place. A quad of pixels is one triangle
-// of one trunk, so the slope is taken by all four.
-float3 bark_normal(float height, float2 dmx, float2 dmy, float3 normal, float3 world, float flatten) {
-    let change = float2(ddx(height), ddy(height));
-    let det = dmx.x * dmy.y - dmx.y * dmy.x;
-    if (abs(det) < 1e-12) {
-        return normal;
-    }
-    let slope = clamp(float2(change.x * dmy.y - change.y * dmx.y, change.y * dmx.x - change.x * dmy.x) / det, float2(-2.0), float2(2.0)) * flatten;
-    // Which ways round and up the trunk are in the world, from how the surface and the bark's place on it
-    // change across the screen, flattened onto the surface.
-    let dpx = ddx(world);
-    let dpy = ddy(world);
-    let around_way = (dpx * dmy.y - dpy * dmx.y) / det;
-    let up_way = (dpy * dmx.x - dpx * dmy.x) / det;
-    let round_on = around_way - normal * dot(around_way, normal);
-    let along_on = up_way - normal * dot(up_way, normal);
-    let tangents = float2(dot(round_on, round_on), dot(along_on, along_on));
-    if (min(tangents.x, tangents.y) < 1e-12) {
-        return normal;
-    }
-    return normalize(normal - slope.x * round_on * rsqrt(tangents.x) - slope.y * along_on * rsqrt(tangents.y));
-}
 
 // The impostors' atlas (`trees::FRAMES` and the rest, as `impostors.ts` has them): a kind's pictures
 // each way, the texels a side of one, the kinds' tiles each way, the atlas's side, and how much wider
@@ -66,7 +40,7 @@ static const uint OUTLINE_FAR = 6u;
 // leaf's light and shade than a trunk's.
 static const half THROUGH = 0.45h;
 static const half LEAF_CONTRAST = 1.8h;
-// The spray a spruce's cards show, as `trees::SPRAYS` counts them. Its needles are too thin to cut round,
+// The first of the two sprays a spruce's cards show, the last that `trees::SPRAYS` counts. Their needles are too thin to cut round,
 // so the solid inside of a bough holds the gaps between them, and near the eye a gap is drawn as the dark
 // inside the bough: what its colour is multiplied by, and how far off, metres, the dark starts to go and
 // is gone, since a far pixel holds needles and gaps together in the crown's own colour.
@@ -174,33 +148,21 @@ float4 tree_fs(Wood input) : SV_Target {
         half haze = haze(input.reach, input.horizon);
         return float4(float3(tone(lerp(paint * half3(input.lit.rgb), half3(input.horizon.rgb), haze))), 1.0);
     }
-    // A trunk's bark, before the light: its relief bends the normal. `wear` is how far round the
-    // trunk, how far up the tree, which bark with the tree's own number as its fraction, and the girth.
+    // A trunk's bark, before the light. `wear` is how far round the trunk, how far up the tree,
+    // which bark with the tree's own number as its fraction, and the girth.
     if (input.wear.z > 0.5 && input.wear.z < 2.5 && (uint(frame.wind.w + 0.5) & PLAIN_BARK) == 0u) {
         let birch = input.wear.z > 1.5;
         let seed = frac(input.wear.z);
         let girth = max(input.wear.w, 0.05);
-        // The tile a whole number of times round the trunk, and what that widens its marks by.
+        // The tile a whole number of times round the trunk.
         let wraps = max(round(girth / BARK_TILE.x), 1.0);
-        let widened = girth / (wraps * BARK_TILE.x);
         // Where on the tile the pixel is, metres: a tree's bark starts where its own number puts
-        // it, a birch's only round the trunk, since its foot is at the ground.
+        // it, a birch's only round the trunk, since its foot is at the ground, and what of it is under
+        // the ground is as black as the foot.
         let shift = float2(seed * 7.3, birch ? 0.0 : seed * 5.9) * BARK_TILE;
-        let m = float2(input.wear.x * wraps * BARK_TILE.x, input.wear.y) + shift;
-        let dmx = ddx(m);
-        let dmy = ddy(m);
-        // Metres across a pixel.
-        let reach = max(length(dmx), length(dmy));
-        let fade = birch ? BIRCH_FADE : PINE_FADE;
-        let far = smoothstep(fade.x, fade.y, reach);
+        let m = float2(input.wear.x * wraps * BARK_TILE.x, birch ? max(input.wear.y, 0.02) : input.wear.y) + shift;
         let layer = birch ? (input.wear.y < BARK_TILE.y ? BARK_BIRCH_FOOT : BARK_BIRCH) : BARK_PINE;
-        let read = barks.SampleGrad(cloud_sampler, float3(m / BARK_TILE, float(layer)), dmx / BARK_TILE, dmy / BARK_TILE);
-        paint *= half3(read.rgb);
-        if (far < 1.0) {
-            // Relief that a pixel cannot show flattens, as a normal map's does in its mipmaps.
-            let flatten = (1.0 - far) / (1.0 + (birch ? 150.0 : 80.0) * max(reach - (birch ? 0.002 : 0.003), 0.0));
-            n = bark_normal(read.a, dmx * float2(widened, 1.0), dmy * float2(widened, 1.0), n, input.reach, flatten);
-        }
+        paint *= half3(barks.SampleGrad(cloud_sampler, float3(m / BARK_TILE, float(layer)), ddx(m) / BARK_TILE, ddy(m) / BARK_TILE).rgb);
     }
     half3 surface = foliage(paint, n, input.reach);
     half haze = haze(input.reach, input.horizon);
@@ -251,7 +213,7 @@ Wood tree_vs(TreeVertex v, uint index : SV_VulkanInstanceID, uint view : SV_View
     output.card = float2(v.extra.yz) / 65535.0;
     output.lit = float4(0.0);
     if (which > 2.5) {
-        let gaps = v.extra.w == SPRUCE_SPRAY ? 1.0 - smoothstep(GAP_FADE.x, GAP_FADE.y, length(output.reach)) : 0.0;
+        let gaps = v.extra.w >= SPRUCE_SPRAY ? 1.0 - smoothstep(GAP_FADE.x, GAP_FADE.y, length(output.reach)) : 0.0;
         output.lit = float4(float3(foliage_light(half3(output.paint), output.normal, output.reach, lamplight(world, output.normal))), gaps);
     }
     return output;

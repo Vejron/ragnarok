@@ -6,7 +6,7 @@ describe('the leaves\' picture', () => {
   const alpha = (x: number, y: number) => pixels[(y * LEAF_SPRAY_WIDTH + x) * 4 + 3]!
 
   it('keeps every leaf and needle off the edges of its spray, so one card shows nothing of the next spray', () => {
-    for (const region of [SPRAY_CLUSTER, ...SPRAY_STRANDS, SPRAY_PINE, SPRAY_SPRUCE]) {
+    for (const region of [SPRAY_CLUSTER, ...SPRAY_STRANDS, SPRAY_PINE, ...SPRAY_SPRUCE]) {
       const [from, wide] = [region.u * LEAF_SPRAY_WIDTH, region.width * LEAF_SPRAY_WIDTH]
       for (let y = 0; y < LEAF_SPRAY_PX; y++) for (const x of [from, from + wide - 1]) expect(alpha(x, y), `${x}, ${y}`).toBeLessThan(128)
       for (let x = from; x < from + wide; x++) expect(alpha(x, LEAF_SPRAY_PX - 1), `${x}`).toBeLessThan(128)
@@ -29,7 +29,7 @@ describe('the leaves\' picture', () => {
   })
 
   it('averages the crown\'s own colour over its leaves, and over each bough\'s needles', () => {
-    const [pine, spruce] = [SPRAY_PINE.u * LEAF_SPRAY_WIDTH, SPRAY_SPRUCE.u * LEAF_SPRAY_WIDTH]
+    const [pine, spruce] = [SPRAY_PINE.u * LEAF_SPRAY_WIDTH, SPRAY_SPRUCE[0].u * LEAF_SPRAY_WIDTH]
     for (const [from, to] of [[0, pine], [pine, spruce], [spruce, LEAF_SPRAY_WIDTH]] as const) {
       let sum = 0, count = 0
       for (let y = 0; y < LEAF_SPRAY_PX; y++) {

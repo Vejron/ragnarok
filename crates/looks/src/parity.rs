@@ -17,7 +17,7 @@ use crate::emblems::{EMBLEMS, emblems};
 use crate::ragdolls::HEAD_LENGTH;
 use crate::ranks::{SLIDE_CORNER, SLIDE_WIDTH, insignia};
 use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
-use crate::trees::{BIRCH_BARK, BIRCH_BOW, LEAF_SPRAY, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, PINE_SPRAY, Part, ROCK_LEVELS, SINK, SPRUCE, SPRUCE_SPRAY, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
+use crate::trees::{BARK_REPEAT, BIRCH_BARK, BIRCH_BOW, LEAF_SPRAY, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE_BARK, PINE_SPRAY, Part, ROCK_LEVELS, SINK, SPRUCE, SPRUCE_SPRAY, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
 use crate::tracers::{DISC_DRIVER, DISC_PUTTER, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
 
 fn list<T>(items: impl IntoIterator<Item = T>, each: impl Fn(T) -> String) -> String {
@@ -111,8 +111,8 @@ fn trees_json() -> String {
         {
             let n = SPRUCE_SPRAY;
             format!(
-                "\"spruceSpray\": {{\"twigs\": {}, \"needles\": {}, \"length\": {}, \"width\": {}, \"lean\": {}, \"tone\": {}, \"boughs\": {}, \"rows\": {}, \"smallest\": {}, \"inner\": {}, \"wide\": {}, \"roll\": {}, \"trunk\": {}, \"point\": {}, \"leader\": [{}, {}, {}]}}",
-                n.twigs, n.needles, n.length, n.width, n.lean, n.tone, n.boughs, n.rows, n.smallest, n.inner, n.wide, n.roll, n.trunk, n.point, n.leader[0], n.leader[1], n.leader[2]
+                "\"spruceSpray\": {{\"twigs\": {:?}, \"needles\": {}, \"length\": {}, \"width\": {}, \"lean\": {}, \"tone\": {}, \"bare\": {}, \"whorls\": {}, \"old\": {}, \"boughs\": {:?}, \"pitch\": {:?}, \"sag\": {}, \"upturn\": {}, \"bend\": {}, \"fold\": {}, \"roll\": {}, \"wide\": {}, \"shade\": {:?}, \"crowd\": {}, \"trunk\": {:?}, \"leader\": {:?}}}",
+                n.twigs, n.needles, n.length, n.width, n.lean, n.tone, n.bare, n.whorls, n.old, n.boughs, n.pitch, n.sag, n.upturn, n.bend, n.fold, n.roll, n.wide, n.shade, n.crowd, n.trunk, n.leader
             )
         },
         {
@@ -127,18 +127,13 @@ fn trees_json() -> String {
             l.inner, l.from, l.over, l.below, l.warm, l.core, l.clump[0], l.clump[1], l.lumps, l.own, l.inset, l.lean, l.tuft
         ),
         format!(
-            "\"spruce\": {{\"aspect\": {}, \"tiers\": {}, \"tips\": {}, \"tier\": [{}, {}], \"jitter\": [{}, {}], \"tip\": {}, \"notch\": {}, \"ring\": {}, \"apex\": {}, \"under\": {}, \"underPoint\": {}}}",
-            s.aspect, s.tiers, s.tips, s.tier[0], s.tier[1], s.jitter[0], s.jitter[1], s.tip, s.notch, s.ring, s.apex, s.under, s.under_point
+            "\"spruce\": {{\"aspect\": {}, \"tier\": {:?}, \"jitter\": {:?}}}",
+            s.aspect, s.tier, s.jitter
         ),
         format!("\"birch\": {{\"bow\": {BIRCH_BOW}, \"leader\": {BIRCH_LEADER}}}"),
-        format!(
-            "\"pineBark\": {{\"outer\": {:?}, \"inner\": {:?}, \"furrow\": {:?}, \"width\": {}, \"stretch\": {}, \"furrows\": {}, \"flaking\": {}, \"curl\": {}, \"repeat\": {}, \"fade\": {:?}}}",
-            p.outer, p.inner, p.furrow, p.width, p.stretch, p.furrows, p.flaking, p.curl, p.repeat, p.fade
-        ),
-        format!(
-            "\"birchBark\": {{\"under\": [{}, {}, {}], \"dark\": [{}, {}, {}], \"lenticels\": {}, \"peeling\": {}, \"scars\": {}, \"foot\": [{}, {}], \"repeat\": {}, \"fade\": [{}, {}]}}",
-            b.under[0], b.under[1], b.under[2], b.dark[0], b.dark[1], b.dark[2], b.lenticels, b.peeling, b.scars, b.foot[0], b.foot[1], b.repeat, b.fade[0], b.fade[1]
-        ),
+        format!("\"barkRepeat\": {BARK_REPEAT}"),
+        format!("\"pineBark\": {{\"plate\": {:?}, \"furrow\": {:?}, \"furrows\": {:?}, \"patches\": {:?}, \"fade\": {:?}}}", p.plate, p.furrow, p.furrows, p.patches, p.fade),
+        format!("\"birchBark\": {{\"dark\": {:?}, \"lines\": {:?}, \"fissures\": {:?}, \"foot\": {:?}, \"fade\": {:?}}}", b.dark, b.lines, b.fissures, b.foot, b.fade),
         format!("\"levels\": [{}, {}], \"fade\": {TREE_FADE}, \"rockLevels\": [{}, {}]", TREE_LEVELS.browser[0], TREE_LEVELS.browser[1], ROCK_LEVELS.browser[0], ROCK_LEVELS.browser[1]),
         format!("\"turnChecks\": [{}]", list(TURN_CASES, |(x, z)| format!("[{x}, {z}, {}]", tree_turn(x, z)))),
         format!(

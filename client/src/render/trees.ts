@@ -173,12 +173,7 @@ function partGeometry(part: Part, detail: Detail): Geometry {
  */
 const LEAFY: Partial<Record<number, { aspect: number; every: boolean } & CrownStyle>> = Object.fromEntries(TREES.leafy as unknown as [number, { aspect: number; every: boolean } & CrownStyle][])
 
-/** A spruce's usual height over its crown radius, for its tiers (`spruceTiers`). */
-const SPRUCE_ASPECT = TREES.spruce.aspect
-/** How many tiers of branches a spruce's crown is, and how many branch tips round each tier's hem. */
-const SPRUCE_TIERS = TREES.spruce.tiers
-const SPRUCE_TIPS = TREES.spruce.tips
-/** How a spruce's tiers are shaded: by tier and at random, and at a tip, a notch, the middle ring, the apex and underneath. */
+/** A spruce's usual shape and how its boughs are shaded (`looks::trees::SPRUCE`). */
 const SPRUCE = TREES.spruce
 
 /** How a leafy crown is made: its clumps, tufts and branches. */
@@ -264,16 +259,17 @@ class Builder {
 
   /**
    * Adds a leaf card: `corners` are its four, the two at its root and then the two at its tip, showing
-   * `region` of the leaves' picture. It is seen from both sides, each lit by the same normals.
+   * `region` of the leaves' picture, or the part of it from `from` to `to` (each across and down it, 0 to
+   * 1). It is seen from both sides, each lit by the same normals.
    */
-  addCard(corners: readonly Vec3[], region: SprayRegion, vertex: (p: Vec3) => { normal: Vec3; color: Vec3 }) {
+  addCard(corners: readonly Vec3[], region: SprayRegion, vertex: (p: Vec3, corner: number) => { normal: Vec3; color: Vec3 }, from: readonly [number, number] = [0, 0], to: readonly [number, number] = [1, 1]) {
     const first = this.positions.length / 3
     corners.forEach((p, i) => {
-      const { normal, color } = vertex(p)
+      const { normal, color } = vertex(p, i)
       this.positions.push(...p)
       this.normals.push(...normal)
       this.colors.push(...color)
-      this.uvs.set(first + i, [region.u + (i % 2) * region.width, i < 2 ? 0 : 1])
+      this.uvs.set(first + i, [region.u + (i % 2 ? to : from)[0] * region.width, (i < 2 ? from : to)[1]])
     })
     this.indices.push(first, first + 1, first + 2, first + 2, first + 1, first + 3, first, first + 2, first + 1, first + 2, first + 3, first + 1)
   }
@@ -679,138 +675,118 @@ const BIRCH_BOW = TREES.birch.bow
 const BIRCH_LEADER = TREES.birch.leader
 
 /**
- * A spruce's near solid: its trunk, and in place of its cones `SPRUCE_TIERS` tiers of branches inside
- * the same outline, each a drooping skirt whose hem is cut into `SPRUCE_TIPS` branch tips, so the outline
- * is jagged as a spruce's is and not three smooth cones. Each tier is turned and its tips varied so no
- * two tiers line up. Built in metres at `SPRUCE_ASPECT` and squeezed into unit space, as a leafy crown is.
- *
- * Its light is painted as the leafy crown's: a tier's normals lean outward more than its slope does, so
- * it shades as one soft skirt, and its colour darkens up under the hem, toward the notches between the
- * tips and on the lower tiers, so each tier stands out from the shade of the one above.
- *
- * With rows of boughs (`SPRUCE_SPRAY`), each tier is leaf cards of a spruce's bough in place of its skirt,
- * lying from the trunk to past where its hem would be, close enough that nothing shows between them.
+ * A spruce's near solid: its trunk, and in place of its cones whorls of boughs up it, inside about the same
+ * outline. Built in metres over the crown radius at the usual height and squeezed into unit space, as a
+ * leafy crown is.
  */
 function spruceShape(parts: readonly Part[]): Geometry {
-  const random = seeded(TREE_SPRUCE * 7919 + 104729)
-  const aspect = SPRUCE_ASPECT
+  const { aspect } = SPRUCE
   const cones = parts.filter((part) => part.shape === 'cone')
-  const bottom = Math.min(...cones.map((part) => part.y0)) * aspect
-  const top = Math.max(...cones.map((part) => part.y1!)) * aspect
-  const width = Math.max(...cones.map((part) => part.rx!))
-  const base = Color.hex(cones[0]!.color)
+  const crown: SpruceCrown = {
+    bottom: Math.min(...cones.map((part) => part.y0)) * aspect,
+    top: Math.max(...cones.map((part) => part.y1!)) * aspect,
+    width: Math.max(...cones.map((part) => part.rx!)),
+    base: Color.hex(cones[0]!.color),
+  }
   const build = new Builder()
+  spruceBoughs(build, crown)
+  // The trunk is seen between the boughs, thinning evenly from its foot to near the top.
+  const [high, thin] = SPRUCE_SPRAY.trunk as [number, number, number]
+  const foot = crown.bottom / aspect
+  const heights = [0, foot, foot + SPRUCE_SHADE, foot + ((crown.top - crown.bottom) / aspect) * high]
+  const trunks = parts.filter((part) => part.shape === 'trunk').map((part) => {
+    const radii = heights.map((y) => part.rx! * (1 - (1 - thin) * (y / heights[3]!)))
+    return barkTube(heights.map((y): Vec3 => [0, y, 0]), radii, TRUNK_TUBE_SIDES, part.color)
+  })
+  return Geometry.merge([...trunks, build.geometry().scale(1, 1 / aspect, 1)])
+}
+
+/** The share of a spruce's height, from its lowest boughs up, over which its bark darkens into their shade. */
+const SPRUCE_SHADE = 0.08
+
+/** A spruce's crown as it is built: from `bottom` to `top`, `width` in radius at its foot, and its colour. */
+interface SpruceCrown {
+  bottom: number
+  top: number
+  width: number
+  base: Color
+}
+
+/** The golden angle, by which each whorl of boughs is turned from the one below it. */
+const WHORL_TURN = Math.PI * (3 - Math.sqrt(5))
+
+/**
+ * A spruce's boughs (`looks::trees::SPRUCE_SPRAY`), in whorls up the trunk: low ones hanging, high ones
+ * climbing. Each is four leaf cards joined: two sides folded down from its limb, and the limb bent once,
+ * where its sag ends and its tip turns up. Its light is its own: the limb faces up and out, a side's
+ * hanging edge the way it leans and a little down, so that in winter the snow lies along the limbs and the
+ * twigs under them stay green; and it goes from the shade at the trunk to a light tip.
+ */
+function spruceBoughs(build: Builder, { bottom, top, width, base }: SpruceCrown) {
+  const spray = SPRUCE_SPRAY
   const tall = top - bottom
-  for (let tier = 0; tier < SPRUCE_TIERS; tier++) {
-    const up = tier / SPRUCE_TIERS
-    // The hem's height and reach: the tiers climb a little faster than they narrow, so they overlap.
-    const hem = bottom + tall * up * 0.86
-    const reach = width * (1 - up * 0.82) * (0.95 + 0.1 * random())
-    const apex = tier === SPRUCE_TIERS - 1 ? top : Math.min(top, hem + tall * 0.34)
-    const rise = apex - hem
-    const droop = rise * 0.12
-    const turn = random() * Math.PI * 2
-    const shade = (SPRUCE.tier[0]! + SPRUCE.tier[1]! * up) * (SPRUCE.jitter[0]! + SPRUCE.jitter[1]! * random())
-    const color = (light: number): [number, number, number] => [base.r * light * shade, base.g * light * shade, base.b * light * shade]
-    const n = SPRUCE_TIPS
-    const points: number[] = []
-    const normals: number[] = []
-    const colors: number[] = []
-    const at = (r: number, y: number, a: number, normal: [number, number, number], light: number) => {
-      points.push(Math.cos(a) * r, y, Math.sin(a) * r)
-      normals.push(...normal)
-      colors.push(...color(light))
-    }
-    // The hem: tips (even) out and down, notches (odd) in and up.
-    const hemAt: [number, number, number][] = []
-    for (let k = 0; k < n * 2; k++) {
-      const a = turn + (k / (n * 2)) * Math.PI * 2
-      const tip = k % 2 === 0
-      const r = tip ? reach * (0.92 + 0.16 * random()) : reach * 0.74
-      const y = tip ? hem - droop * (0.7 + 0.6 * random()) : hem + rise * 0.06
-      hemAt.push([r, y, a])
-      at(r, y, a, normalise([Math.cos(a), 0.55, Math.sin(a)]), tip ? SPRUCE.tip : SPRUCE.notch)
-    }
-    // The middle ring, sagging below the straight line from hem to apex as a branch's weight bends it.
-    for (let k = 0; k < n; k++) {
-      const a = turn + ((k * 2 + 1) / (n * 2)) * Math.PI * 2
-      at(reach * 0.48, hem + rise * 0.4, a, normalise([Math.cos(a), 0.9, Math.sin(a)]), SPRUCE.ring)
-    }
-    const apexAt = n * 3
-    at(0, apex, 0, [0, 1, 0], SPRUCE.apex)
-    // The underside: the hem again, facing down and in shade, closing to a point under the tier.
-    const belowAt = apexAt + 1
-    for (const [r, y, a] of hemAt) at(r, y, a, normalise([Math.cos(a) * 0.4, -1, Math.sin(a) * 0.4]), SPRUCE.under)
-    const under = belowAt + n * 2
-    at(0, hem + rise * 0.18, 0, [0, -1, 0], SPRUCE.underPoint)
-    const indices: number[] = []
-    for (let k = 0; k < n; k++) {
-      const tip = 2 * k, notch = 2 * k + 1, next = (2 * k + 2) % (n * 2)
-      const mid = n * 2 + k, midNext = n * 2 + ((k + 1) % n)
-      indices.push(mid, notch, tip, midNext, notch, mid, midNext, next, notch, apexAt, midNext, mid)
-      indices.push(under, belowAt + tip, belowAt + notch, under, belowAt + notch, belowAt + next)
-    }
-    // The skirt is the tier with no rows of boughs, and what the Quest draws. Boughs take its place, with
-    // their own chances, so the tiers are the same with and without them.
-    if (!SPRUCE_SPRAY.rows) build.addFaced(points, normals, colors, indices)
-    const chance = seeded(TREE_SPRUCE * 7919 + 15485863 * (tier + 1))
-    const boughs = Math.max(5, Math.round(SPRUCE_SPRAY.boughs * (1 - up * 0.5)))
-    // A bough is as long as its tier is wide, so the boughs are smaller up the tree, and where they are
-    // too short to reach the tier below, more rings of them are stacked between this tier and the next.
-    const small = Math.max(SPRUCE_SPRAY.smallest, 1 - up * 0.82)
-    const rings = Math.round(1 / small)
-    for (let ring = 0; ring < SPRUCE_SPRAY.rows * rings; ring++) {
-      const row = ring % SPRUCE_SPRAY.rows
-      const higher = Math.floor(ring / SPRUCE_SPRAY.rows) / rings / SPRUCE_TIERS
-      const foot = hem + tall * 0.86 * higher
-      // Narrower still over the last of the height, so the crown closes to a point under its leader.
-      const out1 = reach * Math.max(0.2, (1 - (up + higher) * 0.82) / (1 - up * 0.82)) * Math.min(1, (1 - up - higher) / SPRUCE_SPRAY.point)
-      for (let k = 0; k < boughs; k++) {
-        const a = turn + ((k + ring * 0.5 + (chance() - 0.5) * 0.3) / boughs) * Math.PI * 2
-        const out: Vec3 = [Math.cos(a), 0, Math.sin(a)]
-        // The outer row runs from the trunk to a tip of the hem, the inner one shorter and from higher up.
-        const far = out1 * (row === 0 ? 0.95 + 0.15 * chance() : SPRUCE_SPRAY.inner)
-        const from = foot + rise * small * (row === 0 ? 0.8 : 1) * (0.9 + 0.2 * chance())
-        const to = row === 0 ? foot - droop * small * (0.5 + chance()) : foot + rise * small * 0.22
-        const root: Vec3 = [0, Math.min(from, top), 0]
-        const long = Math.hypot(far, to - root[1])
-        const grow: Vec3 = [(out[0] * far) / long, (to - root[1]) / long, (out[2] * far) / long]
-        // Flat across the tier, then rolled about its length, one way and the next the other.
-        const roll = SPRUCE_SPRAY.roll * (k % 2 === 0 ? 1 : -1) * (0.6 + 0.8 * chance())
-        const across: Vec3 = [-out[2], 0, out[0]]
-        const lifted: Vec3 = [grow[1] * across[2] - grow[2] * across[1], grow[2] * across[0] - grow[0] * across[2], grow[0] * across[1] - grow[1] * across[0]]
-        const side: Vec3 = [across[0] * Math.cos(roll) + lifted[0] * Math.sin(roll), across[1] * Math.cos(roll) + lifted[1] * Math.sin(roll), across[2] * Math.cos(roll) + lifted[2] * Math.sin(roll)]
-        const wide = long * SPRUCE_SPRAY.wide
-        const corners: Vec3[] = []
-        for (const along of [0, long]) for (const off of [-0.5 * wide, 0.5 * wide]) corners.push([root[0] + grow[0] * along + side[0] * off, root[1] + grow[1] * along + side[1] * off, root[2] + grow[2] * along + side[2] * off])
-        build.addCard(corners, SPRAY_SPRUCE, (p) => {
-          // Lit as the skirt was: leaning outward, lighter toward the tips, the inner row in the outer's shade.
-          const r = Math.hypot(p[0], p[2])
-          const tip = Math.min(1, r / reach)
-          return { normal: normalise([p[0] / Math.max(r, 1e-6), 0.9 - 0.35 * tip, p[2] / Math.max(r, 1e-6)]), color: color((SPRUCE.ring + (SPRUCE.tip - SPRUCE.ring) * tip) * (row === 0 ? 1 : SPRUCE.notch)) }
-        })
+  const random = seeded(TREE_SPRUCE * 7919 + 15485863)
+  const between = ([a, b]: readonly number[], t: number) => a! + (b! - a!) * t
+  for (let whorl = 0; whorl < spray.whorls; whorl++) {
+    const up = whorl / (spray.whorls - 1)
+    // The whorls stand closer toward the top, where the boughs are too short to hide the trunk.
+    const foot = bottom + tall * (0.07 + 0.87 * (1 - (1 - up) ** spray.crowd))
+    const apart = ((tall * 0.87) / (spray.whorls - 1)) * spray.crowd * (1 - up) ** (spray.crowd - 1)
+    const boughs = Math.round(between(spray.boughs, up))
+    const old = whorl < spray.old
+    for (let k = 0; k < boughs; k++) {
+      const a = whorl * WHORL_TURN + ((k + (random() - 0.5) * 0.45) / boughs) * Math.PI * 2
+      const out: Vec3 = [Math.cos(a), 0, Math.sin(a)]
+      const across: Vec3 = [-out[2], 0, out[0]]
+      const y = foot + apart * (random() - 0.5) * 0.7
+      const reach = width * Math.max(0.1, 1 - (y - bottom - tall * 0.07) / (tall * 0.96)) * (0.86 + 0.26 * random())
+      const pitch = between(spray.pitch, up) + (random() - 0.5) * 0.2
+      const angles = [pitch - spray.sag, pitch + spray.upturn]
+      const parts = [spray.bend, 1 - spray.bend]
+      const long = reach / (parts[0]! * Math.cos(angles[0]!) + parts[1]! * Math.cos(angles[1]!))
+      const half = long * spray.wide * 0.5
+      const roll = spray.roll * (random() * 2 - 1)
+      const shade = (SPRUCE.tier[0]! + SPRUCE.tier[1]! * up) * (SPRUCE.jitter[0]! + SPRUCE.jitter[1]! * random())
+      // The limb's line, and from each point of it how far each side's edge is: out along the level and down.
+      const line: [number, number][] = [[0, y]]
+      parts.forEach((part, i) => line.push([line[i]![0] + Math.cos(angles[i]!) * long * part, line[i]![1] + Math.sin(angles[i]!) * long * part]))
+      const lean = [angles[0]!, (angles[0]! + angles[1]!) / 2, angles[1]!]
+      const at = (i: number, side: number): Vec3 => {
+        const [r, h] = line[i]!
+        const level = side * half * Math.cos(spray.fold + side * roll), down = Math.abs(side) * half * Math.sin(spray.fold + side * roll)
+        const back = r + Math.sin(lean[i]!) * down
+        return [out[0] * back + across[0] * level, h - Math.cos(lean[i]!) * down, out[2] * back + across[2] * level]
+      }
+      const along = [0, spray.bend, 1]
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 2; i++) {
+          // Across the picture from left to right, whichever side it is.
+          const [left, right] = side < 0 ? [-1, 0] : [0, 1]
+          build.addCard([at(i, left), at(i, right), at(i + 1, left), at(i + 1, right)], SPRAY_SPRUCE[old ? 1 : 0], (_, corner) => {
+            const edge = corner % 2 ? right : left
+            const light = shade * between(spray.shade, along[i + (corner < 2 ? 0 : 1)]!) * (edge ? spray.shade[2]! : 1)
+            return {
+              normal: normalise([out[0] * 0.6 + across[0] * edge * 0.8, edge ? -0.2 : 0.9, out[2] * 0.6 + across[2] * edge * 0.8]),
+              color: [base.r * light, base.g * light, base.b * light],
+            }
+          }, [(left + 1) / 2, along[i]!], [(right + 1) / 2, along[i + 1]!])
+        }
       }
     }
   }
   // The leader: narrow boughs standing on end through the top, crossed, so the tree ends in a point.
-  if (SPRUCE_SPRAY.rows) {
-    const [foot, tip] = [top - tall * SPRUCE_SPRAY.leader[0]!, top + tall * SPRUCE_SPRAY.leader[1]!]
-    const wide = (tip - foot) * SPRUCE_SPRAY.leader[2]!
-    const shade = SPRUCE.tier[0]! + SPRUCE.tier[1]!
-    for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * Math.PI
-      const corners: Vec3[] = []
-      for (const y of [foot, tip]) for (const off of [-0.5 * wide, 0.5 * wide]) corners.push([Math.cos(a) * off, y, Math.sin(a) * off])
-      build.addCard(corners, SPRAY_SPRUCE, (p) => {
-        const r = Math.hypot(p[0], p[2])
-        return { normal: normalise([p[0] / Math.max(r, 1e-6), 0.9, p[2] / Math.max(r, 1e-6)]), color: [base.r * shade, base.g * shade, base.b * shade] }
-      })
-    }
+  const [from, to] = [top - tall * spray.leader[0]!, top + tall * spray.leader[1]!]
+  const wide = (to - from) * spray.leader[2]!
+  const shade = SPRUCE.tier[0]! + SPRUCE.tier[1]!
+  for (let k = 0; k < 2; k++) {
+    const a = (k / 2) * Math.PI
+    const corners: Vec3[] = []
+    for (const y of [from, to]) for (const off of [-0.5 * wide, 0.5 * wide]) corners.push([Math.cos(a) * off, y, Math.sin(a) * off])
+    build.addCard(corners, SPRAY_SPRUCE[0], (p) => {
+      const r = Math.max(Math.hypot(p[0], p[2]), 1e-6)
+      return { normal: normalise([p[0] / r, 0.9, p[2] / r]), color: [base.r * shade, base.g * shade, base.b * shade] }
+    })
   }
-  const crown = build.geometry().scale(1, 1 / aspect, 1)
-  // Under boughs the trunk is seen from below, so it goes on up into them, where a skirt hides its end.
-  const reach = SPRUCE_SPRAY.rows ? (bottom + tall * SPRUCE_SPRAY.trunk) / aspect : undefined
-  return Geometry.merge([...parts.filter((part) => part.shape === 'trunk').map((part) => trunkTube(part, STRAIGHT, reach)), crown])
 }
 
 /** The archetypes in the order of their tiles in the impostor atlas. */
@@ -894,6 +870,7 @@ export function treeGeometries(kind: number): TreeShapes {
   // Bark is told by its colour, trunk and branches alike, and marked for the shader's pattern.
   const brown = Color.hex(TRUNK_BARK), white = Color.hex(TRUNK_BIRCH)
   const colors = full.colors!
+  const boughsFrom = Math.min(...parts.filter((part) => part.shape === 'cone').map((part) => part.y0))
   // The colours are kept as 32-bit floats, so they are compared to within a hair.
   const same = (i: number, c: Color) => Math.abs(colors[i * 3]! - c.r) + Math.abs(colors[i * 3 + 1]! - c.g) + Math.abs(colors[i * 3 + 2]! - c.b) < 1e-5
   for (let i = 0; i < full.vertexCount; i++) {
@@ -902,6 +879,11 @@ export function treeGeometries(kind: number): TreeShapes {
     if (card) full.uvs![i * 2 + 1]! -= CARD_V
     const wood = same(i, brown) ? BARK_PINE : same(i, white) ? BARK_BIRCH : card ? LEAF_CARD : 0
     full.custom.set([bounds.x, bounds.y, bounds.z, wood], i * 4)
+    if (kind === TREE_SPRUCE && wood === BARK_PINE) {
+      // Among its boughs a spruce's trunk stands in their shade, and is told to be bark before that.
+      const into = Math.min(1, Math.max(0, (full.positions[i * 3 + 1]! - boughsFrom) / SPRUCE_SHADE))
+      for (let c = 0; c < 3; c++) colors[i * 3 + c]! *= 1 + (SPRUCE_SPRAY.trunk[2]! - 1) * into
+    }
   }
   return { full, impostor: impostorGeometry(frame, tile), coarse, shadow, frame }
 }
@@ -918,7 +900,8 @@ export const LEAF_CARD = -3
 const PINE = TREES.pineBark
 /** A birch's bark (\`looks::trees::BIRCH_BARK\`). */
 const BIRCH = TREES.birchBark
-/** Three numbers as a WGSL vector. */
+/** Two and three numbers as WGSL vectors. */
+const vec2 = (v: readonly number[]): string => `vec2f(${v.map((x) => x.toFixed(4)).join(', ')})`
 const vec3 = (v: readonly number[]): string => `vec3f(${v.map((x) => x.toFixed(4)).join(', ')})`
 
 /** How far the wind leans a treetop, metres per metre of the tree's height, at a middling gust. */
@@ -969,397 +952,59 @@ const EDGE_AT = array<f32, 4>(0.375, 0.125, 0.875, 0.625);
 const SPRAY_PX = vec2f(${LEAF_SPRAY_WIDTH.toFixed(1)}, ${LEAF_SPRAY_PX.toFixed(1)});
 const SPRAY_SPREAD = ${LEAF_SPRAY_SPREAD.toFixed(1)};
 
-// The barks, after Acurati's Procedural Materials (Bark Lit and BirchBark Lit, MIT licence, © 2026
-// Acurati): a pine's on every brown trunk (\`looks::trees::PINE_BARK\`), a birch's on a white one
-// (\`BIRCH_BARK\`). Each is laid round a trunk in metres, its girth one tile of it round and its repeat
-// one tile up, every size of its cells rounded to a whole number to a tile so it closes on itself round
-// the trunk. Their noise is value noise on those cells, hashed on floats.
-const PINE_OUTER = ${vec3(PINE.outer)};
-const PINE_INNER = ${vec3(PINE.inner)};
+// The barks: a pine's on every brown trunk (\`looks::trees::PINE_BARK\`), a birch's on a white one
+// (\`BIRCH_BARK\`), each a noise or two laid round the trunk in metres.
+const BARK_REPEAT = ${TREES.barkRepeat.toFixed(3)};
+const PINE_PLATE = ${vec3(PINE.plate)};
 const PINE_FURROW = ${vec3(PINE.furrow)};
-// A plate's width round the trunk in metres, how many times that it is long up it, how deep its
-// furrows are and how much has flaked; how far a plate's lower edge lifts.
-const PINE_LOOK = vec4f(${[PINE.width, PINE.stretch, PINE.furrows, PINE.flaking].map((x) => x.toFixed(3)).join(', ')});
-const PINE_CURL = ${PINE.curl.toFixed(3)};
-const PINE_REPEAT = ${PINE.repeat.toFixed(3)};
-const PINE_FADE = vec2f(${PINE.fade.map((x) => x.toFixed(4)).join(', ')});
-const BIRCH_UNDER = ${vec3(BIRCH.under)};
+const PINE_FURROWS = ${vec2(PINE.furrows)};
+const PINE_PATCHES = ${vec2(PINE.patches)};
+const PINE_FADE = ${vec2(PINE.fade)};
 const BIRCH_DARK = ${vec3(BIRCH.dark)};
-// How many lenticels, how much has peeled, how many scars.
-const BIRCH_LOOK = vec3f(${[BIRCH.lenticels, BIRCH.peeling, BIRCH.scars].map((x) => x.toFixed(3)).join(', ')});
-const BIRCH_FOOT = vec2f(${BIRCH.foot.map((x) => x.toFixed(3)).join(', ')});
-const BIRCH_REPEAT = ${BIRCH.repeat.toFixed(3)};
-const BIRCH_FADE = vec2f(${BIRCH.fade.map((x) => x.toFixed(4)).join(', ')});
+const BIRCH_LINES = ${vec2(BIRCH.lines)};
+const BIRCH_FISSURES = ${vec2(BIRCH.fissures)};
+const BIRCH_FOOT = ${vec2(BIRCH.foot)};
+const BIRCH_FADE = ${vec2(BIRCH.fade)};
 
-// The tile the bark is laid in, metres round and up the trunk, and the tree's own number, which turns
-// its hashes so no two trees wear one pattern.
-var<private> barkTile: vec2f;
-var<private> barkSeed: f32;
-
-/** A cell at most one count outside 0 to \`count\`, wrapped into it. */
-fn barkWrap(cell: vec2i, count: vec2i) -> vec2i {
-  return select(select(cell, cell - count, cell >= count), cell + count, cell < vec2i(0));
+/** A number 0 to 1 for a cell of a bark's noise. */
+fn barkHash(cell: vec2f) -> f32 {
+  var p = fract(cell.xyx * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
 }
 
 /**
- * A number for a cell and a salt, whose fraction is the hash: the cell, salt and seed make one number
- * which two squarings spread over 0 to about 2400. Even for lattices up to about 640 cells across.
+ * Smooth noise, 0 to 1, at \`m\` metres round and up a trunk, its cells \`size\` metres or as near that as
+ * goes a whole number of times into \`tile\`, so that it closes on itself round the trunk. \`seed\` picks one
+ * noise from another.
  */
-fn barkChain(cell: vec2i, salt: f32) -> f32 {
-  let phase = fract(salt * 0.3183099 + barkSeed);
-  var n = fract(dot(vec2f(cell), vec2f(0.7548777, 0.5698403)) + phase);
-  n *= n + 33.33;
-  return 2.0 * n * n;
+fn barkNoise(m: vec2f, tile: vec2f, size: vec2f, seed: f32) -> f32 {
+  let count = max(round(tile / size), vec2f(1.0));
+  let at = m / tile * count;
+  let a = floor(at);
+  let f = smoothstep(vec2f(0.0), vec2f(1.0), at - a);
+  let low = a - count * floor(a / count) + seed;
+  let high = a + 1.0 - count * floor((a + 1.0) / count) + seed;
+  return mix(
+    mix(barkHash(low), barkHash(vec2f(high.x, low.y)), f.x),
+    mix(barkHash(vec2f(low.x, high.y)), barkHash(high), f.x), f.y);
 }
 
-/** Two and three values 0 to 1 for a cell, unrelated to one another. */
-fn barkHash2(cell: vec2i, salt: f32) -> vec2f {
-  return fract(barkChain(cell, salt) * vec2f(1.0, 0.6180339));
+/** Pine bark at \`m\` on its \`tile\`: what the trunk's colour is multiplied by. */
+fn pineBark(m: vec2f, tile: vec2f, seed: f32) -> vec3f {
+  let furrow = 1.0 - smoothstep(0.2, 0.65, barkNoise(m, tile, PINE_FURROWS, seed));
+  let patches = 0.6 + 0.8 * barkNoise(m, tile, PINE_PATCHES, seed + 17.0);
+  return mix(PINE_PLATE * patches, PINE_FURROW, furrow);
 }
 
-fn barkHash3(cell: vec2i, salt: f32) -> vec3f {
-  return fract(barkChain(cell, salt) * vec3f(1.0, 0.6180339, 0.4142136));
-}
-
-/** The cells about \`uv\` (0 to 1 over the tile) of a lattice of \`count\`, wrapped, and where in them it is, eased. */
-struct BarkLattice {
-  i0: vec2i,
-  i1: vec2i,
-  f: vec2f,
-}
-
-fn barkLattice(uv: vec2f, count: vec2i) -> BarkLattice {
-  let x = uv * vec2f(count);
-  let whole = floor(x);
-  let f = x - whole;
-  var l: BarkLattice;
-  l.f = f * f * (3.0 - 2.0 * f);
-  l.i0 = barkWrap(vec2i(whole), count);
-  l.i1 = select(l.i0 + vec2i(1), vec2i(0), l.i0 + vec2i(1) >= count);
-  return l;
-}
-
-/** Value noise, -1 to 1, repeating over the tile with \`count\` cells. */
-fn barkNoise(uv: vec2f, count: vec2i, salt: f32) -> f32 {
-  let l = barkLattice(uv, count);
-  let a = fract(barkChain(l.i0, salt));
-  let b = fract(barkChain(vec2i(l.i1.x, l.i0.y), salt));
-  let c = fract(barkChain(vec2i(l.i0.x, l.i1.y), salt));
-  let d = fract(barkChain(l.i1, salt));
-  return mix(mix(a, b, l.f.x), mix(c, d, l.f.x), l.f.y) * 2.0 - 1.0;
-}
-
-/** Two noises on the same cells, each -1 to 1, for little more than one. */
-fn barkNoise2(uv: vec2f, count: vec2i, salt: f32) -> vec2f {
-  let l = barkLattice(uv, count);
-  let a = barkHash2(l.i0, salt);
-  let b = barkHash2(vec2i(l.i1.x, l.i0.y), salt);
-  let c = barkHash2(vec2i(l.i0.x, l.i1.y), salt);
-  let d = barkHash2(l.i1, salt);
-  return mix(mix(a, b, l.f.x), mix(c, d, l.f.x), l.f.y) * 2.0 - 1.0;
-}
-
-/** How many cells of \`x\` by \`y\` metres the tile holds, a whole number each way. */
-fn barkCells(x: f32, y: f32) -> vec2i {
-  return max(vec2i(round(barkTile / vec2f(x, y))), vec2i(1));
-}
-
-/** 1 where a pixel \`reach\` metres across can show a thing \`size\` metres wide, 0 where it cannot. */
-fn barkShows(size: f32, reach: f32) -> f32 {
-  return 1.0 - smoothstep(0.35 * size, 0.8 * size, reach);
-}
-
-/**
- * A line \`halfWidth\` either side of its middle, \`off\` from it and \`soft\` at its edges: its profile
- * there, 0 to 1, and how much of it a pixel sees. A line thinner than a pixel is spread over about one
- * and keeps its area, not its contrast.
- */
-fn barkLine(off: f32, halfWidth: f32, soft: f32, reach: f32) -> vec2f {
-  let blur = 0.8 * reach;
-  let seen = sqrt(halfWidth * halfWidth + blur * blur);
-  let width = max(soft, blur);
-  return vec2f(1.0 - smoothstep(seen - width, seen + width, off), halfWidth / seen);
-}
-
-/**
- * The cell of a scatter of points, one in each cell of a lattice of \`count\`, that \`uv\` lies in:
- * metres to its nearest border, where its point and the point across that border are (in uv), and its
- * own value 0 to 1. \`jitter\` 0 is a grid, 1 scatters each point over its whole cell.
- */
-struct BarkCell {
-  edge: f32,
-  centre: vec2f,
-  across: vec2f,
-  value: f32,
-}
-
-fn barkVoronoi(uv: vec2f, count: vec2i, jitter: f32, salt: f32) -> BarkCell {
-  let x = uv * vec2f(count);
-  let home = vec2i(floor(x));
-  let f = x - vec2f(home);
-  let cell = barkTile / vec2f(count);
-  // Each point's place from the pixel in cells, its value and its squared distance.
-  var points: array<vec2f, 9>;
-  var values: array<f32, 9>;
-  var distances: array<f32, 9>;
-  var best = 1e9;
-  var nearest = 0;
-  for (var k = 0; k < 9; k++) {
-    let offset = vec2i(k % 3 - 1, k / 3 - 1);
-    let h = barkHash3(barkWrap(home + offset, count), salt);
-    let r = vec2f(offset) + 0.5 + (h.xy - 0.5) * jitter - f;
-    points[k] = r;
-    values[k] = h.z;
-    distances[k] = dot(r, r);
-    if (distances[k] < best) {
-      best = distances[k];
-      nearest = k;
-    }
-  }
-  // The border to another point lies where the pixel is as far from both: (|r|² − |nearest|²) / 2 cells
-  // along the line between them, whose length in metres is its length in cells over the cell's size.
-  let mine = points[nearest];
-  var edge2 = 1e9;
-  var other = mine;
-  for (var k = 0; k < 9; k++) {
-    let away = (points[k] - mine) / cell;
-    let gap = distances[k] - best;
-    let border2 = gap * gap / (4.0 * max(dot(away, away), 1e-12));
-    if (k != nearest && border2 < edge2) {
-      edge2 = border2;
-      other = points[k];
-    }
-  }
-  var o: BarkCell;
-  o.edge = sqrt(edge2);
-  o.centre = uv + mine / vec2f(count);
-  o.across = uv + other / vec2f(count);
-  o.value = values[nearest];
-  return o;
-}
-
-/**
- * Short lines round the trunk that thin to their ends, at most one in each cell of \`cell\` metres and
- * inside it: 1 on one. \`p\` is in metres.
- */
-fn birchDash(p: vec2f, cell: vec2f, lengths: vec2f, widths: vec2f, amount: f32, salt: f32, reach: f32) -> f32 {
-  let count = barkCells(cell.x, cell.y);
-  let size = barkTile / vec2f(count);
-  let at = p / size;
-  let id = barkWrap(vec2i(floor(at)), count);
-  let h = barkHash3(id, salt);
-  let k = barkHash2(id, salt + 1.0);
-  let halfLength = 0.5 * mix(lengths.x, lengths.y, k.x * k.x);
-  let centre = vec2f(mix(halfLength, size.x - halfLength, h.x), (0.3 + 0.4 * h.y) * size.y);
-  let d = fract(at) * size - centre;
-  let t = saturate(abs(d.x) / halfLength);
-  let width = mix(widths.x, widths.y, k.y) * (1.0 - t * t);
-  let stroke = barkLine(abs(d.y), width, 0.0008, reach);
-  return stroke.x * stroke.y * step(t, 0.999) * step(h.z, amount);
-}
-
-/** Where a branch was: a rough knot with wings that droop and thin from it, at most one in each cell. */
-fn birchScar(p: vec2f, torn: vec2f, amount: f32, reach: f32) -> f32 {
-  let count = barkCells(0.4, 0.4);
-  let size = barkTile / vec2f(count);
-  let at = p / size;
-  let id = barkWrap(vec2i(floor(at)), count);
-  let h = barkHash3(id, 71.0);
-  let k = barkHash3(id, 72.0);
-  if (h.z > amount) {
-    return 0.0;
-  }
-  let halfLength = 0.022 + 0.1 * k.x * k.x;
-  let d = (fract(at) - 0.36 - 0.28 * h.xy) * size + torn * halfLength * 0.3;
-  let t = saturate(abs(d.x) / halfLength);
-  let droop = d.y + halfLength * 0.5 * pow(max(t, 1e-4), 1.4);
-  let thick = halfLength * (0.2 + 0.14 * k.y) * (1.0 - t) * (1.0 - t) + 0.003 * (1.0 - t);
-  // The edges run high to low, so each is the low to high step taken from 1.
-  let wings = (1.0 - smoothstep(0.7 * thick - reach, 1.3 * thick + reach, abs(droop))) * step(t, 0.999);
-  let r = length(d / (halfLength * vec2f(0.24, 0.2 + 0.1 * k.z)));
-  let soft = reach / (halfLength * 0.25);
-  return max(wings, 1.0 - smoothstep(0.85 - soft, 1.2 + soft, r));
-}
-
-/** Bark at a pixel: its colour, linear, and its normal bent by the bark's relief. */
-struct Bark {
-  color: vec3f,
-  normal: vec3f,
-}
-
-/**
- * A birch's bark over \`paper\` (the trunk's own colour, linear) at \`around\` (0 to 1 round its tube) and
- * \`up\` (metres up the tree from its foot), on a trunk \`girth\` metres round, for the tree numbered
- * \`seed\` (0 to 1), at \`world\` facing along \`normal\`. White paper with lenticels across it at two sizes,
- * strips peeled off to the bark under it with their edges curling and the black scars of old branches,
- * everything as soft as a pixel is wide; and at the foot black bark, split by fissures running up, that
- * reaches up the trunk in tongues to between \`BIRCH_FOOT\` metres. Where a pixel is too wide for the
- * paper's marks (\`BIRCH_FADE\`, metres) it is the paper's mean colour, and the foot still black.
- * Its relief is a height in metres, which bends the normal (\`barkNormal\`).
- */
-@diagnostic(off, derivative_uniformity)
-fn birchBark(paper: vec3f, around: f32, up: f32, girth: f32, seed: f32, normal: vec3f, world: vec3f) -> Bark {
-  barkTile = vec2f(max(girth, 0.05), BIRCH_REPEAT);
-  barkSeed = seed;
-  let m = vec2f(around * barkTile.x, up);
-  let dmx = dpdx(m);
-  let dmy = dpdy(m);
-  // Metres across a pixel.
-  let reach = max(length(dmx), length(dmy));
-  let far = smoothstep(BIRCH_FADE.x, BIRCH_FADE.y, reach);
-  let uv = fract(m / barkTile);
-  let p = uv * barkTile;
-  let dark = paper * BIRCH_DARK;
-
-  // The black foot, up to a line that wanders round the trunk and runs up in tongues along the fissures.
-  var foot = 0.0;
-  var fissure = 0.0;
-  if (up < BIRCH_FOOT.y + 0.4) {
-    let top = mix(BIRCH_FOOT.x, BIRCH_FOOT.y, 0.5 + 0.5 * barkNoise(uv, barkCells(0.25, BIRCH_REPEAT), 21.0))
-      + 0.3 * barkNoise(uv, barkCells(0.05, 0.4), 22.0);
-    foot = 1.0 - smoothstep(top - 0.02 - reach, top + 0.02 + reach, up);
-    let ridge = barkNoise(uv, barkCells(0.03, 0.2), 23.0);
-    fissure = 1.0 - smoothstep(0.0, 0.25 + 40.0 * reach, abs(ridge));
-  }
-  // The foot's grey plates between the black of its fissures, and its mean colour.
-  let footColor = dark * mix(7.0, 1.2, fissure);
-  let mean = mix(mix(paper, dark, 0.13), dark * 5.0, foot);
-  var out: Bark;
-  out.color = mean;
-  out.normal = normal;
-  if (far >= 1.0) {
-    return out;
-  }
-
-  let fine = barkNoise2(uv, barkCells(0.012, 0.012), 55.0) * barkShows(0.012, reach);
-  let lenticel = max(
-    birchDash(p, vec2f(0.055, 0.02), vec2f(0.006, 0.024), vec2f(0.0006, 0.0015), 0.7 * BIRCH_LOOK.x, 100.0, reach),
-    birchDash(p + vec2f(0.031, 0.0), vec2f(0.17, 0.08), vec2f(0.04, 0.14), vec2f(0.0017, 0.0042), 0.75 * BIRCH_LOOK.x, 200.0, reach));
-
-  // Peeled strips, long round the trunk, their torn edges curling out.
-  let sag = 0.022 * barkNoise(uv, barkCells(0.18, 0.07), 31.0);
-  let sagging = uv + vec2f(0.0, sag / barkTile.y);
-  let band = 0.6 * barkNoise(sagging, barkCells(0.4, 0.024), 33.0) + 0.3 * barkNoise(sagging, barkCells(0.2, 0.012), 34.0)
-    + 0.22 * barkNoise(sagging, barkCells(0.05, 0.012), 37.0) + 0.06 * fine.x;
-  let edge = mix(0.62, 0.16, BIRCH_LOOK.y);
-  let peel = smoothstep(edge - reach, edge + 0.03 + reach, band);
-  let curl = smoothstep(edge - 0.08, edge, band) * (1.0 - peel);
-
-  let scar = birchScar(p, barkNoise2(uv, barkCells(0.035, 0.035), 61.0), 0.8 * BIRCH_LOOK.z, reach);
-  let dash = lenticel * (1.0 - scar);
-  let peeled = peel * (1.0 - scar);
-
-  let swell = barkNoise(uv, barkCells(0.18, 0.05), 11.0);
-  var height = 0.0007 * swell + 0.0005 * dash - 0.0008 * smoothstep(edge - 0.03, edge + 0.06 + reach, band) * (1.0 - scar) + 0.0011 * curl;
-  height = mix(height, 0.0022 + 0.0015 * fine.y, scar);
-  height = mix(height, 0.004 - 0.006 * fissure + 0.001 * fine.y, foot);
-
-  // The paper lighter and darker, and pinker, in stretches, with faint streaks round the trunk.
-  let tone = barkNoise2(uv, barkCells(0.35, 0.2), 81.0);
-  var color = mix(paper * (1.0 + 0.12 * tone.x), paper * vec3f(0.98, 0.86, 0.76), saturate(1.2 * tone.y - 0.2));
-  color *= 1.0 + 0.14 * barkNoise(uv, barkCells(0.12, 0.004), 85.0) * barkShows(0.004, reach);
-  let beneath = paper * BIRCH_UNDER;
-  color = mix(color, beneath, peeled);
-  color = mix(color, mix(dark, beneath, 0.18), dash * 0.94);
-  color = mix(color, dark * (0.75 + 1.6 * saturate(fine.x + 0.25)), scar);
-  color = mix(color, footColor * (1.0 + 0.5 * fine.x), foot);
-  out.color = mix(color, mean, far);
-
-  // Relief that a pixel cannot show flattens, as a normal map's does in its mipmaps.
-  out.normal = barkNormal(height, dmx, dmy, normal, world, (1.0 - far) / (1.0 + 150.0 * max(reach - 0.002, 0.0)));
-  return out;
-}
-
-/**
- * Pine bark over \`trunk\` (the trunk's own colour, linear, which is the bark's mean) at \`around\`,
- * \`up\`, \`girth\`, \`seed\`, \`normal\` and \`world\` as \`birchBark\`'s: plates cut from a warped sheet,
- * longer up the trunk than round it and parted by dark furrows, flaked off in thin layers that step down
- * to the redder bark under them, their lower edges lifting. Where a pixel is too wide for any of it
- * (\`PINE_FADE\`, metres) it is the trunk's own colour.
- */
-@diagnostic(off, derivative_uniformity)
-fn pineBark(trunk: vec3f, around: f32, up: f32, girth: f32, seed: f32, normal: vec3f, world: vec3f) -> Bark {
-  barkTile = vec2f(max(girth, 0.05), PINE_REPEAT);
-  barkSeed = seed;
-  let m = vec2f(around * barkTile.x, up);
-  let dmx = dpdx(m);
-  let dmy = dpdy(m);
-  // Metres across a pixel.
-  let reach = max(length(dmx), length(dmy));
-  let far = smoothstep(PINE_FADE.x, PINE_FADE.y, reach);
-  var out: Bark;
-  out.color = trunk;
-  out.normal = normal;
-  if (far >= 1.0) {
-    return out;
-  }
-  let uv = fract(m / barkTile);
-  let width = PINE_LOOK.x;
-  let stretch = PINE_LOOK.y;
-  let grit = barkNoise2(uv, barkCells(0.012, 0.012), 25.0) * barkShows(0.012, reach);
-
-  // The plates, cut from a warped sheet.
-  let w = uv + 0.6 * barkNoise2(uv, barkCells(width, width * 1.5), 11.0) * width * vec2f(0.8, 0.5) / barkTile;
-  let plate = barkVoronoi(w, barkCells(width, width * stretch), 0.9, 21.0);
-  // Which way the nearest border runs, in the sheet squeezed along the trunk: the breaks across a plate
-  // are thinner and shallower than the furrows up it.
-  let towards = (plate.across - plate.centre) * barkTile / vec2f(1.0, stretch);
-  let upright = abs(towards.x) * inverseSqrt(max(dot(towards, towards), 1e-12));
-  let gap = width * (0.035 + 0.07 * fract(plate.value * 7.31)) * mix(0.5, 1.0, upright) * mix(0.3, 1.1, PINE_LOOK.z);
-  let d = plate.edge + 0.065 * grit.x * width;
-  let crack = barkLine(d, gap, 0.7 * gap + 0.00075, reach);
-  // Nothing of a plate's own height is left at its border, where the next one's begins.
-  let rise = smoothstep(0.0, gap * 2.5 + 0.004 + reach, d) * smoothstep(0.0, 0.003 + reach, plate.edge);
-  let shade = fract(plate.value * 13.7);
-  // The layers flaked off it, in steps.
-  let layers = 6.3 * barkNoise(w, barkCells(width * 0.7, width * 1.4), 31.0) + plate.value * 3.0;
-  let terrace = floor(layers) + smoothstep(0.7 - min(reach * 150.0, 0.6), 1.0, fract(layers));
-  // A plate's lower edge lifts away from the trunk.
-  let lower = saturate(-(w.y - plate.centre.y) * barkTile.y / stretch / (0.5 * width)) * rise;
-  let height = -0.007 + (0.003 + 0.007 * PINE_LOOK.z) * rise * mix(0.75, 1.0, mix(upright, 1.0, rise))
-    + 0.00065 * PINE_LOOK.w * terrace * rise * barkShows(0.008, reach) + 0.0035 * PINE_CURL * lower + 0.0009 * grit.x;
-  let furrow = crack.x * crack.y * mix(0.6, 1.0, upright) * mix(0.55, 1.0, saturate(PINE_LOOK.z * 1.3));
-
-  // Which layers show the bark under the outer one.
-  let inner = step(0.66, fract(floor(layers) * 0.381 + shade * 0.6)) * PINE_LOOK.w;
-  var color = mix(trunk * PINE_OUTER, trunk * PINE_INNER, inner * 0.85) * (0.78 + 0.44 * shade);
-  color *= 1.0 + 0.4 * barkNoise(uv, barkCells(0.03, 0.03), 47.0) + 0.3 * grit.y;
-  color = mix(color, trunk * PINE_FURROW, furrow);
-  // Deep in a furrow the sky's light is shut out.
-  color *= 1.0 - 0.45 * furrow;
-  out.color = mix(color, trunk, far);
-  out.normal = barkNormal(height, dmx, dmy, normal, world, (1.0 - far) / (1.0 + 80.0 * max(reach - 0.003, 0.0)));
-  return out;
-}
-
-/**
- * \`normal\` bent by the slope of the bark's \`height\` (metres) round and up the trunk, worked out from how
- * the height and the bark's place on the trunk (\`dmx\`, \`dmy\`, metres) change to the next pixel across
- * and down, the slope scaled by \`flatten\`. \`world\` is the pixel's place. A quad of pixels is one triangle
- * of one trunk, so the slope is taken by all four though this is called where the GPU cannot prove it:
- * hence the diagnostic.
- */
-@diagnostic(off, derivative_uniformity)
-fn barkNormal(height: f32, dmx: vec2f, dmy: vec2f, normal: vec3f, world: vec3f, flatten: f32) -> vec3f {
-  let change = vec2f(dpdx(height), dpdy(height));
-  let det = dmx.x * dmy.y - dmx.y * dmy.x;
-  if (abs(det) < 1e-12) {
-    return normal;
-  }
-  let slope = clamp(vec2f(change.x * dmy.y - change.y * dmx.y, change.y * dmx.x - change.x * dmy.x) / det, vec2f(-2.0), vec2f(2.0)) * flatten;
-  // Which ways round and up the trunk are in the world, from how the surface and the bark's place on it
-  // change across the screen, flattened onto the surface.
-  let dpx = dpdx(world);
-  let dpy = dpdy(world);
-  let aroundWay = (dpx * dmy.y - dpy * dmx.y) / det;
-  let upWay = (dpy * dmx.x - dpx * dmy.x) / det;
-  let roundOn = aroundWay - normal * dot(aroundWay, normal);
-  let alongOn = upWay - normal * dot(upWay, normal);
-  let tangents = vec2f(dot(roundOn, roundOn), dot(alongOn, alongOn));
-  if (min(tangents.x, tangents.y) < 1e-12) {
-    return normal;
-  }
-  return normalize(normal - slope.x * roundOn * inverseSqrt(tangents.x) - slope.y * alongOn * inverseSqrt(tangents.y));
+/** A birch's bark at \`m\` on its \`tile\`, \`up\` metres up the tree, its lines \`shown\` 0 to 1: as \`pineBark\`. */
+fn birchBark(m: vec2f, tile: vec2f, up: f32, seed: f32, shown: f32) -> vec3f {
+  let line = smoothstep(0.72, 0.8, barkNoise(m, tile, BIRCH_LINES, seed)) * shown;
+  let paper = mix(vec3f(1.0), BIRCH_DARK, 0.85 * line);
+  let fissure = barkNoise(m, tile, BIRCH_FISSURES, seed + 17.0);
+  // The foot reaches up in tongues along its fissures.
+  let foot = 1.0 - smoothstep(-0.05, 0.05, up - mix(BIRCH_FOOT.x, BIRCH_FOOT.y, fissure));
+  return mix(paper, BIRCH_DARK * (1.0 + 4.0 * smoothstep(0.03, 0.2, abs(fissure - 0.5))), foot);
 }
 
 /** The dither's place (0 to 15) at \`pixel\`. */
@@ -1502,6 +1147,9 @@ fn surface(given: Surface) -> vec4f {
   let sprayX = dpdx(given.uv) * SPRAY_PX;
   let sprayY = dpdy(given.uv) * SPRAY_PX;
   let sprayEdgeOn = max(dot(sprayX, sprayX), dot(sprayY, sprayY)) / max(abs(sprayX.x * sprayY.y - sprayX.y * sprayY.x), 1e-6);
+  // Where on a trunk's bark this is, metres round and up it, and how many a pixel is across.
+  let barkAt = vec2f(given.uv.x * given.extra[2].x, given.extra[0].y);
+  let barkPixel = length(fwidth(barkAt));
   var s = given;
   let fade = s.extra[0].w;
   let pixel = vec2u(given.pixel);
@@ -1603,16 +1251,18 @@ fn surface(given: Surface) -> vec4f {
   if (PREPASS == 1u) {
     return vec4f(0.0);
   }
-  // A trunk's bark, before the light: its relief bends the normal. A leaf card (under -2.5) has none.
-  let bark = !impostor && s.custom.w > -2.5;
-  if (bark && s.custom.w < -1.5) {
-    let birch = birchBark(s.color.rgb, given.uv.x, s.extra[0].y, s.extra[2].x, s.extra[2].y, s.normal, s.world);
-    s.color = vec4f(birch.color, s.color.a);
-    s.normal = birch.normal;
-  } else if (bark && s.custom.w < -0.5) {
-    let pine = pineBark(s.color.rgb, given.uv.x, s.extra[0].y, s.extra[2].x, s.extra[2].y, s.normal, s.world);
-    s.color = vec4f(pine.color, s.color.a);
-    s.normal = pine.normal;
+  // A trunk's bark. A leaf card (under -2.5) has none, nor has anything where a pixel is too wide for it,
+  // but a birch's foot is black from any distance.
+  if (!impostor && s.custom.w > -2.5 && s.custom.w < -0.5) {
+    let birch = s.custom.w < -1.5;
+    let shown = 1.0 - select(smoothstep(PINE_FADE.x, PINE_FADE.y, barkPixel), smoothstep(BIRCH_FADE.x, BIRCH_FADE.y, barkPixel), birch);
+    let tile = vec2f(max(s.extra[2].x, 0.05), BARK_REPEAT);
+    let seed = floor(s.extra[2].y * 64.0);
+    if (birch && (shown > 0.0 || barkAt.y < BIRCH_FOOT.y + 0.1)) {
+      s.color = vec4f(s.color.rgb * birchBark(barkAt, tile, barkAt.y, seed, shown), s.color.a);
+    } else if (!birch && shown > 0.0) {
+      s.color = vec4f(s.color.rgb * mix(vec3f(1.0), pineBark(barkAt, tile, seed), shown), s.color.a);
+    }
   }
   let wrap = clamp(dot(s.normal, frame.sunDir.xyz) * 0.5 + 0.5, 0.0, 1.0);
   let sun = sunShare(wrap);

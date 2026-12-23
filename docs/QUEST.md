@@ -785,7 +785,8 @@ the browser cuts them, the trees alone took several frames' time):
 - **The inside, solid.** What is well inside a spray's leaves, or where its needles are dense, is cut
   out in triangles traced from the picture (`trees::outline`, `leafed`). It is opaque, in the list
   `TREES`, and hides what is behind it before any of that is shaded. A card is drawn once and seen
-  from both its sides; the browser's solid has it twice, once to face each way.
+  from both its sides; the browser's solid has it twice, once to face each way. A spruce's bough is four
+  cards that each show a part of a spray, and each gets what of the outline is in its part (`clipped`).
   A spruce's bough is solid over the gaps between its needles too, so within 20 m `tree_fs` draws a
   gap as the dark inside the bough (`GAP_SHADE`), by the same picture's distance to a needle's outline.
 - **The edges, over it.** The whole spray, drawn after the sky and the water (`LEAF_EDGES`,

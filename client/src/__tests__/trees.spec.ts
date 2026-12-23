@@ -73,14 +73,17 @@ describe('tree levels of detail', () => {
     }
     // Leaves are in the picture's first half, and the pine's bough is the square after them.
     for (const i of cards) expect(full.uvs![i * 2]!, `corner ${i}`).toBeLessThanOrEqual(SPRAY_PINE.u)
-    for (const [kind, region] of [[TREE_PINE, SPRAY_PINE], [TREE_SPRUCE, SPRAY_SPRUCE]] as const) {
+    for (const [kind, regions] of [[TREE_PINE, [SPRAY_PINE]], [TREE_SPRUCE, SPRAY_SPRUCE]] as const) {
       const solid = treeGeometries(kind).full
       let boughs = 0
       for (let i = 0; i < solid.vertexCount; i++) {
         if (solid.custom![i * 4 + 3] !== LEAF_CARD) continue
         boughs++
-        const u = solid.uvs![i * 2]!
-        expect(Math.min(Math.abs(u - region.u), Math.abs(u - region.u - region.width)), `kind ${kind}, corner ${i}`).toBeLessThan(1e-6)
+        // At one of its regions' sides, or on the limb down the middle that a spruce's bough is folded along.
+        const [u, v] = [solid.uvs![i * 2]!, solid.uvs![i * 2 + 1]!]
+        const off = Math.min(...regions.flatMap((region) => [0, 0.5, 1].map((across) => Math.abs(u - region.u - region.width * across))))
+        expect(off, `kind ${kind}, corner ${i}`).toBeLessThan(1e-6)
+        expect(v >= 0 && v <= 1, `kind ${kind}, corner ${i}`).toBe(true)
       }
       expect(boughs / 4, `kind ${kind}`).toBeGreaterThan(50)
     }

@@ -249,14 +249,16 @@ nothing in place.
   with each smaller copy so that needles thinner than a pixel still cover. In the impostor's pictures a leaf is smaller than a pixel, so a card
   is drawn there as the rough shape of its spray (`sprayCut`, the `CutOut` `bakeImpostor` takes).
   The shadow is the coarse shape's, as every tree's is.
-- **Spruce** (`spruceShape`): six tiers of drooping boughs, each a leaf card showing a bough from above
-  (`SPRUCE_SPRAY`): a fan of twigs, widest a third of the way out, every twig a thick cord of short
-  needles lying forward along it. The cards lie from the trunk to past where the tier's hem is, in two
-  rows, rolled a little one way and the other, with normals leaning outward so a tier shades as one
-  skirt. A bough is as long as its tier is wide, and toward the top more rings of the smaller ones are
-  stacked between two tiers. Over the last of its height the boughs shorten to nothing under a leader, three narrow boughs
-  standing on end through the top, so the tree ends in a point. There is no solid inside: the boughs
-  are dense enough to close the tree, and the trunk goes on up among them, since it is seen from under.
+- **Spruce** (`spruceShape`, `looks::trees::SPRUCE`): whorls of boughs up a trunk that thins to near the
+  top, its bark dark in their shade. The whorls stand closer toward the top, where the boughs are short,
+  so that they cover it. A bough (`spruceBoughs`, `SPRUCE_SPRAY`) is a strip folded along its limb as a
+  tent is and rolled a little, so a side of it is seen from wherever the eye is, and bent once: it sags out
+  from the trunk and its tip turns up. That makes it four leaf cards, each showing a part of its spray.
+  The limbs hang in the lowest whorl and climb toward the top, where a leader of two crossed boughs stands
+  on end, so the tree ends in a point. There are two sprays, each a limb with twigs hanging from both its
+  sides, every twig a cord of short needles: a full one, and an old one for the lowest whorl, sparser and
+  bare by the trunk. A limb's normal faces up and the hanging edges' a little down, which parts the boughs
+  in the light and in winter lays the snow along the limbs.
   The Quest draws the same trees, their cards cut to the sprays' outlines in triangles
   ([QUEST.md](QUEST.md)).
 
@@ -280,26 +282,19 @@ The foliage shader draws bark on a near solid's trunk and branches, marked in `c
 tube, and up them the pattern follows height in the tree's own frame, so it stays on a bent or felled
 trunk.
 
-Both barks follow Acurati's Procedural Materials (MIT licence), worked out in every pixel with no
-texture read. Everything is as soft as a pixel is wide, and the bark's height in millimetres bends the
-normal the light falls on (`barkNormal`), found from its slope across the screen with no tangents. They
-are laid in metres: `uv.y` carries the tube's radius at its foot, which the vertex stage makes a girth
-(`extra[2].x`) with a number of the tree's own (`extra[2].y`) that turns their hashes. Their cells are
-rounded to a whole number round the girth, so they close with no seam, and up the trunk they repeat
-every 2.4 m. Past a few centimetres a pixel (their `fade`, some 15 to 40 m off) the pattern is gone.
+Each bark is one or two layers of the same small noise (`barkNoise`), worked out in every pixel with no
+texture read. It is colour alone and multiplies the trunk's own: the light falls on a smooth trunk. It
+is laid in metres: `uv.y` carries the tube's radius at its foot, which the vertex stage makes a girth
+(`extra[2].x`) with a number of the tree's own (`extra[2].y`) that picks its noise. The noise's cells are
+rounded to a whole number round the girth, so it closes with no seam, and up the trunk it repeats every
+2.4 m (`BARK_REPEAT`). Past a few centimetres a pixel (their `fade`) the pattern is gone.
 
-- **Pine bark** (`pineBark`, from `Bark Lit`'s plates, simplified, with its numbers in
-  `looks::trees::PINE_BARK`) is on every brown trunk, spruce and broadleaf too. Plates cut from a warped
-  Voronoi sheet (`barkVoronoi`), longer up the trunk than round it and parted by dark furrows that are
-  deeper up the trunk than across it, with thin layers flaked off them in steps to the redder bark under
-  and their lower edges lifting. The brown trunks' colour (`TRUNK_BARK`) is the original's mean, and the
-  bark's colours multiply it, so they are the original's and a far trunk, its impostor included, is its
-  mean. The original's lichen, fibres and speckle are left out.
-- **A birch's bark** (`birchBark`, from `BirchBark Lit`, simplified, with its numbers in
-  `looks::trees::BIRCH_BARK`). White paper with lenticels at two sizes, strips peeled to the orange-brown
-  bark under it, curling at their edges, and drooping branch scars; at the foot, dark grey bark split by
-  black fissures running up, to between 0.3 and 1.0 m (`BIRCH_BARK.foot`) with tongues reaching higher.
-  Far off it is plain white over a dark foot.
+- **Pine bark** (`pineBark`, `looks::trees::PINE_BARK`) is on every brown trunk, spruce and broadleaf
+  too: uneven plates with long dark furrows between them. Its mean is the trunk's own colour
+  (`TRUNK_BARK`), which a far trunk and its impostor show.
+- **A birch's bark** (`birchBark`, `looks::trees::BIRCH_BARK`) is white paper with dark lines across it,
+  and at the foot black fissured bark that reaches up in tongues to between 0.2 and 1.2 m
+  (`BIRCH_BARK.foot`). Far off it is plain white over a dark foot.
 
 ### Impostors
 

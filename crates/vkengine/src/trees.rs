@@ -284,8 +284,9 @@ pub fn lines(wide: usize, high: usize, inside: impl Fn(usize, usize) -> bool, st
 }
 
 /// The sprays the leaves' picture holds, each where it starts across the picture and how wide it is, as
-/// shares of the picture's width (`SPRAY_CLUSTER`, `SPRAY_STRANDS`, `SPRAY_PINE` and `SPRAY_SPRUCE`).
-const SPRAYS: [(f32, f32); 5] = [(0.0, 0.25), (0.25, 0.125), (0.375, 0.125), (0.5, 0.25), (0.75, 0.25)];
+/// shares of the picture's width (`SPRAY_CLUSTER`, `SPRAY_STRANDS`, `SPRAY_PINE` and `SPRAY_SPRUCE`,
+/// which is two).
+const SPRAYS: [(f32, f32); 6] = [(0.0, 0.25), (0.25, 0.125), (0.375, 0.125), (0.5, 0.25), (0.75, 0.125), (0.875, 0.125)];
 /// How a leaf card is cut from its spray.
 #[derive(Clone, Copy)]
 enum Cut {
@@ -389,11 +390,39 @@ fn straightest(mut ring: Vec<[f32; 2]>, most: usize) -> Vec<[f32; 2]> {
     ring
 }
 
+/// What of `triangle` is within the part of a spray from `least` to `most`, in triangles, each corner as
+/// a share of the way across and down that part.
+fn clipped(triangle: &[[f32; 2]; 3], least: [f32; 2], most: [f32; 2]) -> Vec<[[f32; 2]; 3]> {
+    let mut ring = triangle.to_vec();
+    for axis in 0..2 {
+        for (edge, sign) in [(least[axis], 1.0), (most[axis], -1.0)] {
+            let within = |p: [f32; 2]| (p[axis] - edge) * sign;
+            let mut kept = Vec::with_capacity(ring.len() + 1);
+            for (i, &p) in ring.iter().enumerate() {
+                let next = ring[(i + 1) % ring.len()];
+                if within(p) >= 0.0 {
+                    kept.push(p);
+                }
+                if (within(p) > 0.0 && within(next) < 0.0) || (within(p) < 0.0 && within(next) > 0.0) {
+                    let share = (edge - p[axis]) / (next[axis] - p[axis]);
+                    let mut crossing = [p[0] + (next[0] - p[0]) * share, p[1] + (next[1] - p[1]) * share];
+                    crossing[axis] = edge;
+                    kept.push(crossing);
+                }
+            }
+            ring = kept;
+        }
+    }
+    let ring: Vec<[f32; 2]> = ring.into_iter().map(|p| std::array::from_fn(|axis| (p[axis] - least[axis]) / (most[axis] - least[axis]))).collect();
+    let area = |[a, b, c]: &[[f32; 2]; 3]| ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
+    (1..ring.len().saturating_sub(1)).map(|i| [ring[0], ring[i], ring[i + 1]]).filter(|t| area(t) > 1e-6).collect()
+}
+
 /// `solid` with every leaf card cut as `cut` says from the spray it shows (`sprays`): a card is two
-/// triangles over a whole spray, and each of the cut's corners is put where it falls between the
-/// card's four, with their normals and colours mixed the same way, and says which spray it is of in
-/// its last extra number (`SPRUCE_SPRAY` in `tree.slang`). Cut whole, it is the cards alone, without
-/// the trunk and boughs.
+/// triangles over a spray or, one of the four a spruce's bough is folded of, over a part of it, and each
+/// of the cut's corners in there (`clipped`) is put where it falls between the card's four, with their
+/// normals and colours mixed the same way, and says which spray it is of in its last extra number
+/// (`SPRUCE_SPRAY` in `tree.slang`). Cut whole, it is the cards alone, without the trunk and boughs.
 fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
     let sprays = sprays(cut);
     let mut mesh = MeshData { vertices: Vec::new(), indices: Vec::new(), centre: solid.centre, radius: solid.radius };
@@ -427,18 +456,22 @@ fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
         }
         let middle = four.iter().map(|&i| across(&solid.vertices[i as usize])[0]).sum::<f32>() / 4.0;
         let (which, &(from, share)) = SPRAYS.iter().enumerate().find(|(_, (from, share))| middle > *from && middle < from + share).expect("a card shows a spray");
-        // Its corner at each corner of the spray: across first, then down.
+        // The part of the spray it shows, across and down it, a side at the spray's own put there exactly.
+        let places: Vec<[f32; 2]> = four.iter().map(|&i| across(&solid.vertices[i as usize])).map(|[u, down]| [(u - from) / share, down]).collect();
+        let snapped = |c: f32| if c < 1e-3 { 0.0 } else if c > 1.0 - 1e-3 { 1.0 } else { c };
+        let least: [f32; 2] = std::array::from_fn(|axis| snapped(places.iter().map(|p| p[axis]).fold(f32::MAX, f32::min)));
+        let most: [f32; 2] = std::array::from_fn(|axis| snapped(places.iter().map(|p| p[axis]).fold(f32::MIN, f32::max)));
+        // Its corner at each corner of that part: across first, then down.
         let mut corners = [[None; 2]; 2];
-        for &index in &four {
-            let v = solid.vertices[index as usize];
-            let [u, down] = across(&v);
-            corners[usize::from((u - from) / share > 0.5)][usize::from(down > 0.5)] = Some(v);
+        for (&index, p) in four.iter().zip(&places) {
+            let far = |axis: usize| usize::from(p[axis] > (least[axis] + most[axis]) / 2.0);
+            corners[far(0)][far(1)] = Some(solid.vertices[index as usize]);
         }
-        let corners = corners.map(|pair| pair.map(|corner| corner.expect("a card spans its spray")));
+        let corners = corners.map(|pair| pair.map(|corner| corner.expect("a card is a rectangle of its spray")));
         // A corner two of the outline's triangles share is one corner of the mesh.
         let mut made: Vec<([f32; 2], u32)> = Vec::new();
-        for triangle in &sprays[which] {
-            for &[s, t] in triangle {
+        for triangle in sprays[which].iter().flat_map(|triangle| clipped(triangle, least, most)) {
+            for [s, t] in triangle {
                 if let Some(&(_, index)) = made.iter().find(|(at, _)| *at == [s, t]) {
                     mesh.indices.push(index);
                     continue;
@@ -453,7 +486,12 @@ fn leafed(solid: &MeshData, cut: Cut) -> MeshData {
                     position: std::array::from_fn(|k| mixed(&|v| v.position[k])),
                     normal: [(normal[0] / length * 127.0).round() as i8, (normal[1] / length * 127.0).round() as i8, (normal[2] / length * 127.0).round() as i8, LEAF_CARD],
                     colour: std::array::from_fn(|k| mixed(&|v| f32::from(v.colour[k])).round() as u8),
-                    extra: [0, (((from + s * share).clamp(0.0, 1.0)) * 65535.0).round() as u16, (t.clamp(0.0, 1.0) * 65535.0).round() as u16, which as u16],
+                    extra: [
+                        0,
+                        ((from + (least[0] + s * (most[0] - least[0])) * share).clamp(0.0, 1.0) * 65535.0).round() as u16,
+                        ((least[1] + t * (most[1] - least[1])).clamp(0.0, 1.0) * 65535.0).round() as u16,
+                        which as u16,
+                    ],
                 });
             }
         }
@@ -912,32 +950,24 @@ mod tests {
     #[test]
     fn the_shaders_bark_is_the_browsers() {
         let shader = include_str!("shaders/bark.slang");
-        let constant = |name: &str| -> f32 {
-            let line = shader.lines().find(|line| line.starts_with(&format!("static const float {name} = "))).unwrap_or_else(|| panic!("{name} is in bark.slang"));
-            line.rsplit("= ").next().unwrap().trim_end_matches(';').parse().unwrap()
-        };
         // A vector's numbers, as `static const float3 NAME = float3(a, b, c);`.
         let vector = |name: &str| -> Vec<f32> {
             let line = shader.lines().find(|line| line.starts_with("static const float") && line.contains(&format!(" {name} = float"))).unwrap_or_else(|| panic!("{name} is in bark.slang"));
             let inside = line.split_once("(").unwrap().1.trim_end_matches(");");
             inside.split(", ").map(|n| n.parse().unwrap()).collect()
         };
-        let pine = looks::trees::PINE_BARK;
-        assert_eq!(vector("PINE_OUTER"), pine.outer);
-        assert_eq!(vector("PINE_INNER"), pine.inner);
-        assert_eq!(vector("PINE_FURROW"), pine.furrow);
-        assert_eq!(vector("PINE_LOOK"), [pine.width, pine.stretch, pine.furrows, pine.flaking]);
-        assert_eq!(constant("PINE_CURL"), pine.curl);
         // Both barks repeat up the trunk as the tile they are laid in does.
-        assert_eq!(vector("BARK_TILE")[1], pine.repeat);
-        assert_eq!(vector("PINE_FADE"), pine.fade);
+        assert_eq!(vector("BARK_TILE")[1], looks::trees::BARK_REPEAT);
+        let pine = looks::trees::PINE_BARK;
+        assert_eq!(vector("PINE_PLATE"), pine.plate);
+        assert_eq!(vector("PINE_FURROW"), pine.furrow);
+        assert_eq!(vector("PINE_FURROWS"), pine.furrows);
+        assert_eq!(vector("PINE_PATCHES"), pine.patches);
         let birch = looks::trees::BIRCH_BARK;
-        assert_eq!(vector("BIRCH_UNDER"), birch.under);
         assert_eq!(vector("BIRCH_DARK"), birch.dark);
-        assert_eq!(vector("BIRCH_LOOK"), [birch.lenticels, birch.peeling, birch.scars]);
+        assert_eq!(vector("BIRCH_LINES"), birch.lines);
+        assert_eq!(vector("BIRCH_FISSURES"), birch.fissures);
         assert_eq!(vector("BIRCH_FOOT"), birch.foot);
-        assert_eq!(vector("BARK_TILE")[1], birch.repeat);
-        assert_eq!(vector("BIRCH_FADE"), birch.fade);
     }
 
     #[test]
@@ -1024,6 +1054,20 @@ mod tests {
             assert!(shape(kind, EDGES).unwrap().vertices.iter().all(|v| v.normal[3] == LEAF_CARD));
         }
         assert!(solid(TREE_ROCK_BOULDER).is_none() && shape(shared::world::TREE_BASKET, 0).is_none());
+    }
+
+    #[test]
+    fn a_spray_cut_into_the_parts_a_folded_bough_shows_loses_nothing_of_it() {
+        let area = |triangles: &[[[f32; 2]; 3]]| triangles.iter().map(|t| 0.5 * ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])).abs()).sum::<f32>();
+        for spray in sprays(NEAR_CUT) {
+            let mut parts = 0.0;
+            for (least, most) in [([0.0, 0.0], [0.5, 0.6]), ([0.5, 0.0], [1.0, 0.6]), ([0.0, 0.6], [0.5, 1.0]), ([0.5, 0.6], [1.0, 1.0])] {
+                let cut: Vec<_> = spray.iter().flat_map(|triangle| clipped(triangle, least, most)).collect();
+                assert!(cut.iter().flatten().flatten().all(|c| (-1e-5..=1.0 + 1e-5).contains(c)));
+                parts += area(&cut) * (most[0] - least[0]) * (most[1] - least[1]);
+            }
+            assert!((parts - area(&spray)).abs() < 1e-3, "{parts} of {}", area(&spray));
+        }
     }
 
     #[test]

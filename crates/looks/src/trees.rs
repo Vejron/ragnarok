@@ -46,9 +46,9 @@ pub const TREES: [(u8, &[Part]); 9] = [
         TREE_SPRUCE,
         &[
             trunk(TRUNK_BARK, 0.2, 0.09),
-            Part::Cone { colour: 0x2f6b4a, y0: 0.12, y1: 0.7, radius: 1.0 },
-            Part::Cone { colour: 0x2f6b4a, y0: 0.42, y1: 0.86, radius: 0.76 },
-            Part::Cone { colour: 0x35764f, y0: 0.66, y1: 1.0, radius: 0.52 },
+            Part::Cone { colour: 0x3a6a44, y0: 0.12, y1: 0.7, radius: 1.0 },
+            Part::Cone { colour: 0x3a6a44, y0: 0.42, y1: 0.86, radius: 0.76 },
+            Part::Cone { colour: 0x42754c, y0: 0.66, y1: 1.0, radius: 0.52 },
         ],
     ),
     (TREE_ORNAMENTAL, &[trunk(TRUNK_BARK, 0.55, 0.05), crown(0xa7d65c, 0.68, 1.0, 0.32)]),
@@ -233,141 +233,131 @@ pub fn leaf_light(out: f32, up: f32, shade: f32) -> [f32; 3] {
     [light * (1.0 + warm), light, light * (1.0 - 2.0 * warm)]
 }
 
-/// A spruce near: tiers of drooping boughs in place of its cones, each a skirt whose hem is cut into
-/// tips, lighter toward the top and dark underneath, built at its usual height over its crown's radius.
+/// A spruce near: its trunk with boughs of leaf cards up it (`SPRUCE_SPRAY`), built at its usual height
+/// over its crown's radius.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spruce {
     pub aspect: f32,
-    pub tiers: u32,
-    pub tips: u32,
-    /// A tier's shade at the bottom and how much lighter the top one is, and each tier's own, the least
-    /// and how much more at most.
+    /// The shade at the bottom of the tree and how much lighter the top is, and each bough's own, the
+    /// least and how much more at most.
     pub tier: [f32; 2],
     pub jitter: [f32; 2],
-    /// The light at a tip, at a notch between two, on the ring half way in, at the point, under the hem
-    /// and under the point.
-    pub tip: f32,
-    pub notch: f32,
-    pub ring: f32,
-    pub apex: f32,
-    pub under: f32,
-    pub under_point: f32,
 }
 
-pub const SPRUCE: Spruce = Spruce { aspect: 6.4, tiers: 6, tips: 14, tier: [0.78, 0.22], jitter: [0.94, 0.12], tip: 1.0, notch: 0.8, ring: 0.95, apex: 1.0, under: 0.5, under_point: 0.4 };
+pub const SPRUCE: Spruce = Spruce { aspect: 5.2, tier: [0.78, 0.22], jitter: [0.86, 0.28] };
 
-/// A spruce's bough in the leaves' picture, and the cards of it the browser hangs in place of each tier's
-/// skirt: a flat frond, side twigs down both sides of its middle twig, shorter toward its tip, all of
-/// them combed with short needles.
+/// A spruce's two boughs in the leaves' picture, and the cards of them up its trunk: a full one, whose
+/// twigs hang close down both sides of its limb, and an old one, sparser and bare near the trunk. A bough
+/// is a strip folded along its limb as a tent is, so that a side of it is seen from wherever the eye is.
+/// It leaves the trunk, sags, and turns up toward its tip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpruceSpray {
-    /// The side twigs down each side of the bough, and the needles down each side of a twig per 0.3 of
-    /// the square's side.
-    pub twigs: u32,
+    /// The twigs down each side of a full bough and of an old one, and the needles down each side of a
+    /// twig per 0.1 of the picture's height.
+    pub twigs: [u32; 2],
     pub needles: u32,
-    /// A needle's length and width over the square's side, how far it leans off its twig (radians), and
-    /// how much lighter or darker one is than the next.
+    /// A needle's length and width over the picture's height, how far it leans off its twig (radians),
+    /// and how much lighter or darker one is than the next.
     pub length: f32,
     pub width: f32,
     pub lean: f32,
     pub tone: f32,
-    /// The boughs round a tier in each of its rows, how many rows (the first to the hem's tips, a second
-    /// shorter and from higher up), the inner row's length of the outer's, and a bough's width over its
-    /// length.
-    pub boughs: u32,
-    pub rows: u32,
-    /// The least a bough at the top is as long as one at the foot: boughs shrink with their tier's width.
-    pub smallest: f32,
-    pub inner: f32,
-    pub wide: f32,
-    /// How far a bough is rolled about its own length, one way and the next the other, radians.
+    /// How much of an old bough's length is bare wood, from the trunk.
+    pub bare: f32,
+    /// The whorls of boughs up the trunk, how many of them from the bottom are old boughs, and the boughs
+    /// round the lowest whorl and round the highest.
+    pub whorls: u32,
+    pub old: u32,
+    pub boughs: [u32; 2],
+    /// How steeply a limb climbs (radians) in the lowest whorl and in the highest, how far it sags under
+    /// that as far as its bend, and how far over it the tip turns up past there; and where the bend is,
+    /// of its length.
+    pub pitch: [f32; 2],
+    pub sag: f32,
+    pub upturn: f32,
+    pub bend: f32,
+    /// How far each side of a bough hangs from the level, radians, how far at most the bough is rolled
+    /// about its limb, and the two sides' width over its length.
+    pub fold: f32,
     pub roll: f32,
-    /// How far up the crown the trunk goes on under the boughs, of the crown's height.
-    pub trunk: f32,
-    /// The share of the crown's height, at its top, over which the boughs shorten to nothing.
-    pub point: f32,
-    /// The leader, boughs standing on end through the top: how far under the top they start and how far
-    /// over it they end, of the crown's height, and their width over their length.
+    pub wide: f32,
+    /// The light on a bough at the trunk and at its tip, and along the hanging edges of its sides, of that.
+    pub shade: [f32; 3],
+    /// How much closer the whorls stand toward the top: the power their share of the way down is taken to.
+    pub crowd: f32,
+    /// How far up the crown the trunk goes on among the boughs, of the crown's height, how thick it is
+    /// there, of its foot, and how dark its bark is in the boughs' shade.
+    pub trunk: [f32; 3],
+    /// The leader, two narrow boughs standing crossed on end through the top: how far under the top they
+    /// start and how far over it they end, of the crown's height, and their width over their length.
     pub leader: [f32; 3],
 }
 
-pub const SPRUCE_SPRAY: SpruceSpray = SpruceSpray { twigs: 9, needles: 12, length: 0.05, width: 0.016, lean: 0.45, tone: 0.2, boughs: 10, rows: 2, smallest: 0.4, inner: 0.7, wide: 0.8, roll: 0.3, trunk: 0.85, point: 0.25, leader: [0.26, 0.08, 0.2] };
+pub const SPRUCE_SPRAY: SpruceSpray = SpruceSpray {
+    twigs: [15, 10],
+    needles: 9,
+    length: 0.034,
+    width: 0.012,
+    lean: 0.6,
+    tone: 0.22,
+    bare: 0.3,
+    whorls: 16,
+    old: 1,
+    boughs: [8, 6],
+    pitch: [-0.35, 0.6],
+    sag: 0.12,
+    upturn: 0.4,
+    bend: 0.6,
+    fold: 0.75,
+    roll: 0.3,
+    wide: 0.8,
+    shade: [0.5, 1.15, 0.8],
+    crowd: 1.3,
+    trunk: [0.9, 0.12, 0.3],
+    leader: [0.14, 0.03, 0.2],
+};
 
 /// How far a birch's trunk bows off its axis at half its height, in crown radii, and how high its leader
 /// reaches up into its crown, of the tree's height.
 pub const BIRCH_BOW: f32 = 0.12;
 pub const BIRCH_LEADER: f32 = 0.9;
 
-/// Pine bark, on every trunk but a birch's, worked out in every pixel after Acurati's Procedural Materials
-/// (MIT), simplified: plates parted by furrows, flaked off in thin layers to the redder bark under them, its
-/// relief bending the light.
+/// Metres up a trunk over which its bark repeats; round it, it repeats once a trunk's girth.
+pub const BARK_REPEAT: f32 = 2.4;
+
+/// Pine bark, on every trunk but a birch's: uneven plates with dark furrows up the trunk between them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PineBark {
-    /// The plates' outer bark, the bark under a flake and the furrows, each a multiplier on the trunk's own
-    /// linear colour, which is the bark's mean: `TRUNK_BARK` is the original's, so these are its colours.
-    pub outer: [f32; 3],
-    pub inner: [f32; 3],
+    /// The plates and the furrows, each a multiplier on the trunk's own linear colour, about which the
+    /// bark's mean is.
+    pub plate: [f32; 3],
     pub furrow: [f32; 3],
-    /// How wide a plate is round the trunk, metres, and how many times that it is long up it.
-    pub width: f32,
-    pub stretch: f32,
-    /// How deep the furrows are, how much has flaked and how far a plate's lower edge lifts off the trunk,
-    /// each 0 to 1.
-    pub furrows: f32,
-    pub flaking: f32,
-    pub curl: f32,
-    /// Metres up the trunk over which the pattern repeats; round it, it repeats once a trunk's girth.
-    pub repeat: f32,
-    /// Metres across a pixel over which the pattern fades to the trunk's own colour, too fine to draw past that.
+    /// About how wide a furrow is round the trunk and how long up it, and the size of the lighter and
+    /// darker patches on the plates, metres.
+    pub furrows: [f32; 2],
+    pub patches: [f32; 2],
+    /// Metres across a pixel over which the pattern fades to the trunk's own colour.
     pub fade: [f32; 2],
 }
 
-pub const PINE_BARK: PineBark = PineBark {
-    outer: [0.858, 0.94, 1.075],
-    inner: [1.7, 1.126, 0.67],
-    furrow: [0.158, 0.142, 0.144],
-    width: 0.06,
-    stretch: 2.6,
-    furrows: 0.8,
-    flaking: 0.7,
-    curl: 0.1,
-    repeat: 2.4,
-    fade: [0.02, 0.06],
-};
+pub const PINE_BARK: PineBark = PineBark { plate: [1.45, 1.38, 1.34], furrow: [0.3, 0.27, 0.26], furrows: [0.022, 0.3], patches: [0.045, 0.07], fade: [0.015, 0.05] };
 
-/// A birch's bark, worked out in every pixel after Acurati's Procedural Materials (MIT): white paper with
-/// lenticels across it, strips peeled off it with their edges curling, the black scars of old branches,
-/// and black fissured bark at its foot, its relief bending the light.
+/// A birch's bark: white paper with dark lines across it, and black fissured bark at its foot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BirchBark {
-    /// The orange-brown bark under the paper where it has peeled, and the lenticels and scars, each a
-    /// multiplier on the trunk's own linear colour, which is the paper's.
-    pub under: [f32; 3],
+    /// The lines and the foot, a multiplier on the trunk's own linear colour, which is the paper's.
     pub dark: [f32; 3],
-    /// How many lenticels there are, how much of the paper has peeled and how many scars there are, each
-    /// 0 to 1.
-    pub lenticels: f32,
-    pub peeling: f32,
-    pub scars: f32,
-    /// Metres up the trunk the black bark at its foot reaches, least and most, round the trunk; it runs
-    /// up in tongues about a third of a metre past that.
+    /// How long a line is round the trunk and how far one is from the next up it, at most, and the size of
+    /// the foot's fissures, metres.
+    pub lines: [f32; 2],
+    pub fissures: [f32; 2],
+    /// Metres up the trunk the black bark at its foot reaches, least and most, round the trunk.
     pub foot: [f32; 2],
-    /// Metres up the trunk over which the pattern repeats; round it, it repeats once a trunk's girth.
-    pub repeat: f32,
-    /// Metres across a pixel over which the pattern fades to its mean colour, too fine to draw past that.
+    /// Metres across a pixel over which the lines fade to the paper.
     pub fade: [f32; 2],
 }
 
-pub const BIRCH_BARK: BirchBark = BirchBark {
-    under: [0.747, 0.458, 0.271],
-    dark: [0.0307, 0.0247, 0.0235],
-    lenticels: 0.7,
-    peeling: 0.35,
-    scars: 0.5,
-    foot: [0.3, 1.0],
-    repeat: 2.4,
-    fade: [0.02, 0.06],
-};
+pub const BIRCH_BARK: BirchBark = BirchBark { dark: [0.05, 0.042, 0.04], lines: [0.12, 0.025], fissures: [0.04, 0.2], foot: [0.2, 1.2], fade: [0.008, 0.03] };
 
 /// Metres from the eye at which a tree is drawn coarser. The browser's solid gives way to its impostor
 /// and then to the impostor casting a cruder shadow, over `TREE_FADE` metres. The Quest's solid has the

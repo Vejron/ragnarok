@@ -3,7 +3,7 @@ import looks from './looks.generated.json'
 /**
  * The picture a crown's leaf cards are cut from (`looks::trees::LEAF_SPRAY`): three sprays of leaves
  * side by side, each a twig with leaves down both its sides, a pine's bough of needles
- * (`PINE_SPRAY`) and a spruce's (`SPRUCE_SPRAY`), drawn here once with no image file. A card of a tree's crown (`leafyCrown` in
+ * (`PINE_SPRAY`) and two of a spruce's (`SPRUCE_SPRAY`), drawn here once with no image file. A card of a tree's crown (`leafyCrown` in
  * trees.ts) shows one of them, and the foliage shader draws only the pixels inside a leaf, a needle or
  * a twig.
  *
@@ -29,11 +29,11 @@ export interface SprayRegion {
   u: number
   width: number
 }
-/** The cluster, a square, the two strands, each half as wide as long, and the pine's and the spruce's boughs, a square each. */
+/** The cluster, a square, the two strands, each half as wide as long, the pine's bough, a square, and the spruce's two, the full one and the old one, each half as wide as long. */
 export const SPRAY_CLUSTER: SprayRegion = { u: 0, width: 0.25 }
 export const SPRAY_STRANDS: readonly SprayRegion[] = [{ u: 0.25, width: 0.125 }, { u: 0.375, width: 0.125 }]
 export const SPRAY_PINE: SprayRegion = { u: 0.5, width: 0.25 }
-export const SPRAY_SPRUCE: SprayRegion = { u: 0.75, width: 0.25 }
+export const SPRAY_SPRUCE: readonly [SprayRegion, SprayRegion] = [{ u: 0.75, width: 0.125 }, { u: 0.875, width: 0.125 }]
 
 /** A leaf: where its stalk leaves the twig, the way it points (radians from straight down the region), its length and its colour. */
 interface Leaf {
@@ -175,46 +175,43 @@ function bough(random: () => number): Spray {
 }
 
 /**
- * A spruce's bough from above: a fan, narrow at the trunk and widest a third of the way out. Side twigs
- * leave its middle twig to both sides, leaning toward its tip, and smaller twigs leave those, and every
- * twig is a cord of short needles that lie forward along it, so thick that little shows between them.
- * The needles are lighter toward a twig's end, as the year's growth is.
+ * A spruce's bough, its limb down the middle of a region half as wide as it is long: `twigs` twigs hang
+ * from each side of it, close as a comb's teeth, no two as long, shorter toward its tip and by the trunk.
+ * Every twig is a cord of short needles that lie forward along it, lighter toward its end, as the year's
+ * growth is. Over the first `bare` of its length it is bare wood.
  */
-function frond(random: () => number): Spray {
+function frond(twigs: number, bare: number, random: () => number): Spray {
   const into: Spray = { leaves: [], twigs: [], needles: [] }
-  const comb = (x: number, y: number, heading: number, long: number, radius: number): [number, number] => {
+  // Nothing comes nearer the region's edges than this.
+  const [least, most, end] = [0.02, 0.48, 0.98]
+  const comb = (x: number, y: number, heading: number, long: number, radius: number, from = 0) => {
     const [bx, by] = [x + Math.sin(heading) * long, y + Math.cos(heading) * long]
     into.twigs.push({ ax: x, ay: y, bx, by, radius })
-    const count = Math.max(2, Math.round((SPRUCE.needles * long) / 0.3))
-    for (let k = 0; k < count; k++) {
+    const count = Math.max(2, Math.round((SPRUCE.needles * long) / 0.1))
+    for (let k = Math.floor(from * count); k < count; k++) {
       const f = (k + 0.5) / count
       for (const side of [-1, 0, 1]) {
         const angle = heading + side * (SPRUCE.lean + 0.25 * random()) + (random() - 0.5) * 0.2
         const length = SPRUCE.length * (0.8 + 0.4 * random())
-        const tone = (1 + SPRUCE.tone * (random() * 2 - 1)) * (0.8 + 0.4 * f)
-        const hue = (random() - 0.5) * 0.1
+        const tone = (1 + SPRUCE.tone * (random() * 2 - 1)) * (0.5 + 0.85 * f)
+        const hue = (random() - 0.5) * 0.1 + 0.08 * f
         const [nx, ny] = [x + (bx - x) * f, y + (by - y) * f]
-        into.needles.push({ ax: nx, ay: ny, bx: nx + Math.sin(angle) * length, by: ny + Math.cos(angle) * length, half: SPRUCE.width * 0.5, tint: [tone * (1 + hue), tone, tone * (1 - hue * 2)] })
+        const [tx, ty] = [nx + Math.sin(angle) * length, ny + Math.cos(angle) * length]
+        if (tx < least || tx > most || ty > end) continue
+        into.needles.push({ ax: nx, ay: ny, bx: tx, by: ty, half: SPRUCE.width * 0.5, tint: [tone * (1 + hue), tone, tone * (1 - hue * 2)] })
       }
     }
-    return [bx, by]
   }
-  const long = 0.88
-  comb(0.5, 0.01, 0, long, 0.007)
-  for (let i = 0; i < SPRUCE.twigs; i++) {
-    const f = (i + 0.4) / (SPRUCE.twigs + 0.4)
-    const reach = 0.66 * (1 - f) ** 0.7 * (0.5 + 0.5 * Math.min(1, f / 0.3))
+  const long = 0.93
+  comb(0.25, 0.01, 0, long, 0.008, bare)
+  for (let i = 0; i < twigs; i++) {
     for (const side of [-1, 1]) {
-      const heading = side * (0.8 + 0.15 * random())
-      const length = reach * (0.9 + 0.2 * random())
-      const [x, y] = [0.5, 0.01 + long * f]
-      comb(x, y, heading, length, 0.004)
-      const small = Math.floor(length / 0.085)
-      for (let j = 0; j < small; j++) {
-        const g = (j + 0.6) / (small + 0.6)
-        const turned = heading + (j % 2 === 0 ? 1 : -1) * (0.55 + 0.2 * random())
-        comb(x + Math.sin(heading) * length * g, y + Math.cos(heading) * length * g, turned, 0.11 * (1 - g * 0.5) * (0.8 + 0.4 * random()), 0.0025)
-      }
+      const f = bare + (1 - bare) * ((i + 0.3 + 0.4 * random()) / twigs)
+      // As wide as the region a third of the way out, drawn in to the trunk and to the tip.
+      const reach = 0.2 * Math.min(1, 0.45 + (f - bare) * 2.2) * Math.min(1, (1.08 - f) / 0.5)
+      const heading = side * (1.0 - 0.45 * f + 0.2 * (random() - 0.5))
+      const [y, length] = [0.01 + long * f, (reach * (0.5 + 0.55 * random())) / Math.sin(Math.abs(heading))]
+      comb(0.25, y, heading, Math.min(length, (0.95 - y) / Math.cos(heading)), 0.0035)
     }
   }
   return into
@@ -352,10 +349,10 @@ export function bakeLeafSpray(): Uint8Array {
   draw(pixels, 0, LEAF_SPRAY_PX, cluster(random))
   for (const region of SPRAY_STRANDS) draw(pixels, region.u * LEAF_SPRAY_WIDTH, region.width * LEAF_SPRAY_WIDTH, strand(random))
   draw(pixels, SPRAY_PINE.u * LEAF_SPRAY_WIDTH, SPRAY_PINE.width * LEAF_SPRAY_WIDTH, bough(random))
-  draw(pixels, SPRAY_SPRUCE.u * LEAF_SPRAY_WIDTH, SPRAY_SPRUCE.width * LEAF_SPRAY_WIDTH, frond(random))
+  SPRAY_SPRUCE.forEach((region, i) => draw(pixels, region.u * LEAF_SPRAY_WIDTH, region.width * LEAF_SPRAY_WIDTH, frond(SPRUCE.twigs[i]!, i * SPRUCE.bare, random)))
   // The leaves' colours average the crown's own, and so do the needles': far off, where a card is a few
   // pixels, it is the colour its crown's impostor has.
-  for (const [from, to] of [[0, SPRAY_PINE.u * LEAF_SPRAY_WIDTH], [SPRAY_PINE.u * LEAF_SPRAY_WIDTH, SPRAY_SPRUCE.u * LEAF_SPRAY_WIDTH], [SPRAY_SPRUCE.u * LEAF_SPRAY_WIDTH, LEAF_SPRAY_WIDTH]] as const) {
+  for (const [from, to] of [[0, SPRAY_PINE.u * LEAF_SPRAY_WIDTH], [SPRAY_PINE.u * LEAF_SPRAY_WIDTH, SPRAY_SPRUCE[0].u * LEAF_SPRAY_WIDTH], [SPRAY_SPRUCE[0].u * LEAF_SPRAY_WIDTH, LEAF_SPRAY_WIDTH]] as const) {
     const each = (does: (o: number) => void) => {
       for (let y = 0; y < LEAF_SPRAY_PX; y++) for (let x = from; x < to; x++) does((y * LEAF_SPRAY_WIDTH + x) * 4)
     }
