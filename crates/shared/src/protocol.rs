@@ -660,11 +660,11 @@ messages! {
     [] FrontVehicle { id: u32, kind: u8, x: i32 as cm, z: i32 as cm }
 
     /// Sent on a reliable stream to everyone in a battle, twice a second and when a point is taken or the
-    /// battle ends. `places` run from blue's base to red's, `left` is the seconds left to fight, and
+    /// battle ends. `blue` and `red` are what the sides are called. `places` run from blue's base to red's, `left` is the seconds left to fight, and
     /// `outcome` the side that won, `BATTLE_DRAW` for neither, or 0 while it goes on. `vehicles` are
     /// the side's own, and `seen` the enemy's that someone of the side has in sight, or had a moment ago.
     #[derive(Eq)]
-    [S_FRONT] Front { places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle> }
+    [S_FRONT] Front { blue: String, red: String, places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle> }
 
     /// Sent on a reliable stream to everyone when vehicles come out of a fuel station's wash, healed
     /// (VEHICLES.md#fuel): the ids of those that did this tick, so every client takes the dents, holes, scorch
@@ -799,7 +799,8 @@ pub const THRUST_LOW_ROTOR: u8 = 1 << 5;
 pub const THRUST_BRAKE: u8 = 1 << 6;
 
 /// One hotbar slot: `[item, count, ammo]`. `item` is `ITEM_NONE` for an empty slot; `ammo` is the
-/// rounds left in the magazine of a gun.
+/// rounds left in the magazine of a gun. An FPV drone with a `count` of 0 is on its way back (in a battle), and
+/// `ammo` is the seconds until it is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemSlot {
     pub item: u8,

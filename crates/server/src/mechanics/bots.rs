@@ -18,6 +18,7 @@ mod crew;
 mod evade;
 mod lob;
 mod march;
+mod operator;
 mod pilot;
 mod nerve;
 mod senses;
@@ -25,6 +26,7 @@ mod tokens;
 mod wounded;
 
 pub use crew::road_route;
+pub use operator::Operator;
 pub use pilot::Sortie;
 pub(crate) use senses::darkness;
 pub(crate) use crew::in_the_open;
@@ -701,6 +703,9 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         bot.pause_left = 0;
         bot.sight.aware = 0.0;
         bot.dodge = 0;
+        if let Some(operator) = &mut bot.operator {
+            operator.target = None;
+        }
         bot.bound = 0;
         bot.shift = None;
         if let Some(mut player) = world.entities.get_mut::<Player>(id) {
@@ -710,8 +715,9 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         return idle;
     }
     if let Some(seat) = player.seat {
-        // A crewman works its seat; anyone else just rides.
+        // A crewman works its seat, an operator its drone; anyone else just rides.
         return match bot.crew {
+            _ if seat.remote && bot.operator.is_some() => operator::fly(world, id, bot, seat.vehicle, idle),
             Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, dt),
             _ => idle,
         };
@@ -864,6 +870,12 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         Some(crew) if !(bot.mode == BotMode::Pursue && bot.sight.sees) => crew::board(world, id, crew, at),
         _ => crew::Boarding::No,
     };
+    if bot.mode == BotMode::Patrol
+        && !bot.sight.sees
+        && let Some(input) = operator::launch(world, id, bot, at, idle, dt)
+    {
+        return input;
+    }
     let (goal, run) = 'plan: { match bot.mode {
         _ if matches!(boarding, crew::Boarding::Aboard) => return idle,
         _ if let crew::Boarding::Walk(goal) = boarding => (goal, true),

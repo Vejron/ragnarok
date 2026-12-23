@@ -67,6 +67,8 @@ pub enum Goal {
 /// The state of a battle.
 #[derive(Clone, Debug)]
 pub struct Battle {
+    /// What the two sides are called.
+    pub names: [String; 2],
     /// Blue's base and red's.
     pub bases: [Place; 2],
     /// From blue's base to red's.
@@ -87,7 +89,7 @@ pub struct Battle {
 impl Battle {
     pub fn new(bases: [Place; 2], points: Vec<Place>, minutes: f32) -> Self {
         let left = (minutes * 60.0 * TICK_RATE as f32) as u32;
-        Self { bases, points, held: [0; 2], taking: [0.0; 2], contested: [false; 2], kills: [0; 2], left, ended: None }
+        Self { names: ["Blue", "Red"].map(String::from), bases, points, held: [0; 2], taking: [0.0; 2], contested: [false; 2], kills: [0; 2], left, ended: None }
     }
 
     /// What `side` has to take next.

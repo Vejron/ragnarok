@@ -85,6 +85,9 @@ const CLIFF: f32 = 2.8;
 const STANDS_OFF: f32 = 240.0;
 const OFF_ROAD: f32 = 16.0;
 const FURTHER: f32 = 9.0;
+/// A drone operator stands a little further off the road than the mortars, and this far from anything else of the army, metres.
+const OPERATOR_OFF_ROAD: f32 = 25.0;
+const OPERATOR_ROOM: f32 = 7.0;
 const FURTHER_TIMES: usize = 5;
 /// The air over a tube that is to fire must be clear this far, metres, at this slope up towards the enemy.
 const CLEAR_OVERHEAD: f32 = 60.0;
@@ -452,7 +455,10 @@ impl Director {
                 continue;
             }
             let Some(from) = world.physics.car_pose(unit.vid).map(|pose| pose.position) else { continue };
-            let spot = unit.spot.unwrap_or_else(|| self.stand_off(world, &place, battle.bases[side].at, side, u));
+            let spot = unit.spot.unwrap_or_else(|| {
+                let taken = self.taken(world, side, Some(u));
+                self.stand_off(world, &place, battle.bases[side].at, &taken, OFF_ROAD, ROOM).unwrap_or_else(|near| self.free_spot(world, side, u, near, None))
+            });
             let way = self.route(world, from, spot, LEG);
             (self.units[side][u].spot, self.units[side][u].wheel) = (Some(spot), driver);
             self.drive(world, side, u, way);
@@ -470,9 +476,43 @@ impl Director {
         }
     }
 
-    /// Where unit `u` of a battery stands to fire round `place`: beside the way from there to `home`, `STANDS_OFF` back,
-    /// with nothing over it that its bombs would strike.
-    fn stand_off(&self, world: &World, place: &Place, home: [f32; 2], side: usize, u: usize) -> [f32; 2] {
+    /// Sends drone operator `n`, on its feet at `position`, to its stand beside where the mortars have theirs, when the place
+    /// they fire round is another than it was; or back to the base, when that is all its side has left.
+    pub(super) fn man_drones(&mut self, world: &mut World, battle: &Battle, side: usize, n: usize, position: [f32; 3]) {
+        let place = self.supports(battle, side);
+        let sent = (place.clone().unwrap_or_else(|| battle.bases[side].clone()), false);
+        if self.posts[side][n].sent.as_ref() == Some(&sent) {
+            return;
+        }
+        let spot = match place {
+            None => stand(world, &battle.bases[side], n),
+            Some(place) => {
+                let mut taken = self.taken(world, side, None);
+                let others = self.posts[side].iter().enumerate().filter(|&(other, post)| other != n && post.operator);
+                taken.extend(others.filter_map(|(_, post)| world.entities.get::<Bot>(post.bot?)?.operator?.stand));
+                self.stand_off(world, &place, battle.bases[side].at, &taken, OPERATOR_OFF_ROAD, OPERATOR_ROOM).unwrap_or_else(|near| near)
+            }
+        };
+        let route = self.route(world, position, spot, LEG_ON_FOOT);
+        let Some(id) = self.posts[side][n].bot else { return };
+        send(world, id, route);
+        if let Some(mut bot) = world.entities.get_mut::<Bot>(id)
+            && let Some(operator) = &mut bot.operator
+        {
+            operator.stand = Some(spot);
+        }
+        self.posts[side][n].sent = Some(sent);
+    }
+
+    /// Where `side`'s vehicles on the ground stand or are to stand, but for unit `but`.
+    fn taken(&self, world: &World, side: usize, but: Option<usize>) -> Vec<[f32; 2]> {
+        self.units[side].iter().enumerate().filter(|&(other, unit)| Some(other) != but && !unit.flies()).filter_map(|(_, unit)| unit.spot.filter(|_| unit.out).or_else(|| flat(world, unit.vid))).collect()
+    }
+
+    /// Where those stand who fight round `place` from far off: beside the way from there to `home`, `STANDS_OFF` back and `aside` off
+    /// it, `room` from everything `taken`, with nothing over it that a bomb or a drone would strike. With no such spot, the
+    /// point of the way there.
+    fn stand_off(&self, world: &World, place: &Place, home: [f32; 2], taken: &[[f32; 2]], aside: f32, room: f32) -> Result<[f32; 2], [f32; 2]> {
         let height = |[x, z]: [f32; 2]| world.map.ground.height_at(x, z);
         // A point every few metres, across country too.
         let mut way = vec![place.at];
@@ -482,7 +522,6 @@ impl Director {
             way.extend((1..=steps).map(|n| std::array::from_fn(|i| last[i] + (next[i] - last[i]) * n as f32 / steps as f32)));
         }
         let first = way.iter().position(|&at| far(at, place.at) >= STANDS_OFF).unwrap_or(way.len() - 1);
-        let taken: Vec<[f32; 2]> = self.units[side].iter().enumerate().filter(|&(other, unit)| other != u && !unit.flies()).filter_map(|(_, unit)| unit.spot.filter(|_| unit.out).or_else(|| flat(world, unit.vid))).collect();
         let open = |spot: [f32; 2]| {
             let ([dx, dz], up) = (towards(spot, place.at), LOWEST_LOB.sin());
             let dir = [dx * LOWEST_LOB.cos(), up, dz * LOWEST_LOB.cos()];
@@ -492,15 +531,15 @@ impl Director {
             // The next point of the way at least that much further back.
             let Some(n) = (first..way.len()).find(|&n| far(way[n], place.at) >= STANDS_OFF + FURTHER * back as f32) else { break };
             let along = towards(way[n.max(1) - 1], way[n]);
-            for out in [OFF_ROAD, -OFF_ROAD] {
+            for out in [aside, -aside] {
                 let spot = [way[n][0] - along[1] * out, way[n][1] + along[0] * out];
-                let free = taken.iter().all(|&at| far(at, spot) > ROOM) && spawn_usable(&world.map, spot.map(to_cm));
+                let free = taken.iter().all(|&at| far(at, spot) > room) && spawn_usable(&world.map, spot.map(to_cm));
                 if free && across(world, way[n], spot).is_some() && open(spot) {
-                    return spot;
+                    return Ok(spot);
                 }
             }
         }
-        self.free_spot(world, side, u, way[first], None)
+        Err(way[first])
     }
 
     /// Tells the driver of unit `u` how to drive its way.
@@ -743,7 +782,7 @@ impl Director {
 
     /// The ground nearest `wanted` where nothing of the army stands or is on its way to, inside `within` if that is given.
     fn free_spot(&self, world: &World, side: usize, u: usize, wanted: [f32; 2], within: Option<&Place>) -> [f32; 2] {
-        let taken: Vec<[f32; 2]> = self.units[side].iter().enumerate().filter(|&(other, unit)| other != u && !unit.flies()).filter_map(|(_, unit)| unit.spot.filter(|_| unit.out).or_else(|| flat(world, unit.vid))).collect();
+        let taken = self.taken(world, side, Some(u));
         let around = (1..=4).flat_map(|ring| (0..8).map(move |k| (ring as f32 * 9.0, k as f32 * std::f32::consts::FRAC_PI_4)));
         std::iter::once(wanted)
             .chain(around.map(|(out, turn)| [wanted[0] + out * turn.cos(), wanted[1] + out * turn.sin()]))

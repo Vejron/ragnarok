@@ -26,6 +26,8 @@ use crate::battle::{Army, Battle, KINDS, Place};
 
 /// Longest text a notice may carry, characters.
 const MAX_TEXT: usize = 200;
+/// How long the name of a side in a battle may be, characters: it has to fit on a button.
+const MAX_SIDE_NAME: usize = 32;
 
 // The file, as written.
 
@@ -64,6 +66,9 @@ struct FileSpec {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BattleSpec {
+    /// What blue and red are called, if not that.
+    #[serde(default)]
+    sides: Option<[String; 2]>,
     blue: PlaceSpec,
     red: PlaceSpec,
     /// The points between them, from blue's base to red's.
@@ -91,12 +96,14 @@ struct ArmySpec {
     platoons: Vec<Vec<String>>,
     planes: usize,
     infantry: usize,
+    /// Drone operators.
+    drones: usize,
 }
 
 impl Default for ArmySpec {
     fn default() -> Self {
         let platoons: [&[&str]; 6] = [&["tank", "tank", "strf"], &["tank", "tank", "pbv"], &["tank", "tank", "strf"], &["strf", "pbv", "technical"], &["strf", "pbv", "technical"], &["amv", "amv"]];
-        Self { platoons: platoons.map(|platoon| platoon.iter().map(|&name| name.to_owned()).collect()).to_vec(), planes: 3, infantry: 3 }
+        Self { platoons: platoons.map(|platoon| platoon.iter().map(|&name| name.to_owned()).collect()).to_vec(), planes: 3, infantry: 3, drones: 2 }
     }
 }
 
@@ -473,11 +480,18 @@ impl Scenario {
             if platoons.iter().any(|platoon| platoon.iter().any(|&kind| crate::mechanics::lobs(kind)) && !platoon.iter().all(|&kind| crate::mechanics::lobs(kind))) {
                 bail!("mortar carriers go in a platoon of their own");
             }
-            let army = Army { platoons, planes: a.planes, infantry: a.infantry };
+            let army = Army { platoons, planes: a.planes, infantry: a.infantry, drones: a.drones };
             if army.soldiers() == 0 || 2 * army.soldiers() > crate::game::MAX_BOTS {
                 bail!("an army of {} soldiers: there is room for 1 to {} a side", army.soldiers(), crate::game::MAX_BOTS / 2);
             }
-            Ok((Battle::new([spot(&b.blue)?, spot(&b.red)?], b.points.iter().map(spot).collect::<Result<_>>()?, b.minutes), army))
+            let mut battle = Battle::new([spot(&b.blue)?, spot(&b.red)?], b.points.iter().map(spot).collect::<Result<_>>()?, b.minutes);
+            if let Some(names) = &b.sides {
+                if let Some(name) = names.iter().find(|name| name.trim().is_empty() || name.chars().count() > MAX_SIDE_NAME) {
+                    bail!("a side is called {name:?}, not 1 to {MAX_SIDE_NAME} characters");
+                }
+                battle.names = names.clone();
+            }
+            Ok((battle, army))
         }).transpose().context("battle")?;
         let areas = file
             .areas

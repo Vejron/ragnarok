@@ -8,7 +8,7 @@ import { Transport } from './net/transport'
 import {
   BUTTON_CROUCH, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS } from './sim/consts'
+  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS, TEAM_BLUE, TEAM_RED } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
 import { crewGun, vehicleDef } from './sim/vehicles'
@@ -163,7 +163,7 @@ import { Scoreboard, sides } from './scoreboard'
 import { Blips, DISC_CLAIM_RADIUS, emergencyBlips, type Blip } from './blips'
 import { BackpackTracker } from './backpack'
 import { DeliveryTracker, money } from './deliveries'
-import { sideOf, type Front, type SideName } from './front'
+import { sideName, sideOf, type Front, type SideName } from './front'
 import { Bodies } from './bodies'
 import { Bricklayer } from './bricklayer'
 import { LocalPlayer } from './localplayer'
@@ -2214,7 +2214,7 @@ export class Game {
   chooseSide(side: SideName) {
     if (this.side === side) return
     this.side = side
-    this.rejoining = `Joining ${side}…`
+    this.rejoining = `Joining ${sideName(side === 'blue' ? TEAM_BLUE : TEAM_RED, this.front)}…`
     void this.transport.leave(BYE_REJOINING)
   }
 

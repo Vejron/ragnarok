@@ -417,7 +417,7 @@ asks).
 |---|---|---|
 | Launch | just ahead of the eye | 100 m up and back (`LOITER_LAUNCH_UP`), at speed |
 | Flight | `fly_drone`: W flies along the look at up to 30 m/s, A/D strafe, Space/Shift climb and sink, hovers when let go | `glide` with `LOITER_GLIDE`: always 35 m/s along its nose, the autopilot steering to the look, W/S/A/D by hand |
-| Battery, range | 25 s, `DRONE_RANGE` (250 m) | 60 s, 600 m |
+| Battery, range | 25 s, `DRONE_RANGE` (400 m) | 60 s, 600 m |
 | Blast; proximity fuse | 4 m, 120 damage; 0.7 m | 12 m, 300 damage; 2 m |
 | Health; shot down | 1; a 1.5 m pop | 40; a 4 m pop |
 | Cameras | nose (100°), banked | nose, or belly (55°, heading up) swapped with aim |
@@ -425,7 +425,9 @@ asks).
 - **Ends.** A fresh fire detonates it; a hard contact (over 4 m/s) or a soldier within the fuse sets it off;
   E recalls it. The link is lost (the drone falls and goes off where it lands, the pilot back in their body)
   when the battery runs out, the body loses any health, the pilot leaves, or it passes its range. Shot down it
-  pops (`drones::pop`). The item is spent at launch.
+  pops (`drones::pop`). The item is spent at launch, but in
+  [a battle](GAME-MODES.md#the-battle) the next FPV drone is there `DRONE_BACK_TICKS` (30 s) after the last is gone:
+  until then its slot holds none (`count` 0) and says the seconds left in `ammo`.
 - **Server.** `Drones` runs after `Pickups` and before `Vehicles`: `drones::launch` from `Combat::use_item`,
   then each tick the drone's fate from the pilot and the last step's `Physics::car_impacts`; `cut` empties the
   seat (motors off) and `burst` removes it before its blast. `Player::embodied()` (on foot or in a remote

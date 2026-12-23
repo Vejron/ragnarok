@@ -717,10 +717,12 @@ pub const FLARE_RADIUS: f32 = 0.1;
 pub const MAX_FLARES: usize = 8;
 
 /// FPV drones. One flies for `DRONE_ENERGY_TICKS` and no further than
-/// `DRONE_RANGE` metres from its pilot's body, which keeps both inside one `INTEREST_RADIUS`. It is
-/// launched `DRONE_LAUNCH_AHEAD` metres in front of the eye and `DRONE_LAUNCH_UP` above it.
+/// `DRONE_RANGE` metres from its pilot's body. That is past `INTEREST_RADIUS`, as for the loitering drone below. It is
+/// launched `DRONE_LAUNCH_AHEAD` metres in front of the eye and `DRONE_LAUNCH_UP` above it. In a battle its
+/// pilot has another `DRONE_BACK_TICKS` after it is gone; anywhere else a soldier has one a life.
 pub const DRONE_ENERGY_TICKS: u32 = 25 * TICK_RATE;
-pub const DRONE_RANGE: f32 = 250.0;
+pub const DRONE_RANGE: f32 = 400.0;
+pub const DRONE_BACK_TICKS: u32 = 30 * TICK_RATE;
 pub const DRONE_LAUNCH_AHEAD: f32 = 1.0;
 pub const DRONE_LAUNCH_UP: f32 = 0.5;
 /// What its charge does when it goes off: on fire, on a hard hit, or on the ground after the link is lost.

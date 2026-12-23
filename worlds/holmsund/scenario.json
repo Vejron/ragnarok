@@ -11,7 +11,8 @@
         ["amv", "amv"]
       ],
       "planes": 3,
-      "infantry": 3
+      "infantry": 3,
+      "drones": 2
     },
     "blue": {"name": "Holmsund", "lat": 63.704552, "lon": 20.374241, "radius": 85},
     "points": [

@@ -48,6 +48,8 @@ describe('codec', () => {
     expect(decodeServer(bytes('delivered'))).toEqual({ type: 'delivered', by: 4, courier: 9, job: 70000, pay: 87, cash: 1000 })
     expect(decodeServer(bytes('front'))).toEqual({
       type: 'front',
+      blue: 'Umeås',
+      red: 'Röda',
       places: [{ name: 'Åkern', x: -123.45, z: 678.9, radius: 45, owner: TEAM_BLUE, taker: TEAM_RED, progress: 0.2, contested: true }],
       left: 754,
       blueKills: 12,

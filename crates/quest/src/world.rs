@@ -1639,6 +1639,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 {
                     side = Some(wrist.side_of(me));
                 }
+                if let ServerMessage::Front(front) = &event {
+                    menu.sides = [front.blue.clone(), front.red.clone()];
+                }
                 match event {
                     // A hit taken shakes both hands, and a shot of one's own that landed ticks
                     // in the hand that fired it.

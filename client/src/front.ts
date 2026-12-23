@@ -22,5 +22,8 @@ export const SIDE_COLORS: Record<number, number> = { [TEAM_BLUE]: 0x3a86ff, [TEA
 /** What nobody holds. */
 export const NOBODY = 0x9aa5ad
 
+/** What side `team` of the battle `front` is called; without one, by its colour. */
+export const sideName = (team: number, front?: Front | null) => (team === TEAM_BLUE ? (front?.blue ?? 'Blue') : team === TEAM_RED ? (front?.red ?? 'Red') : `Team ${team}`)
+
 export const sideColor = (team: number) => SIDE_COLORS[team] ?? NOBODY
 export const sideOf = (team: number): SideName | null => (team === TEAM_BLUE ? 'blue' : team === TEAM_RED ? 'red' : null)

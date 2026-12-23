@@ -45,11 +45,15 @@ export function hotbarRectsCss(width: number, height: number, touch: boolean): R
   return hotbarRects(width / ui, height / ui, touch).map((r) => ({ x: r.x * ui, y: r.y * ui, w: r.w * ui, h: r.h * ui }))
 }
 
-/** `ammo` for a gun, the stack size for a thing you use up. */
+/** Whether what is in the slot is on its way back: a battle's next drone, there in `ammo` seconds. */
+const awaited = (slot: ItemSlot) => slot.count === 0 && itemDef(slot.item)?.kind === 'drone'
+
+/** `ammo` for a gun, the stack size for a thing you use up, and the seconds until the next drone. */
 export function slotDetail(slot: ItemSlot): string {
   const item = itemDef(slot.item)
   if (!item) return ''
   if (item.kind === 'gun') return `${slot.ammo}/${item.mag}`
+  if (awaited(slot)) return `${slot.ammo}s`
   return slot.count > 1 ? `×${slot.count}` : ''
 }
 
@@ -237,7 +241,7 @@ export class Gauges {
       } else p.box(r.x, y, r.w, r.h, 6, 0xffffff, 0.55 * fade, 1, 0x000000, 0.25 * fade)
       const icon = slot ? this.icon(slot.item) : null
       const inset = r.w / 8
-      if (icon) p.image(icon, r.x + inset, y + inset, r.w - 2 * inset, r.h - 2 * inset, (dry ? 0.45 : 1) * fade)
+      if (icon) p.image(icon, r.x + inset, y + inset, r.w - 2 * inset, r.h - 2 * inset, (dry || (slot && awaited(slot)) ? 0.45 : 1) * fade)
       p.label(String(k + 1), r.x + 3, y + 6, { size: TEXT.xs, weight: 800, color: INK_CSS }, 'left', 0.7 * fade)
       if (slot) p.label(slotDetail(slot), r.x + r.w - 2, y + r.h - 6, { size: TEXT.xs, weight: 800, color: dry ? '#b3261e' : INK_CSS }, 'right', fade)
     })

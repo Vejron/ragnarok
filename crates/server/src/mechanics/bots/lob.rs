@@ -124,9 +124,8 @@ fn high(on: [f32; 3], to: [f32; 3], speed: f32, length: f32) -> Option<[f32; 3]>
     Some([(to[0] - on[0]) / across * cos, sin, (to[2] - on[2]) / across * cos])
 }
 
-/// The best mark for the mortar of gunner `id` at `on`: an enemy on the ground whom someone of its side has in sight, and
-/// where they will be when the bombs land; `current` is the one it fires at.
-fn mark(world: &World, id: u32, on: [f32; 3], dial: &Dial, speed: f32, current: Option<u32>) -> Option<(u32, [f32; 3])> {
+/// Whom someone of `id`'s side, other than `id`, has in sight.
+pub(super) fn known(world: &World, id: u32) -> Vec<u32> {
     let mut seen: Vec<u32> = world
         .entities
         .all::<Bot>()
@@ -137,7 +136,13 @@ fn mark(world: &World, id: u32, on: [f32; 3], dial: &Dial, speed: f32, current: 
         .collect();
     seen.sort_unstable();
     seen.dedup();
-    let marks: Vec<(u32, [f32; 3], f32, bool)> = seen
+    seen
+}
+
+/// The best mark for the mortar of gunner `id` at `on`: an enemy on the ground whom someone of its side has in sight, and
+/// where they will be when the bombs land; `current` is the one it fires at.
+fn mark(world: &World, id: u32, on: [f32; 3], dial: &Dial, speed: f32, current: Option<u32>) -> Option<(u32, [f32; 3])> {
+    let marks: Vec<(u32, [f32; 3], f32, bool)> = known(world, id)
         .into_iter()
         .filter_map(|target| {
             let player = world.entities.get::<Player>(target).filter(|player| enemy_of(world, id, target, player))?;

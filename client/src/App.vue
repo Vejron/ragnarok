@@ -8,7 +8,7 @@ import type { LoadProgress } from './loading'
 import type { InputController } from './sim/input'
 import { LOOK_OPTIONS, type Look } from './render/look'
 import { QUALITIES, resolveQuality, type Quality } from './render/quality'
-import type { SideName } from './front'
+import { sideName, type SideName } from './front'
 import { TEAM_BLUE, TEAM_RED } from './sim/consts'
 import { applyUpdate, updateReady } from './pwa'
 import { defaultControls, GYRO_SENSITIVITY_MAX, GYRO_SENSITIVITY_MIN, type Controls } from './controls'
@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
   game?.dispose()
 })
 
-const SIDES: { name: SideName; team: number; label: string }[] = [{ name: 'blue', team: TEAM_BLUE, label: 'Blue' }, { name: 'red', team: TEAM_RED, label: 'Red' }]
+const SIDES: { name: SideName; team: number }[] = [{ name: 'blue', team: TEAM_BLUE }, { name: 'red', team: TEAM_RED }]
 
 const settingsUrl = `${import.meta.env.BASE_URL}settings.html`
 /** On a touch screen, where the drawn hotbar's slots are, to be tapped. */
@@ -156,7 +156,7 @@ const KEYS: [string, string][] = [
     <p v-if="load?.background" class="behind">{{ load.background }}…</p>
     <div v-if="stats.front" class="sides" role="radiogroup" aria-label="Your side" @click.stop>
       <span>Your side</span>
-      <button v-for="side in SIDES" :key="side.name" type="button" role="radio" :aria-checked="stats.front.side === side.team" :class="[side.name, { on: stats.front.side === side.team }]" @click="game?.chooseSide(side.name)">{{ side.label }}</button>
+      <button v-for="side in SIDES" :key="side.name" type="button" role="radio" :aria-checked="stats.front.side === side.team" :class="[side.name, { on: stats.front.side === side.team }]" @click="game?.chooseSide(side.name)">{{ sideName(side.team, stats.front) }}</button>
     </div>
     <div class="actions" @click.stop>
       <a class="chip" :href="settingsUrl" title="Leaves the match: you join again when you come back">Settings · name, colour, loadout, spawns</a>

@@ -5923,7 +5923,7 @@
         "blastRadius": 4.0,
         "damage": 120.0,
         "flightS": 25.0,
-        "range": 250.0
+        "range": 400.0
       },
       "engineForce": 0.0,
       "fuel": null,

@@ -369,13 +369,13 @@ impl Game {
     /// took what, or who won, to each side in its own words.
     pub fn battle_news(&mut self, battle: &crate::battle::Battle, held: [usize; 2]) {
         use crate::battle::{Outcome, SIDES};
-        const NAMES: [&str; 2] = ["Blue", "Red"];
+        let names = &battle.names;
         if let Some(side) = [0, 1].into_iter().find(|&side| battle.held[side] > held[side]) {
-            self.notice(NOTICE_SAY, &format!("{} has taken {}", NAMES[side], battle.front(side).name));
+            self.notice(NOTICE_SAY, &format!("{} has taken {}", names[side], battle.front(side).name));
         }
         let Some((outcome, _)) = battle.ended else { return self.send_front(battle) };
         let why = |winner: usize| {
-            if battle.taking[winner] >= 1.0 { format!("{} has taken {}", NAMES[winner], battle.bases[1 - winner].name) } else { format!("Time is up: {} holds more of the line", NAMES[winner]) }
+            if battle.taking[winner] >= 1.0 { format!("{} has taken {}", names[winner], battle.bases[1 - winner].name) } else { format!("Time is up: {} holds more of the line", names[winner]) }
         };
         for (&id, outbox) in &self.outboxes {
             let side = self.world.entities.get::<Player>(id).and_then(|player| crate::battle::side_of(player.team));
@@ -420,6 +420,8 @@ impl Game {
             };
             let front = Front {
                 tag: S_FRONT,
+                blue: battle.names[0].clone(),
+                red: battle.names[1].clone(),
                 places: places.clone(),
                 left: battle.left.div_ceil(TICK_RATE) as u16,
                 blue_kills: battle.kills[0] as u16,

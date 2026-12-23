@@ -113,7 +113,7 @@ export const FLARE_RADIUS = 0.1
 
 /** Flares burning at once. They burn long, so they get their own bound on top of the grenades'. */
 export const MAX_FLARES = 8
-export const DRONE_RANGE = 250.0
+export const DRONE_RANGE = 400.0
 export const DRONE_LAUNCH_AHEAD = 1.0
 export const DRONE_LAUNCH_UP = 0.5
 

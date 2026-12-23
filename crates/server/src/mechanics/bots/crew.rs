@@ -548,7 +548,7 @@ pub(super) fn enemy_of(world: &World, id: u32, other: u32, player: &Player) -> b
 
 /// Whether nothing stands between `from` and `to` but `own` (the tank looking) and `target` (the
 /// vehicle at `to`, if it is one).
-fn clear_shot(world: &World, from: [f32; 3], to: [f32; 3], own: u32, target: Option<u32>) -> bool {
+pub(super) fn clear_shot(world: &World, from: [f32; 3], to: [f32; 3], own: u32, target: Option<u32>) -> bool {
     let d: [f32; 3] = vec3::sub(to, from);
     let length = vec3::length(d);
     if length < 0.01 {

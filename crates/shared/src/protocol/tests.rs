@@ -103,6 +103,8 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         }),
         case("front", S_FRONT, &Front {
             tag: S_FRONT,
+            blue: "Umeås".into(),
+            red: "Röda".into(),
             places: vec![FrontPlace { name: "Åkern".into(), x: -12_345, z: 67_890, radius: 4_500, owner: crate::consts::TEAM_BLUE, taker: crate::consts::TEAM_RED, progress: 51, contested: true }],
             left: 754,
             blue_kills: 12,

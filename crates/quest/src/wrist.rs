@@ -536,13 +536,17 @@ impl Wrist {
                 sheet.line([x - 0.002, -0.025], [x + 0.002, -0.025], 0.0006, rgb(TEXT, 0.2));
                 continue;
             }
+            // A battle's next drone, on its way back.
+            let awaited = slot.count == 0 && matches!(items::def(slot.item).map(|def| def.kind), Some(items::ItemKind::Drone(_)));
             // Its icon in its own colours, dimmed out of hand; its short name where it has none.
-            if !sheet.icon(slot.item, [x, -0.0205], 0.0165, if held { [1.0; 4] } else { [0.8, 0.8, 0.8, 0.9] }) {
+            if !sheet.icon(slot.item, [x, -0.0205], 0.0165, if awaited { [0.5, 0.5, 0.5, 0.6] } else if held { [1.0; 4] } else { [0.8, 0.8, 0.8, 0.9] }) {
                 sheet.text([x, -0.022], 0.0036, rgb(if held { TEXT } else { DIM }, 1.0), short(slot.item), Align::Centre);
             }
             let mag = items::def(slot.item).map_or(0, |def| def.mag);
             let (count, colour) = if mag > 0 {
                 (format!("{}/{mag}", slot.ammo), if slot.ammo == 0 { RED } else { TEXT })
+            } else if awaited {
+                (format!("{}s", slot.ammo), DIM)
             } else if slot.count > 1 {
                 (format!("×{}", slot.count), TEXT)
             } else {
@@ -688,8 +692,8 @@ impl Wrist {
                 std::iter::once(clock.as_str()).chain(fought).collect::<Vec<_>>().join("  ")
             }
             BATTLE_DRAW => "Draw".into(),
-            TEAM_BLUE => "Blue won".into(),
-            _ => "Red won".into(),
+            TEAM_BLUE => format!("{} won", front.blue),
+            _ => format!("{} won", front.red),
         };
         let shown: String = line.chars().take(LINK_LONGEST).collect();
         sheet.text([0.0, foot - 0.0095], 0.0036, rgb(TEXT, 1.0), &shown, Align::Centre);
@@ -1004,6 +1008,8 @@ mod tests {
         let place = |name: &str, x: i32, owner: u8, taker: u8| shared::protocol::FrontPlace { name: name.into(), x, z: 0, radius: 4_000, owner, taker, progress: 100, contested: false };
         let front = Front {
             tag: shared::protocol::S_FRONT,
+            blue: "Blue".into(),
+            red: "Red".into(),
             places: vec![place("West", -100_000, TEAM_BLUE, 0), place("Bridge", 0, 0, TEAM_RED), place("East", 100_000, TEAM_RED, 0)],
             left: 754,
             blue_kills: 12,

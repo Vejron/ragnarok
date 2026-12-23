@@ -2,10 +2,10 @@ import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
 import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
-import { NOBODY, sideColor, type FrontView } from '@/front'
+import { NOBODY, sideColor, sideName, type FrontView } from '@/front'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
-import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH } from '@/sim/consts'
 import { miniBottom, miniSize } from './map'
 import { GREEN_CSS, INK as INK_LINE, INK_CSS as INK, MARGIN, RED, TEAL, TEXT, type Painter, type TextStyle } from './paint'
 
@@ -46,7 +46,7 @@ const backpackShort = (b: BackpackView) => (b.yours ? `You carry the ${BACKPACK_
 /** A prompt with its key renamed for the touch buttons ("E: take" → "USE: take"). */
 export const touchPrompt = (prompt: string) => prompt.replace(/^([A-Z]):/, (whole, key: string) => (TOUCH_KEYS[key] ? `${TOUCH_KEYS[key]}:` : whole))
 /** A side's heading on the scoreboard. */
-const sideName = (team: number) => (team === 0 ? 'People' : team === TEAM_BLUE ? 'Blue' : team === TEAM_RED ? 'Red' : `Team ${team}`)
+const heading = (team: number, s: HudStats) => (team === 0 ? 'People' : sideName(team, s.front))
 /** What the kill feed shows between killer and victim. */
 const mark = (weapon: number) =>
   weapon === WEAPON_SHELL || weapon === WEAPON_AP || weapon === WEAPON_AUTOCANNON || weapon === WEAPON_ROTARY || weapon === WEAPON_ROCKET || weapon === WEAPON_GRENADE || weapon === WEAPON_WRECK || weapon === WEAPON_BOMB || weapon === WEAPON_EGG
@@ -245,7 +245,7 @@ function frontBar(p: Painter, front: FrontView, top: number): number {
   p.label(String(front.blueKills), x - 20, y, kills, 'right')
   p.label(String(front.redKills), x + inner + 20, y, kills)
   const fought = front.places.filter((place) => place.taker || place.contested).map((place) => place.name)
-  const over = front.outcome === BATTLE_DRAW ? 'Draw' : front.outcome ? `${sideName(front.outcome)} won` : null
+  const over = front.outcome === BATTLE_DRAW ? 'Draw' : front.outcome ? `${sideName(front.outcome, front)} won` : null
   p.label(over ?? [clock(front.left), ...fought].join(' · '), p.width / 2, top + h - 10, { size: TEXT.xs, weight: 700, color: INK }, 'center')
   return top + h
 }
@@ -359,6 +359,7 @@ function board(p: Painter, s: HudStats) {
   ]
   const nameOf = (id: number, you: boolean) => (you ? `${nameFor(id)} (you)` : nameFor(id))
   let nameWidth = p.measure('Player', head)
+  if (s.board.length > 1) for (const side of s.board) nameWidth = Math.max(nameWidth, p.measure(heading(side.team, s), sideStyle))
   for (const side of s.board) for (const row of side.rows) nameWidth = Math.max(nameWidth, 18 + p.measure(nameOf(row.id, row.you), cell(row.you)) + (isBot(row.id) ? p.measure('BOT', TAG) + 16 : 0))
   const colWidth = 76
   const width = Math.max(320, 16 * 2 + nameWidth + 16 + columns.length * colWidth)
@@ -383,7 +384,7 @@ function board(p: Painter, s: HudStats) {
     if (y + rowH > bottom + 0.5) break
     if (s.board.length > 1) {
       y += 6
-      p.label(sideName(side.team), x + 16, y + rowH / 2, sideStyle)
+      p.label(heading(side.team, s), x + 16, y + rowH / 2, sideStyle)
       columns.forEach((column, k) => p.label(column.value(side), right(k), y + rowH / 2, sideStyle, 'right'))
       p.rect(x + 16, y + rowH - 1, width - 32, 1, 0x1d2b36, 0.15)
       y += rowH

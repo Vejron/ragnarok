@@ -93,7 +93,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
-| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): each place from blue's base to red's with its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
+| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
 
 ### The snapshot
 
@@ -170,7 +170,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 10 | `turret` | set | A gun on a mount: its yaw from the hull and pitch, the shots fired modulo 256 (a client sees a shot as a change in it), how far the last shell flew, heat and `TURRET_*` flags (stowed, jammed, empty) |
 | 11 | `thrust` | set | Air, fuel, battery or a rotor's speed as `air`, and what is firing, flying or slowing it as `THRUST_*` bits; the driver's prediction resumes from it |
 | 12 | `titan` | set | A Titan's fists and feet, its hands' state, where it is in its walk and its head's turn ([TITAN.md](TITAN.md)) |
-| 13 | `hotbar` | set, owner | The player's five slots, `[item, count, ammo]` |
+| 13 | `hotbar` | set, owner | The player's five slots, `[item, count, ammo]`. An FPV drone with a `count` of 0 is on its way back, in `ammo` seconds |
 | 14 | `arms` | set | A plane's forward guns, heat, bombs and blip switch, or a hen's eggs |
 | 15 | `struck` | set | The last hit a soldier or animal took this life (count, part, amount, bearing, point), so everyone sees it flinch; absent until the first hit |
 | 16 | `health` | set | A vehicle's health; 0 is a burning wreck nobody can board |

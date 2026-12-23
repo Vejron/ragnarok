@@ -382,6 +382,8 @@ export interface FrontVehicle {
 
 export interface Front {
   type: 'front'
+  blue: string
+  red: string
   places: FrontPlace[]
   left: number
   blueKills: number
@@ -814,16 +816,18 @@ function decodeJobs(r: readonly unknown[]): Jobs | undefined {
 }
 
 function decodeFront(r: readonly unknown[]): Front | undefined {
-  if (r.length !== 8) return undefined
-  const places = w.list(r[1], decodeFrontPlace)
-  const left = w.int(r[2])
-  const blueKills = w.int(r[3])
-  const redKills = w.int(r[4])
-  const outcome = w.int(r[5])
-  const vehicles = w.list(r[6], decodeFrontVehicle)
-  const seen = w.list(r[7], decodeFrontVehicle)
-  if (places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined) return undefined
-  return { type: 'front', places, left, blueKills, redKills, outcome, vehicles, seen }
+  if (r.length !== 10) return undefined
+  const blue = w.text(r[1])
+  const red = w.text(r[2])
+  const places = w.list(r[3], decodeFrontPlace)
+  const left = w.int(r[4])
+  const blueKills = w.int(r[5])
+  const redKills = w.int(r[6])
+  const outcome = w.int(r[7])
+  const vehicles = w.list(r[8], decodeFrontVehicle)
+  const seen = w.list(r[9], decodeFrontVehicle)
+  if (blue === undefined || red === undefined || places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined) return undefined
+  return { type: 'front', blue, red, places, left, blueKills, redKills, outcome, vehicles, seen }
 }
 
 function decodeWashed(r: readonly unknown[]): Washed | undefined {

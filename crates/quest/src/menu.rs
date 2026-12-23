@@ -121,14 +121,6 @@ pub enum Side {
 }
 
 impl Side {
-    fn label(self) -> &'static str {
-        match self {
-            Side::Either => "Either",
-            Side::Blue => "Blue",
-            Side::Red => "Red",
-        }
-    }
-
     /// The word for it in the choices' file, and in the query's `side`.
     fn word(self) -> &'static str {
         match self {
@@ -369,6 +361,8 @@ pub struct Menu {
     pub choices: Choices,
     /// What they joined the game as, if they have.
     joined: Option<Choices>,
+    /// What blue and red are called in the battle last heard of.
+    pub sides: [String; 2],
     /// Why the game was left, if the link to it stopped.
     trouble: Option<String>,
     board: Board,
@@ -386,7 +380,7 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(choices: Choices, open: bool) -> Self {
-        Self { open, page: Page::Main, choices, joined: None, trouble: None, board: Board::default(), hung: None, spots: Vec::new(), code: String::new(), hover: None, pointer: None, sheet: Sheet::default() }
+        Self { open, page: Page::Main, choices, joined: None, sides: ["Blue", "Red"].map(String::from), trouble: None, board: Board::default(), hung: None, spots: Vec::new(), code: String::new(), hover: None, pointer: None, sheet: Sheet::default() }
     }
 
     /// The game has been joined as the player now chosen.
@@ -594,9 +588,10 @@ impl Menu {
         }
 
         label(&mut self.sheet, 7.1, "Side");
-        for (i, side) in [Side::Either, Side::Blue, Side::Red].into_iter().enumerate() {
+        let [blue, red] = self.sides.clone();
+        for (side, name, middle, width) in [(Side::Either, "Either", -0.155, 0.105), (Side::Blue, &blue, 0.03, 0.25), (Side::Red, &red, 0.29, 0.25)] {
             let chosen = self.choices.side == side;
-            self.button(Act::Side(side), [-0.12 + i as f32 * 0.19, row(7.1)], [0.175, 0.06], side.label(), chosen);
+            self.button(Act::Side(side), [middle, row(7.1)], [width, 0.06], name, chosen);
         }
 
         let bottom = -HEIGHT * 0.5 + 0.065;
@@ -661,7 +656,9 @@ impl Menu {
         self.spots.push(Spot { act, middle, size });
         let plate = if chosen { CHOSEN } else if self.hover == Some(act) { HOVER } else { BUTTON };
         self.sheet.plate(middle, size, 0.012, 0.0, rgb(plate, 1.0));
-        self.sheet.text([middle[0], middle[1] - LETTER * 0.5], LETTER, rgb(INK, 1.0), text, Align::Centre);
+        // A long text is written smaller, to keep inside the button.
+        let letter = LETTER * ((size[0] - 0.02) / vkengine::hud::width_of(text, LETTER)).min(1.0);
+        self.sheet.text([middle[0], middle[1] - letter * 0.5], letter, rgb(INK, 1.0), text, Align::Centre);
     }
 
     /// The button that goes on, green.
@@ -861,6 +858,7 @@ mod tests {
     #[test]
     fn everything_on_the_panel_fits_on_it() {
         let mut menu = Menu::new(Choices { name: "Wwwwwwwwwwwwwwww".into(), ..Choices::default() }, true);
+        menu.sides = ["Umedalens frihetskämpar", "Grubbes demokratiska front"].map(String::from);
         for page in [Page::Main, Page::Name, Page::Voice] {
             menu.code = "WWW".into();
             menu.page = page;

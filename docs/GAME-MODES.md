@@ -145,7 +145,7 @@ The scenario speaks to clients with one reliable message, `notice` ([NETWORKING.
 
 ## The battle
 
-Two armies of bots, Blue and Red, fight along a line of points from one's base to the other's, and people join a side and fight in it. `worlds/holmsund` is set up for it:
+Two armies of bots, Blue and Red unless the world names them, fight along a line of points from one's base to the other's, and people join a side and fight in it. `worlds/holmsund` and `worlds/grubbe` are set up for it:
 
 ```sh
 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo run --release -p server
@@ -156,11 +156,12 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 ### Rules
 
-- **The armies.** Fifty-four fighters a side, in five platoons of three vehicles, two AMV mortar carriers, three triplanes and three riflemen on foot, and a triplane standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and a technical. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. One rifleman of each such pair, and one of those on foot, has a Carl Gustaf. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
+- **The armies.** Fifty-six fighters a side, in five platoons of three vehicles, two AMV mortar carriers, three triplanes, two drone operators and three riflemen on foot, and a triplane standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and a technical. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. One rifleman of each such pair, and one of those on foot, has a Carl Gustaf. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
 - **Joining.** The pause screen, and the Quest's menu, has **Your side**. Without a choice you get the side with fewer people. Picking the other side rejoins there.
 - **The points** all start as nobody's, and only the next one in line can be taken: the first one the side does not hold, counted from its own base. Where the lines meet that is the enemy's foremost. The side with more living fighters in the circle takes it, in 20 s for one more, down to 8 s for seven or more. Equal numbers freeze it, and left alone it slips back. Aircraft do not count.
 - **Winning.** A side that holds every point can take the enemy's base, in 60 s. When the time is out (20 minutes) the side with more points wins, then the one with more kills, and otherwise it is a draw.
 - **Coming back.** A person comes back as a ghost, who takes shape only in their own base or at a point their side holds with no enemy in it.
+- **Drones.** Everyone's FPV drone comes back: the next is there 30 s after the last one is gone, and its slot in the hotbar counts the seconds.
 - **Seats.** A person may take a seat a bot of their side sits in: the bot moves to a free one or gets out. A vehicle with an enemy in it cannot be boarded, and an army's empty vehicle is not shot at by its own side.
 - **Afterwards.** The result stands for 20 s. Then the world is built again, undamaged, and everyone rejoins on the side they had. A battle also starts over once everyone has left.
 
@@ -169,7 +170,7 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 The bots are many and shoot well, so a battle gives the people in it more of a chance (`crates/server/src/battle/favour.rs`, where the numbers are). It goes for a person, and for a vehicle with a person in it, against bots only: bots fight each other, and people each other, as anywhere.
 
 - **Noticed late.** A gunner takes 1 s to notice a person's vehicle within 60 m and up to 4 s at 250 m, half as long again if it is well off where the gun points, and a third of that if it has just fired. Until then the gunner fires at others.
-- **Aimed at with patience.** The first two shells, bursts or rockets go past the vehicle and the next close in, with longer between them than at a bot's. No more than two gunners and anti-tank soldiers further off than 30 m fire at it at once, one plane at a time bombs it, and the mortars would rather have someone else.
+- **Aimed at with patience.** The first two shells, bursts or rockets go past the vehicle and the next close in, with longer between them than at a bot's. No more than two gunners and anti-tank soldiers further off than 30 m fire at it at once, one plane at a time bombs it, and the mortars would rather have someone else. So would the drone operators, and once one of them has sent a drone at a person, no other comes for that person for a minute.
 - **Harder to kill.** Bots do half the harm to the vehicle, its turret and its parts, 0.3 of it to anyone shut in there, and two thirds to a person on foot or in an open vehicle. The ammunition does not go off while the hull has more than half its health, so no one shell ends it, and a fire goes out after 6 s. Going up with the vehicle still kills.
 - **Mending.** A person's vehicle that has not been hurt for 8 s mends, from nothing to whole in 60 s ([VEHICLES.md](VEHICLES.md#mending)).
 - **Enemies marked.** An enemy's vehicle that anyone of your side has in sight is marked for all of it, and for 4 s after (`battle/spotting.rs`). A person sees all round out to 300 m, so whoever fires at you from in sight is marked, even behind you. Hills, buildings, trees and smoke hide them.
@@ -187,13 +188,15 @@ A bar at the top has the clock, the points in their owners' colours with how far
 {
   "battle": {
     "minutes": 20,
+    "sides": ["Holmsund's own", "The fishermen"],
     "army": {
       "platoons": [
         ["tank", "tank", "strf"], ["tank", "tank", "pbv"], ["tank", "tank", "strf"],
         ["strf", "pbv", "technical"], ["strf", "pbv", "technical"], ["amv", "amv"]
       ],
       "planes": 3,
-      "infantry": 3
+      "infantry": 3,
+      "drones": 2
     },
     "blue": { "name": "Holmsund", "lat": 63.704552, "lon": 20.374241, "radius": 85 },
     "points": [ { "name": "Junction", "lat": 63.71026, "lon": 20.394726, "radius": 45 } ],
@@ -202,7 +205,7 @@ A bar at the top has the clock, the points in their owners' colours with how far
 }
 ```
 
-`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv`, `technical` or `amv`, the AMVs in a platoon of their own; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
+`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. `sides` is what blue and red are called, up to 32 characters each, in the news, on the scoreboard and where a side is picked; without it they are Blue and Red. Their colours are the same whatever they are called. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv`, `technical` or `amv`, the AMVs in a platoon of their own, and `drones` is how many drone operators it has; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
 
 ### How the armies fight
 
@@ -210,6 +213,7 @@ A bar at the top has the clock, the points in their owners' colours with how far
 
 - **Platoons.** A platoon makes ready together at the rally, and one at a time they set out, 20 s apart. It drives in a column, 20 m between vehicles, and the first waits for the last. 150 m from where it is going, or 300 m once a gunner sees the enemy, it leaves the road for a line with 27 m between vehicles, and the troops get out and go on beside their carrier. With the enemy in sight half the platoon stands and fires while the other half drives, turn and turn about. When one vehicle is left it goes back, or stays where it stands if it cannot get there, and the platoon makes ready again. What was lost waits for the next platoon to leave, and never drives out alone.
 - **Mortars.** A platoon of AMVs is a battery. It sets out once another platoon is out, and stands beside the road 240 m short of the place being fought over, or of the point its side defends, 100 m and more behind the others. There it fires over them at whoever its side sees ([BOTS.md](BOTS.md#in-a-battle)), until the front moves. It goes back when nobody is ahead of it or an enemy's vehicle comes within 100 m, and stays in the base when that is all its side has left.
+- **Drone operators** stand a little further off the road than the mortars, as far back, and move up when the front does. From there, and on the way when no enemy is known within 150 m, they fly FPV drones at whoever their side sees up to 375 m off, mostly at people on foot ([BOTS.md](BOTS.md#in-a-battle)). The drone can be heard coming and one shot brings it down, running or a roof may save you, and any harm to the operator, who kneels in the open meanwhile, cuts the link. With only the base left they fly from there.
 - **Flanks.** The first platoon sent to a point comes at it from the front, the next from one side and the third from the other; which side is first is by chance. They go in together if they are near enough each other. Where water, a steep bank or houses are in the way round, the platoon takes the front instead.
 - **Orders.** Most of the platoons go for the next point and the rest hold the last one taken; all of them go on an offensive, and about half against one. A side with only its base left holds that with everyone, and is slow to get its losses back, until its own offensive, when it breaks out. They go by road, on the roads the traffic uses.
 - **The rally.** What is lost comes back at the side's foremost point that has no enemy near, or else its base; a crewman comes back by the vehicle, wherever it stands, if no enemy is near it. Soldiers on foot who have come back set out in waves, so an army attacks in strength instead of one by one. Planes come back in the air over the base.

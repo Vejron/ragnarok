@@ -25,6 +25,8 @@ pub struct Army {
     pub planes: usize,
     /// Soldiers on foot.
     pub infantry: usize,
+    /// Drone operators, who fly theirs from beside the mortars.
+    pub drones: usize,
 }
 
 /// The vehicles a platoon can have, by the names `scenario.json` gives them.
@@ -49,7 +51,7 @@ fn between(rng: &mut crate::rng::Rng, [least, most]: [f32; 2]) -> u32 {
 impl Army {
     /// How many soldiers it is, crews and all.
     pub fn soldiers(&self) -> usize {
-        self.platoons.iter().flatten().map(|&kind| if carries(kind) { vehicle_def(kind).seats } else { 2 }).sum::<usize>() + self.planes + self.infantry
+        self.platoons.iter().flatten().map(|&kind| if carries(kind) { vehicle_def(kind).seats } else { 2 }).sum::<usize>() + self.planes + self.infantry + self.drones
     }
 }
 
@@ -215,11 +217,13 @@ struct Post {
     rides: bool,
     /// Whether its man is his squad's with the Carl Gustaf.
     anti_tank: bool,
+    /// Whether its man is a drone operator.
+    operator: bool,
 }
 
 impl Post {
     fn new(name: String, home: [f32; 2], unit: Option<(usize, usize)>) -> Self {
-        Self { name, home, unit, bot: None, sent: None, waited: 0, fell: false, rides: true, anti_tank: false }
+        Self { name, home, unit, bot: None, sent: None, waited: 0, fell: false, rides: true, anti_tank: false, operator: false }
     }
 }
 
@@ -363,9 +367,11 @@ impl Director {
             }
             self.units[side].push(Unit::new(vid, KIND_PLANE));
         }
-        let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0)).take(self.army.infantry).collect();
-        let foot = clear.into_iter().enumerate().map(|(n, home)| Post { anti_tank: n.is_multiple_of(FOOT_SQUAD), ..Post::new(format!("Rifleman {}", n + 1), home, None) });
-        self.posts[side] = crews.into_iter().chain(pilots).chain(troops).chain(foot).collect();
+        let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0)).take(self.army.infantry + self.army.drones).collect();
+        let mut clear = clear.into_iter();
+        let operators: Vec<Post> = clear.by_ref().take(self.army.drones).enumerate().map(|(n, home)| Post { operator: true, ..Post::new(format!("Drone operator {}", n + 1), home, None) }).collect();
+        let foot = clear.enumerate().map(|(n, home)| Post { anti_tank: n.is_multiple_of(FOOT_SQUAD), ..Post::new(format!("Rifleman {}", n + 1), home, None) });
+        self.posts[side] = crews.into_iter().chain(pilots).chain(troops).chain(operators).chain(foot).collect();
         tracing::info!(side, vehicles = self.units[side].len(), soldiers = self.posts[side].len(), "army mustered");
     }
 
@@ -390,7 +396,7 @@ impl Director {
                             respawn.delay = delay;
                         }
                         if let Some(mut bot) = game.world.entities.get_mut::<Bot>(id) {
-                            (bot.march, bot.aim.skill) = (true, skill);
+                            (bot.march, bot.aim.skill, bot.operator) = (true, skill, post.operator.then(Default::default));
                         }
                         if let Some(mut player) = game.world.entities.get_mut::<Player>(id) {
                             let hotbar = if post.anti_tank { anti_tank_hotbar() } else { starting_hotbar() };
@@ -435,7 +441,7 @@ impl Director {
         game.world.battle = Some(battle.clone());
         if game.world.tick.is_multiple_of(EVERY) {
             self.fill(game);
-            self.turn(game);
+            self.turn(game, &battle);
             for side in [0, 1] {
                 self.command(&mut game.world, &battle, side);
                 self.recover(&mut game.world, &battle, side);
@@ -543,7 +549,7 @@ impl Director {
     }
 
     /// Starts an offensive, or ends one, when it is time.
-    fn turn(&mut self, game: &mut Game) {
+    fn turn(&mut self, game: &mut Game, battle: &Battle) {
         self.turn = self.turn.saturating_sub(EVERY);
         if self.turn > 0 {
             return;
@@ -552,7 +558,7 @@ impl Director {
             Some(_) => None,
             None => {
                 self.last = if game.world.rng.next_f64() < TURNS { 1 - self.last } else { self.last };
-                game.notice(NOTICE_SAY, &format!("{} goes on the offensive", ["Blue", "Red"][self.last]));
+                game.notice(NOTICE_SAY, &format!("{} goes on the offensive", battle.names[self.last]));
                 Some(self.last)
             }
         };
@@ -701,6 +707,13 @@ impl Director {
             let Some(player) = world.entities.get::<Player>(id) else { continue };
             let (seated, Some(position)) = (player.seat.filter(|seat| !seat.remote), position_of(world, id)) else { continue };
             let here = [position[0], position[2]];
+            if post.operator {
+                // Not in the middle of flying one.
+                if player.seat.is_none() {
+                    self.man_drones(world, battle, side, n, position);
+                }
+                continue;
+            }
             if let (Some(seat), Some((unit, _))) = (seated, post.unit) {
                 let vid = self.units[side][unit].vid;
                 post.waited = 0;

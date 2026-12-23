@@ -75,8 +75,12 @@ const REACH_Y: f32 = 2.5;
 fn store(hotbar: &mut [ItemSlot], item: u8, count: u8) -> u8 {
     let Some(item_def) = def(item) else { return count };
     let mut left = count;
-    for slot in hotbar.iter_mut().filter(|slot| slot.item == item && item_def.stack > 1) {
+    // A drone that is on its way back is there at once too.
+    for slot in hotbar.iter_mut().filter(|slot| slot.item == item && (item_def.stack > 1 || slot.count == 0)) {
         let take = left.min(item_def.stack.saturating_sub(slot.count));
+        if slot.count == 0 && take > 0 {
+            slot.ammo = item_def.mag;
+        }
         slot.count += take;
         left -= take;
     }
@@ -145,13 +149,15 @@ impl Mechanic for Pickups {
             } else {
                 None
             };
-            if left == 0 && pickup.dropped {
+            // A drone that is still on its way back is nothing to leave behind.
+            let taken = left == 0 || traded.is_some_and(|slot| slot.count == 0);
+            if taken && pickup.dropped {
                 // A dropped item is spent for good.
                 world.entities.despawn(pid);
                 continue;
             }
             let Some(mut entry) = world.entities.get_mut::<Pickup>(pid) else { continue };
-            if left == 0 {
+            if taken {
                 entry.respawn_in = PICKUP_RESPAWN_TICKS;
             } else if left < pickup.count {
                 entry.count = left;

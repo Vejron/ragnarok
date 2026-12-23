@@ -75,6 +75,26 @@ fn a_launch_spends_the_drone_and_puts_the_player_at_its_controls() {
 }
 
 #[test]
+fn in_a_battle_the_next_drone_is_there_half_a_minute_after_the_last_is_gone() {
+    let mut game = game();
+    let place = |name: &str, x: f32| crate::battle::Place { name: name.into(), at: [x, 250.0], radius: 20.0 };
+    game.world.battle = Some(crate::battle::Battle::new([place("a", -200.0), place("b", 200.0)], vec![place("c", 0.0)], 60.0));
+    let (id, mut seq) = pilot(&mut game);
+    let slot = |game: &Game| game.world.entities.of::<Player>(id).hands.hotbar[0];
+    launch_drone(&mut game, id, &mut seq);
+    idle(&mut game, id, &mut seq, 5 * TICK_RATE);
+    assert_eq!(slot(&game), ItemSlot { item: ITEM_DRONE, count: 0, ammo: 30 }, "none is on its way while one flies");
+    fly(&mut game, id, &mut seq, 0, 0.0, BUTTON_USE, 3);
+    idle(&mut game, id, &mut seq, 10 * TICK_RATE);
+    assert_eq!((slot(&game).count, slot(&game).ammo), (0, 20));
+    fly(&mut game, id, &mut seq, 0, 0.0, BUTTON_FIRE, 3);
+    assert_eq!(game.world.entities.of::<Player>(id).seat, None, "there is none to launch");
+    idle(&mut game, id, &mut seq, 20 * TICK_RATE);
+    assert_eq!(slot(&game), ItemSlot { item: ITEM_DRONE, count: 1, ammo: 0 });
+    launch_drone(&mut game, id, &mut seq);
+}
+
+#[test]
 fn a_drone_left_alone_hovers() {
     let mut game = game();
     let (id, mut seq) = pilot(&mut game);

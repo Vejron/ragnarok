@@ -5,7 +5,7 @@ import { scaleLength } from '@/hud/map'
 import { MAX_PER_METRE, MIN_PER_METRE, zoomed } from '@/phone/mapapp'
 import { TextCache, hexOf, uiScale } from '@/hud/paint'
 import { touchPrompt, wrap } from '@/hud/panels'
-import { HOTBAR_SLOTS } from '@/sim/items'
+import { HOTBAR_SLOTS, ITEM_DRONE } from '@/sim/items'
 
 describe('speedometer', () => {
   it('sweeps the needle from the bottom left at rest to the bottom right at the top of the dial', () => {
@@ -55,6 +55,8 @@ describe('hotbar layout', () => {
     expect(slotDetail({ item: 3, ammo: 0, count: 3 } as never)).toBe('×3')
     expect(slotDetail({ item: 3, ammo: 0, count: 1 } as never)).toBe('')
     expect(slotDetail({ item: 0, ammo: 0, count: 0 } as never)).toBe('')
+    expect(slotDetail({ item: ITEM_DRONE, ammo: 24, count: 0 } as never)).toBe('24s')
+    expect(slotDetail({ item: ITEM_DRONE, ammo: 0, count: 1 } as never)).toBe('')
   })
 })
 

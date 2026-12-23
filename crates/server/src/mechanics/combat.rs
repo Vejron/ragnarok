@@ -8,7 +8,7 @@ use crate::battle::favour;
 use super::projectiles::{self, Flying, Stage};
 use crate::entities::{Health, HurtBy, Respawn, With};
 use crate::events::Hooks;
-use crate::game::{Bot, Damaged, Died, Doomed, Drone, Felled, Player, Seats, TEAM_NONE, Vehicle, World, Wreck};
+use crate::game::{Bot, Damaged, Died, Doomed, Drone, Felled, Hands, Player, Seats, TEAM_NONE, Vehicle, World, Wreck};
 use sim::Obj;
 use shared::consts::*;
 use shared::armor::Pen;
@@ -1219,6 +1219,14 @@ fn spend(slot: &mut ItemSlot) {
     }
 }
 
+/// Every drone on its way back says how many seconds it still takes, and is there when it takes none.
+fn await_drone(hands: &mut Hands) {
+    for slot in hands.hotbar.iter_mut().filter(|slot| slot.item == ITEM_DRONE && slot.count == 0) {
+        slot.ammo = hands.drone_back.div_ceil(TICK_RATE) as u8;
+        slot.count = u8::from(hands.drone_back == 0);
+    }
+}
+
 /// One tick of item use for a living player, standing or in a car's passenger seat: switching,
 /// reloading, and what fire does.
 fn use_item(world: &mut World, id: u32) {
@@ -1294,10 +1302,17 @@ fn use_item(world: &mut World, id: u32) {
             }
         }
         ItemKind::Drone(kind) => {
-            if fresh && player.hands.fire_cooldown == 0 && super::drones::launch(world, id, kind) {
+            if fresh && player.hands.fire_cooldown == 0 && held.count > 0 && super::drones::launch(world, id, kind) {
+                let comes_back = world.battle.is_some() && held.item == ITEM_DRONE;
                 let mut player = world.entities.get_mut::<Player>(id).expect("checked above");
                 player.hands.fire_cooldown = item.cooldown_ticks;
-                spend(&mut player.hands.hotbar[slot]);
+                if comes_back {
+                    player.hands.drone_back = DRONE_BACK_TICKS;
+                    player.hands.hotbar[slot].count = 0;
+                    await_drone(&mut player.hands);
+                } else {
+                    spend(&mut player.hands.hotbar[slot]);
+                }
             }
         }
         ItemKind::Build => {
@@ -1376,6 +1391,11 @@ impl Mechanic for Combat {
             }
             let Some(mut player) = world.entities.get_mut::<Player>(id) else { continue };
             player.hands.fire_cooldown = player.hands.fire_cooldown.saturating_sub(1);
+            // The next drone is on its way once the last is gone, or no longer theirs.
+            if player.seat.is_none_or(|seat| !seat.remote) {
+                player.hands.drone_back = player.hands.drone_back.saturating_sub(1);
+                await_drone(&mut player.hands);
+            }
             // A gun held in the hands is where it was last said to be, for a while.
             player.barrel_age += 1;
             if player.barrel_age > BARREL_STALE_TICKS {
