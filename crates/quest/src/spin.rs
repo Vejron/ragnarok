@@ -14,6 +14,12 @@ use std::f32::consts::{PI, TAU};
 /// How many times further a steering wheel turns than the front wheels it steers (`STEERING_RATIO`
 /// in the browser's `car.ts`).
 pub const STEERING_RATIO: f32 = 4.0;
+
+/// How far a vehicle of `spec` steers at full lock, radians: its front wheels, or the joint that one
+/// built of two bends at.
+pub fn lock(spec: &shared::vehicles::Spec) -> f32 {
+    spec.rear.map_or(spec.steer_lock, |rear| rear.bend)
+}
 use looks::spin::{ROTOR_ACCEL, follow, prop_speed, rotor_speed};
 /// How quickly a drawn wheel follows its spring, seconds (`WHEEL_FOLLOW` in the browser's `car.ts`).
 const WHEEL_FOLLOW: f32 = 0.04;

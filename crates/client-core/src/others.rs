@@ -96,6 +96,16 @@ pub fn rear_of(kind: u8, position: [f64; 3], orientation: [f32; 4], bend: Option
     Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), times(orientation, bend)))
 }
 
+/// The hull frame that carries `local`, a point in it with the vehicle straight: where its origin is, metres,
+/// and how it is turned. That of a vehicle of `kind` drawn at `position` turned by `orientation` and
+/// bent by `bend`, but for a point behind the joint of one built of two, which its rear car carries.
+pub fn carrier(kind: u8, position: [f64; 3], orientation: [f32; 4], bend: Option<[f32; 4]>, local: [f32; 3]) -> ([f64; 3], [f32; 4]) {
+    let Some(rear) = vehicle_def(kind).spec.rear.filter(|rear| local[2] > rear.joint[2]) else { return (position, orientation) };
+    let Some((middle, turn)) = rear_of(kind, position, orientation, bend) else { return (position, orientation) };
+    let at = rotate(turn, rear.at);
+    (std::array::from_fn(|k| middle[k] - f64::from(at[k])), turn)
+}
+
 /// Someone else riding in a vehicle, with no place of their own: whoever is in seat `seat` of
 /// `vehicle`, of `kind` (a soldier's or an ape's), holding `held` (`ITEM_*`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,12 +258,6 @@ pub fn seat(store: &EntityStore, own: Option<u32>, driven: Option<(u32, [f32; 3]
         hull.position = position.map(f64::from);
         hull.orientation = orientation;
     }
-    // Whoever sits in the rear car of one built of two is carried by that.
-    if vehicle_def(hull.kind).spec.rear.is_some_and(|rear| usize::from(seated.seat) >= rear.first_seat)
-        && let Some((position, orientation)) = rear_of(hull.kind, hull.position, hull.orientation, hull.bend())
-    {
-        (hull.position, hull.orientation) = (position, orientation);
-    }
     let sealed = || {
         let [x, y, z] = trained(hull.kind).map_or([0.0; 3], |turret| turret.pivot);
         [x, y + SEALED_HEAD, z]
@@ -266,6 +270,7 @@ pub fn seat(store: &EntityStore, own: Option<u32>, driven: Option<(u32, [f32; 3]
     // A submarine's crew look out from its sail.
     let sail = (hull.kind == KIND_SUBMARINE).then(|| conning(seated.seat));
     let head = cockpit.or(nose).or(sail).or_else(|| seat_head(hull.kind, usize::from(seated.seat), hull.turret().0)).unwrap_or_else(sealed);
+    (hull.position, hull.orientation) = carrier(hull.kind, hull.position, hull.orientation, hull.bend(), head);
     let head = rotate(hull.orientation, head);
     let ahead = rotate(hull.orientation, [0.0, 0.0, -1.0]);
     Some(Seat {
@@ -412,7 +417,10 @@ mod tests {
         let medic = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: 2, ..Default::default() }), ..soldier(0, 0) };
         let ward = super::tests::replica(&[(10, vec![(1, medic.clone()), (4, bent.clone())]), (12, vec![(1, medic), (4, bent)])]);
         let ward = super::seat(&ward, Some(1), None).expect("a seat");
-        assert!((ward.head[0] - 1.95).abs() < 0.01 && (ward.head[2] - 1.93).abs() < 0.01, "{:?}", ward.head);
+        // The seat is so far behind the joint and to the left, which is out to the right and behind.
+        let ([x, y, z], joint) = (seat_head(shared::consts::KIND_BV206, 2, 0.0).unwrap(), shared::consts::BV206_JOINT);
+        let expected = [z - joint[2], y, joint[2] - x].map(f64::from);
+        assert!((0..3).all(|k| (ward.head[k] - expected[k]).abs() < 0.01), "{:?} for {expected:?}", ward.head);
         assert!((ward.heading - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{}", ward.heading);
         assert_eq!(trained(KIND_JEEP), None);
         assert!(turret.sighted);

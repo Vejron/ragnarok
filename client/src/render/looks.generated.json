@@ -238,7 +238,7 @@
     "size": {"per": 4.2, "bounds": [0.5, 3]},
     "soot": {"within": 0.9, "strength": 0.5, "radius": 7, "edge": 0.6, "near": 0.6, "checks": [[7, 0, 1, 0.6], [7, 1, 1, 1.2], [3.5, 0.4, 4, 0.84000003], [12, 0.75, 0.3, 0.98590076]]}
   },
-  "wear": {"lightsBreak": 90, "glassCracks": 120, "bumperFalls": 160, "doorFalls": 200, "maxDent": 0.3, "dentReach": 0.9, "maxCamber": 0.32, "doorFollow": 25, "tornKeeps": 0.15, "flungKeeps": 0.7, "fling": [2.5, 4.5], "broken": 2500134, "cracked": 14279656, "wreckPieces": ["turret", "wing_L", "wing_R", "prop", "rotor", "tail_rotor", "hip_L", "hip_R", "door_FL", "door_FR", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"], "wreckOut": [4, 8], "wreckUp": [6, 11], "wreckSpin": 6},
+  "wear": {"lightsBreak": 90, "glassCracks": 120, "bumperFalls": 160, "doorFalls": 200, "maxDent": 0.3, "dentReach": 0.9, "maxCamber": 0.32, "doorFollow": 25, "tornKeeps": 0.15, "flungKeeps": 0.7, "fling": [2.5, 4.5], "broken": 2500134, "cracked": 14279656, "wreckPieces": ["turret", "wing_L", "wing_R", "prop", "rotor", "tail_rotor", "hip_L", "hip_R", "door_FL", "door_FR", "door_B", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"], "wreckOut": [4, 8], "wreckUp": [6, 11], "wreckSpin": 6},
   "spin": {
     "rotorAccel": 14,
     "rotorChecks": [[3, 0.5, false, 14], [3, 1, true, 28], [3, null, true, 28], [3, null, false, 0], [37, 0.5, false, 14], [37, 1, true, 28], [37, null, true, 28], [37, null, false, 0], [58, 0.5, false, 11], [58, 1, true, 22], [58, null, true, 22], [58, null, false, 0]],

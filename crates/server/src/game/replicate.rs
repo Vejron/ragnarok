@@ -281,7 +281,7 @@ impl Game {
             damage: (vehicle.damage != [0; shared::protocol::DAMAGE_SLOTS]).then_some(wire::Damage { parts: vehicle.damage }),
             doors: (vehicle.doors.open | vehicle.doors.gone != 0).then(|| {
                 let swing = |n: usize| shared::vehicles::vehicle_def(vehicle.kind).doors.get(n).map_or(0, |door| vehicle.doors.share(n, door.swing));
-                wire::Doors { left: swing(0), right: swing(1), gone: vehicle.doors.gone }
+                wire::Doors { left: swing(0), right: swing(1), back: swing(2), gone: vehicle.doors.gone }
             }),
             side: entities.get::<crate::battle::Enlisted>(id).map(|enlisted| wire::Side { team: enlisted.0 }),
             drive: driver.filter(|&driver| entities.has::<Player>(driver)).and_then(|_| self.drive(id)),

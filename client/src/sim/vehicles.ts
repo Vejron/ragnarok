@@ -64,12 +64,13 @@ export interface VehicleDef {
   rear: { at: Triple; joint: Triple; firstSeat: number } | null
 }
 
-/** A side door that whoever sits in `seat` gets in and out by: hung on its front edge, or a gull wing hung from the roof. */
+/** A door that whoever sits in the seats from `seat` to `lastSeat` gets in and out by (`DoorDef`); one behind the joint of a vehicle built of two is the rear car's, given with it straight. */
 export interface Door {
   seat: number
-  /** Its hinge in the hull frame: the front edge, outside, at its foot. A door on the left has a negative x and swings out to the left. */
+  lastSeat: number
+  /** Its hinge in the hull frame: the front edge, or a back door's hinged one, outside, at its foot. A door hung on the left has a negative x and swings out to the left. */
   hinge: Triple
-  /** How far it reaches back from the hinge and how tall it is, metres. */
+  /** How far it reaches back from the hinge, or across the back wall, and how tall it is, metres. */
   length: number
   height: number
   /** How far it swings open, radians. */
@@ -78,8 +79,8 @@ export interface Door {
   spot: Triple
   /** Where it turns, in the hull frame, which the model's door node has as its origin (`DoorDef::pivot`): the hinge, or a gull wing's roof hinge. */
   pivot: Triple
-  /** A gull wing, which lifts up and out about the car's length rather than swinging forwards about the upright. */
-  gull: boolean
+  /** What it turns on (`Hang`): an upright at its `front` edge, the `roof` (a gull wing, which lifts up and out about the car's length), or an upright at one edge of a door in the `back` wall. */
+  hang: 'front' | 'roof' | 'back'
 }
 
 /** What the client needs of how a helicopter flies: the rest is the sim's. */
@@ -117,11 +118,11 @@ export const VEHICLES: readonly VehicleDef[] = tables.vehicles.map((row) => ({
   board: row.board ? triple(row.board) : null,
   rear: row.rear && { ...row.rear, at: triple(row.rear.at), joint: triple(row.rear.joint) },
   slits: row.slits.map((slit) => ({ ...slit, centre: triple(slit.centre), half: triple(slit.half), out: triple(slit.out), pivot: triple(slit.pivot) })),
-  doors: row.doors.map((door) => ({ ...door, hinge: triple(door.hinge), spot: triple(door.spot), pivot: triple(door.pivot) })),
+  doors: row.doors.map((door) => ({ ...door, hang: door.hang as Door['hang'], hinge: triple(door.hinge), spot: triple(door.spot), pivot: triple(door.pivot) })),
 }))
 
 /** The door of seat `index` of a `kind`, if it has one. */
-export const doorOf = (kind: number | undefined, index: number): Door | null => vehicleDef(kind).doors.find((door) => door.seat === index) ?? null
+export const doorOf = (kind: number | undefined, index: number): Door | null => vehicleDef(kind).doors.find((door) => index >= door.seat && index <= door.lastSeat) ?? null
 
 /** The definition of a vehicle `kind`. Unknown kinds are jeeps. */
 export const vehicleDef = (kind: number | undefined): VehicleDef => VEHICLES.find((def) => def.kind === kind) ?? VEHICLES[0]!

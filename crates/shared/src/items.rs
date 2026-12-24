@@ -834,8 +834,12 @@ mod tests {
                 let rotor = d.spec.rotor.map_or("null".to_string(), |r| format!("{{\"hoverLever\": {}, \"leverRate\": {}, \"etlSpeed\": {}}}", r.hover_lever, r.lever_rate, r.etl_speed));
                 let doors: Vec<String> = d.doors.iter().map(|door| {
                     let ([x, y, z], [sx, sy, sz], [px, py, pz]) = (door.hinge, door.spot(), door.pivot());
-                    let gull = matches!(door.hang, crate::vehicles::Hang::Roof { .. });
-                    format!("{{\"seat\": {}, \"hinge\": [{x}, {y}, {z}], \"length\": {}, \"height\": {}, \"swing\": {}, \"spot\": [{sx}, {sy}, {sz}], \"pivot\": [{px}, {py}, {pz}], \"gull\": {gull}}}", door.seat, door.length, door.height, door.swing)
+                    let hang = match door.hang {
+                        crate::vehicles::Hang::Front => "front",
+                        crate::vehicles::Hang::Roof { .. } => "roof",
+                        crate::vehicles::Hang::Back => "back",
+                    };
+                    format!("{{\"seat\": {}, \"lastSeat\": {}, \"hinge\": [{x}, {y}, {z}], \"length\": {}, \"height\": {}, \"swing\": {}, \"spot\": [{sx}, {sy}, {sz}], \"pivot\": [{px}, {py}, {pz}], \"hang\": \"{hang}\"}}", door.seat, door.last_seat, door.length, door.height, door.swing)
                 }).collect();
                 let doors = doors.join(", ");
                 // The rear car of a kind built of two: the client boards it, bends it and marks the ground under it.

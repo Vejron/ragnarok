@@ -133,8 +133,9 @@ pub struct VehicleDef {
     /// Where whoever leaves it stands, in the hull frame (the middle of a standing soldier), tried before
     /// anywhere beside it: on a boat's deck, rather than over the side. `None` sets them down beside it.
     pub exit: Option<[f32; 3]>,
-    /// The side doors its crew get in and out by, opening and shutting as they do (VEHICLES.md#doors): a
-    /// saloon's two front doors. A seat with no door of its own is got in and out of at once.
+    /// The doors its crew get in and out by, opening and shutting as they do (VEHICLES.md#doors): a
+    /// saloon's two front doors, the driver's first, and then the one at the back of a kind that has it. At
+    /// most `MAX_DOORS`. A seat with no door to it is got in and out of at once.
     pub doors: &'static [DoorDef],
     /// The other form it folds into on `BUTTON_FOLD`, for a kind that has two (VEHICLES.md#folding).
     pub folds: Option<Fold>,
@@ -168,17 +169,24 @@ pub enum Hang {
     /// A hinge along the roof, running the car's length at `x` from its middle and `y` up, metres in
     /// the hull frame: a gull wing, which lifts up and out over its seat.
     Roof { x: f32, y: f32 },
+    /// An upright hinge along one edge of a door in the back wall: it swings out backwards and round to
+    /// the hinge's side.
+    Back,
 }
 
-/// A side door that whoever sits in `seat` gets in and out by (VEHICLES.md#doors).
+/// A door that whoever sits in one of its seats gets in and out by (VEHICLES.md#doors). On a vehicle built
+/// of two it is given with the vehicle straight, and one behind the joint is the rear car's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DoorDef {
-    /// The seat it is the door of.
+    /// The seat it is the door of, or the first of them.
     pub seat: usize,
+    /// The last of the seats it is the door of: `seat`, but for a back door, which a whole ward shares.
+    pub last_seat: usize,
     /// Its hinge: the door's front edge on the outside of the body, at its bottom, in the hull frame,
-    /// metres. A door on the left has a negative x, and swings out to the left.
+    /// metres; a back door's edge on the hinge's side. A door hung on the left has a negative x, and
+    /// swings out to the left.
     pub hinge: [f32; 3],
-    /// How far it reaches back from its hinge, metres.
+    /// How far it reaches back from its hinge, or across the back wall for a back door, metres.
     pub length: f32,
     /// How tall it is from its bottom to the top of its window, metres.
     pub height: f32,
@@ -190,6 +198,9 @@ pub struct DoorDef {
     pub hang: Hang,
 }
 
+/// The most doors a kind has: its two front doors and one at the back.
+pub const MAX_DOORS: usize = 3;
+
 /// A kind with no doors to open: everyone gets in and out of it at once.
 pub const NO_DOORS: &[DoorDef] = &[];
 
@@ -197,13 +208,19 @@ impl DoorDef {
     /// A front door on the left for the driver, hung at `hinge`, `length` long and `height` tall, which
     /// opens as far as a car's does and takes what one takes.
     pub const fn front(hinge: [f32; 3], length: f32, height: f32) -> Self {
-        DoorDef { seat: 0, hinge, length, height, swing: DOOR_SWING, hp: DOOR_HP, hang: Hang::Front }
+        DoorDef { seat: 0, last_seat: 0, hinge, length, height, swing: DOOR_SWING, hp: DOOR_HP, hang: Hang::Front }
     }
 
     /// A gull wing on the left for the driver, `hinge`, `length` and `height` as a front door's, hung
     /// from the roof at `roof` ([x, y] in the hull frame), which lifts as far as `GULL_SWING`.
     pub const fn gull(hinge: [f32; 3], length: f32, height: f32, roof: [f32; 2]) -> Self {
-        DoorDef { seat: 0, hinge, length, height, swing: GULL_SWING, hp: DOOR_HP, hang: Hang::Roof { x: roof[0], y: roof[1] } }
+        DoorDef { seat: 0, last_seat: 0, hinge, length, height, swing: GULL_SWING, hp: DOOR_HP, hang: Hang::Roof { x: roof[0], y: roof[1] } }
+    }
+
+    /// A door in the back wall for everyone in the seats from `seats[0]` to `seats[1]`, hung at `hinge` on
+    /// one edge, `length` wide and `height` tall, which opens past square to the wall.
+    pub const fn back(seats: [usize; 2], hinge: [f32; 3], length: f32, height: f32) -> Self {
+        DoorDef { seat: seats[0], last_seat: seats[1], hinge, length, height, swing: BACK_DOOR_SWING, hp: DOOR_HP, hang: Hang::Back }
     }
 
     /// The same door on the right, for the passenger in seat 1.
@@ -211,8 +228,14 @@ impl DoorDef {
         let hang = match self.hang {
             Hang::Front => Hang::Front,
             Hang::Roof { x, y } => Hang::Roof { x: -x, y },
+            Hang::Back => Hang::Back,
         };
-        DoorDef { seat: 1, hinge: [-self.hinge[0], self.hinge[1], self.hinge[2]], hang, ..self }
+        DoorDef { seat: 1, last_seat: 1, hinge: [-self.hinge[0], self.hinge[1], self.hinge[2]], hang, ..self }
+    }
+
+    /// Whether whoever sits in `seat` gets in and out by it.
+    pub fn serves(&self, seat: usize) -> bool {
+        (self.seat..=self.last_seat).contains(&seat)
     }
 
     /// Which way it opens: -1 out to the left, 1 to the right.
@@ -222,16 +245,36 @@ impl DoorDef {
 
     /// Where someone who has got out by it stands, on the ground under the hinge's height, in the
     /// hull frame: in the opening, outside the body, between the open door and the car (`STEP_OUT_SIDE`
-    /// out from the body, `STEP_OUT_BACK` of the way back along the door).
+    /// out from the body, `STEP_OUT_BACK` of the way along the door from its hinge).
     pub fn spot(&self) -> [f32; 3] {
-        [self.hinge[0] + self.side() * STEP_OUT_SIDE, self.hinge[1], self.hinge[2] + self.length * STEP_OUT_BACK]
+        self.on(self.length * STEP_OUT_BACK, 0.0, STEP_OUT_SIDE)
     }
 
-    /// Where it turns, in the hull frame: its front edge's foot for a front door, the roof hinge's
+    /// The point in the hull frame `along` metres from the hinge over the door as it hangs shut, `up` from
+    /// its bottom and `out` from its skin.
+    pub fn on(&self, along: f32, up: f32, out: f32) -> [f32; 3] {
+        let [x, y, z] = self.hinge;
+        match self.hang {
+            Hang::Front | Hang::Roof { .. } => [x + self.side() * out, y + up, z + along],
+            Hang::Back => [x - self.side() * along, y + up, z + out],
+        }
+    }
+
+    /// How far along, up and out from the door as it hangs shut the point `p` in the hull frame is:
+    /// `on` undone.
+    pub fn from(&self, p: [f32; 3]) -> [f32; 3] {
+        let [x, y, z] = [p[0] - self.hinge[0], p[1] - self.hinge[1], p[2] - self.hinge[2]];
+        match self.hang {
+            Hang::Front | Hang::Roof { .. } => [z, y, x * self.side()],
+            Hang::Back => [-x * self.side(), y, z],
+        }
+    }
+
+    /// Where it turns, in the hull frame: its hinged edge's foot for an upright hinge, the roof hinge's
     /// front end for a gull wing. The model's door node has its origin here.
     pub fn pivot(&self) -> [f32; 3] {
         match self.hang {
-            Hang::Front => self.hinge,
+            Hang::Front | Hang::Back => self.hinge,
             Hang::Roof { x, y } => [x, y, self.hinge[2]],
         }
     }
@@ -239,14 +282,14 @@ impl DoorDef {
     /// Whether the point `p` in the hull frame is on the door as it hangs shut, `margin` metres
     /// either side of its skin: where a round or a crash meets it.
     pub fn holds(&self, p: [f32; 3], margin: f32) -> bool {
-        let across = (p[0] - self.hinge[0]) * self.side();
-        across.abs() < margin && p[1] >= self.hinge[1] - margin && p[1] <= self.hinge[1] + self.height + margin && p[2] >= self.hinge[2] - margin && p[2] <= self.hinge[2] + self.length + margin
+        let [along, up, out] = self.from(p);
+        out.abs() < margin && up >= -margin && up <= self.height + margin && along >= -margin && along <= self.length + margin
     }
 }
 
-/// The door of `kind` whose seat is `seat`, with its index among the kind's doors.
+/// The door of `kind` that `seat` is got in and out by, with its index among the kind's doors.
 pub fn door_of(kind: u8, seat: usize) -> Option<(usize, &'static DoorDef)> {
-    vehicle_def(kind).doors.iter().enumerate().find(|(_, door)| door.seat == seat)
+    vehicle_def(kind).doors.iter().enumerate().find(|(_, door)| door.serves(seat))
 }
 
 /// A seat on a mount that turns with the gun.
@@ -567,11 +610,18 @@ mod tests {
     #[test]
     fn every_door_hangs_on_its_cars_side_by_a_front_seat_and_opens_onto_the_ground_beside_it() {
         let with_doors: Vec<&VehicleDef> = VEHICLES.iter().filter(|def| !def.doors.is_empty()).collect();
-        assert_eq!(with_doors.len(), 16, "every saloon and the Sentinel have their front doors, and the Gullwing its gull wings");
+        assert_eq!(with_doors.len(), 17, "every saloon and the Sentinel have their front doors, the Gullwing its gull wings, and the Bv 206 a back door too");
         for def in with_doors {
             let [hx, hy, hz] = def.spec.half_extents;
-            assert_eq!(def.doors.len(), 2, "{}", def.name);
-            for (seat, door) in def.doors.iter().enumerate() {
+            assert!(def.doors.len() <= MAX_DOORS, "{}", def.name);
+            let (front, back) = def.doors.split_at(2);
+            for door in back {
+                assert_eq!(door.hang, Hang::Back, "{}: past the front doors there is only one at the back", def.name);
+                let end = def.spec.rear.map_or(0.0, |rear| rear.at[2]) + hz;
+                assert!((door.hinge[2] - end).abs() < 0.2 && door.spot()[2] > end + 0.3, "{}: it is in the back wall, and got out of clear of the body", def.name);
+                assert!((door.seat..=door.last_seat).all(|seat| def.seat_heads[seat][2] < door.hinge[2]), "{}: its seats are inside it", def.name);
+            }
+            for (seat, door) in front.iter().enumerate() {
                 assert_eq!(door.seat, seat, "{}: the driver's door, then the passenger's", def.name);
                 assert_eq!(door_of(def.kind, seat).map(|(index, _)| index), Some(seat));
                 let head = def.seat_heads[seat];
@@ -580,7 +630,7 @@ mod tests {
                 assert!(door.hinge[2] > -hz && door.hinge[2] + door.length < hz, "{}: the door is within the body's length", def.name);
                 // The head may be a little behind the door's rear edge, over the pillar behind it.
                 assert!(door.hinge[2] < head[2] && door.hinge[2] + door.length > head[2] - 0.3, "{}: the door is beside its seat", def.name);
-                assert!(door.hinge[1] < 0.0 && door.hinge[1] + door.height > hy, "{}: the door runs from the sill to above the waist", def.name);
+                assert!(door.hinge[1] < 0.0 && door.hinge[1] + door.height > hy.min(head[1]), "{}: the door runs from the sill to above the waist", def.name);
                 let spot = door.spot();
                 assert!(spot[0].abs() > hx + 0.3, "{}: whoever gets out stands clear of the body", def.name);
                 if let Hang::Roof { x, y } = door.hang {

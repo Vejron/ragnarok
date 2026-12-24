@@ -4,11 +4,13 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { boxOf } from './helpers'
 import { KIND_BV206 } from '@/net/codec'
+import { doorStep, seatFrame } from '@/entities/presenters/riders'
 import { Bv206Model, parseBv206Model } from '@/render/bv206'
 import { BV206_HALF_EXTENTS, BV206_JOINT, BV206_RIDE_HEIGHT } from '@/sim/consts'
 import { VehicleDriver } from '@/sim/driver'
 import { SimMotor, type VehiclePose } from '@/sim/motor'
 import { carried, rearOf, type Turn } from '@/sim/rear'
+import { seatHead, vehicleDef } from '@/sim/vehicles'
 import { manifestBytes } from './worlds'
 
 const STRAIGHT: Turn = [0, 0, 0, 1]
@@ -39,6 +41,43 @@ describe('the Bv 206', () => {
       const at = rearOf(KIND_BV206, 10, 2, 5, FRONT, bend)!
       expect(Math.hypot(drawn.x - at.x, drawn.y - at.y, drawn.z - at.z)).toBeLessThan(0.02)
     }
+    model.dispose()
+  })
+
+  it('hangs its doors on the hinges the server has, and swings the back one out behind its rear car', () => {
+    const model = new Bv206Model(1)
+    model.setBend(STRAIGHT)
+    model.update([0, 0, 0], STRAIGHT)
+    model.root.updateMatrixWorld(true)
+    const { doors } = vehicleDef(KIND_BV206)
+    const node = (n: number) => model.root.getObjectByName(['door_FL', 'door_FR', 'door_B'][n]!)!
+    doors.forEach((door, n) => node(n).getWorldPosition(new Vector3()).toArray().forEach((value, i) => expect(value).toBeCloseTo(door.pivot[i]!, 2)))
+    // The free edges, wide open: the driver's door forwards and out to the left, the back one behind it.
+    model.doors.swing({ left: 1, right: 0, back: 1, gone: 0b10 }, 10, null, new Vector3())
+    model.root.updateMatrixWorld(true)
+    const edge = (n: number, along: Vector3) => along.applyMatrix4(new Matrix4().fromArray(node(n).matrixWorld))
+    expect(edge(0, new Vector3(0, 0, doors[0]!.length)).x).toBeLessThan(doors[0]!.hinge[0] - 0.7)
+    expect(edge(2, new Vector3(doors[2]!.length, 0, 0)).z).toBeGreaterThan(doors[2]!.hinge[2] + 0.9)
+    expect(node(1).visible).toBe(false)
+    model.dispose()
+  })
+
+  it('seats and steps out the ward with its rear car, and the driver with its front one', () => {
+    const model = new Bv206Model(1)
+    model.setBend(RIGHT)
+    model.update([10, 2, 5], FRONT)
+    const rear = rearOf(KIND_BV206, 10, 2, 5, FRONT, RIGHT)!
+    const [head, turn] = [new Vector3(), new Quaternion()]
+    expect(seatFrame(model, KIND_BV206, 0, head, turn)).toBe(true)
+    expect(head.distanceTo(new Vector3(...seatHead(KIND_BV206, 0)!).applyQuaternion(TURNED).add(new Vector3(10, 2, 5)))).toBeLessThan(1e-3)
+    // The ward's seats and its door, from the rear car's own middle.
+    const { at } = vehicleDef(KIND_BV206).rear!
+    const onRear = ([x, y, z]: readonly [number, number, number]) => new Vector3(x - at[0], y - at[1], z - at[2]).applyQuaternion(new Quaternion(...rear.rotation)).add(new Vector3(rear.x, rear.y, rear.z))
+    expect(seatFrame(model, KIND_BV206, 4, head, turn)).toBe(true)
+    expect(head.distanceTo(onRear(seatHead(KIND_BV206, 4)!))).toBeLessThan(1e-3)
+    rear.rotation.forEach((value, i) => expect([turn.x, turn.y, turn.z, turn.w][i]).toBeCloseTo(value, 4))
+    const step = doorStep(model, KIND_BV206, 4, 0.5, { step: 0, side: 0, spot: new Vector3() })!
+    expect(step.spot.distanceTo(onRear(vehicleDef(KIND_BV206).doors[2]!.spot))).toBeLessThan(1e-3)
     model.dispose()
   })
 

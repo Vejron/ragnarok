@@ -1503,6 +1503,24 @@ fn an_air_ambulances_crew_are_shot_through_the_glass_but_not_the_gunships() {
 }
 
 #[test]
+fn whoever_sits_in_a_bv206s_ward_is_shot_through_its_window_however_it_is_bent() {
+    let (mut game, vid, rider) = rider_in(shared::protocol::KIND_BV206, shared::consts::BV206_REAR_SEAT);
+    let straight = game.world.seated_head(rider).unwrap().1;
+    // Its rear car turned 40 degrees against the front one.
+    let (sin, cos) = 20f32.to_radians().sin_cos();
+    game.world.physics.bend_car(vid, [0.0, sin, 0.0, cos], [0.0; 3]);
+    let head = game.world.seated_head(rider).unwrap().1;
+    assert!((head[0] - straight[0]).abs() > 0.5, "the seat went with it: {straight:?} {head:?}");
+    // Straight in through the left window, across the rear car.
+    let across = game.world.physics.car_pose(vid).unwrap().rear().unwrap().world_dir([1.0, 0.0, 0.0]);
+    let from = std::array::from_fn(|k| head[k] - 8.0 * across[k]);
+    let shooter = join(&mut game).0;
+    hitscan(&mut game.world, shooter, from, across, &round(), 0, 0);
+    let struck = *game.world.entities.get::<crate::mechanics::Struck>(rider).expect("the round reached the ward");
+    assert_eq!(struck.part, shared::protocol::PART_HEAD, "{struck:?}");
+}
+
+#[test]
 fn a_round_through_a_cars_windscreen_tells_where_on_the_drivers_head_it_struck() {
     let (mut game, _, rider) = rider_in(KIND_VOLVO_240, 0);
     let (_, head) = game.world.seated_head(rider).unwrap();

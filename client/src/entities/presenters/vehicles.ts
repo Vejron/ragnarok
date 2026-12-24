@@ -21,6 +21,7 @@ import { WalkerModel } from '@/render/walker'
 import { CarModel, type VehicleModel } from '@/render/car'
 import type { DrivenPose } from '@/sim/driver'
 import { rearOf, type CarAt } from '@/sim/rear'
+import type { DoorsOpen } from '@/render/hungdoors'
 import type { VehiclePose } from '@/sim/motor'
 import { TITAN_SLAM_FULL, TITAN_SLAM_RADIUS, TITAN_SLAM_RADIUS_FULL, TITAN_SLAM_SPEED, vehicleMaxHp } from '@/sim/consts'
 import { isRotorcraft, vehicleDef } from '@/sim/vehicles'
@@ -55,7 +56,7 @@ const HEIGHTS = new Float32Array(8)
 /** Damage parts of a vehicle that is not hurt. */
 const UNHURT: readonly number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 /** Doors all shut and on. */
-const SHUT = { left: 0, right: 0, gone: 0 }
+const SHUT: DoorsOpen = { left: 0, right: 0, back: 0, gone: 0 }
 
 /** A vehicle as drawn this frame: where (predicted, for the one the local player drives), and its parts. */
 export interface Placed {
@@ -83,7 +84,7 @@ export interface Placed {
   /** `VehicleState::damage`'s parts; all 0 while unhurt. */
   damage: readonly number[]
   /** Its doors standing open and come off, by their index (`Doors`, VEHICLES.md#doors). */
-  doors: { left: number; right: number; gone: number }
+  doors: DoorsOpen
   /** `THRUST_*` nozzles firing, as drawn: the driver's own at once, from their prediction. */
   jets: number
   /** Air, stamina or battery left, 0..1, if it has any. */
@@ -345,13 +346,16 @@ export class Vehicles implements Presenter<Frame> {
     // A car's wheels spin where it stands, or stop dead under the brake, as its tyres slip.
     if (model instanceof CarModel) {
       model.setSlip(entity.steer?.slip ?? 0, throttle, frame.dt)
-      // Its speedometer reads what the car is drawn going, which its riders see in first person, with
-      // its face and the speed in figures printed on its panel.
-      const speed = this.motion.get(id)?.velocity.length() ?? 0
-      model.setSpeed(speed)
-      if (model.speedoPivot && this.world.seated() === id) this.world.instruments?.speedo(model.speedoPivot, drawnAt, drawnTurn, speed)
       // Its wheels ride their springs on the ground under the pose it is drawn at, near enough to see.
       if (model.hubPoints.length > 0) model.setHeights(this.heights(kind, model.hubPoints, drawnAt, drawnTurn), frame.dt)
+    }
+    if (model instanceof CarModel || model instanceof Bv206Model) {
+      // Its speedometer reads what it is drawn going, which its riders see in first person, with
+      // its face and the speed in figures printed on its panel.
+      const speed = this.motion.get(id)?.velocity.length() ?? 0
+      model.dash.read(speed)
+      const pivot = model.dash.speedoPivot
+      if (pivot && this.world.seated() === id) this.world.instruments?.speedo(pivot, drawnAt, drawnTurn, speed)
     }
     if (model instanceof Bv206Model) model.setBend(bend)
     model.update(drawnAt, drawnTurn, steer, seats, turret, arms)

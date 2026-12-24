@@ -53,7 +53,7 @@ pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 135;
+pub const PROTOCOL_VERSION: u8 = 136;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -474,6 +474,7 @@ pub const HEAD_HP: u8 = 75;
 pub const LIMB_HP: u8 = 60;
 /// A soldier mends by themselves: once they have gone `MEND_DELAY_SECONDS` unhurt, the torso and the head
 /// heal evenly back to full over `MEND_SECONDS` from nothing. Limbs do not; a lost one needs a bandage.
+/// Bots and zombies do not mend.
 pub const MEND_SECONDS: f32 = 60.0;
 pub const MEND_DELAY_SECONDS: f32 = 5.0;
 
@@ -535,6 +536,8 @@ pub const ENTER_RADIUS: f32 = 4.0;
 /// How far a car's door swings open, radians, and the damage it takes before it comes off (VEHICLES.md#doors).
 pub const DOOR_SWING: f32 = 1.1;
 pub const DOOR_HP: u8 = 120;
+/// How far a door in the back wall swings open, radians: past square to the wall, out of the way.
+pub const BACK_DOOR_SWING: f32 = 1.75;
 /// How far a gull wing lifts open about its roof hinge, radians: up past level, clear of a head.
 pub const GULL_SWING: f32 = 1.4;
 /// How long a door takes to swing open or shut, seconds: who gets out waits for it to open first.

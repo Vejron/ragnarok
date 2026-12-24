@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::{Command, Game, Outgoing};
+use crate::game::{Command, Game, Outgoing, TEAM_BOTS};
 use crate::mechanics::Wounds;
 use crate::mechanics::for_tests::{Harm, damage_entity};
 use shared::protocol::{LIMB_ARM_L, WEAPON_RIFLE};
@@ -41,6 +41,15 @@ fn a_hurt_soldier_waits_then_heals_to_full_in_a_minute() {
     assert!((half - (1 + PLAYER_MAX_HP as i32 / 2)).abs() <= 1, "half way after half a minute: {half}");
     run(&mut game, MEND_SECONDS / 2.0 + 0.1);
     assert_eq!(hp(&game, id), PLAYER_MAX_HP);
+}
+
+#[test]
+fn a_hurt_bot_stays_hurt() {
+    let (mut game, _, _inbox) = soldier();
+    let bot = game.add_bot([-150.0, -150.0], TEAM_BOTS, vec![[-150.0, -150.0]]).unwrap();
+    game.world.entities.get_mut::<Health>(bot).unwrap().hp = 50;
+    run(&mut game, MEND_DELAY_SECONDS + 10.0);
+    assert_eq!(hp(&game, bot), 50);
 }
 
 #[test]

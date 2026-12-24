@@ -17,6 +17,8 @@ import { KIND_BUS, KIND_EPA, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS
 import { triangleCount } from './helpers'
 import { vehicleDef } from '@/sim/vehicles'
 
+/** Every door shut and on. */
+const SHUT = { left: 0, right: 0, back: 0, gone: 0 }
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 
 /** The period cars of the traffic (VEHICLE-KINDS.md#period-cars) besides the jeep and the sports car. */
@@ -132,20 +134,20 @@ describe.each([
     const freeEdge = () => {
       car.root.updateMatrixWorld(true)
       const node = car.root.getObjectByName('door_FL')!
-      const local = door.gull
+      const local = door.hang === 'roof'
         ? new Vector3(door.hinge[0] - door.pivot[0], door.hinge[1] - door.pivot[1], door.length / 2)
         : new Vector3(0, 0, door.length)
       return local.applyMatrix4(new Matrix4().fromArray(node.matrixWorld))
     }
     const shut = freeEdge()
     // It eases towards how far open the server says, between snapshots, and gets there.
-    car.swingDoors(1, 0, 0, 1 / 60, null, new Vector3())
-    expect(car.doorsOpen[0]).toBeGreaterThan(0.1 * door.swing)
-    expect(car.doorsOpen[0]).toBeLessThan(0.6 * door.swing)
-    car.swingDoors(1, 0, 0, 1, null, new Vector3())
-    expect(car.doorsOpen).toEqual([door.swing, 0])
+    car.doors.swing({ ...SHUT, left: 1 }, 1 / 60, null, new Vector3())
+    expect(car.doors.angles[0]).toBeGreaterThan(0.1 * door.swing)
+    expect(car.doors.angles[0]).toBeLessThan(0.6 * door.swing)
+    car.doors.swing({ ...SHUT, left: 1 }, 1, null, new Vector3())
+    expect(car.doors.angles).toEqual([door.swing, 0])
     const open = freeEdge()
-    if (door.gull) {
+    if (door.hang === 'roof') {
       // A gull wing lifts its foot up and out, over the roof's height.
       expect(open.x).toBeLessThan(shut.x - 0.1)
       expect(open.y).toBeGreaterThan(door.pivot[1])
@@ -156,7 +158,7 @@ describe.each([
       expect(open.z).toBeLessThan(shut.z)
     }
     // Off it comes, and is not drawn on the car.
-    car.swingDoors(1, 0, 0b10, 1 / 60, null, new Vector3())
+    car.doors.swing({ ...SHUT, left: 1, gone: 0b10 }, 1 / 60, null, new Vector3())
     expect(car.root.getObjectByName('door_FR')!.visible).toBe(false)
     expect(car.root.getObjectByName('door_FL')!.visible).toBe(true)
     car.dispose()
@@ -202,9 +204,9 @@ describe.each([
     const needle = car.root.getObjectByName('needle_speed')!
     // The needle points up the dial's face; its tip seen from the driver's seat, looking along -z.
     const tip = () => new Vector3(0, 1, 0).applyQuaternion(needle.quaternion)
-    car.setSpeed(0)
+    car.dash.read(0)
     expect(tip().x).toBeLessThan(-0.5)
-    car.setSpeed(CAR_DIAL_TOP)
+    car.dash.read(CAR_DIAL_TOP)
     expect(tip().x).toBeGreaterThan(0.5)
     car.dispose()
   })

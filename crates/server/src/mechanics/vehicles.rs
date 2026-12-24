@@ -281,10 +281,10 @@ fn leave(world: &mut World, id: u32) {
         alight(world, id);
         return;
     };
-    let kind = world.entities.get::<Vehicle>(seat.vehicle).map_or(KIND_JEEP, |vehicle| vehicle.kind);
+    let def = vehicle_def(world.entities.get::<Vehicle>(seat.vehicle).map_or(KIND_JEEP, |vehicle| vehicle.kind));
     if seat.remote {
         alight(world, id);
-    } else if vehicle_def(kind).car_wheels && vec3::length(pose.velocity) > BAIL_SPEED {
+    } else if (def.car_wheels || !def.doors.is_empty()) && vec3::length(pose.velocity) > BAIL_SPEED {
         doors::bail(world, id);
     } else if !doors::start_out(world, id, seat.vehicle, seat.index, true) {
         alight(world, id);

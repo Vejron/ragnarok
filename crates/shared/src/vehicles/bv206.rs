@@ -6,7 +6,7 @@ use super::*;
 /// ambulance. The driver (seat 0) and a medic (seat 1) sit in the front car, and four more (seats 2 to
 /// 5) in the ward in the rear car, whose door is at the back. Both cars' tracks are driven, and it
 /// steers by bending at the joint. Light on wide tracks, unarmed, and its bodies are plastic: they stop
-/// no bullet. It floats. Same body axes as the tank, the front car's.
+/// no bullet. Everyone aboard shows through its windows. It floats. Same body axes as the tank, the front car's.
 pub const BV206_SEATS: usize = 6;
 /// Half the box of either car, metres: 3 m long, 1.87 m wide over the tracks and 1.8 m deep from the
 /// belly, 0.36 m off the ground, to the roof.
@@ -38,8 +38,15 @@ pub const BV206_DRAFT: f32 = 1.0;
 /// Top speed afloat, m/s (6 km/h), and how hard its tracks push it there, m/s².
 pub const BV206_SWIM_SPEED: f32 = 1.8;
 pub const BV206_SWIM_THRUST: f32 = 1.5;
-/// Where whoever gets out of the rear car stands, straight (the middle of a standing soldier): behind its door.
+/// Where whoever cannot step out by the ward's door stands (it floats), straight (the middle of a standing
+/// soldier): behind that door.
 pub const BV206_DOOR_EXIT: [f32; 3] = [0.0, -0.3, 6.2];
+/// The driver on the left, the medic beside them, and the ward's two rows, straight (`HEADS` in build_bv206.py).
+pub const BV206_SEAT_HEADS: [[f32; 3]; 6] = [[-0.42, 0.58, -0.45], [0.42, 0.58, -0.45], [-0.5, 0.54, 3.3], [0.5, 0.54, 3.3], [-0.5, 0.54, 4.3], [0.5, 0.54, 4.3]];
+/// The driver's door, whose mirror is the medic's, and the ward's at the back, measured off the model
+/// (`build_bv206.py` prints them): the hinge, the length and the height of each.
+pub const BV206_DOOR: DoorDef = DoorDef::front([-0.926, -0.3, -1.1], 0.867, 1.09);
+pub const BV206_BACK_DOOR: DoorDef = DoorDef::back([BV206_REAR_SEAT, BV206_SEATS - 1], [-0.52, -0.35, 5.279], 1.04, 1.055);
 
 /// The front car's side outline, `[z, y]`: its nose and windscreen as one slope up to the roof, the bins
 /// behind the cab falling away a little, and the underside swept up at both ends over the tracks.
@@ -47,22 +54,17 @@ const FRONT: &[[f32; 2]] = &[[-1.5, 0.1], [-1.14, 0.9], [1.2, 0.9], [1.5, 0.7], 
 /// The rear car's, from its own middle: a box with its edges taken off.
 const WARD: &[[f32; 2]] = &[[-1.5, 0.7], [-1.35, 0.9], [1.35, 0.9], [1.5, 0.7], [1.5, -0.55], [1.2, -0.9], [-1.2, -0.9], [-1.5, -0.55]];
 
-/// Glass-fibre bodies, which stop nothing: a round goes through to whoever is behind. The engine is in
+/// Glass-fibre bodies, which stop nothing: a round goes through them, as through the windows, to whoever
+/// is behind. The engine is in
 /// the nose, beside the driver's feet; the fuel under the floor at the back of the front car.
 const ARMOR: Armor = Armor {
-    plates: SHEET.plates,
+    plates: GLAZED.plates,
     modules: &[
         Module::new(Part::TrackLeft, [-0.625, -0.65, 1.94], [0.31, 0.3, 3.44], 45),
         Module::new(Part::TrackRight, [0.625, -0.65, 1.94], [0.31, 0.3, 3.44], 45),
         Module::new(Part::Engine, [0.0, -0.2, -1.1], [0.4, 0.3, 0.35], 70),
         Module::new(Part::Transmission, [0.0, -0.6, 0.0], [0.3, 0.2, 0.7], 80),
         Module::new(Part::Fuel, [0.0, -0.3, 1.2], [0.6, 0.2, 0.25], 60),
-        Module::crew(0, [-0.42, 0.25, -0.55], [0.3, 0.55, 0.35]),
-        Module::crew(1, [0.42, 0.25, -0.55], [0.3, 0.55, 0.35]),
-        Module::crew(2, [-0.5, 0.15, 3.2], [0.3, 0.55, 0.45]),
-        Module::crew(3, [0.5, 0.15, 3.2], [0.3, 0.55, 0.45]),
-        Module::crew(4, [-0.5, 0.15, 4.4], [0.3, 0.55, 0.45]),
-        Module::crew(5, [0.5, 0.15, 4.4], [0.3, 0.55, 0.45]),
     ],
     canvas: false,
 };
@@ -136,8 +138,8 @@ pub(super) const BV206: VehicleDef = VehicleDef {
     seats: BV206_SEATS,
     mounts: &[],
     car_wheels: false,
-    crew: Exposure::Sealed,
-    seat_heads: &[],
+    crew: Exposure::Glazed,
+    seat_heads: &BV206_SEAT_HEADS,
     crew_guns: false,
     body: BODY,
     spec: FRONT_CAR,
@@ -146,6 +148,6 @@ pub(super) const BV206: VehicleDef = VehicleDef {
     mount_seat: None,
     board: None,
     exit: Some(BV206_DOOR_EXIT),
-    doors: NO_DOORS,
+    doors: &[BV206_DOOR, BV206_DOOR.mirrored(), BV206_BACK_DOOR],
     folds: NO_FOLD,
 };

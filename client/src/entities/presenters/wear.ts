@@ -3,6 +3,7 @@ import { DAMAGE_TURRET, FLAG_WRECKED, TURRET_GONE } from '@/net/codec'
 import { GONE, PART_ENGINE, PART_LEG_LEFT, PART_LEG_RIGHT, PART_TAIL_ROTOR, PART_WING_LEFT, PART_WING_RIGHT, partState } from '@/sim/armor'
 import { vehicleDef } from '@/sim/vehicles'
 import { WEAR } from '@/render/looks'
+import { Bv206Model } from '@/render/bv206'
 import { CarModel, type VehicleModel } from '@/render/car'
 import { PlaneModel } from '@/render/plane'
 import { RotorModel } from '@/render/rotor'
@@ -19,8 +20,8 @@ const STILL = new Vector3()
 
 /** What comes off a vehicle when it goes up, and how hard (`looks::wear::WRECK_*`). */
 const { wreckPieces: WRECK_PIECES, wreckOut: WRECK_OUT, wreckUp: WRECK_UP, wreckSpin: WRECK_SPIN } = WEAR
-/** A car's doors and wheels, which its own wear throws when it goes up (`CarModel.wear`). */
-const CAR_PIECES = new Set(['door_FL', 'door_FR', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'])
+/** The doors and a car's wheels, which its own wear throws when it goes up (`HungDoors`, `CarModel.wear`). */
+const CAR_PIECES = new Set(['door_FL', 'door_FR', 'door_B', 'wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'])
 
 /**
  * The nodes that come off a kind's model when a part is gone, by the model it is drawn with: a plane's
@@ -36,12 +37,12 @@ function sheddable(model: unknown): readonly (readonly [slot: number, node: stri
 
 /**
  * The nodes of `model` that are blown clear when it goes up: every part of a folding machine (the
- * Skua), or else those of `WRECK_PIECES` it has. A car's doors and wheels are its own wear's, and a
+ * Skua), or else those of `WRECK_PIECES` it has. Doors and a car's wheels are thrown by their own model's wear, and a
  * tank's turret `shedTurret`'s.
  */
 function wreckPieces(model: VehicleModel): Node[] {
   if (model instanceof SkuaModel) return [...model.parts]
-  return WRECK_PIECES.filter((name) => !(model instanceof CarModel && CAR_PIECES.has(name)) && !(model instanceof TankModel && name === 'turret')).flatMap((name) => model.root.getObjectByName(name) ?? [])
+  return WRECK_PIECES.filter((name) => !((model instanceof CarModel || model instanceof Bv206Model) && CAR_PIECES.has(name)) && !(model instanceof TankModel && name === 'turret')).flatMap((name) => model.root.getObjectByName(name) ?? [])
 }
 
 /**
@@ -74,9 +75,14 @@ export class Wear implements Presenter<Frame> {
     if (model instanceof CarModel) {
       const velocity = this.vehicles.fx(id)?.velocity ?? STILL
       model.wear(placed.damage, wrecked, this.world.debris, velocity)
-      model.swingDoors(placed.doors.left, placed.doors.right, placed.doors.gone, frame.dt, this.world.debris, velocity)
+      model.doors.swing(placed.doors, frame.dt, this.world.debris, velocity)
       // After its wear, so the lining is the body as it is now.
       model.showInside(this.world.fx().camera)
+    }
+    if (model instanceof Bv206Model) {
+      const velocity = this.vehicles.fx(id)?.velocity ?? STILL
+      model.doors.blow(wrecked, this.world.debris, velocity)
+      model.doors.swing(placed.doors, frame.dt, this.world.debris, velocity)
     }
     if (model instanceof TankModel) {
       if (wrecked || (vehicleDef(placed.kind).shedsTurret && placed.damage[DAMAGE_TURRET] === TURRET_GONE)) this.shedTurret(id)

@@ -1,10 +1,11 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { VehicleModel } from '@/render/car'
+import { Bv206Model } from '@/render/bv206'
 import { TowedGun } from '@/render/towedgun'
 import { KIND_APE, KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
 import { colorFor, knownPlayer, setPlayer } from '@/profile'
 import { seatView } from '@/seats'
-import { doorOf, seatHead } from '@/sim/vehicles'
+import { doorOf, seatHead, vehicleDef } from '@/sim/vehicles'
 import { lookOf, type DoorStep } from '@/render/character'
 import type { Apes } from '../apes'
 import type { Avatars } from '../avatars'
@@ -16,6 +17,12 @@ import type { Vehicles } from './vehicles'
 
 /** The team the emergency services are on (`TEAM_SERVICES` on the server): nobody's enemy. */
 const SERVICES_TEAM = 254
+
+/** What carries `local`, a point of a `kind` in the hull frame: the model, or its rear car for one behind the joint of a vehicle built of two. */
+function carrier(model: VehicleModel, kind: number, local: readonly [number, number, number]) {
+  const joint = vehicleDef(kind).rear?.joint
+  return joint && local[2] > joint[2] && model instanceof Bv206Model ? model.ward : model.root
+}
 
 /**
  * Where the rider of seat `index` of vehicle `model` (a `kind`) sits: their head point in the world
@@ -31,7 +38,7 @@ export function seatFrame(model: VehicleModel, kind: number, index: number, head
   }
   const local = seatHead(kind, index, gunYaw)
   if (!local) return false
-  const { position, quaternion } = model.root
+  const { position, quaternion } = carrier(model, kind, local)
   rotation.set(quaternion.x, quaternion.y, quaternion.z, quaternion.w)
   head.set(...local).applyQuaternion(rotation)
   head.x += position.x
@@ -48,7 +55,7 @@ export function seatFrame(model: VehicleModel, kind: number, index: number, head
 export function doorStep(model: VehicleModel, kind: number, index: number, step: number, into: DoorStep): DoorStep | null {
   const door = doorOf(kind, index)
   if (!door || step <= 0) return null
-  const { position, quaternion } = model.root
+  const { position, quaternion } = carrier(model, kind, door.spot)
   into.spot.set(...door.spot).applyQuaternion(quaternion).add(position)
   into.step = step
   into.side = door.hinge[0] < 0 ? -1 : 1

@@ -280,7 +280,7 @@ fn every_component() -> Replicated {
         hotbar: Some(Hotbar { slots: [ItemSlot { item: 3, count: 1, ammo: 17 }, ItemSlot::default(), ItemSlot { item: 9, count: 2, ammo: 0 }, ItemSlot::default(), ItemSlot { item: 1, count: 255, ammo: 255 }] }),
         drive: Some(Drive { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 }),
         seated: Some(Seated { vehicle: 70_000, seat: 2, step: 0 }),
-        doors: Some(Doors { left: 255, right: 128, gone: 0 }),
+        doors: Some(Doors { left: 255, right: 128, back: 0, gone: 0 }),
         reach: Some(Reach { lx: -300, ly: 1200, lz: -32768, rx: 32767, ry: 0, rz: 1, flags: crate::consts::REACH_LEFT | crate::consts::REACH_RIGHT }),
         look: Some(Look { pitch: -1570 }),
         carry: Some(Carry { what: 1 }),

@@ -325,9 +325,9 @@ beacons or siren. It is two cars with a joint between them, both on driven track
 there ([built of two](VEHICLES.md#built-of-two)): it cannot turn on the spot, but follows its own front car
 through a curve, one car nodding after the other over rough ground, and bends less the faster it goes.
 
-A driver and a medic sit in front and four more in the ward behind, who get in at the rear car and out by its
-door (`BV206_DOOR_EXIT`). It carries no weapon, and its plastic bodies stop no bullet, so its sealed crew are
-hit through them. It [swims](#swimming) as the Pbv 302 does, steering by its bend. Riding in it heals nobody.
+A driver and a medic sit in front, each by a [door](VEHICLES.md#doors) of their own, and four more in the ward
+behind, by the one at its back, which goes with the rear car as it bends. The crew are seen through the windows,
+and its plastic bodies stop no bullet, so they are hit through those too. It carries no weapon. It [swims](#swimming) as the Pbv 302 does, steering by its bend. Riding in it heals nobody.
 Model: `tools/vehicles/build_bv206.py`.
 
 ### AMV XA-361

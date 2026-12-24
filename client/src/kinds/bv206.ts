@@ -12,10 +12,10 @@ import { BV206_HALF_EXTENTS, BV206_JOINT, BV206_TRACK_HALF } from '@/sim/consts'
 import { BV206_TRACKS } from '@/sim/slip'
 import { DRIVE, type VehicleKind } from './kind'
 
-/** Sealed in: sees out from behind the hull. */
-const ABOARD = { rig: { name: 'passenger' }, role: 'passenger' } as const
-/** In the ward: boarded from the rear car, and got out of by its door. */
-const WARD: SeatView = { ...ABOARD, board: 'E: ride in the back' }
+/** Has nothing to aim, so they look round the whole vehicle as its driver does, or out of its windows in first person. */
+const RIDER: SeatView = { rig: DRIVE, role: 'rider', board: 'E: ride along' }
+/** In the ward: boarded from the rear car, and got in and out of by its back door. */
+const WARD: SeatView = { ...RIDER, board: 'E: ride in the back' }
 
 export const BV206: VehicleKind = {
   kind: KIND_BV206,
@@ -26,7 +26,7 @@ export const BV206: VehicleKind = {
     reload: null,
     seats: [
       { rig: DRIVE, role: 'driver', board: 'E: drive the Bv 206', chase: true, gauges: ['boost'] },
-      { ...ABOARD, board: 'E: ride along' },
+      RIDER,
       WARD,
       WARD,
       WARD,

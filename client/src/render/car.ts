@@ -3,13 +3,15 @@ import { parsePaintedModel, unlitMaterial } from './models'
 import { GLASSY, PAINTED, litMaterial } from './lit'
 import {
   AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, TECHNICAL_MAX_STEER, TECHNICAL_SEATS, TECHNICAL_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SCANNER_MAX_STEER, SCANNER_SEATS, SCANNER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
-  SPORTS_WHEEL_RADIUS, CAR_SEATS, CAR_DIAL_TOP, DIAL_SWEEP,
+  SPORTS_WHEEL_RADIUS, CAR_SEATS,
   SAAB_900_MAX_STEER, SAAB_900_SEATS, SAAB_900_WHEEL_RADIUS, SAAB_9000_MAX_STEER, SAAB_9000_SEATS, SAAB_9000_WHEEL_RADIUS, VOLVO_240_MAX_STEER, VOLVO_240_SEATS, VOLVO_240_WHEEL_RADIUS, VOLVO_740_MAX_STEER, VOLVO_740_SEATS, VOLVO_740_WHEEL_RADIUS, GTI_MAX_STEER, GTI_SEATS, GTI_WHEEL_RADIUS, TRANSPORTER_MAX_STEER, TRANSPORTER_SEATS, TRANSPORTER_WHEEL_RADIUS, KADETT_MAX_STEER, KADETT_SEATS, KADETT_WHEEL_RADIUS, OMEGA_MAX_STEER, OMEGA_SEATS, OMEGA_WHEEL_RADIUS, SIERRA_MAX_STEER, SIERRA_SEATS, SIERRA_WHEEL_RADIUS, ESCORT_MAX_STEER, ESCORT_SEATS, ESCORT_WHEEL_RADIUS,
   POLICE_CAR_MAX_STEER, POLICE_CAR_SEATS, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_MAX_STEER, AMBULANCE_SEATS, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_MAX_STEER, POLICE_VAN_SEATS, POLICE_VAN_WHEEL_RADIUS,
 } from '@/sim/consts'
 import { KIND_AMV, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMBULANCE, KIND_GOLF_CART, KIND_JEEP, KIND_TECHNICAL, KIND_ROADSTER, KIND_SCANNER, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
 import { CarWear } from './carwear'
+import { Dash } from './dash'
+import type { HungDoors } from './hungdoors'
 import type { Debris } from './debris'
 import { halfExtentsOf } from '@/sim/kinds'
 import { vehicleDef } from '@/sim/vehicles'
@@ -90,8 +92,6 @@ const LINING = litMaterial({ color: Color.hex(0x7d776c), name: 'lining', side: '
 notSurface(LINING)
 /** How far past the ends of its hull a car still shows its lining, metres: to someone leaning in at a window, not to the chase camera. */
 const INSIDE_RANGE = 1.5
-/** How many times further the steering wheel turns than the front wheels it steers. */
-const STEERING_RATIO = 4
 /** How fast a car's driven tyres' tread runs over the ground when they spin wholly where it stands, m/s. */
 const SPIN_SURFACE = 12
 
@@ -236,12 +236,8 @@ export class CarModel implements VehicleModel {
    * meshes with what they are drawn with dark, and its middle in the car's frame. Empty for any other car.
    */
   private readonly scanners: { meshes: { mesh: Mesh; dark: Material }[]; at: Vector3 }[] = []
-  /** The steering wheel (`steering`), which turns about its column, the node's own Z; null for a car without one. */
-  private readonly steering: Node | null
-  /** The speedometer's needle (`needle_speed`), which turns about the dial's face, the node's own Z; null without one. */
-  private readonly speedo: Node | null
-  /** Where the speedometer's needle turns, in the car's frame (its panel hangs there, `speedoMarks`); null without one. */
-  readonly speedoPivot: readonly [number, number, number] | null
+  /** Its steering wheel and its speedometer. */
+  readonly dash: Dash
   /** The body's opaque meshes, whose backs are its lining. */
   private readonly skins: Mesh[] = []
   /** The lining over each of `skins`, once the camera has first come close; null until then. */
@@ -280,16 +276,7 @@ export class CarModel implements VehicleModel {
     model.getObjectByName('body')?.traverse((node) => {
       if (node instanceof Mesh && (node.material === paint || node.material.name === 'merged')) this.skins.push(node)
     })
-    this.steering = model.getObjectByName('steering') ?? null
-    this.speedo = model.getObjectByName('needle_speed') ?? null
-    if (this.speedo) {
-      // The root stands at the origin until it is first placed, so the world is the car's frame here.
-      this.root.updateMatrixWorld(true)
-      const m = this.speedo.matrixWorld
-      this.speedoPivot = [m[12]!, m[13]!, m[14]!]
-    } else {
-      this.speedoPivot = null
-    }
+    this.dash = new Dash(this.root, this.maxSteer)
     const points: number[] = []
     if (!RIGID.has(name)) {
       // The root stands at the origin until it is first placed, so the world is the car's frame here.
@@ -349,11 +336,6 @@ export class CarModel implements VehicleModel {
     })
   }
 
-  /** Turns the speedometer's needle to `speed`, m/s: clockwise as the driver looks at it, from down and to the left. */
-  setSpeed(speed: number) {
-    if (this.speedo) this.speedo.rotation.z = -(Math.max(0, Math.min(1, speed / CAR_DIAL_TOP)) - 0.5) * DIAL_SWEEP
-  }
-
   /**
    * Places the car and animates it. The wheels roll by however far the car moved along its nose
    * since the last call (so reversing spins them backwards), and spin or stop as its tyres slip
@@ -382,8 +364,7 @@ export class CarModel implements VehicleModel {
     }
     // Turning right (positive) is a clockwise yaw, which is a negative rotation about +Y.
     for (const { pivot, share } of this.frontPivots) pivot.rotation.y = -steer * this.maxSteer * share
-    // Seen from the driver's seat, looking along the column at the wheel's face.
-    if (this.steering) this.steering.rotation.z = -steer * this.maxSteer * STEERING_RATIO
+    this.dash.steer(steer)
   }
 
   /**
@@ -495,14 +476,9 @@ export class CarModel implements VehicleModel {
     this.damage.update(damage, wrecked, debris, velocity)
   }
 
-  /** Swings its doors as far open as the server says (`Doors.left`, `Doors.right`) and throws off those that have come off (`Doors.gone`). */
-  swingDoors(left: number, right: number, gone: number, dt: number, debris: Debris | null, velocity: Vector3) {
-    this.damage.swingDoors(left, right, gone, dt, debris, velocity)
-  }
-
-  /** How far each of its doors is open, radians: for tests. */
-  get doorsOpen(): readonly number[] {
-    return this.damage.doorsOpen
+  /** Its doors, on their hinges. */
+  get doors(): HungDoors {
+    return this.damage.doors
   }
 
   /** Frees what this car owns; the model's geometry and other materials are shared by every car of its kind. */

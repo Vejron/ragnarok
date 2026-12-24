@@ -6,6 +6,7 @@ use super::*;
 use bevy_ecs::message::{Message, Messages};
 use shared::mounts::{MountDef, Show};
 use shared::quant::{from_mrad, to_cm};
+use shared::vehicles::MAX_DOORS;
 pub use crate::profile::Profile;
 
 pub enum Command {
@@ -647,22 +648,22 @@ pub struct Vehicle {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DoorState {
     /// The damage each door has taken; it comes off at its `DoorDef::hp`.
-    pub damage: [f32; 2],
+    pub damage: [f32; MAX_DOORS],
     /// Bit `n` is set while door `n` is unlatched: open, swinging, or being pulled shut.
     pub open: u8,
     /// Bit `n` is set once door `n` has come off.
     pub gone: u8,
     /// Ticks until each open door is pulled shut, 0 for one that stays as it is.
-    pub shut_in: [u16; 2],
+    pub shut_in: [u16; MAX_DOORS],
     /// Bit `n` is set while someone pulls door `n` shut; it latches once it gets there.
     pub pulling: u8,
     /// How far each door stands open, radians, from 0 shut to its `DoorDef::swing`.
-    pub angle: [f32; 2],
+    pub angle: [f32; MAX_DOORS],
     /// How fast each door swings on its hinge, radians a second, + opening.
-    pub rate: [f32; 2],
+    pub rate: [f32; MAX_DOORS],
     /// Where the outer edge of each open door was last tick in the world, metres, for the path it
     /// swept since to be checked for what it snagged on. `None` for a shut door.
-    pub tip: [Option<[f32; 3]>; 2],
+    pub tip: [Option<[f32; 3]>; MAX_DOORS],
     /// The car's velocity last tick, m/s, for how hard it speeds up, brakes or turns.
     pub velocity: [f32; 3],
 }

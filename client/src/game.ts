@@ -1874,6 +1874,7 @@ export class Game {
       this.cameras.seated({
         now, dt, vehicle: seat.vehicle, seat: view, ride, model: this.vehicles.model(seat.vehicle), motion: this.vehicles.fx(seat.vehicle),
         distance, sighted, scoped, aimBlend: this.aimBlend, chase, aimHeld: this.input.aimHeld, head: sitting ? this.seatAt : null, firstPerson,
+        behind: seat.index >= (vehicleDef(seat.kind).rear?.firstSeat ?? Infinity) ? ride.rear : null,
       }, seat.index)
       // A passenger reading the map: the view moves to their eyes.
       if (reading > 0 && sitting) this.toEyes([this.seatAt.x, this.seatAt.y, this.seatAt.z], reading)

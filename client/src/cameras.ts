@@ -26,6 +26,7 @@ import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
 import { PASSENGER_DISTANCE, ROOF_AIM_BACK, ROOF_AIM_UP, STRV_AIM_BACK, STRV_AIM_UP, WALKER_AIM_BACK, WALKER_AIM_UP, SKUA_TORSO_LIMIT, SKUA_ARM_PITCH_MIN, SKUA_ARM_PITCH_MAX, PASSENGER_HEIGHT, PASSENGER_SHOULDER, GRAVITY, PLANE_CRUISE_SPEED, SIGHT_EYE_UP, STRV_BARREL_MAX, STRV_BARREL_MIN, SUB_MAST_HEIGHT, SUB_SAIL_Z, TITAN_HEAD_TURN, TITAN_HEAD_UP, TUPP_HEAD_LIMIT, TUPP_HEAD_PITCH_MAX, TUPP_HEAD_PITCH_MIN, WALKER_GUN_PITCH_MAX, WALKER_GUN_PITCH_MIN, WALKER_TORSO_LIMIT } from '@/sim/consts'
 import type { InputController } from '@/sim/input'
+import type { CarAt } from '@/sim/rear'
 import { vehicleDef } from '@/sim/vehicles'
 import { layTube } from '@/sim/lob'
 import type { Rig, SeatView } from '@/seats'
@@ -110,6 +111,8 @@ export interface Seated {
   aimHeld: boolean
   /** Where the local player's head is, when they show in their seat. */
   head: Vector3 | null
+  /** The rear car of a vehicle built of two, for a seat in that; null for any other. */
+  behind?: CarAt | null
   /** Looking in first person (B): from the seat's eye, or through a gun's sight. */
   firstPerson: boolean
 }
@@ -217,11 +220,12 @@ export class Cameras {
       },
       frame: (c) => {
         const { ride, dt, distance, chase } = c
-        const turned = facing === null ? 0 : wrapAngle(ride.yaw - facing)
-        facing = ride.yaw
+        const { yaw: ahead } = c.behind ?? ride
+        const turned = facing === null ? 0 : wrapAngle(ahead - facing)
+        facing = ahead
         if (c.firstPerson) {
           this.input.yaw += turned
-          this.input.followYaw(ride.yaw, dt)
+          this.input.followYaw(ahead, dt)
           this.fromHull(c, this.seatEye(c))
           return
         }
@@ -787,10 +791,10 @@ export class Cameras {
    * From `eye`, fixed to the hull: the look's turn from the way the hull faces and its pitch are taken in
    * the hull's frame, so the view climbs, dips and rolls with it, as from a seat inside.
    */
-  private fromHull({ model, ride }: Seated, eye: readonly number[]) {
-    const rotation = model?.root.quaternion ?? new Quaternion(...ride.rotation)
+  private fromHull({ model, ride, behind }: Seated, eye: readonly number[]) {
+    const rotation = behind ? new Quaternion(...behind.rotation) : (model?.root.quaternion ?? new Quaternion(...ride.rotation))
     this.scene.scopeFrom(eye, this.input.yaw, this.input.pitch)
-    const turn = new Quaternion().setFromAxisAngle(UP, wrapAngle(this.input.yaw - ride.yaw))
+    const turn = new Quaternion().setFromAxisAngle(UP, wrapAngle(this.input.yaw - (behind ?? ride).yaw))
     const tilt = new Quaternion().setFromAxisAngle(RIGHT, this.input.pitch)
     this.scene.camera.quaternion.copy(rotation).multiply(turn).multiply(tilt)
   }

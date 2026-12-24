@@ -189,7 +189,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 27 | `sub` | set | A submarine's tubes, periscope and mast |
 | 28 | `lifted` | set | On chair `chair` of ski lift `lift`; no chair is replicated |
 | 29 | `held` | set | Held in a Titan's fist; their own client stops predicting their walk |
-| 30 | `doors` | set | A car's doors open and gone; left out while all are shut and on |
+| 30 | `doors` | set | A vehicle's doors (left, right and back) open and gone; left out while all are shut and on |
 | 31 | `reach` | set | An ape's hands, which others draw its arms to and its own prediction resumes from |
 | 32 | `gripped` | set | A soldier in an ape's hands; their own client does not predict their walk |
 | 33 | `side` | set | The army a vehicle belongs to in a battle, whose emblem it wears; absent on any other |

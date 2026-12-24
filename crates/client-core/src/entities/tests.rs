@@ -621,7 +621,7 @@ fn a_malformed_snapshot_is_refused_rather_than_guessed_at() {
 fn an_update_sets_what_it_lists_and_clears_past_bit_32() {
     use serde_json::json;
     let bit = |name: &str| 1u64 << schema().iter().find(|c| c.name == name).unwrap().id;
-    let doors = Replicated { doors: Some(Doors { left: 1, right: 2, gone: 0 }), ..Default::default() };
+    let doors = Replicated { doors: Some(Doors { left: 1, right: 2, back: 3, gone: 0 }), ..Default::default() };
     let mut entities = Entities::default();
     let (updates, _) = diff::<Replicated, Replicated>(&[], &[(5, doors)]);
     entities.receive(&encode(&Snapshot { tag: S_SNAPSHOT, tick: 4, baseline: 0, ack: 0, ride: 0, updates, removed: Vec::new(), shots: Vec::new(), bullets: Vec::new() }), None);

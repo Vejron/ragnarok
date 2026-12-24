@@ -40,12 +40,12 @@ export async function parseTankModel(data: ArrayBuffer) {
 
 /**
  * Parses a tank-family `.glb` into lit materials, for `TankModel` and its kin to share, with every lit
- * part's creases marked for its weathering (`creases.ts`).
+ * part's creases marked for its weathering (`creases.ts`). `convert` can swap a material, as `parseModel`'s.
  */
-export async function parseTankAsset(data: ArrayBuffer): Promise<Node> {
+export async function parseTankAsset(data: ArrayBuffer, convert?: (source: Material) => Material | null): Promise<Node> {
   // The gun is kept by name: a gun of one material (the Strv 122's bare barrel) would otherwise be joined
   // into its turret's other parts, and could not be pitched. So is a rear car, which bends.
-  const model = parseModel(data, undefined, { merge: true, keep: ['gun', 'rear'] })
+  const model = parseModel(data, convert, { merge: true, keep: ['gun', 'rear'] })
   // The model has no uvs: the paint gets them boxed round it, for the camo to lie on.
   const boxed = new Map<Geometry, Geometry>()
   model.traverse((node) => {

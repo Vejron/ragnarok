@@ -8,7 +8,7 @@ import { rearOf } from '@/sim/rear'
 
 const standing = (x: number, extra: Partial<Where> = {}): Where => ({ position: [x, 1, 0], ground: 0, alive: true, grounded: true, chute: false, seat: null, ...extra })
 const car = (kind: number, x: number, seats: number[], y = 1): Placed => ({
-  kind, x, y, z: 0, yaw: 0, rotation: [0, 0, 0, 1], steer: 0, seats, turret: null, pintle: null, arms: null, sub: null, hp: 100, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], doors: { left: 0, right: 0, gone: 0 }, jets: 0, air: null, fuel: null, throttle: 0, slip: 0,
+  kind, x, y, z: 0, yaw: 0, rotation: [0, 0, 0, 1], steer: 0, seats, turret: null, pintle: null, arms: null, sub: null, hp: 100, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], doors: { left: 0, right: 0, back: 0, gone: 0 }, jets: 0, air: null, fuel: null, throttle: 0, slip: 0,
 })
 const cars = (...list: Placed[]) => new Map(list.map((placed, i) => [i + 1, placed]))
 

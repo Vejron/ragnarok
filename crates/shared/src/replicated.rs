@@ -553,10 +553,10 @@ replicated! {
     Held { vehicle: u32, hand: u8 }
 
     set 30 doors
-    /// A car's doors (`VehicleDef::doors`): how far the left (index 0) and the right (index 1) stand
-    /// open, as shares of their swing, and bit `n` of `gone` once door `n` has come off. Left out while
-    /// every door is shut and on.
-    Doors { left: u8 as byte, right: u8 as byte, gone: u8 }
+    /// A vehicle's doors (`VehicleDef::doors`): how far the left (index 0), the right (index 1) and the
+    /// back one (index 2) stand open, as shares of their swing, and bit `n` of `gone` once door `n` has
+    /// come off. Left out while every door is shut and on.
+    Doors { left: u8 as byte, right: u8 as byte, back: u8 as byte, gone: u8 }
 
     set 31 reach
     /// An ape's hands (APE.md), as its last tick left them: the left and the right from the middle of

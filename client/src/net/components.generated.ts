@@ -205,6 +205,7 @@ export interface Held {
 export interface Doors {
   left: number
   right: number
+  back: number
   gone: number
 }
 
@@ -322,7 +323,7 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 27, name: 'sub', diff: false, owner: false, fields: [{ name: 'tubes' }, { name: 'scope', unit: 'mrad' }, { name: 'flags' }] },
   { id: 28, name: 'lifted', diff: false, owner: false, fields: [{ name: 'lift' }, { name: 'chair' }, { name: 'seat' }] },
   { id: 29, name: 'held', diff: false, owner: false, fields: [{ name: 'vehicle' }, { name: 'hand' }] },
-  { id: 30, name: 'doors', diff: false, owner: false, fields: [{ name: 'left', unit: 'byte' }, { name: 'right', unit: 'byte' }, { name: 'gone' }] },
+  { id: 30, name: 'doors', diff: false, owner: false, fields: [{ name: 'left', unit: 'byte' }, { name: 'right', unit: 'byte' }, { name: 'back', unit: 'byte' }, { name: 'gone' }] },
   { id: 31, name: 'reach', diff: false, owner: false, fields: [{ name: 'lx', unit: 'cm' }, { name: 'ly', unit: 'cm' }, { name: 'lz', unit: 'cm' }, { name: 'rx', unit: 'cm' }, { name: 'ry', unit: 'cm' }, { name: 'rz', unit: 'cm' }, { name: 'flags' }] },
   { id: 32, name: 'gripped', diff: false, owner: false, fields: [{ name: 'ape' }, { name: 'left' }, { name: 'right' }, { name: 'anchor' }] },
   { id: 33, name: 'side', diff: false, owner: false, fields: [{ name: 'team' }] },

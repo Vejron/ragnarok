@@ -31,9 +31,9 @@ pub const CRACKED: u32 = 0xd9e3e8;
 
 /// What comes off any vehicle when it goes up (`FLAG_WRECKED`), by the names its model gives the
 /// pieces: a turret with its gun, a plane's or a hen's wings (an Anvil's halves of its crossbar, each with
-/// its nacelle), a propeller, a helicopter's rotors, a walker's legs from the hip, and a car's doors and
+/// its nacelle), a propeller, a helicopter's rotors, a walker's legs from the hip, the doors, and a car's
 /// wheels. Each one still on is thrown clear once; what was shot off before is already gone.
-pub const WRECK_PIECES: [&str; 14] = ["turret", "wing_L", "wing_R", "prop", "rotor", "tail_rotor", "hip_L", "hip_R", "door_FL", "door_FR", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"];
+pub const WRECK_PIECES: [&str; 15] = ["turret", "wing_L", "wing_R", "prop", "rotor", "tail_rotor", "hip_L", "hip_R", "door_FL", "door_FR", "door_B", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"];
 /// How hard a piece is thrown when its vehicle goes up, on top of the vehicle's own velocity, m/s: out
 /// from the vehicle's middle through the piece, the least and the most, and upwards, the least and the
 /// most. A piece over the middle (a turret, a rotor) goes out whichever way chance has it.

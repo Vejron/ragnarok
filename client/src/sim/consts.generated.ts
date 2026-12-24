@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 135
+export const PROTOCOL_VERSION = 136
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -685,6 +685,7 @@ export const LIMB_HP = 60
 /**
  * A soldier mends by themselves: once they have gone `MEND_DELAY_SECONDS` unhurt, the torso and the head
  * heal evenly back to full over `MEND_SECONDS` from nothing. Limbs do not; a lost one needs a bandage.
+ * Bots and zombies do not mend.
  */
 export const MEND_SECONDS = 60.0
 export const MEND_DELAY_SECONDS = 5.0
@@ -775,6 +776,9 @@ export const ENTER_RADIUS = 4.0
 /** How far a car's door swings open, radians, and the damage it takes before it comes off (VEHICLES.md#doors). */
 export const DOOR_SWING = 1.1
 export const DOOR_HP = 120
+
+/** How far a door in the back wall swings open, radians: past square to the wall, out of the way. */
+export const BACK_DOOR_SWING = 1.75
 
 /** How far a gull wing lifts open about its roof hinge, radians: up past level, clear of a head. */
 export const GULL_SWING = 1.4
@@ -2695,7 +2699,7 @@ export const BUS_DOOR_EXIT = [2.1, -0.1, -4.6] as const
  * ambulance. The driver (seat 0) and a medic (seat 1) sit in the front car, and four more (seats 2 to
  * 5) in the ward in the rear car, whose door is at the back. Both cars' tracks are driven, and it
  * steers by bending at the joint. Light on wide tracks, unarmed, and its bodies are plastic: they stop
- * no bullet. It floats. Same body axes as the tank, the front car's.
+ * no bullet. Everyone aboard shows through its windows. It floats. Same body axes as the tank, the front car's.
  */
 export const BV206_SEATS = 6
 
@@ -2746,8 +2750,14 @@ export const BV206_DRAFT = 1.0
 export const BV206_SWIM_SPEED = 1.8
 export const BV206_SWIM_THRUST = 1.5
 
-/** Where whoever gets out of the rear car stands, straight (the middle of a standing soldier): behind its door. */
+/**
+ * Where whoever cannot step out by the ward's door stands (it floats), straight (the middle of a standing
+ * soldier): behind that door.
+ */
 export const BV206_DOOR_EXIT = [0.0, -0.3, 6.2] as const
+
+/** The driver on the left, the medic beside them, and the ward's two rows, straight (`HEADS` in build_bv206.py). */
+export const BV206_SEAT_HEADS = [[-0.42, 0.58, -0.45], [0.42, 0.58, -0.45], [-0.5, 0.54, 3.3], [0.5, 0.54, 3.3], [-0.5, 0.54, 4.3], [0.5, 0.54, 4.3]] as const
 
 /**
  * The Stridsbåt 90 (`KIND_CB90`): the Swedish fast assault craft, true to size, 15.9 m long and 3.8 m

@@ -3515,39 +3515,20 @@
             "hp": 60,
             "part": "Fuel",
             "turret": false
-          },
-          {
-            "hp": 0,
-            "part": "Crew (seat 0)",
-            "turret": false
-          },
-          {
-            "hp": 0,
-            "part": "Crew (seat 1)",
-            "turret": false
-          },
-          {
-            "hp": 0,
-            "part": "Crew (seat 2)",
-            "turret": false
-          },
-          {
-            "hp": 0,
-            "part": "Crew (seat 3)",
-            "turret": false
-          },
-          {
-            "hp": 0,
-            "part": "Crew (seat 4)",
-            "turret": false
-          },
-          {
-            "hp": 0,
-            "part": "Crew (seat 5)",
-            "turret": false
           }
         ],
         "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0,
+            "weak": 1.0
+          },
           {
             "face": null,
             "glass": false,
@@ -3563,10 +3544,23 @@
       },
       "boostSpeed": 1.0499999523162842,
       "carWheels": false,
-      "crew": "Sealed in armour",
+      "crew": "Behind glass",
       "crewGuns": false,
       "density": 290.0,
-      "doors": [],
+      "doors": [
+        {
+          "hp": 120,
+          "seat": 0
+        },
+        {
+          "hp": 120,
+          "seat": 1
+        },
+        {
+          "hp": 120,
+          "seat": 2
+        }
+      ],
       "drive": "All",
       "drone": null,
       "engineForce": 13000.0,

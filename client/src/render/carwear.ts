@@ -1,10 +1,11 @@
-import { Geometry, Group, Mesh, Color, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Geometry, Group, Mesh, Color, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { litMaterial } from './lit'
 import { DAMAGE_FRONT, DAMAGE_LEFT, DAMAGE_REAR, DAMAGE_RIGHT, DAMAGE_WHEELS, WHEEL_GONE } from '@/net/codec'
-import { DOOR_SWING } from '@/sim/consts.generated'
 import type { Door } from '@/sim/vehicles'
 import type { Debris } from './debris'
+import { HungDoors } from './hungdoors'
 import { WEAR } from './looks'
+import { throwNode, throwPiece } from './thrown'
 
 /**
  * How a car shows the crash damage the server reports: dents pushed into the body where it was
@@ -16,15 +17,11 @@ import { WEAR } from './looks'
 /**
  * The damage to a side at which its lamps break, the windscreen cracks and a bumper and a door come off;
  * how deep a side's full damage dents it and how far round the hit, metres; how far a wheel leans at full
- * damage, radians; how fast a drawn door follows the server's, per second; and what share of the car's
- * velocity a piece thrown off keeps, a door torn off standing open keeps, and how hard a piece is thrown
- * away, m/s (`looks::wear`).
+ * damage, radians; and how hard a wheel is thrown as the car goes up, m/s (`looks::wear`).
  */
 export const LIGHTS_BREAK = WEAR.lightsBreak
 const { glassCracks: GLASS_CRACKS, bumperFalls: BUMPER_FALLS, doorFalls: DOOR_FALLS, maxDent: MAX_DENT, dentReach: DENT_REACH, maxCamber: MAX_CAMBER } = WEAR
-const { doorFollow: DOOR_FOLLOW, tornKeeps: TORN_KEEPS, flungKeeps: FLUNG_KEEPS, fling: FLING, wreckOut: WRECK_OUT, wreckUp: WRECK_UP } = WEAR
-/** No more lift than its direction gives it: a piece knocked off rather than blown. */
-const NO_LIFT = [0, 0] as const
+const { wreckOut: WRECK_OUT, wreckUp: WRECK_UP } = WEAR
 /** How long a damage increase waits for the crash event that says where it hit, ms. */
 const IMPACT_WAIT_MS = 150
 /** How long a crash event's point stays the place to dent, ms. */
@@ -36,9 +33,6 @@ const DULL = Color.hex(0x4a4744)
 const CHARRED = Color.hex(0x1a1817)
 
 const WHEELS = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'] as const
-
-/** A saloon's front doors, by their index in `VehicleDef.doors`: the driver's on the left, then the passenger's. */
-const DOORS = ['door_FL', 'door_FR'] as const
 
 interface BodyPart {
   mesh: Mesh
@@ -80,14 +74,10 @@ export class CarWear {
   private readonly impacts: { point: Vector3; at: number }[] = []
   private readonly gone = new Set<string>()
   private readonly wheelGone = [false, false, false, false]
-  /** The doors that swing on their hinges (VEHICLES.md#doors), how far open each is, radians, and which have come off. */
-  private readonly doors: (Node | null)[]
-  private readonly doorAngle = [0, 0]
-  private readonly doorGone = [false, false]
-  /** Whether it has gone up and blown off every door and wheel it had left: they stay off until it is renewed. */
+  /** The doors that swing on their hinges. */
+  readonly doors: HungDoors
+  /** Whether it has gone up and blown off every wheel it had left: they stay off until it is renewed. */
   private blown = false
-  /** Scratch: the velocity a torn-off door is thrown with. */
-  private readonly leftBehind = new Vector3()
   private readonly baseColor: Color
   private hurt = false
 
@@ -97,8 +87,8 @@ export class CarWear {
     private readonly half: readonly [number, number, number],
     wheelRadius: number,
     private readonly paint: Material,
-    /** How its doors hang (`VehicleDef.doors`): how far each swings, and whether it is a gull wing. */
-    private readonly doorDefs: readonly Door[] = [],
+    /** How its doors hang (`VehicleDef.doors`). */
+    doors: readonly Door[] = [],
   ) {
     this.wheelRadius = wheelRadius
     this.baseColor = paint.color.clone()
@@ -111,7 +101,7 @@ export class CarWear {
       this.parts.push({ mesh: node, shared: node.geometry, own: null, toRoot, fromRoot: toRoot.clone().invert(), material: node.material })
     })
     this.wheels = WHEELS.map((name) => model.getObjectByName(name) ?? null)
-    this.doors = DOORS.map((name) => model.getObjectByName(name) ?? null)
+    this.doors = new HungDoors(root, model, doors)
     const [hx, hy, hz] = half
     const panels: Panel[] = [
       { name: 'bumper_F', side: DAMAGE_FRONT, threshold: BUMPER_FALLS, inside: (p) => p.z < -hz + 0.3 && p.y < hy * 0.2, away: new Vector3(0, 0.4, -1) },
@@ -119,61 +109,8 @@ export class CarWear {
       { name: 'door_L', side: DAMAGE_LEFT, threshold: DOOR_FALLS, inside: (p) => p.x < -hx + 0.18 && Math.abs(p.z) < hz * 0.4 && p.y > -hy, away: new Vector3(-1, 0.4, 0) },
       { name: 'door_R', side: DAMAGE_RIGHT, threshold: DOOR_FALLS, inside: (p) => p.x > hx - 0.18 && Math.abs(p.z) < hz * 0.4 && p.y > -hy, away: new Vector3(1, 0.4, 0) },
     ]
-    // A car whose doors hang on hinges loses them as the server says (`swingDoors`), not cut out of its body.
-    this.panels = this.doors.some((door) => door) ? panels.filter((panel) => !panel.name.startsWith('door_')) : panels
-  }
-
-  /**
-   * Swings each door over `dt` seconds towards how far open the server says it is (`left` and `right`,
-   * shares of its swing), and throws off into `debris` any whose bit of `gone` is set; one put back by a
-   * repair hangs again.
-   */
-  swingDoors(left: number, right: number, gone: number, dt: number, debris: Debris | null, velocity: Vector3) {
-    if (this.blown) return
-    const follow = 1 - Math.exp(-DOOR_FOLLOW * dt)
-    this.doors.forEach((door, n) => {
-      if (!door) return
-      if (gone & (1 << n)) {
-        if (this.doorGone[n]) return
-        // One that was standing open was torn off by what it snagged on, and stays there; a shut one
-        // is thrown off with the car.
-        const torn = this.doorAngle[n]! > 0.2 * this.swingOf(n)
-        this.shed(n, debris, torn ? this.leftBehind.copy(velocity).multiplyScalar(TORN_KEEPS) : velocity)
-        return
-      }
-      if (this.doorGone[n]) {
-        this.doorGone[n] = false
-        door.visible = true
-      }
-      const want = (n === 0 ? left : right) * this.swingOf(n)
-      const angle = this.doorAngle[n]!
-      const next = angle + (want - angle) * follow
-      this.doorAngle[n] = Math.abs(want - next) < 1e-3 ? want : next
-      // The left door swings out to the left, a turn the other way from the right one's: about +Y
-      // for a front door, about the car's length (+Z) for a gull wing, which lifts up and out.
-      const turn = (n === 0 ? -1 : 1) * this.doorAngle[n]!
-      if (this.doorDefs[n]?.gull) door.rotation.z = turn
-      else door.rotation.y = turn
-    })
-  }
-
-  /** How far door `n` swings open, radians. */
-  private swingOf(n: number): number {
-    return this.doorDefs[n]?.swing ?? DOOR_SWING
-  }
-
-  /** How far each door is open, radians: for tests. */
-  get doorsOpen(): readonly number[] {
-    return this.doorAngle
-  }
-
-  /** Hides door `n` and throws a copy of it off, out to its side. */
-  private shed(n: number, debris: Debris | null, velocity: Vector3, out: readonly number[] = FLING, up: readonly number[] = NO_LIFT) {
-    this.doorGone[n] = true
-    const door = this.doors[n]!
-    door.visible = false
-    if (!debris) return
-    this.throwNode(door, new Vector3(n === 0 ? -1 : 1, 0.4, 0), 0.05, debris, velocity, out, up)
+    // A car whose doors hang on hinges loses them as the server says (`HungDoors`), not cut out of its body.
+    this.panels = this.doors.any ? panels.filter((panel) => !panel.name.startsWith('door_')) : panels
   }
 
   /**
@@ -181,22 +118,15 @@ export class CarWear {
    * (`WRECK_OUT`, `WRECK_UP`), or puts them back once it is renewed.
    */
   private blowApart(wrecked: boolean, debris: Debris | null, velocity: Vector3) {
+    this.doors.blow(wrecked, debris, velocity)
     if (wrecked === this.blown) return
     this.blown = wrecked
     if (wrecked) {
-      this.doors.forEach((door, n) => {
-        if (door && !this.doorGone[n]) this.shed(n, debris, velocity, WRECK_OUT, WRECK_UP)
-      })
       this.wheels.forEach((wheel, index) => {
         if (wheel && !this.wheelGone[index]) this.lose(index, debris, velocity, WRECK_OUT, WRECK_UP)
       })
       return
     }
-    this.doors.forEach((door, n) => {
-      if (!door) return
-      door.visible = true
-      this.doorGone[n] = false
-    })
     this.wheels.forEach((wheel, index) => {
       if (!wheel) return
       wheel.visible = true
@@ -374,49 +304,16 @@ export class CarWear {
       for (const thing of owned) thing.dispose()
       return
     }
-    this.throwPiece(piece, panel.away, debris, velocity, 0.08, owned)
+    throwPiece(this.root, piece, debris, { away: panel.away, velocity, rest: 0.08 }, owned)
   }
 
   /** Hides wheel `index` and sends a copy of it rolling off. */
-  private lose(index: number, debris: Debris | null, velocity: Vector3, out: readonly number[] = FLING, up: readonly number[] = NO_LIFT) {
+  private lose(index: number, debris: Debris | null, velocity: Vector3, out?: readonly number[], up?: readonly number[]) {
     this.wheelGone[index] = true
     const wheel = this.wheels[index]!
     wheel.visible = false
     if (!debris) return
-    this.throwNode(wheel, new Vector3(index % 2 === 0 ? -1 : 1, 0.6, 0), this.wheelRadius, debris, velocity, out, up)
-  }
-
-  /** Throws a copy of `node`, as it hangs on the car now, towards `away`; it comes to rest `rest` metres up. */
-  private throwNode(node: Node, away: Vector3, rest: number, debris: Debris, velocity: Vector3, out: readonly number[], up: readonly number[]) {
-    const loose = node.clone()
-    loose.visible = true
-    const holder = new Group()
-    node.updateWorldMatrix(true, false)
-    // In the car's frame, so `throwPiece` can place it with the car.
-    holder.add(loose)
-    const at = this.root.worldToLocal(node.getWorldPosition(new Vector3()))
-    loose.position.set(at.x, at.y, at.z)
-    loose.quaternion.copy(this.root.quaternion).invert().multiply(node.getWorldQuaternion(new Quaternion()))
-    this.throwPiece(holder, away, debris, velocity, rest, [], out, up)
-  }
-
-  /** Places `piece` (built in the car's frame) where the car is and throws it towards `away`. */
-  /** Thrown `out` m/s (the least and the most) towards `away`, and `up` m/s more upwards. */
-  private throwPiece(piece: Node, away: Vector3, debris: Debris, velocity: Vector3, rest: number, owned: (Geometry | Material)[], out: readonly number[] = FLING, up: readonly number[] = NO_LIFT) {
-    this.root.updateMatrixWorld()
-    // Recentre on its own middle, so it tumbles about itself.
-    const middle = centreOf(piece)
-    for (const child of piece.children) child.position.sub(middle)
-    const holder = new Group()
-    holder.add(piece)
-    const at = middle.applyMatrix4(new Matrix4().fromArray(this.root.matrixWorld))
-    holder.position.set(at.x, at.y, at.z)
-    holder.quaternion.copy(this.root.quaternion)
-    const throwDir = away.clone().applyQuaternion(this.root.quaternion)
-    const fling = velocity.clone().multiplyScalar(FLUNG_KEEPS).addScaledVector(throwDir, out[0]! + Math.random() * (out[1]! - out[0]!))
-    fling.y += up[0]! + Math.random() * (up[1]! - up[0]!)
-    const spin = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(10)
-    debris.throw(holder, fling, spin, rest, 9, owned)
+    throwNode(this.root, wheel, debris, { away: new Vector3(index % 2 === 0 ? -1 : 1, 0.6, 0), velocity, rest: this.wheelRadius, out, up })
   }
 
   /** Paint dulls with damage; a wreck is charred. */
@@ -457,24 +354,4 @@ export class CarWear {
   dispose() {
     for (const part of this.parts) part.own?.dispose()
   }
-}
-
-/** The middle of the box around every vertex under `root`, in `root`'s own frame. */
-function centreOf(root: Node): Vector3 {
-  root.updateMatrixWorld(true)
-  const min = new Vector3(Infinity, Infinity, Infinity)
-  const max = new Vector3(-Infinity, -Infinity, -Infinity)
-  const v = new Vector3()
-  const m = new Matrix4()
-  root.traverse((node) => {
-    if (!(node instanceof Mesh)) return
-    m.fromArray(node.matrixWorld)
-    const p = node.geometry.positions
-    for (let i = 0; i < p.length; i += 3) {
-      v.fromArray(p, i).applyMatrix4(m)
-      min.min(v)
-      max.max(v)
-    }
-  })
-  return min.add(max).multiplyScalar(0.5)
 }

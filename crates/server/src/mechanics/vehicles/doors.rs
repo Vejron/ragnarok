@@ -22,7 +22,7 @@
 use crate::entities::Component;
 use crate::game::{Player, Vehicle, World};
 use shared::consts::*;
-use shared::vehicles::{DoorDef, Hang, door_of, vehicle_def};
+use shared::vehicles::{DoorDef, Hang, MAX_DOORS, VehicleDef, door_of, vehicle_def};
 use sim::CarPose;
 
 /// Ticks in `seconds`, at least one.
@@ -81,9 +81,21 @@ pub fn stepped_out(world: &World, id: u32) -> bool {
     world.entities.get::<Stepping>(id).is_some_and(|stepping| stepping.done)
 }
 
+/// The pose of the body of `def`, standing at `pose`, that `door` hangs on, for points and directions given
+/// in the hull frame with the vehicle straight: the rear car's for a door behind the joint of one built of two.
+fn hung_on(def: &VehicleDef, pose: &CarPose, door: &DoorDef) -> CarPose {
+    match (def.spec.rear, pose.rear()) {
+        (Some(rear), Some(car)) if door.hinge[2] > rear.joint[2] => CarPose { position: car.world_point(rear.at.map(|k| -k)), ..car },
+        _ => *pose,
+    }
+}
+
+/// The furthest under a door's foot the ground may be for someone to step down onto it, metres.
+const STEP_DOWN: f32 = 1.6;
+
 /// Where someone who gets out of door `door` of vehicle `vid` stands: on the ground there, and the
 /// way the car points. `None` when the car is gone, or the spot is in a wall or another car, so
-/// that the door cannot be got out of.
+/// that the door cannot be got out of, or the ground is too far below it: it hangs over an edge, or floats.
 pub fn door_spot(world: &World, vid: u32, door: &DoorDef) -> Option<([f32; 3], f32)> {
     let pose = world.physics.car_pose(vid)?;
     spot_at(world, &pose, door)
@@ -92,6 +104,9 @@ pub fn door_spot(world: &World, vid: u32, door: &DoorDef) -> Option<([f32; 3], f
 fn spot_at(world: &World, pose: &CarPose, door: &DoorDef) -> Option<([f32; 3], f32)> {
     let spot = pose.world_point(door.spot());
     let floor = world.physics.cast_ray([spot[0], spot[1] + 1.0, spot[2]], [0.0, -1.0, 0.0], 3.0, 0).map_or(world.map.ground.height_at(spot[0], spot[2]), |fall| spot[1] + 1.0 - fall);
+    if spot[1] - floor > STEP_DOWN {
+        return None;
+    }
     let feet = [spot[0], floor, spot[2]];
     world.physics.character_fits([feet[0], feet[1] + sim::STANDING_Y, feet[2]]).then_some((feet, pose.yaw()))
 }
@@ -139,7 +154,7 @@ pub fn step(world: &mut World) {
     // Doors pulled shut once their time comes.
     for vid in world.entities.ids::<crate::entities::With<Vehicle>>() {
         let mut vehicle = world.entities.of_mut::<Vehicle>(vid);
-        for n in 0..2 {
+        for n in 0..MAX_DOORS {
             if vehicle.doors.shut_in[n] > 0 {
                 vehicle.doors.shut_in[n] -= 1;
                 if vehicle.doors.shut_in[n] == 0 {
@@ -281,15 +296,17 @@ pub fn swing(world: &mut World, dt: f32) {
         if shared::vec3::length(accel) > SWING_ACCEL_MAX {
             accel = [0.0; 3];
         }
-        // What swings a door, in the hull frame: gravity less the car's own acceleration, per kilogram,
-        // and the wind of its going.
-        let pull = pose.local_dir([-accel[0], -CAR_GRAVITY - accel[1], -accel[2]]);
-        let wind = pose.local_dir([-pose.velocity[0], -pose.velocity[1], -pose.velocity[2]]);
+        let front = pose;
         for (n, door) in def.doors.iter().enumerate() {
+            let pose = hung_on(def, &front, door);
             if !doors.ajar(n) || doors.off(n) {
                 doors.tip[n] = None;
                 continue;
             }
+            // What swings a door, in the hull frame: gravity less the car's own acceleration, per kilogram,
+            // and the wind of its going.
+            let pull = pose.local_dir([-accel[0], -CAR_GRAVITY - accel[1], -accel[2]]);
+            let wind = pose.local_dir([-pose.velocity[0], -pose.velocity[1], -pose.velocity[2]]);
             let pace = door.swing / DOOR_OPEN_S;
             let mut hurt = 0.0;
             if held.contains(&(vid, n)) {
@@ -333,37 +350,40 @@ fn latch(doors: &mut crate::game::DoorState, n: usize) {
 }
 
 /// The outward face of `door` standing `angle` open, a unit vector in the hull frame: it faces out of
-/// the side shut, and turns forwards as a front door opens, or upwards as a gull wing lifts.
+/// the side shut, and turns forwards as a front door opens, or upwards as a gull wing lifts; a back
+/// door's faces back shut, and turns to its hinge's side.
 fn face_of(door: &DoorDef, angle: f32) -> [f32; 3] {
     match door.hang {
         Hang::Front => [door.side() * angle.cos(), 0.0, -angle.sin()],
         Hang::Roof { .. } => [door.side() * angle.cos(), angle.sin(), 0.0],
+        Hang::Back => [door.side() * angle.sin(), 0.0, angle.cos()],
     }
 }
 
-/// How far the door's free edge is from what it turns on, metres: a front door's length, or a gull
-/// wing's drop from its roof hinge to its sill.
+/// How far the door's free edge is from what it turns on, metres: its length on an upright hinge, or a
+/// gull wing's drop from its roof hinge to its sill.
 fn reach(door: &DoorDef) -> f32 {
     match door.hang {
-        Hang::Front => door.length,
+        Hang::Front | Hang::Back => door.length,
         Hang::Roof { x, y } => (door.hinge[0] - x).hypot(door.hinge[1] - y),
     }
 }
 
-/// The point on what `door` turns on that a ray along it starts from, `share` of the way up a front
+/// The point on what `door` turns on that a ray along it starts from, `share` of the way up an upright
 /// door or back along a gull wing, in the hull frame.
 fn root_of(door: &DoorDef, share: f32) -> [f32; 3] {
     match door.hang {
-        Hang::Front => [door.hinge[0], door.hinge[1] + door.height * share, door.hinge[2]],
+        Hang::Front | Hang::Back => [door.hinge[0], door.hinge[1] + door.height * share, door.hinge[2]],
         Hang::Roof { x, y } => [x, y, door.hinge[2] + door.length * share],
     }
 }
 
-/// The free edge of `door` standing `angle` open, `share` of the way up a front door or back along a
+/// The free edge of `door` standing `angle` open, `share` of the way up an upright door or back along a
 /// gull wing, in the hull frame.
 fn tip_of(door: &DoorDef, angle: f32, share: f32) -> [f32; 3] {
     match door.hang {
         Hang::Front => [door.hinge[0] + door.side() * door.length * angle.sin(), door.hinge[1] + door.height * share, door.hinge[2] + door.length * angle.cos()],
+        Hang::Back => [door.hinge[0] - door.side() * door.length * angle.cos(), door.hinge[1] + door.height * share, door.hinge[2] + door.length * angle.sin()],
         Hang::Roof { x, y } => {
             // The sill turns about the roof hinge, out and then up.
             let (dx, dy) = (door.hinge[0] - x, door.hinge[1] - y);
@@ -384,7 +404,7 @@ fn free_swing(doors: &mut crate::game::DoorState, n: usize, door: &DoorDef, pull
     let across = shared::vec3::dot(wind, face);
     // A gull wing's struts hold up its weight, so on level ground it stays where it was left.
     let strut = match door.hang {
-        Hang::Front => 0.0,
+        Hang::Front | Hang::Back => 0.0,
         Hang::Roof { .. } => CAR_GRAVITY * doors.angle[n].sin(),
     };
     let push = 1.5 * (shared::vec3::dot(pull, face) + strut + DOOR_AIR * across * across.abs()) / reach(door);
@@ -519,9 +539,9 @@ pub fn crash_doors(world: &mut World, vid: u32, local: [f32; 3], over: f32) {
     let def = vehicle_def(vehicle.kind);
     for (n, door) in def.doors.iter().enumerate() {
         let ajar = doors.ajar(n);
-        let on_side = (local[0] - door.hinge[0]) * door.side() > -CRASH_DOOR_REACH;
-        let along = local[2] > door.hinge[2] - CRASH_DOOR_REACH && local[2] < door.hinge[2] + door.length * if ajar { 1.5 } else { 1.0 } + CRASH_DOOR_REACH;
-        if !(on_side && along) {
+        let [along, _, out] = door.from(local);
+        let reached = -CRASH_DOOR_REACH..door.length * if ajar { 1.5 } else { 1.0 } + CRASH_DOOR_REACH;
+        if out <= -CRASH_DOOR_REACH || !reached.contains(&along) {
             continue;
         }
         let amount = over * CRASH_DOOR_PER_DV * if ajar { OPEN_DOOR_FRAILTY } else { 1.0 };
@@ -529,10 +549,9 @@ pub fn crash_doors(world: &mut World, vid: u32, local: [f32; 3], over: f32) {
     }
 }
 
-/// Where `point` in the world is in the hull frame of `vid`.
+/// Where `point` in the world is in the hull frame of `vid`, straight for one built of two.
 fn local_of(world: &World, vid: u32, point: [f32; 3]) -> Option<[f32; 3]> {
-    let pose = world.physics.car_pose(vid)?;
-    Some(pose.local_dir([point[0] - pose.position[0], point[1] - pose.position[1], point[2] - pose.position[2]]))
+    Some(world.physics.car_pose(vid)?.local_point(point))
 }
 
 /// A round of `damage` striking `vid` at `point` in the world: the door it meets, if any, takes its share.
@@ -558,7 +577,7 @@ pub fn blast_doors(world: &mut World, vid: u32, point: [f32; 3], damage: f32, ra
     }
     let Some(local) = local_of(world, vid, point) else { return };
     for (n, door) in vehicle_def(kind).doors.iter().enumerate() {
-        let middle = [door.hinge[0], door.hinge[1] + door.height * 0.4, door.hinge[2] + door.length * 0.5];
+        let middle = door.on(door.length * 0.5, door.height * 0.4, 0.0);
         let off = shared::vec3::length([local[0] - middle[0], local[1] - middle[1], local[2] - middle[2]]);
         if off < radius {
             hurt_door(world, vid, n, damage * (1.0 - off / radius) * 2.0);
@@ -566,8 +585,8 @@ pub fn blast_doors(world: &mut World, vid: u32, point: [f32; 3], damage: f32, ra
     }
 }
 
-/// Whether someone standing at `at` is by a free door of `vid` they could get in by: the door's
-/// seat and how far they stand from where it is got in, metres.
+/// Whether someone standing at `at` is by a door of `vid` with a free seat they could get in by: the first
+/// free seat it is the door of and how far they stand from where it is got in, metres.
 pub fn door_within(world: &World, vid: u32, at: [f32; 3], reach: f32) -> Option<(usize, f32)> {
     let kind = world.entities.get::<Vehicle>(vid)?.kind;
     let pose = world.physics.car_pose(vid)?;
@@ -575,10 +594,13 @@ pub fn door_within(world: &World, vid: u32, at: [f32; 3], reach: f32) -> Option<
     vehicle_def(kind)
         .doors
         .iter()
-        .filter(|door| door.seat < seats.len() && seats.rider(door.seat).is_none())
-        .map(|door| {
+        .filter_map(|door| {
+            let seat = (door.seat..=door.last_seat).find(|&seat| seat < seats.len() && seats.rider(seat).is_none())?;
+            Some((door, seat))
+        })
+        .map(|(door, seat)| {
             let spot = pose.world_point(door.spot());
-            (door.seat, (spot[0] - at[0]).hypot(spot[2] - at[2]))
+            (seat, (spot[0] - at[0]).hypot(spot[2] - at[2]))
         })
         .filter(|&(_, off)| off <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))

@@ -1,5 +1,6 @@
 //! Mending by oneself: a soldier who has gone `MEND_DELAY_SECONDS` without being hurt heals their torso and
 //! their head evenly, from nothing to full in `MEND_SECONDS`. Limbs do not mend; that is a bandage's work.
+//! Bots, the police among them, and zombies do not mend: once hurt, they stay hurt.
 //!
 //! In a battle a vehicle with a person in it mends as well, once it has gone `VEHICLE_DELAY` without being
 //! hurt: its hull, its turret unless that has come off, and its parts, so a track or an engine shot to pieces
@@ -8,7 +9,7 @@
 use super::{Mechanic, armor, is_zombie, limbs};
 use crate::battle::favour;
 use crate::entities::{Health, With};
-use crate::game::{Burning, Player, Vehicle, World};
+use crate::game::{Bot, Burning, Player, Vehicle, World};
 use shared::armor::PARTS;
 use shared::consts::*;
 use shared::protocol::{DAMAGE_TURRET, TURRET_GONE};
@@ -48,7 +49,7 @@ impl Mechanic for Mend {
         let mut seen = HashMap::with_capacity(self.seen.len());
         for id in world.entities.ids::<With<Player>>() {
             let Some(health) = world.entities.get::<Health>(id).copied() else { continue };
-            if !health.alive() || is_zombie(world, id) {
+            if !health.alive() || world.entities.has::<Bot>(id) || is_zombie(world, id) {
                 continue;
             }
             let head = limbs::head_taken(world, id);

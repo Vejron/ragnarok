@@ -485,12 +485,13 @@ a Norden sight: the plane flies straight and level, the pilot lines up with the 
 
 A saloon's front doors (the cars `build_saloon` in `tools/vehicles/build_car.py` builds) open and shut, and its
 driver and front passenger use them, as do the traffic's drivers and the services' crews
-([TRAFFIC.md](TRAFFIC.md)), as the same people under the same ids.
+([TRAFFIC.md](TRAFFIC.md)), as the same people under the same ids. The Bv 206 has two such doors and one at the
+back, which everyone in its ward shares.
 
 - **Out.** The door opens over `DOOR_OPEN_S` (0.25 s), the soldier climbs out over `STEP_OUT_S` (0.8 s) into
   the gap by the door (`STEP_OUT_SIDE`, `STEP_OUT_BACK`), and it is pulled shut after `DOOR_SHUT_S`. Nothing
   else works meanwhile. **In** takes the seat at once and runs the climb backwards; a driver cannot drive
-  until seated. Rear seats and kinds with `NO_DOORS` are got in and out of at once.
+  until seated. A car's rear seats and kinds with `NO_DOORS` are got in and out of at once.
 - **Coming off** after `DOOR_HP` (120): half a round's damage when it meets the door (`shoot_doors`), blasts
   by nearness (`blast_doors`), crashes on its side (`crash_doors`), four times as much while open. An open
   door meeting anything faster than `DOOR_SNAG_TEAR` is torn off where it snagged, slower it is shoved shut
@@ -501,16 +502,18 @@ driver and front passenger use them, as do the traffic's drivers and the service
   its stop and latching shut. Pulling away shuts it, braking or reversing opens it, still it stays
   (`DOOR_HINGE_HOLD`). Rays along it find what it meets; it never moves the car.
 
-`VehicleDef::doors` holds a `DoorDef` per door: seat, hinge, length, height, swing, hp and `hang`
-(`Hang::Front`, or `Hang::Roof` for a gull wing). Hinges are measured off the models (`build_car.py` prints
-them), which split each front door off as `door_FL`/`door_FR` hinged at the origin and line the opening. The
+`VehicleDef::doors` holds up to `MAX_DOORS` of `DoorDef`: the seats it serves, hinge, length, height, swing, hp
+and `hang` (`Hang::Front`, `Hang::Roof` for a gull wing, or `Hang::Back` for one across the back wall). A door
+behind the joint of a vehicle [built of two](#built-of-two) hangs on the rear car (`doors::hung_on`). Hinges are
+measured off the models (their builders print them), which split the doors off as `door_FL`, `door_FR` and
+`door_B`, hinged at the origin, and line the opening. The
 climb is the `car_out` clip played by progress. On the server a climber is `Stepping` and keeps their seat
 until out, then is set down by `alight_at`; a traffic driver goes on to `Traffic::walk_out` or
 `Emergency::alight_crews`. `Vehicle::doors` (`DoorState`) holds damage, angle and swing. On the wire
 `seated.step` runs 0 to 1 and `doors` (while any is open or off) gives each one's opening and a `gone` mask;
-`CarWear.swingDoors` and the Quest's `wear.rs` draw them, and `Character.seat` the climb.
+`HungDoors` (`client/src/render/hungdoors.ts`) and the Quest's `wear.rs` draw them, and `Character.seat` the climb.
 
-**Not done:** rear doors; mirrors left on the body; a swinging door striking people; turning swinging it.
+**Not done:** a car's rear doors; mirrors left on the body; a swinging door striking people; turning swinging it.
 
 ### Bailing out
 
@@ -603,7 +606,7 @@ A car's driver has the `steering` wheel and `needle_speed` of [the kit](#inside-
 - In a driver's seat with no gun of its own the triggers are pedals: right accelerates, left brakes then
   reverses, the brake winning. Otherwise the right trigger fires.
 - The speedometer reads to `CAR_DIAL_TOP` (160 km/h), with [its face and the figure](#instruments) printed on
-  its panel, for everyone in the car. In the browser the needle follows the drawn speed (`CarModel.setSpeed`).
+  its panel, for everyone in the car. In the browser the needle follows the drawn speed (`Dash.read`).
 
 ### Adding a cockpit
 

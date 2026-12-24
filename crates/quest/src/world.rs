@@ -537,6 +537,16 @@ fn rehearsed(head: [f32; 3], facing: f32, now: f64) -> [PilotHand; 2] {
     [PilotHand { at: at([-0.45, -0.5, -0.2]), closed: false }, PilotHand { at: at([0.19, -0.22, -0.2 - 0.4 * out]), closed: out > 0.1 }]
 }
 
+/// A vehicle as it was drawn this frame, for those who ride in it: the middle of its chassis, how it is
+/// turned, its turret's yaw, and how the rear car of one built of two is bent.
+struct Ridden {
+    kind: u8,
+    centre: [f64; 3],
+    orientation: [f32; 4],
+    yaw: f32,
+    bend: Option<[f32; 4]>,
+}
+
 /// The player in a seat: how the play area is held to the vehicle.
 struct Riding {
     /// Where the head was in the play area when they sat down, metres from the middle of its
@@ -1516,7 +1526,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let inside = maths::rotate(undone(sat.hull), from_head);
                         closed.then(|| [eye[0] + inside[0], eye[1] + inside[1] + centre, eye[2] + inside[2]])
                     };
-                    let turned = wheel.work(steering.hub, steering.radius, [hand(0), hand(1)], def.spec.steer_lock * crate::spin::STEERING_RATIO);
+                    let turned = wheel.work(steering.hub, steering.radius, [hand(0), hand(1)], spin::lock(&def.spec) * spin::STEERING_RATIO);
                     for side in (0..2).filter(|&side| turned.changed[side]) {
                         let felt = oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((LEVER_FELT.0 * 1e9) as i64)).amplitude(LEVER_FELT.1).frequency(oxr::FREQUENCY_UNSPECIFIED);
                         let _ = thump.apply_feedback(&session, sides[side], &felt);
@@ -2030,9 +2040,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let mut roof_bore = None;
                 let mut turned = Vec::new();
                 let mut smoking = Vec::new();
-                // Each vehicle as it was drawn, for those who ride in it: the middle of its chassis,
-                // how it is turned, its kind and its turret's yaw.
-                let mut hulls: HashMap<u32, ([f64; 3], [f32; 4], u8, f32)> = HashMap::new();
+                let mut hulls: HashMap<u32, Ridden> = HashMap::new();
                 let mut marked = Vec::new();
                 let mut bled = Vec::new();
                 let mut everyone = others::shown(&link.client.entities.store, link.client.local_id);
@@ -2393,7 +2401,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let turret_thrown = parts.whole_turret.as_ref().filter(|whole| shed.piece(shown.id, whole.piece, off) == crate::shed::Off::Thrown).map(|whole| (whole, Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch).turret, wrecked));
                         let joint = parts.rear.as_ref().map(|rear| rear.body.pivot);
                         let lay = (!off && (parts.turret.is_some() || parts.gun.is_some() || joint.is_some())).then(|| Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch).bent(joint, bend));
-                        hulls.insert(shown.id, (std::array::from_fn(|k| position[k] + if k == 1 { f64::from(parts.centre) } else { 0.0 }), orientation, shown.kind, yaw));
+                        let centre = std::array::from_fn(|k| position[k] + if k == 1 { f64::from(parts.centre) } else { 0.0 });
+                        hulls.insert(shown.id, Ridden { kind: shown.kind, centre, orientation, yaw, bend });
                         // Where rounds have marked it, and how grimy its hurt has made it all over.
                         let size = hull::size(half);
                         for blow in hull_marks.place(shown.id, size, parts.centre, &parts.surfaces, lay.as_ref()) {
@@ -2476,16 +2485,24 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             colours.emblems(side.team, shown.kind, position, orientation, away, lay.as_ref(), on, &mut bodies);
                         }
                         if let Some(kit) = &parts.wear {
-                            let doors = shown.entity.doors.as_ref().map_or((0.0, 0.0, 0), |doors| (f32::from(doors.left) / 255.0, f32::from(doors.right) / 255.0, doors.gone));
-                            let car = wear::Car { id: shown.id, kind: shown.kind, position, orientation, velocity: [shown.velocity[0], 0.0, shown.velocity[1]], ground, damage, doors, ridden: ridden == Some(shown.id), lit, clear: models::seen_through(shown.kind), wrecked };
+                            let doors = shown.entity.doors.as_ref().map_or(([0.0; shared::vehicles::MAX_DOORS], 0), |doors| ([doors.left, doors.right, doors.back].map(|open| f32::from(open) / 255.0), doors.gone));
+                            let rear = lay.as_ref().map_or(turret::Moved { turn: NO_TURN, offset: [0.0; 3] }, |lay| lay.rear);
+                            // A tracked vehicle's body keeps its shape: only its doors show wear.
+                            let damage = damage.filter(|_| vehicle_def(shown.kind).car_wheels);
+                            let car = wear::Car { id: shown.id, kind: shown.kind, position, orientation, velocity: [shown.velocity[0], 0.0, shown.velocity[1]], ground, damage, doors, rear, ridden: ridden == Some(shown.id), lit, clear: models::seen_through(shown.kind), wrecked };
                             // Each door wears the body's marks about its hinge.
-                            let door_finish = [0, 1].map(|n| kit.hinge(n).map_or(plain, |hinge| Finish { scars: hull_marks.scars_about(shown.id, hull::HULL, grime, hinge, &mut scars), ..plain }));
+                            let door_finish = std::array::from_fn(|n| kit.hinge(n).map_or(plain, |(hinge, behind)| Finish { scars: hull_marks.scars_about(shown.id, if behind { hull::REAR } else { hull::HULL }, grime, hinge, &mut scars), ..plain }));
                             for dent in wears.car(&car, kit, parts.centre, (finish, door_finish), parts.panes, seconds, &mut wreckage, &mut bodies) {
                                 hull_marks.dent(shown.id, dent.at, dent.way, dent.reach, dent.depth, &parts.surfaces);
                             }
                         } else if let Some(panes) = parts.panes.filter(|_| ridden != Some(shown.id)) {
                             // Its window panes, seen through as the browser's are; the vehicle the
                             // player sits in has none, to see out of.
+                            bodies.push(Body { shape: panes, position, orientation, scale: 1.0, glow: 0.0, finish: plain.seen_through(models::seen_through(shown.kind)) });
+                        }
+                        // And those of the rear car of one built of two.
+                        if let (Some(panes), Some(lay)) = (parts.rear.as_ref().and_then(|rear| rear.panes).filter(|_| ridden != Some(shown.id)), &lay) {
+                            let (position, orientation) = lay.rear.on(position, orientation);
                             bodies.push(Body { shape: panes, position, orientation, scale: 1.0, glow: 0.0, finish: plain.seen_through(models::seen_through(shown.kind)) });
                         }
                         // Its lamps' beam: a Titan's is its head's, below.
@@ -2504,7 +2521,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 velocity: shown.velocity,
                                 radius: spec.wheel_radius,
                                 steer: steered.filter(|(id, _)| *id == shown.id).map_or_else(|| steer.map_or(0.0, |steer| f32::from(steer.steer) / 127.0), |(_, steer)| steer),
-                                lock: spec.steer_lock,
+                                lock: spin::lock(spec),
                                 rotor,
                                 up,
                                 down,
@@ -2991,8 +3008,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // head where the seat puts it. A crew sealed in is not drawn.
                 if let Some(people) = &mut models.people {
                     for rider in others::riders(&link.client.entities.store, link.client.local_id) {
-                        let Some(&(centre, orientation, kind, yaw)) = hulls.get(&rider.vehicle) else { continue };
+                        let Some(&Ridden { kind, centre, orientation, yaw, bend }) = hulls.get(&rider.vehicle) else { continue };
                         let Some(head) = shared::vehicles::seat_head(kind, usize::from(rider.seat), yaw) else { continue };
+                        // In the ward of a Bv 206 the rear car carries them, and its door with them.
+                        let (centre, orientation) = others::carrier(kind, centre, orientation, bend, head);
                         // The model faces +z and the hull's nose is its -z.
                         let turn = times(orientation, about_y(PI));
                         let seat = maths::rotate(orientation, head);

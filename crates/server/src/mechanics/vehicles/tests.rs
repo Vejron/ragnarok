@@ -336,10 +336,10 @@ fn everyone_gets_out_of_an_air_ambulance_clear_of_its_cabin_and_tail() {
     }
 }
 
-/// A Bv 206's ward is boarded at the rear car and left by its door, wherever the bend has put them, and
-/// only its driver is told how fast that car swings.
+/// A Bv 206's ward is boarded and left by the door at its back, wherever the bend has put it, by one after
+/// another, and only its driver is told how fast that car swings.
 #[test]
-fn a_bv206s_ward_is_boarded_and_left_by_its_own_car_while_it_stands_bent() {
+fn a_bv206s_ward_is_boarded_and_left_by_its_back_door_while_it_stands_bent() {
     let mut game = game();
     let vid = super::add_vehicle(&mut game.world, KIND_BV206, [0.0, 1.3, 60.0], 0.0);
     let (driver, _driver_inbox) = join(&mut game);
@@ -352,24 +352,31 @@ fn a_bv206s_ward_is_boarded_and_left_by_its_own_car_while_it_stands_bent() {
     };
     beside(&mut game, driver, [-1.8, 0.0, 0.0]);
     press(&mut game, driver, &mut a, (0, 0), BUTTON_USE, 1);
-    // Full right, standing: it bends where it is.
-    press(&mut game, driver, &mut a, (127, 0), 0, 120);
-    beside(&mut game, medic, [1.8, 0.0, 4.2]);
+    // Climbing in by the driver's door, and then full right, standing: it bends where it is.
+    press(&mut game, driver, &mut a, (127, 0), 0, 180);
+    beside(&mut game, medic, BV206_BACK_DOOR.spot());
     press(&mut game, medic, &mut b, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, medic, &mut b, 3);
+    idle(&mut game, medic, &mut b, 20);
+    // The first of the ward's seats is taken: the next through the door has the second.
     let seats = game.world.entities.of::<Seats>(vid);
     assert_eq!((seats.rider(0), seats.rider(BV206_REAR_SEAT)), (Some(driver), Some(medic)));
+    let behind = game.world.physics.car_pose(vid).unwrap().world_point(BV206_BACK_DOOR.spot());
+    assert_eq!(super::doors::door_within(&game.world, vid, behind, 1.0).map(|(seat, _)| seat), Some(BV206_REAR_SEAT + 1));
 
     let (told, seen) = (game.told(driver, vid).unwrap(), game.told(medic, vid).unwrap());
     assert!(told.bend == seen.bend && seen.bend.is_some_and(|bend| bend.qy > 5000), "everyone sees it bent: {:?}", seen.bend);
     assert!(told.swing.is_some() && seen.swing.is_none());
+    let doors = seen.doors.expect("its doors are told of");
+    assert!(doors.back > 100 && doors.left == 0 && doors.right == 0, "only the back door swings open: {doors:?}");
 
-    let rear = game.world.physics.car_pose(vid).unwrap().rear().unwrap();
+    idle(&mut game, medic, &mut b, 2 * TICK_RATE);
+    assert!(game.seen(vid).unwrap().doors.is_none(), "shut behind them");
     press(&mut game, medic, &mut b, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, medic, &mut b, 3);
-    let out = game.world.entities.of::<Player>(medic).character.position;
-    let [x, _, z] = rear.local_point(out);
-    assert!(x.abs() < 0.3 && z > BV206_HALF_EXTENTS[2] + 0.3, "out behind the rear car, by its door: {x} {z}");
+    idle(&mut game, medic, &mut b, 2 * TICK_RATE);
+    let out = game.world.entities.of::<Player>(medic);
+    assert!(out.seat.is_none());
+    let [x, _, z] = game.world.physics.car_pose(vid).unwrap().rear().unwrap().local_point(out.character.position);
+    assert!(x.abs() < 0.4 && z > BV206_HALF_EXTENTS[2] + 0.3, "out behind the rear car, by its door: {x} {z}");
 }
 
 #[test]

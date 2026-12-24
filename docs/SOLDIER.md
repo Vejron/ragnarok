@@ -76,8 +76,8 @@ The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies t
   leg before an arm (`limbs::bandaged`).
 - A soldier mends by themselves (`mechanics/mend.rs`): after `MEND_DELAY_SECONDS` (5 s) unhurt, the
   torso and head heal evenly, from nothing to full in `MEND_SECONDS` (60 s). Any new hurt starts the
-  wait again. Limbs never mend this way, and zombies do not mend at all. Carrying the backpack mends the
-  head and limbs as fast as the torso.
+  wait again. Limbs never mend this way, and bots (the police too) and zombies do not mend at
+  all. Carrying the backpack mends the head and limbs as fast as the torso.
 - A new life has every part whole (`limbs::restore`).
 
 ### On the wire

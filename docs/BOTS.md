@@ -145,7 +145,7 @@ While it fights at its distance it picks a stance every 1.5 to 4 s. Past 5 m it 
 
 ### Wounded and giving in
 
-A hurt bot in cover, unseen, bandages itself if it has a bandage (`bots/wounded.rs`). A bot that has frozen with no cover to be found, within 25 m of its target, may give in. With courage under 0.35 and no friend within 15 m it surrenders for 20 s: hands up (`STANCE_SURRENDER`), not firing, ignored by other bots, then back to its route. With patience of 0.6 or more it plays dead for 15 s instead, lying still, and goes for anyone within 6 m, aim all ready.
+A hurt bot in cover, unseen, bandages itself if it has a bandage (`bots/wounded.rs`). It does not [mend by itself](SOLDIER.md#bleeding-bandages-and-mending) as a player does. A bot that has frozen with no cover to be found, within 25 m of its target, may give in. With courage under 0.35 and no friend within 15 m it surrenders for 20 s: hands up (`STANCE_SURRENDER`), not firing, ignored by other bots, then back to its route. With patience of 0.6 or more it plays dead for 15 s instead, lying still, and goes for anyone within 6 m, aim all ready.
 
 ### On patrol
 

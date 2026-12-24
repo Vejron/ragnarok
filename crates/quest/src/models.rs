@@ -433,6 +433,8 @@ const TAIL: f32 = 1.0;
 #[derive(Clone)]
 pub struct RearCar {
     pub body: Moved,
+    /// Its window panes, but for its door's.
+    pub panes: Option<ShapeId>,
     pub spinners: Vec<Spinner>,
     pub far_wheels: ShapeId,
 }
@@ -477,7 +479,8 @@ pub struct Parts {
     pub speedo: Option<Moved>,
     /// What of it a round leaves a mark on: its hull, turret and gun.
     pub surfaces: crate::hull::Surfaces,
-    /// For a car, what of it is drawn apart to show its wear: its lamps, panes, bumpers and doors.
+    /// For a car, what of it is drawn apart to show its wear: its lamps, panes, bumpers and doors. For
+    /// any other kind with doors, those.
     pub wear: Option<crate::wear::Kit>,
     /// Where its headlights shine from, in the model, metres: just ahead of the middle of the lamps
     /// at its front (`lamps::front_lamps`), if its model has them.
@@ -524,7 +527,7 @@ pub fn seen_through(kind: u8) -> f32 {
         KIND_JEEP | KIND_SNOWMOBILE | KIND_GOLF_CART | KIND_SNOWRACER | KIND_AMV => return 0.0,
         KIND_HELI | KIND_PLANE | KIND_SPITFIRE | KIND_SKUA | KIND_SKUA_ROBOT => 0.45,
         KIND_AIR_AMBULANCE => 0.3,
-        KIND_POLICE_HELI => 0.35,
+        KIND_POLICE_HELI | KIND_BV206 => 0.35,
         _ if shared::vehicles::vehicle_def(kind).car_wheels => 0.4,
         _ => return 0.0,
     };
@@ -742,8 +745,12 @@ impl Models {
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
                     (apart.body, apart.panes, Some(apart.kit))
-                } else {
+                } else if shared::vehicles::vehicle_def(named.kind).doors.is_empty() {
                     (model.part(|path| !moves(path), |material| material != GLASS)?, model.shape_of(|_| true, |material| material == GLASS).ok(), None)
+                } else {
+                    // Any other kind with doors has those alone drawn apart.
+                    let still = |path: &[&str]| !moves(path) && crate::wear::door_at(path).is_none();
+                    (model.part(still, |material| material != GLASS)?, model.part(still, |material| material == GLASS).ok(), Some(crate::wear::Kit::doors(engine, &model, named.kind)?))
                 };
                 // A prize lying about is drawn raised and larger than its file, which is as it is worn.
                 let body = match looks::prizes::lying(named.kind) {
@@ -766,7 +773,8 @@ impl Models {
                 };
                 let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.contains(&ROOF_MOUNT) && !path.iter().any(|name| spins(name).is_some()))?;
                 let gun = moved(GUN, &|path| path.contains(&GUN))?;
-                let rear = moved(REAR, &|path| path.contains(&REAR) && !path.iter().any(|name| spins(name).is_some() || *name == REAR_FAR_WHEELS))?;
+                let on_rear = |path: &[&str]| path.contains(&REAR) && !path.iter().any(|name| spins(name).is_some() || *name == REAR_FAR_WHEELS);
+                let rear = moved(REAR, &|path| on_rear(path) && crate::wear::door_at(path).is_none())?;
                 let roof = match (moved(ROOF_MOUNT, &|path| path.contains(&ROOF_MOUNT) && !path.contains(&ROOF_GUN))?, moved(ROOF_GUN, &|path| path.contains(&ROOF_GUN))?) {
                     (Some((mount, _)), Some((gun, _))) => Some(Roof { mount, gun, on_turret: model.under(ROOF_MOUNT, TURRET) }),
                     _ => None,
@@ -790,10 +798,12 @@ impl Models {
                 let mut spinners = spinners(engine, &model, named.kind)?;
                 let far_wheels = model.origin(FAR_WHEELS).map(|_| -> Result<ShapeId> { engine.add_shape(&model.part(|path| path.contains(&FAR_WHEELS), |_| true)?) }).transpose()?;
                 let rear = match rear {
-                    Some((body, surface)) => {
-                        surfaces.parts[crate::hull::REAR] = Some(surface);
+                    Some((body, _)) => {
+                        // A round meets its door too.
+                        surfaces.parts[crate::hull::REAR] = Some(crate::hull::Surface::of(&model.part(on_rear, |material| material != GLASS)?));
+                        let panes = model.part(|path| on_rear(path) && crate::wear::door_at(path).is_none(), |material| material == GLASS).ok().map(|panes| engine.add_shape(&panes)).transpose()?;
                         let on_rear = spinners.extract_if(.., |spinner| spinner.on_rear).collect();
-                        Some(RearCar { body, spinners: on_rear, far_wheels: engine.add_shape(&model.part(|path| path.contains(&REAR_FAR_WHEELS), |_| true)?)? })
+                        Some(RearCar { body, panes, spinners: on_rear, far_wheels: engine.add_shape(&model.part(|path| path.contains(&REAR_FAR_WHEELS), |_| true)?)? })
                     }
                     None => None,
                 };
@@ -1278,7 +1288,7 @@ mod tests {
         let model = Model::read(&bytes).unwrap();
         let joint = model.origin(REAR).expect("the rear car");
         assert!(joint.iter().zip(&BV206_JOINT).all(|(a, b)| (a - b).abs() < 0.01), "{joint:?}");
-        let wheels: Vec<_> = spinning(&model, KIND_BV206);
+        let wheels: Vec<_> = spinning(&model, KIND_BV206).into_iter().filter(|(.., spin)| matches!(spin, Spin::Wheel { .. })).collect();
         let (rear, front): (Vec<_>, Vec<_>) = wheels.iter().partition(|(name, ..)| name.starts_with(REAR_PREFIX));
         assert!(!front.is_empty() && rear.len() == front.len(), "{} in front, {} behind", front.len(), rear.len());
         assert!(front.iter().all(|(_, at, _)| at[2] < joint[2]) && rear.iter().all(|(_, at, _)| at[2] > joint[2]));
