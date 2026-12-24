@@ -1,5 +1,5 @@
 import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, type DetailLevel, type Node, cylinderGeometry, icosphereGeometry, mat4 } from '@ragnarok/engine'
-import { TREE_BIRCH, TREE_BASKET, TREE_SPRUCE, type Tree } from '@/world'
+import { TREE_BIRCH, TREE_BASKET, TREE_PINE, TREE_SPRUCE, type Tree } from '@/world'
 import { LEAF_SPRAY_PX, LEAF_SPRAY_SPREAD, LEAF_SPRAY_WIDTH, SPRAY_CLUSTER, SPRAY_PINE, SPRAY_SPRUCE, SPRAY_STRANDS, leafSpray, sprayCut, type SprayRegion } from './leafspray'
 import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SHEET, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type CutOut, type ImpostorAtlas, type ImpostorFrame } from './impostors'
 import { buildRocks, isRock } from './rocks'
@@ -171,7 +171,7 @@ function partGeometry(part: Part, detail: Detail): Geometry {
  * crown radius (`trees::size` in osm-import). A tree is placed by scaling its unit space by `(crown,
  * height, crown)`, so the crown is built at that ratio for its clumps to be round in metres.
  */
-const LEAFY: Partial<Record<number, { aspect: number; every: boolean } & CrownStyle>> = Object.fromEntries(TREES.leafy as unknown as [number, { aspect: number; every: boolean } & CrownStyle][])
+const LEAFY: Partial<Record<number, { aspect: number } & CrownStyle>> = Object.fromEntries(TREES.leafy as unknown as [number, { aspect: number } & CrownStyle][])
 
 /** A spruce's usual shape and how its boughs are shaded (`looks::trees::SPRUCE`). */
 const SPRUCE = TREES.spruce
@@ -194,13 +194,12 @@ interface CrownStyle {
   cards: number
   /** Further clumps of leaf cards alone, where `most` clumps leave a crown of cards thin. */
   more: number
-  /** Whether its cards show a pine's bough of needles (`PINE_SPRAY`), not leaves. */
-  needles: boolean
 }
 
 /** A crown's leaf cards (`looks::trees::LEAF_SPRAY`): their sizes over a clump's radius, and how far they lift off it. */
 const SPRAY = TREES.leafSpray
-const PINE_SPRAY = TREES.pineSpray
+/** A pine near: its trunk, limbs and tufts of needles (`looks::trees::PINE`). */
+const PINE_TREE = TREES.pine
 const SPRUCE_SPRAY = TREES.spruceSpray
 /** How edge-on a leaf card is seen (a pixel's length over its width on the card) where it starts to go, and is gone. */
 const EDGE_ON = [4, 8] as const
@@ -330,14 +329,14 @@ type Vec3 = [number, number, number]
 const CARD_V = 2
 
 /**
- * A tube of bark along `path` (at least two points), `radii[i]` wide at each, with closed ends: a trunk
- * or a branch. Each ring has its first point twice, so its `uv.x` runs 0 to 1 round the tube without a
+ * A tube of bark along `path` (at least two points), `radii[i]` wide at each, with closed ends unless they
+ * are hidden (`closed`): a trunk or a branch. Each ring has its first point twice, so its `uv.x` runs 0 to 1 round the tube without a
  * seam between, and the shader draws bark round the tube's own line however it leans or bends. Its
  * `uv.y` is its radius at its foot, the same all along it, from which the shader lays a birch's bark
  * round it in metres: one girth all the way up, so the pattern stretches as the tube tapers and never
  * breaks where a girth would round to another number of its cells.
  */
-function barkTube(path: readonly Vec3[], radii: readonly number[], sides: number, color: number): Geometry {
+function barkTube(path: readonly Vec3[], radii: readonly number[], sides: number, color: number, closed = true): Geometry {
   const positions: number[] = []
   const normals: number[] = []
   const uvs: number[] = []
@@ -366,7 +365,7 @@ function barkTube(path: readonly Vec3[], radii: readonly number[], sides: number
     }
   }
   // The ends: a point in the middle of each end ring, facing along the tube.
-  for (const [i, sign] of [[0, -1], [path.length - 1, 1]] as const) {
+  for (const [i, sign] of closed ? ([[0, -1], [path.length - 1, 1]] as const) : []) {
     const middle = positions.length / 3
     const p = path[i]!, axis = tangents[i]!
     positions.push(...p)
@@ -482,28 +481,26 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
 
   /**
    * A clump's leaf cards: each rooted in the clump (round `middle`, `r` wide), lying over it as a shingle
-   * does and lifted off it, its tip toward the ground more often than not, as a birch's twigs droop, or
-   * toward the sky, as a pine's boughs turn up.
+   * does and lifted off it, its tip toward the ground more often than not, as a birch's twigs droop.
    * Those on the side toward the crown's middle are left out.
    */
   const cluster = (middle: Vec3, r: number, shade: number, chance: () => number) => {
     const outward = crownAt(middle).normal
-    const [spray, region] = style.needles ? [PINE_SPRAY, SPRAY_PINE] : [SPRAY, SPRAY_CLUSTER]
     for (const t of spread(style.cards)) {
       if (t[0] * outward[0] + t[1] * outward[1] + t[2] * outward[2] < -0.3) continue
       const across = normalise(Math.abs(t[1]) < 0.9 ? [t[2], 0, -t[0]] : [1, 0, 0])
       const other: Vec3 = [t[1] * across[2] - t[2] * across[1], t[2] * across[0] - t[0] * across[2], t[0] * across[1] - t[1] * across[0]]
       const spin = chance() * Math.PI * 2
-      const lift = spray.lift[0]! + (spray.lift[1]! - spray.lift[0]!) * chance()
-      const flat: Vec3 = [across[0] * Math.cos(spin) + other[0] * Math.sin(spin), across[1] * Math.cos(spin) + other[1] * Math.sin(spin) - spray.droop, across[2] * Math.cos(spin) + other[2] * Math.sin(spin)]
+      const lift = SPRAY.lift[0]! + (SPRAY.lift[1]! - SPRAY.lift[0]!) * chance()
+      const flat: Vec3 = [across[0] * Math.cos(spin) + other[0] * Math.sin(spin), across[1] * Math.cos(spin) + other[1] * Math.sin(spin) - SPRAY.droop, across[2] * Math.cos(spin) + other[2] * Math.sin(spin)]
       // Along the clump's surface, then lifted off it.
       const along = flat[0] * t[0] + flat[1] * t[1] + flat[2] * t[2]
       const lying = normalise([flat[0] - t[0] * along, flat[1] - t[1] * along, flat[2] - t[2] * along])
       const grow = normalise([lying[0] * Math.cos(lift) + t[0] * Math.sin(lift), lying[1] * Math.cos(lift) + t[1] * Math.sin(lift), lying[2] * Math.cos(lift) + t[2] * Math.sin(lift)])
       const wide = normalise([t[1] * grow[2] - t[2] * grow[1], t[2] * grow[0] - t[0] * grow[2], t[0] * grow[1] - t[1] * grow[0]])
-      const side = r * spray.card * (0.8 + 0.4 * chance())
+      const side = r * SPRAY.card * (0.8 + 0.4 * chance())
       const root: Vec3 = [middle[0] + t[0] * r * 0.45, middle[1] + t[1] * r * 0.45, middle[2] + t[2] * r * 0.45]
-      card(root, grow, wide, side, side, region, middle, shade * 1.04)
+      card(root, grow, wide, side, side, SPRAY_CLUSTER, middle, shade * 1.04)
     }
   }
 
@@ -636,6 +633,7 @@ function leafyCrown(part: Part, trunk: Trunk | null, aspect: number, seed: numbe
 /** The solid a near tree of `kind` is drawn as: its parts, with each crown made leafy where the kind has it. */
 function fullShape(kind: number, parts: readonly Part[]): Geometry {
   if (kind === TREE_SPRUCE) return spruceShape(parts)
+  if (kind === TREE_PINE) return pineShape(parts)
   const leafy = LEAFY[kind]
   const trunkPart = parts.find((part) => part.shape === 'trunk')
   const others = parts.filter((part) => part.shape !== 'ellipsoid' && part !== trunkPart).map((part) => partGeometry(part, 'full'))
@@ -643,10 +641,8 @@ function fullShape(kind: number, parts: readonly Part[]): Geometry {
   const { aspect } = leafy
   const style: CrownStyle = leafy
   // One leafy crown, in place of the widest: its clumps already give it the lumps the smaller ones did.
-  // A kind marked `every` makes each of its crowns leafy, the branches only into the widest.
   const ellipsoids = parts.filter((part) => part.shape === 'ellipsoid')
   const widest = ellipsoids.reduce((a, b) => (b.rx! > a.rx! ? b : a))
-  const crowns = leafy.every ? ellipsoids : [widest]
   // A birch's trunk bows a little to one side, and its leader runs on up into the crown.
   const birch = kind === TREE_BIRCH
   const line: TrunkLine = birch ? (t) => [Math.sin(t * Math.PI) * BIRCH_BOW, Math.sin(t * Math.PI) * BIRCH_BOW * 0.4] : STRAIGHT
@@ -665,7 +661,7 @@ function fullShape(kind: number, parts: readonly Part[]): Geometry {
   return Geometry.merge([
     ...(trunkPart ? [trunkTube(trunkPart, line, reach)] : []),
     ...others,
-    ...crowns.map((crown, i) => leafyCrown(crown, crown === widest ? trunk : null, aspect, kind * 7919 + 104729 + i * 31337, style)),
+    leafyCrown(widest, trunk, aspect, kind * 7919 + 104729, style),
   ])
 }
 
@@ -789,6 +785,89 @@ function spruceBoughs(build: Builder, { bottom, top, width, base }: SpruceCrown)
   }
 }
 
+/**
+ * A pine's near solid (`looks::trees::PINE`): a tall bare trunk, crooked among its limbs and thinning to
+ * a point inside the topmost tuft, dead stubs under the crown, and limbs that each leave the trunk about
+ * level, bend, and turn up into a flattened tuft of needles. Nothing fills the crown between the tufts.
+ * Built in metres over the crown radius at the usual height and squeezed into unit space, as a spruce is.
+ */
+function pineShape(parts: readonly Part[]): Geometry {
+  const pine = PINE_TREE
+  const { aspect } = pine
+  const random = seeded(TREE_PINE * 7919 + 15485863)
+  const between = ([a, b]: readonly number[], t: number) => a! + (b! - a!) * t
+  const bole = parts.find((part) => part.shape === 'trunk')!
+  const base = Color.hex(parts.find((part) => part.shape === 'ellipsoid')!.color)
+  const [top, thin] = pine.trunk as [number, number]
+  // The trunk's line: straight to its lowest limbs, and from there it wanders. It has a ring at each end
+  // of where its bark turns copper, which is blended from ring to ring.
+  const at = (y: number): [number, number, number] => {
+    const t = y / top
+    const among = Math.max(0, (y - pine.turns[1]!) / (top - pine.turns[1]!))
+    return [Math.sin(among * 5) * pine.crook, Math.sin(among * 3.4) * -pine.crook * 0.8, bole.rx! * (1 - (1 - thin) * t ** 1.4)]
+  }
+  const rings = [0, pine.turns[0]!, pine.turns[1]!, between([pine.turns[1]!, top], 0.35), between([pine.turns[1]!, top], 0.7), top]
+  const wood = [barkTube(rings.map((y): Vec3 => [at(y)[0], y * aspect, at(y)[1]]), rings.map((y) => at(y)[2]), TRUNK_TUBE_SIDES, bole.color)]
+  const build = new Builder()
+
+  /** A tuft of `cards` cards about `side` across each, rooted at `root`, `up` of the way up the crown. */
+  const tuft = (root: Vec3, cards: number, side: number, up: number, lift: readonly number[]) => {
+    const turn = random() * Math.PI * 2
+    const own = between([pine.shade[2]!, 1], up) * (0.92 + 0.16 * random())
+    for (let k = 0; k < cards; k++) {
+      const a = turn + ((k + (random() - 0.5) * 0.5) / cards) * Math.PI * 2
+      // Every other card rises steeply, the ones between lie flatter.
+      const rise = between(lift, k % 2 ? 0.6 + 0.4 * random() : 0.4 * random())
+      const roll = pine.roll * (random() * 2 - 1)
+      const grow: Vec3 = [Math.cos(a) * Math.cos(rise), Math.sin(rise), Math.sin(a) * Math.cos(rise)]
+      const level: Vec3 = [-Math.sin(a), 0, Math.cos(a)]
+      const over: Vec3 = [-Math.cos(a) * Math.sin(rise), Math.cos(rise), -Math.sin(a) * Math.sin(rise)]
+      const wide = level.map((v, i) => v * Math.cos(roll) + over[i]! * Math.sin(roll)) as Vec3
+      const long = side * (0.85 + 0.3 * random())
+      const corners: Vec3[] = []
+      for (const along of [-0.12, 0.88]) for (const off of [-0.5, 0.5]) corners.push(root.map((v, i) => v + (grow[i]! * along + wide[i]! * off) * long) as Vec3)
+      build.addCard(corners, SPRAY_PINE, (p, corner) => {
+        // Lit as a dome over the tuft's root, and darkest there.
+        const light = own * pine.shade[corner < 2 ? 0 : 1]!
+        return { normal: normalise([p[0] - root[0], p[1] - root[1] + side * 0.35, p[2] - root[2]]), color: [base.r * light, base.g * light, base.b * light] }
+      })
+    }
+  }
+
+  for (let k = 0; k < pine.limbs; k++) {
+    const up = k / (pine.limbs - 1)
+    const y = between(pine.from, up)
+    const [x, z, thick] = at(y)
+    const a = k * WHORL_TURN + (random() - 0.5) * 0.5
+    const reach = between(pine.reach, up) * (1 - pine.uneven * random())
+    const climb = between(pine.climb, up) + (random() - 0.5) * 0.25
+    // Out along its bearing to the bend, then on, a little to one side and steeper.
+    const line: Vec3[] = [[x, y * aspect, z]]
+    for (const [share, pitch, bearing] of [[pine.bend, climb, a], [1 - pine.bend, climb + pine.upturn, a + (random() - 0.5) * 0.9]] as const) {
+      const from = line[line.length - 1]!, out = reach * share
+      line.push([from[0] + Math.cos(bearing) * out, from[1] + Math.tan(pitch) * out, from[2] + Math.sin(bearing) * out])
+    }
+    const radii = [0, pine.bend, 1].map((t) => thick * between(pine.thick, t))
+    wood.push(barkTube(line, radii, PINE_LIMB_SIDES, bole.color, false))
+    tuft(line[2]!, pine.cards, pine.card[0]!, up, pine.lift)
+    if (k < pine.inner[0]!) tuft([line[1]![0], line[1]![1] + thick, line[1]![2]], pine.inner[1]!, pine.card[1]!, up, pine.lift)
+  }
+  for (let k = 0; k < pine.stubs; k++) {
+    const y = between(pine.dead, (k + 0.6 * random()) / Math.max(1, pine.stubs - 1))
+    const a = k * WHORL_TURN + 1
+    const long = pine.stub * (0.6 + 0.6 * random())
+    const [x, z, thick] = at(y)
+    wood.push(barkTube([[x, y * aspect, z], [x + Math.cos(a) * long, y * aspect + long * 0.15, z + Math.sin(a) * long]], [thick * 0.3, thick * 0.1], 3, bole.color, false))
+  }
+  // The topmost tuft stands steeper, round the trunk's end.
+  const [x, z] = at(top)
+  tuft([x, (top - 0.02) * aspect, z], pine.cards, pine.card[0]!, 1, [pine.lift[0]! + 0.35, pine.lift[1]! + 0.6])
+  return Geometry.merge([...wood, build.geometry()]).scale(1, 1 / aspect, 1)
+}
+
+/** Sides of a pine's limbs: they are many and thin. */
+const PINE_LIMB_SIDES = 4
+
 /** The archetypes in the order of their tiles in the impostor atlas. */
 const KIND_TILES = Object.keys(PROTOTYPES).map(Number)
 
@@ -868,7 +947,7 @@ export function treeGeometries(kind: number): TreeShapes {
   }
   full.custom = new Float32Array(full.vertexCount * 4)
   // Bark is told by its colour, trunk and branches alike, and marked for the shader's pattern.
-  const brown = Color.hex(TRUNK_BARK), white = Color.hex(TRUNK_BIRCH)
+  const brown = Color.hex(TRUNK_BARK), white = Color.hex(TRUNK_BIRCH), copper = Color.hex(PINE_TREE.copper)
   const colors = full.colors!
   const boughsFrom = Math.min(...parts.filter((part) => part.shape === 'cone').map((part) => part.y0))
   // The colours are kept as 32-bit floats, so they are compared to within a hair.
@@ -883,6 +962,12 @@ export function treeGeometries(kind: number): TreeShapes {
       // Among its boughs a spruce's trunk stands in their shade, and is told to be bark before that.
       const into = Math.min(1, Math.max(0, (full.positions[i * 3 + 1]! - boughsFrom) / SPRUCE_SHADE))
       for (let c = 0; c < 3; c++) colors[i * 3 + c]! *= 1 + (SPRUCE_SPRAY.trunk[2]! - 1) * into
+    }
+    if (kind === TREE_PINE && wood === BARK_PINE) {
+      // A pine's trunk turns copper on its way up, and so are its limbs.
+      const [from, to] = PINE_TREE.turns as [number, number]
+      const into = Math.min(1, Math.max(0, (full.positions[i * 3 + 1]! - from) / (to - from)))
+      colors.set([brown.r + (copper.r - brown.r) * into, brown.g + (copper.g - brown.g) * into, brown.b + (copper.b - brown.b) * into], i * 3)
     }
   }
   return { full, impostor: impostorGeometry(frame, tile), coarse, shadow, frame }
@@ -962,6 +1047,7 @@ const PINE_PATCHES = ${vec2(PINE.patches)};
 const PINE_FADE = ${vec2(PINE.fade)};
 const BIRCH_DARK = ${vec3(BIRCH.dark)};
 const BIRCH_LINES = ${vec2(BIRCH.lines)};
+const BIRCH_CUT = ${vec2(BIRCH.cut)};
 const BIRCH_FISSURES = ${vec2(BIRCH.fissures)};
 const BIRCH_FOOT = ${vec2(BIRCH.foot)};
 const BIRCH_FADE = ${vec2(BIRCH.fade)};
@@ -999,8 +1085,12 @@ fn pineBark(m: vec2f, tile: vec2f, seed: f32) -> vec3f {
 
 /** A birch's bark at \`m\` on its \`tile\`, \`up\` metres up the tree, its lines \`shown\` 0 to 1: as \`pineBark\`. */
 fn birchBark(m: vec2f, tile: vec2f, up: f32, seed: f32, shown: f32) -> vec3f {
-  let line = smoothstep(0.72, 0.8, barkNoise(m, tile, BIRCH_LINES, seed)) * shown;
+  let line = smoothstep(BIRCH_CUT.x, BIRCH_CUT.y, barkNoise(m, tile, BIRCH_LINES, seed)) * shown;
   let paper = mix(vec3f(1.0), BIRCH_DARK, 0.85 * line);
+  // Most of a trunk is above its foot, and is spared the foot's noise.
+  if (up > BIRCH_FOOT.y + 0.05) {
+    return paper;
+  }
   let fissure = barkNoise(m, tile, BIRCH_FISSURES, seed + 17.0);
   // The foot reaches up in tongues along its fissures.
   let foot = 1.0 - smoothstep(-0.05, 0.05, up - mix(BIRCH_FOOT.x, BIRCH_FOOT.y, fissure));

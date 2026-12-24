@@ -226,19 +226,16 @@ nothing in place.
 
 ### Crowns
 
-- **Leafy crowns** (`leafyCrown`, the deciduous kinds and the pine, `LEAFY`): 7 to 16 clumps round the
+- **Leafy crowns** (`leafyCrown`, the deciduous kinds, `LEAFY`): 7 to 16 clumps round the
   crown's middle, laid out by a `CrownStyle`: a **birch**'s is 16 smaller clumps, so its white branches
-  show, with twigs hanging and a bowed trunk (`BIRCH_BOW`); a **pine** has two flat crowns; a **bush**
-  is one mound with no trunk. A point's normal is mostly its clump's (`CLUMP_SHADING`) and its colour
+  show, with twigs hanging and a bowed trunk (`BIRCH_BOW`); a **bush** is one mound with no trunk. A point's normal is mostly its clump's (`CLUMP_SHADING`) and its colour
   darkens toward the middle and underside, so a clump reads as a soft ball. Every one of these kinds wears leaf cards
   where its clumps would be.
 - **Leaf cards** (a `CrownStyle` with `cards`; `looks::trees::LEAF_SPRAY`): the whole crown is
   flat cards cut to the outlines of leaves, with no core and no solid clumps, so between them are the
   branches and the sky. About fourteen lie round where each clump would be as shingles do, lifted off
   it with their tips drooping, and under a birch's four more hang. A columnar tree's tall crown has
-  `more` such clumps besides, of cards alone, and so has each of a pine's two. A **pine**'s cards show
-  a bough of needles (`PINE_SPRAY`): brushes of long needles on a forked twig, turned up at their
-  ends, and fewer to a clump, as pines are most of a forest. A card is seen from both sides and lit by that
+  `more` such clumps besides, of cards alone. A card is seen from both sides and lit by that
   clump's round normals, so the cards shade as one soft ball. It shows one of three sprays of leaves,
   each a twig with leaves down its sides, from a picture drawn in code once (`leafspray.ts`): the
   colour is what the crown's own is multiplied by, averaging 1 over the leaves, and the alpha is a
@@ -249,6 +246,15 @@ nothing in place.
   with each smaller copy so that needles thinner than a pixel still cover. In the impostor's pictures a leaf is smaller than a pixel, so a card
   is drawn there as the rough shape of its spray (`sprayCut`, the `CutOut` `bakeImpostor` takes).
   The shadow is the coarse shape's, as every tree's is.
+- **Pine** (`pineShape`, `looks::trees::PINE`): a Scots pine as it grows in a forest. The trunk is bare
+  for half its height, wanders a little among the limbs and thins to end inside the topmost tuft. Ten
+  crooked limbs leave it at the golden angle, level low down and climbing higher up, each bent once, with
+  a flattened tuft of cards at its end, the lower ones with another half way along; a few dead stubs stand under
+  them. Nothing fills the crown between the tufts. A card shows a bough of needles (`PINE_SPRAY`): brushes
+  of long needles on a forked twig. Cards rise from a tuft's middle at every angle and are rolled about
+  their length, so a tuft is seen both from under it and from the side, and are lit as a dome. Pines are
+  most of a forest, so the tree has only about a hundred cards. The two crowns `TREES` lists for it are
+  only what its shadow is cast from.
 - **Spruce** (`spruceShape`, `looks::trees::SPRUCE`): whorls of boughs up a trunk that thins to near the
   top, its bark dark in their shade. The whorls stand closer toward the top, where the boughs are short,
   so that they cover it. A bough (`spruceBoughs`, `SPRUCE_SPRAY`) is a strip folded along its limb as a
@@ -287,14 +293,16 @@ texture read. It is colour alone and multiplies the trunk's own: the light falls
 is laid in metres: `uv.y` carries the tube's radius at its foot, which the vertex stage makes a girth
 (`extra[2].x`) with a number of the tree's own (`extra[2].y`) that picks its noise. The noise's cells are
 rounded to a whole number round the girth, so it closes with no seam, and up the trunk it repeats every
-2.4 m (`BARK_REPEAT`). Past a few centimetres a pixel (their `fade`) the pattern is gone.
+2.4 m (`BARK_REPEAT`). Past a few centimetres a pixel (their `fade`) the pattern is gone; a birch's
+marks, larger than a pine's furrows are wide, last further off.
 
 - **Pine bark** (`pineBark`, `looks::trees::PINE_BARK`) is on every brown trunk, spruce and broadleaf
   too: uneven plates with long dark furrows between them. Its mean is the trunk's own colour
-  (`TRUNK_BARK`), which a far trunk and its impostor show.
-- **A birch's bark** (`birchBark`, `looks::trees::BIRCH_BARK`) is white paper with dark lines across it,
-  and at the foot black fissured bark that reaches up in tongues to between 0.2 and 1.2 m
-  (`BIRCH_BARK.foot`). Far off it is plain white over a dark foot.
+  (`TRUNK_BARK`), which a far trunk and its impostor show. A pine's trunk turns copper between a third
+  and a half of the way up, and its limbs are copper (`PINE.copper`): that is in the vertices' colours.
+- **A birch's bark** (`birchBark`, `looks::trees::BIRCH_BARK`) is white paper with a few dark lines across
+  it (`cut` says how few), and at the foot black fissured bark that reaches up in tongues to between
+  0.2 and 1.2 m (`foot`). Far off it is plain white over a dark foot.
 
 ### Impostors
 

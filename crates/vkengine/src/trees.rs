@@ -966,6 +966,7 @@ mod tests {
         let birch = looks::trees::BIRCH_BARK;
         assert_eq!(vector("BIRCH_DARK"), birch.dark);
         assert_eq!(vector("BIRCH_LINES"), birch.lines);
+        assert_eq!(vector("BIRCH_CUT"), birch.cut);
         assert_eq!(vector("BIRCH_FISSURES"), birch.fissures);
         assert_eq!(vector("BIRCH_FOOT"), birch.foot);
     }

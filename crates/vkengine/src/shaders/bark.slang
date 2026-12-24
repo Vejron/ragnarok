@@ -9,7 +9,8 @@ static const float3 PINE_FURROW = float3(0.3, 0.27, 0.26);
 static const float2 PINE_FURROWS = float2(0.022, 0.3);
 static const float2 PINE_PATCHES = float2(0.045, 0.07);
 static const float3 BIRCH_DARK = float3(0.05, 0.042, 0.04);
-static const float2 BIRCH_LINES = float2(0.12, 0.025);
+static const float2 BIRCH_LINES = float2(0.18, 0.05);
+static const float2 BIRCH_CUT = float2(0.77, 0.84);
 static const float2 BIRCH_FISSURES = float2(0.04, 0.2);
 static const float2 BIRCH_FOOT = float2(0.2, 1.2);
 
@@ -50,7 +51,7 @@ float3 pine_bark(float2 m) {
 
 // A birch's bark at `m` on the tile, `up` metres up the tree: as `pine_bark`.
 float3 birch_bark(float2 m, float up) {
-    let marks = smoothstep(0.72, 0.8, bark_noise(m, BIRCH_LINES, 0.0));
+    let marks = smoothstep(BIRCH_CUT.x, BIRCH_CUT.y, bark_noise(m, BIRCH_LINES, 0.0));
     let paper = lerp(float3(1.0), BIRCH_DARK, 0.85 * marks);
     let fissure = bark_noise(m, BIRCH_FISSURES, 17.0);
     // The foot reaches up in tongues along its fissures.

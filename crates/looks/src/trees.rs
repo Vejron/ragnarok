@@ -1,6 +1,6 @@
 //! How trees and rocks are drawn (the browser's `render/trees.ts` and `rocks.ts`; the Quest's
 //! `vkengine/src/trees.rs` and the groves of `vkengine/src/world.rs`): what each kind of tree is made of
-//! and its colours, how a leafy crown and a spruce's tiers are shaded, the bark, each rock's carvings,
+//! and its colours, how a leafy crown, a pine and a spruce are built and shaded, the bark, each rock's carvings,
 //! the stones rocks are of, how far off each is drawn coarser, and how every tree and rock is turned,
 //! tinted and sunk by where it stands, the same in both clients. The building of the shapes is written
 //! in each client.
@@ -36,12 +36,13 @@ const fn crown(colour: u32, y: f32, rx: f32, ry: f32) -> Part {
 }
 
 /// What each kind of tree is made of. A spruce's three cones each reach well into the next, so its
-/// outline is a soft stack rather than deep notches. A bush is one wide, low mound. An orienteering
+/// outline is a soft stack rather than deep notches. A pine's two crowns are what its shadow is cast from:
+/// near, it is built of limbs and tufts within them (`PINE`). A bush is one wide, low mound. An orienteering
 /// flag, over a crown of 0.3 m, is a thin white pole, a red pennant at its top and the dark cup it
 /// stands in.
 pub const TREES: [(u8, &[Part]); 9] = [
     (TREE_BIRCH, &[trunk(TRUNK_BIRCH, 0.7, 0.07), crown(0x9bd36b, 0.64, 1.0, 0.38)]),
-    (TREE_PINE, &[trunk(TRUNK_BARK, 0.85, 0.08), crown(0x4f8f4a, 0.74, 0.9, 0.12), Part::Crown { colour: 0x5a9a50, x: 0.15, y: 0.9, z: 0.0, rx: 0.6, ry: 0.1 }]),
+    (TREE_PINE, &[trunk(TRUNK_BARK, 0.85, 0.08), crown(0x5a8a58, 0.67, 0.95, 0.15), Part::Crown { colour: 0x5a8a58, x: 0.0, y: 0.87, z: 0.0, rx: 0.65, ry: 0.14 }]),
     (
         TREE_SPRUCE,
         &[
@@ -70,8 +71,6 @@ pub fn parts(kind: u8) -> &'static [Part] {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leafy {
     pub aspect: f32,
-    /// Whether each of its crowns is leafy, or only the widest, the others left to it.
-    pub every: bool,
     /// A clump's radius over the crown's smaller radius, and the most clumps besides the core.
     pub clump: f32,
     pub most: u32,
@@ -88,26 +87,21 @@ pub struct Leafy {
     pub cards: u32,
     /// Further clumps of leaf cards alone, where `most` clumps leave a crown of cards thin.
     pub more: u32,
-    /// Whether its cards show a pine's bough of needles (`PINE_SPRAY`), not leaves.
-    pub needles: bool,
 }
 
 /// The usual crown: clumps about a fifth of its width, a full core, tufts all over, no hanging strands;
 /// in the browser, leaf cards in their place.
-pub const CROWN: Leafy = Leafy { aspect: 1.0, every: false, clump: 0.42, most: 12, tufts: 14, core: 1.0, limbs: 4, hang: 0, cards: 22, more: 0, needles: false };
+pub const CROWN: Leafy = Leafy { aspect: 1.0, clump: 0.42, most: 12, tufts: 14, core: 1.0, limbs: 4, hang: 0, cards: 22, more: 0 };
 
 /// The kinds whose crowns are leafy near. A birch's crown is airy: smaller clumps, gaps to its white
-/// branches, strands of twigs hanging down. A pine's two flat crowns both turn leafy, a layered umbrella
-/// of clumps on its tall trunk, each with fewer clumps and fewer cards, as pines are many in a forest, and
-/// its cards show boughs of needles. A columnar tree's crown is tall, so it has more clumps of cards. A bush is a dense
-/// mound of big clumps with no trunk or branches, and takes about as few as a pine's crown.
-pub const LEAFY: [(u8, Leafy); 7] = [
+/// branches, strands of twigs hanging down. A columnar tree's crown is tall, so it has more clumps of
+/// cards. A bush is a dense mound of a few big clumps with no trunk or branches.
+pub const LEAFY: [(u8, Leafy); 6] = [
     (TREE_BROADLEAF, Leafy { aspect: 2.8, ..CROWN }),
     (TREE_ORNAMENTAL, Leafy { aspect: 3.0, ..CROWN }),
     (TREE_LOWWIDE, Leafy { aspect: 2.3, ..CROWN }),
     (TREE_BIRCH, Leafy { aspect: 5.5, clump: 0.32, most: 16, tufts: 6, core: 0.65, limbs: 9, hang: 4, ..CROWN }),
     (TREE_COLUMNAR, Leafy { aspect: 10.7, more: 20, ..CROWN }),
-    (TREE_PINE, Leafy { aspect: 6.4, every: true, most: 7, cards: 10, more: 4, needles: true, ..CROWN }),
     (TREE_BUSH, Leafy { aspect: 1.0, clump: 0.6, most: 9, tufts: 10, limbs: 0, ..CROWN }),
 ];
 
@@ -162,7 +156,7 @@ pub const LEAF_SPRAY: LeafSpray = LeafSpray {
     droop: 0.6,
 };
 
-/// A pine's bough in the same picture, which its crowns' cards show: a forked twig with a brush of long
+/// A pine's bough in the same picture, which its tufts' cards show: a forked twig with a brush of long
 /// needles at each end and along it, thick enough in its middle to still show from far off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PineSpray {
@@ -178,14 +172,78 @@ pub struct PineSpray {
     pub fan: f32,
     /// How much lighter or darker one needle is than the next.
     pub tone: f32,
-    /// A card's side over the clump's radius, how far it lifts off the clump's surface, least and most,
-    /// radians, and how far its tip is drawn toward the ground (below 0: a pine's boughs turn up).
-    pub card: f32,
-    pub lift: [f32; 2],
-    pub droop: f32,
 }
 
-pub const PINE_SPRAY: PineSpray = PineSpray { brushes: 7, needles: 46, length: 0.23, shortest: 0.55, width: 0.024, fan: 1.9, tone: 0.2, card: 1.7, lift: [0.2, 0.8], droop: -0.35 };
+pub const PINE_SPRAY: PineSpray = PineSpray { brushes: 7, needles: 46, length: 0.23, shortest: 0.55, width: 0.024, fan: 1.9, tone: 0.2 };
+
+/// A Scots pine near, as it grows in a forest: a tall bare trunk that turns from brown to copper on its
+/// way up, a few crooked copper limbs, and a flattened tuft of needles at the end of each, with the sky
+/// between them. A tuft is cards of `PINE_SPRAY`. Lengths are over the crown's radius and heights over
+/// the tree's, at its usual height over its crown's radius (`aspect`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pine {
+    pub aspect: f32,
+    /// How high the trunk reaches, to end inside the topmost tuft, how thick it is there, of its foot,
+    /// and how far it wanders off the tree's axis among the limbs.
+    pub trunk: [f32; 2],
+    pub crook: f32,
+    /// The bark of the upper trunk and the limbs, sRGB, and the heights between which the trunk turns to it.
+    pub copper: u32,
+    pub turns: [f32; 2],
+    /// The limbs, and where the lowest and the highest leave the trunk.
+    pub limbs: u32,
+    pub from: [f32; 2],
+    /// How far out the lowest limb and the highest reach, and how much shorter one may be, of that.
+    pub reach: [f32; 2],
+    pub uneven: f32,
+    /// How steeply the lowest and the highest climb as far as their bend, radians, how much more past it,
+    /// and where the bend is, of their length.
+    pub climb: [f32; 2],
+    pub upturn: f32,
+    pub bend: f32,
+    /// A limb's thickness where it leaves the trunk and at its end, of the trunk's there.
+    pub thick: [f32; 2],
+    /// Dead stubs of limbs on the trunk under the crown, the heights they are between and how long they are.
+    pub stubs: u32,
+    pub dead: [f32; 2],
+    pub stub: f32,
+    /// The cards of a limb's tuft, and the tufts half way along the longest limbs with the cards of one.
+    pub cards: u32,
+    pub inner: [u32; 2],
+    /// A card's side in a limb's tuft and in one half way along.
+    pub card: [f32; 2],
+    /// How steeply a tuft's cards rise from its middle, least and most, and how far one is rolled about
+    /// its own length either way, radians: so that a tuft is seen both from under it and from the side.
+    pub lift: [f32; 2],
+    pub roll: f32,
+    /// The light on a card at its root and at its tip, and at the crown's foot of that at its top.
+    pub shade: [f32; 3],
+}
+
+pub const PINE: Pine = Pine {
+    aspect: 4.5,
+    trunk: [0.93, 0.16],
+    crook: 0.07,
+    copper: 0xa87250,
+    turns: [0.3, 0.55],
+    limbs: 10,
+    from: [0.54, 0.88],
+    reach: [0.76, 0.34],
+    uneven: 0.25,
+    climb: [0.05, 0.75],
+    upturn: 0.4,
+    bend: 0.5,
+    thick: [0.6, 0.25],
+    stubs: 3,
+    dead: [0.34, 0.48],
+    stub: 0.22,
+    cards: 7,
+    inner: [5, 5],
+    card: [0.5, 0.38],
+    lift: [0.1, 1.05],
+    roll: 0.8,
+    shade: [0.55, 1.2, 0.82],
+};
 
 /// How kind `kind`'s crown is drawn near, if it is leafy.
 pub fn leafy(kind: u8) -> Option<Leafy> {
@@ -350,6 +408,9 @@ pub struct BirchBark {
     /// How long a line is round the trunk and how far one is from the next up it, at most, and the size of
     /// the foot's fissures, metres.
     pub lines: [f32; 2],
+    /// How high the lines' noise (0 to 1) must stand for a line to begin and to be whole: the higher, the
+    /// fewer the lines and the smaller.
+    pub cut: [f32; 2],
     pub fissures: [f32; 2],
     /// Metres up the trunk the black bark at its foot reaches, least and most, round the trunk.
     pub foot: [f32; 2],
@@ -357,7 +418,7 @@ pub struct BirchBark {
     pub fade: [f32; 2],
 }
 
-pub const BIRCH_BARK: BirchBark = BirchBark { dark: [0.05, 0.042, 0.04], lines: [0.12, 0.025], fissures: [0.04, 0.2], foot: [0.2, 1.2], fade: [0.008, 0.03] };
+pub const BIRCH_BARK: BirchBark = BirchBark { dark: [0.05, 0.042, 0.04], lines: [0.18, 0.05], cut: [0.77, 0.84], fissures: [0.04, 0.2], foot: [0.2, 1.2], fade: [0.025, 0.07] };
 
 /// Metres from the eye at which a tree is drawn coarser. The browser's solid gives way to its impostor
 /// and then to the impostor casting a cruder shadow, over `TREE_FADE` metres. The Quest's solid has the

@@ -208,7 +208,7 @@ bench prints their medians, `first-frame` and `shown`, and what was downloaded f
 
 - `rg11b10ufloat` for the HDR image: slower than `rgba16float`.
 - A depth pre-pass for everything opaque; no pre-pass for the trees; every tree an impostor: all slower.
-- Every tree a solid: several milliseconds dearer with leafy crowns. Many leaf cards on the pines, which are most of a forest: they discard, and each card's pixels are paid for in the depth pre-pass however many lie behind one another, so the cost goes by how many cards a clump has. The leafy kinds have them, the pine fewer to a clump than the rest (RENDERING.md, "Crowns"). Cutting each card to the outline of its picture, an octagon for a square: a fifth fewer pixels and three times the triangles, no gain.
+- Every tree a solid: several milliseconds dearer with leafy crowns. Many leaf cards on the pines, which are most of a forest: they discard, and each card's pixels are paid for in the depth pre-pass however many lie behind one another, so the cost goes by how many cards a crown has. The leafy kinds have many, the pine about a hundred in all (RENDERING.md, "Crowns"). Cutting each card to the outline of its picture, an octagon for a square: a fifth fewer pixels and three times the triangles, no gain.
 - A dark solid core inside the spruce, to hide the cards on its far side: under a tenth of a millisecond, and it showed for what it was up close.
 - Writing each impostor pixel's own depth: over a millisecond in a forest.
 - `shader-f16` in the water; a cheaper mirror image; `@interpolate(flat)` and `textureGather` in smoke: no gain.

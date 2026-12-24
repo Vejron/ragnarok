@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import './blanktrees'
 import { InstancedMesh } from '@ragnarok/engine'
-import { LEAF_CARD, TREE_FADE, TREE_LEVELS, TREE_LEVELS_FROM, buildTrees, treeGeometries } from '@/render/trees'
+import { BARK_PINE, LEAF_CARD, TREE_FADE, TREE_LEVELS, TREE_LEVELS_FROM, buildTrees, treeGeometries } from '@/render/trees'
 import { SPRAY_PINE, SPRAY_SPRUCE } from '@/render/leafspray'
 import { TREE_BIRCH, TREE_BROADLEAF, TREE_BUSH, TREE_COLUMNAR, TREE_FLAG, TREE_LOWWIDE, TREE_ORNAMENTAL, TREE_PINE, TREE_SPRUCE, type Tree } from '@/world'
 
@@ -86,6 +86,23 @@ describe('tree levels of detail', () => {
         expect(v >= 0 && v <= 1, `kind ${kind}, corner ${i}`).toBe(true)
       }
       expect(boughs / 4, `kind ${kind}`).toBeGreaterThan(50)
+    }
+  })
+
+  it('ends a pine\'s trunk thin and among its needles, never as a sawn-off top', () => {
+    const { full } = treeGeometries(TREE_PINE)
+    const at = (i: number): [number, number, number] => [full.positions[i * 3]!, full.positions[i * 3 + 1]!, full.positions[i * 3 + 2]!]
+    const of = (what: number) => Array.from({ length: full.vertexCount }, (_, i) => i).filter((i) => full.custom![i * 4 + 3] === what).map(at)
+    const wood = of(BARK_PINE), needles = of(LEAF_CARD)
+    const top = Math.max(...wood.map(([, y]) => y))
+    const across = (points: [number, number, number][]) => Math.max(...points.flatMap(([x, , z]) => points.map(([u, , w]) => Math.hypot(x - u, z - w))))
+    const end = across(wood.filter(([, y]) => y > top - 1e-4)), foot = across(wood.filter(([, y]) => y < 1e-4))
+    expect(end).toBeLessThan(foot * 0.25)
+    // Needles stand over it, and on every side of it.
+    const [x, , z] = wood.find(([, y]) => y > top - 1e-4)!
+    const over = needles.filter(([, y]) => y > top)
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      expect(over.some(([u, , w]) => (u - x) * dx + (w - z) * dz > end), `${dx}, ${dz}`).toBe(true)
     }
   })
 
