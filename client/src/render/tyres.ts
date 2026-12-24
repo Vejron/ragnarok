@@ -243,6 +243,8 @@ export class VehicleFx {
   constructor(
     private readonly id: number,
     readonly kind: number,
+    /** Whether it is the rear car of a vehicle built of two, which marks, dusts and splashes as the front one does; the exhaust and the snow thrown up are the front one's. */
+    private readonly behind = false,
   ) {
     this.fx = kindView(kind).fx
   }
@@ -321,11 +323,17 @@ export class VehicleFx {
     }
     this.wheels(world, layout, steer, particles, dt)
     this.skim(world, here, particles, dt)
+    if (this.behind) return
     if (powered && particles && world.roost && this.fx.roost) this.roost(world, world.roost, this.fx.roost, here, distance, dt)
     if (powered && particles) {
       if (this.fx.exhaust === 'castor') this.castorOil(world, here, dt)
       else if (this.fx.exhaust === 'pipe') this.exhaust(world, here, dt)
     }
+  }
+
+  /** The key of its first wheel's marks: a rear car's follow its front car's. */
+  private get keys() {
+    return this.id * WHEEL_KEYS + (this.behind ? WHEEL_KEYS / 2 : 0)
   }
 
   /** How far its up points up, -1 upside down to 1 level: the height of its up vector. */
@@ -376,7 +384,7 @@ export class VehicleFx {
 
       this.lowest = Math.min(this.lowest ?? Infinity, contact.y)
       const ground = world.groundAt(contact.x, contact.z)
-      const track = this.id * WHEEL_KEYS + wheel
+      const track = this.keys + wheel
       if (contact.y - ground <= AIRBORNE) touching = true
       if (!upright || contact.y - ground > AIRBORNE) {
         world.skids.lift(track)
@@ -547,7 +555,7 @@ export class VehicleFx {
       const sunk = Math.min(1, Math.max(0.1, level - bottom))
       // Only what breaks the surface pushes it aside: a dived submarine leaves it still.
       const breaking = Math.min(1, Math.max(0, (here.y + hull - level + DIVED) / DIVED))
-      world.waves.hull(`vehicle ${this.id}`, {
+      world.waves.hull(`vehicle ${this.id}${this.behind ? ' rear' : ''}`, {
         x: here.x,
         z: here.z,
         ahead: [ahead.x, ahead.z],
@@ -716,7 +724,7 @@ export class VehicleFx {
   /** Ends every mark this vehicle is laying. */
   lift(world: Pick<FxWorld, 'skids'>) {
     const wheels = this.fx.wheels?.contacts.length ?? 0
-    for (let wheel = 0; wheel < wheels; wheel++) world.skids.lift(this.id * WHEEL_KEYS + wheel)
+    for (let wheel = 0; wheel < wheels; wheel++) world.skids.lift(this.keys + wheel)
   }
 }
 

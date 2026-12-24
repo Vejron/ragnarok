@@ -526,4 +526,10 @@ pub const KINDS: &[KindSound] = &[
         chop: Chop { kind: ChopFilter::Bandpass, hz: 180.0 },
         engine: Some(Motor { name: Drive::Rotary, synth: MERLIN_V12, idle: 700.0, redline: 3000.0, spin: 1.6, shifts: &[0.0], top: 52.0, level: 0.6, tracks: false }),
     },
+    // A passenger car's diesel in the nose, working hard. Its rubber tracks hum rather than clatter, but they are heard.
+    KindSound {
+        kind: KIND_BV206,
+        chop: Chop { kind: ChopFilter::Bandpass, hz: 780.0 },
+        engine: Some(Motor { name: Drive::Gears, synth: DIESEL_SIX, idle: 750.0, redline: 3400.0, spin: 1.1, shifts: &[0.0, 0.25, 0.5, 0.75], top: bv206::BV206_MAX_SPEED, level: 0.42, tracks: true }),
+    },
 ];

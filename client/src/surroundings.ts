@@ -153,8 +153,10 @@ export class Surroundings {
   blobVehicles(cars: ReadonlyMap<number, Placed>) {
     for (const car of cars.values()) {
       const [hx, hy, hz] = halfExtentsOf(car.kind)
-      const height = car.y - hy - this.scene.groundAt(car.x, car.z)
-      this.scene.contact.add(car.x, car.z, hx * 1.2, hz * 1.1, car.yaw, Math.max(0, height))
+      for (const { x, y, z, yaw } of car.rear ? [car, car.rear] : [car]) {
+        const height = y - hy - this.scene.groundAt(x, z)
+        this.scene.contact.add(x, z, hx * 1.2, hz * 1.1, yaw, Math.max(0, height))
+      }
     }
   }
 
@@ -177,6 +179,7 @@ export class Surroundings {
         if (height < wash.reach) benders.push({ x: car.x, z: car.z, radius: wash.radius + height * 0.5, strength: 1.4 * (1 - height / wash.reach) })
       } else if (height < 1) {
         benders.push({ x: car.x, z: car.z, radius: Math.hypot(hx, hz) * 1.05, strength: 1.4 })
+        if (car.rear) benders.push({ x: car.rear.x, z: car.rear.z, radius: Math.hypot(hx, hz) * 1.05, strength: 1.4 })
       }
     }
     const eye = this.scene.camera.position

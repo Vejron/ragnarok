@@ -3487,6 +3487,113 @@
     },
     {
       "airframe": null,
+      "archetype": "Armour",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
+            "hp": 45,
+            "part": "Left track",
+            "turret": false
+          },
+          {
+            "hp": 45,
+            "part": "Right track",
+            "turret": false
+          },
+          {
+            "hp": 70,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 80,
+            "part": "Transmission",
+            "turret": false
+          },
+          {
+            "hp": 60,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 2)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 3)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 4)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 5)",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": false,
+      "crew": "Sealed in armour",
+      "crewGuns": false,
+      "density": 290.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 13000.0,
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.7999999523162842,
+      "hp": 110,
+      "kind": 65,
+      "length": 6.880000114440918,
+      "lift": "Tracks",
+      "mass": 5250.9599609375,
+      "maxSpeed": 15.0,
+      "model": "bv206",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Bv 206 ambulance",
+      "rotor": null,
+      "seats": 6,
+      "slug": "bv206",
+      "swim": 1.7999999523162842,
+      "topSpeed": 15.0,
+      "turnRateDeg": 68.75493621826172,
+      "turretHp": null,
+      "width": 1.8700000047683716
+    },
+    {
+      "airframe": null,
       "archetype": "Guns",
       "armor": {
         "canvas": false,

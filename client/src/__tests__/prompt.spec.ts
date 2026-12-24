@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Placed } from '@/entities/presenters/vehicles'
-import { KIND_DRONE, KIND_HEN, KIND_JEEP, KIND_TANK } from '@/net/codec'
+import { KIND_BV206, KIND_DRONE, KIND_HEN, KIND_JEEP, KIND_TANK } from '@/net/codec'
 import { itemInReach, prompt, type Where } from '@/prompt'
 import { ITEM_AK5, ITEM_GRENADE, ITEM_SHOTGUN } from '@/sim/items'
 import { WALKER_LEG_LENGTH } from '@/sim/consts'
+import { rearOf } from '@/sim/rear'
 
 const standing = (x: number, extra: Partial<Where> = {}): Where => ({ position: [x, 1, 0], ground: 0, alive: true, grounded: true, chute: false, seat: null, ...extra })
 const car = (kind: number, x: number, seats: number[], y = 1): Placed => ({
@@ -35,6 +36,14 @@ describe('the E prompt', () => {
     const hen = car(KIND_HEN, 0, [0], 1 + WALKER_LEG_LENGTH)
     expect(prompt(standing(0.5), [], cars(hen))).toBe('E: drive the hen')
     expect(prompt(standing(0.5, { position: [0.5, 1 + WALKER_LEG_LENGTH, 0] }), [], cars(hen))).toBeNull()
+  })
+
+  it('boards a Bv 206 from either car, by the rear one into the back while there is room', () => {
+    const bv = (seats: number[]) => ({ ...car(KIND_BV206, 0, seats), rear: rearOf(KIND_BV206, 0, 1, 0, [0, 0, 0, 1], [0, 0, 0, 1]) })
+    const behind = standing(1.5, { position: [1.5, 1, 4] })
+    expect(prompt(standing(1.5), [], cars(bv([0, 0, 0, 0, 0, 0])))).toBe('E: drive the Bv 206')
+    expect(prompt(behind, [], cars(bv([0, 0, 0, 0, 0, 0])))).toBe('E: ride in the back')
+    expect(prompt(behind, [], cars(bv([7, 0, 8, 9, 10, 11])))).toBe('E: ride along')
   })
 
   it('hands over an item before a seat, and offers the parachute before either while falling', () => {

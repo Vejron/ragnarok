@@ -1,5 +1,6 @@
 import init, { ClientSim, Soldier } from './wasm/sim'
 import { DAMAGE_TURRET, TURRET_GONE, type InputFrame } from '@/net/codec'
+import type { Turn } from './rear'
 import type { TileRef } from '@/world'
 
 export type Vec3 = [number, number, number]
@@ -153,10 +154,12 @@ export interface VehiclePose {
   air: number | null
   /** The fuel left in its tank, 0..1: 0 is dry, and its engine gives nothing. Null for a kind that burns none. */
   fuel: number | null
+  /** How the rear car of one built of two is turned against its front one; none for any other. */
+  bend?: Turn
 }
 
 /** A vehicle of the newest snapshot, as a solid for the soldier, with its horizontal velocity. */
-export type Obstacle = Pick<VehiclePose, 'id' | 'x' | 'y' | 'z' | 'qx' | 'qy' | 'qz' | 'qw'> & { kind?: number; vx?: number; vz?: number; damage?: readonly number[] }
+export type Obstacle = Pick<VehiclePose, 'id' | 'x' | 'y' | 'z' | 'qx' | 'qy' | 'qz' | 'qw' | 'bend'> & { kind?: number; vx?: number; vz?: number; damage?: readonly number[] }
 
 /**
  * A vehicle of the newest snapshot near the one the player drives, to be simulated beside it: its
@@ -340,6 +343,7 @@ export class SimMotor {
         alive.add(car.id)
         const turret = car.damage?.[DAMAGE_TURRET] !== TURRET_GONE
         this.sim.setObstacle(car.id, car.kind ?? 0, car.x, car.y, car.z, car.qx, car.qy, car.qz, car.qw, car.vx ?? 0, 0, car.vz ?? 0, turret)
+        if (car.bend) this.sim.bendObstacle(car.id, ...car.bend)
       }
       for (const id of this.sim.obstacleIds()) if (!alive.has(id)) this.sim.removeObstacle(id)
       this.sim.refresh()

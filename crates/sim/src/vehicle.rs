@@ -15,6 +15,7 @@
 //! "Car" in the names below means any of these vehicles; [`Spec`] says which one.
 
 use shared::vec3;
+use super::stream::Obstacle;
 use super::{Obj, Physics, RAY_FLOOR, TERRAIN_TOP};
 use rapier3d::control::{DynamicRayCastVehicleController, WheelTuning};
 use rapier3d::prelude::*;
@@ -28,6 +29,7 @@ mod dive;
 mod flight;
 mod floats;
 mod limbs;
+mod rear;
 mod spec;
 mod water;
 
@@ -38,6 +40,8 @@ use floats::float;
 use water::{wade, water_under};
 pub use spec::half_extents;
 pub use limbs::{Contact, Hand, LIMB_GROUP, LimbsPose};
+pub use rear::Bend;
+pub(crate) use rear::rear_pose;
 pub(super) use spec::{Airframe, Arms, Buttons, Drive, Floats, Gait, Lift, Role, Rotorcraft, Runners, Shape, Solid, Spec, spec};
 
 /// The least room a vehicle the wash takes leaves either side of it in the bay, metres.
@@ -45,6 +49,8 @@ const WASH_ROOM: f32 = 0.3;
 /// How far over or under the floor of a wash bay a car's middle may be and still be in its lane, metres.
 const WASH_ABOVE: f32 = 3.0;
 
+/// How quickly a vehicle's turning dies away on its own, per second.
+const ANGULAR_DAMPING: f32 = 0.8;
 /// How quickly a tank's yaw rate follows the stick, rad/s².
 const TURN_ACCEL: f32 = 3.0;
 /// Speed change a blast gives a vehicle at its centre, m/s.
@@ -332,12 +338,16 @@ pub struct CarPose {
     pub rotation: [f32; 4],
     /// Speed along the forward axis, m/s; negative when reversing.
     pub forward_speed: f32,
-    /// Front wheel angle as a fraction of the kind's `steer_lock`, + is right.
+    /// Front wheel angle as a fraction of the kind's `steer_lock`, + is right; for a vehicle built of two,
+    /// how far it is bent as a fraction of what its rams bend it at this speed (`Rear::bend_at`).
     pub steer: f32,
     /// Y component of the chassis' up axis: 1 upright, 0 on its side, -1 upside down.
     pub up_y: f32,
     /// Linear velocity, m/s.
     pub velocity: [f32; 3],
+    /// How a vehicle built of two (`Spec::rear`) is bent at its joint: all the rest here is its front car's.
+    /// `None` for one that is all one body.
+    pub bend: Option<Bend>,
 }
 
 /// Where a shot met a vehicle, for armor: see [`Physics::armor_strike`].
@@ -347,9 +357,9 @@ pub struct Strike {
     /// Which of the kind's `spec.solids` it hit (a turret, a casemate, a shield, a car's cabin); `None`
     /// for the hull.
     pub solid: Option<u8>,
-    /// Outward surface normal, in the vehicle's frame (+X right, +Y up, -Z forward).
+    /// Outward surface normal, in the vehicle's frame (+X right, +Y up, -Z forward), or its rear car's own.
     pub normal: [f32; 3],
-    /// The point, in the vehicle's frame.
+    /// The point, in the vehicle's frame, straight (`Rear`).
     pub point: [f32; 3],
 }
 
@@ -362,7 +372,7 @@ pub struct CarMotion {
     pub angvel: [f32; 3],
     /// Front wheel angle, radians, + is right.
     pub steer: f32,
-    /// Yaw rate a tank has ramped to, rad/s, + is clockwise.
+    /// Yaw rate a tank has ramped to, rad/s, + is clockwise; for a vehicle built of two, how fast it bends.
     pub spin: f32,
 }
 
@@ -376,7 +386,7 @@ pub struct CarImpact {
     pub object: Option<Obj>,
     /// Whether the other side was a chunk of placed cubes (`set_construct`).
     pub construct: bool,
-    /// Where they touched, in the vehicle's own frame (+X right, +Y up, -Z forward).
+    /// Where they touched, in the vehicle's own frame (+X right, +Y up, -Z forward), straight (`Rear`).
     pub local: [f32; 3],
     /// Where they touched, in the world.
     pub point: [f32; 3],
@@ -413,7 +423,8 @@ pub(super) struct Car {
     steer: f32,
     /// Yaw rate asked for by a vehicle that turns on the spot, rad/s, + is clockwise (right). Zero leaves it alone.
     turn: f32,
-    /// The yaw rate it is actually turning at, rad/s, + is clockwise. It ramps towards `turn`.
+    /// The yaw rate it is actually turning at, rad/s, + is clockwise. It ramps towards `turn`. For a vehicle
+    /// built of two, how fast its joint is bending to the right.
     spin: f32,
     /// What a helicopter or a plane was last asked to do, applied in the next [`Physics::step_cars`].
     flight: CarControls,
@@ -444,6 +455,8 @@ pub(super) struct Car {
     rails: bool,
     /// A giant's fists and feet: kinematic bodies of their own (`limbs`).
     limbs: Option<limbs::Limbs>,
+    /// The rear car of a vehicle built of two (`rear`).
+    rear: Option<rear::RearCar>,
     /// What only rounds meet (its kind's `Role::Hit` solids). Not in the physics: see
     /// [`Physics::armor_strike`]. Empty for a kind shot at its hull and solids.
     hits: Vec<HitSolid>,
@@ -501,7 +514,12 @@ fn rocking(body: &RigidBody, half: Vector, planted: bool, point: [f32; 3], impul
 impl Car {
     /// Whether `collider` is one of this vehicle's solids.
     fn owns(&self, collider: ColliderHandle) -> bool {
-        self.collider == collider || self.extra.contains(&collider) || self.limbs.as_ref().is_some_and(|limbs| limbs.owns(collider))
+        self.collider == collider || self.extra.contains(&collider) || self.rear.as_ref().is_some_and(|rear| rear.collider == collider) || self.limbs.as_ref().is_some_and(|limbs| limbs.owns(collider))
+    }
+
+    /// The bodies it drives on: its hull and, for one built of two, its rear car.
+    fn bodies(&self) -> impl Iterator<Item = RigidBodyHandle> + use<> {
+        std::iter::once(self.body).chain(self.rear.as_ref().map(|rear| rear.body))
     }
 
     /// Whether rounds are shot at its hit shapes and limbs rather than at its hull and solids.
@@ -529,14 +547,18 @@ impl CarPose {
         let from = Rotation::from_xyzw(x, y, z, w);
         let [x, y, z, w] = to.rotation;
         let onto = Rotation::from_xyzw(x, y, z, w);
+        if self.bend.is_some() {
+            return to.world_point(self.local_point(point));
+        }
         let local = from.inverse() * (Vector::from(point) - Vector::from(self.position));
         (onto * local + Vector::from(to.position)).into()
     }
 
-    /// Where `local`, a point in the vehicle's own frame, is in the world.
+    /// Where `local`, a point in the vehicle's own frame, is in the world: on a vehicle built of two it is
+    /// given with the vehicle straight (`shared::vehicles::Rear`).
     pub fn world_point(&self, local: [f32; 3]) -> [f32; 3] {
         let [x, y, z, w] = self.rotation;
-        (Rotation::from_xyzw(x, y, z, w) * Vector::from(local) + Vector::from(self.position)).into()
+        (Rotation::from_xyzw(x, y, z, w) * Vector::from(self.bent(local)) + Vector::from(self.position)).into()
     }
 
     /// The world direction of `local`, a direction in the vehicle's own frame.
@@ -685,7 +707,11 @@ fn turned(spec: &Spec, steer: f32, speed: f32) -> f32 {
 /// tail, and the decks as they are, so it rides up onto a bump or a step rather than ramming it, and a
 /// round meets each plate at its real slope.
 pub(crate) fn hull(kind: u8) -> ColliderBuilder {
-    let spec = spec(kind);
+    outline(spec(kind))
+}
+
+/// The hull of a vehicle, or of the rear car of one built of two, as [`hull`] has it.
+pub(crate) fn outline(spec: &Spec) -> ColliderBuilder {
     let [hx, hy, hz] = spec.half_extents;
     if !spec.profile.is_empty() {
         let corners: Vec<Vector> = [-hx, hx].into_iter().flat_map(|x| spec.profile.iter().map(move |&[z, y]| Vector::new(x, y, z))).collect();
@@ -717,12 +743,13 @@ pub(crate) fn hull(kind: u8) -> ColliderBuilder {
 }
 
 /// The mass a fresh vehicle of `kind` is given, kilograms: its hull's, as `Physics::add_car` sets it
-/// (its other solids weigh nothing). For the vehicle overview (`docs/VEHICLES.md#the-vehicle-overview`).
+/// (its other solids weigh nothing), and its rear car's. For the vehicle overview (`docs/VEHICLES.md#the-vehicle-overview`).
 pub fn hull_mass(kind: u8) -> f32 {
     let spec = spec(kind);
     let [hx, hy, hz] = spec.half_extents;
     if spec.com_drop > 0.0 || heavy(kind) || spec.sweep > 0.0 {
-        return spec.density * 8.0 * hx * hy * hz;
+        let rear = spec.rear.map_or(0.0, |rear| rear.spec.density * 8.0 * rear.spec.half_extents.iter().product::<f32>());
+        return spec.density * 8.0 * hx * hy * hz + rear;
     }
     hull(kind).density(spec.density).build().mass()
 }
@@ -811,6 +838,80 @@ fn shot_solids(spec: &Spec) -> Vec<ShotSolid> {
         .collect()
 }
 
+/// The solid of a vehicle's hull, or of the rear car of one built of two: its outline, weight and
+/// balance, and what it touches. `heavy` is its kind's `Body::heavy`.
+fn chassis(spec: &Spec, heavy: bool) -> ColliderBuilder {
+    let [hx, hy, hz] = spec.half_extents;
+    // A heavy vehicle's belly slides over what it rests on rather than dragging on it, as a rubber
+    // boat's wet floor slides over the rocks it scrapes across.
+    let slides = heavy || matches!(spec.lift, Lift::Boat(boat) if boat.scrape > 0.0);
+    let mut chassis = outline(spec).friction(if slides { HEAVY_HULL_FRICTION } else { 0.4 });
+    // A tracked hull or a swept one keeps the mass and balance of its whole box, whatever its
+    // outline cuts away.
+    chassis = if spec.com_drop > 0.0 || heavy || spec.sweep > 0.0 {
+        // The box's own mass and inertia, with the centre of mass lowered.
+        let mass = spec.density * 8.0 * hx * hy * hz;
+        let inertia = Vector::new(hy * hy + hz * hz, hx * hx + hz * hz, hx * hx + hy * hy) * (mass / 3.0);
+        chassis.mass_properties(MassProperties::new(Vector::new(0.0, -spec.com_drop, 0.0), mass, inertia))
+    } else {
+        chassis.density(spec.density)
+    };
+    if spec.arms.is_some() {
+        chassis.collision_groups(limbs::giant_groups())
+    } else if heavy {
+        chassis.collision_groups(super::plows_trees())
+    } else {
+        chassis
+    }
+}
+
+/// The wheels under a vehicle's hull, or under the rear car of one built of two, whose body is `body`.
+fn running_gear(spec: &Spec, heavy: bool, body: RigidBodyHandle) -> DynamicRayCastVehicleController {
+    // A helicopter has no wheels, so its controller is never updated.
+    let mut controller = DynamicRayCastVehicleController::new(body);
+    // Our forward is -Z, but the controller only uses this axis to sign its own speed estimate,
+    // which we do not read.
+    controller.index_forward_axis = 2;
+    let tuning = WheelTuning {
+        suspension_stiffness: spec.springs.stiffness,
+        suspension_compression: spec.springs.compression,
+        suspension_damping: spec.springs.damping,
+        max_suspension_travel: spec.springs.travel,
+        side_friction_stiffness: SIDE_GRIP,
+        friction_slip: FRICTION_SLIP,
+        max_suspension_force: spec.max_suspension_force,
+    };
+    for &z in spec.axles {
+        let tuning = WheelTuning { side_friction_stiffness: side_grip(spec, z), ..tuning };
+        for side in [-1.0, 1.0] {
+            controller.add_wheel(
+                Vector::new(side * spec.track_half, spec.hard_point(z), z),
+                Vector::new(0.0, -1.0, 0.0),
+                // The axle points right so that `up × axle` (the rolling direction) is -Z.
+                Vector::new(1.0, 0.0, 0.0),
+                spec.suspension_rest,
+                spec.wheel_radius,
+                &tuning,
+            );
+        }
+    }
+    // A track's run up round its sprocket and idler: a wheel at each end of each track, hung from
+    // the hull's top and riding clear of flat ground, that only bites where the ground rises under
+    // the nose or the tail. It lifts that end and pulls it on, over a bump or up a step.
+    if heavy && spec.steer_lock == 0.0 {
+        let [_, hy, hz] = spec.half_extents;
+        let ride = ride_height(spec);
+        let rest = (hy + ride - TRACK_END_CLEAR - spec.wheel_radius).max(0.0);
+        let end = WheelTuning { max_suspension_travel: rest, ..tuning };
+        for z in [-hz, hz] {
+            for side in [-1.0, 1.0] {
+                controller.add_wheel(Vector::new(side * spec.track_half, hy, z), Vector::new(0.0, -1.0, 0.0), Vector::new(1.0, 0.0, 0.0), rest, spec.wheel_radius, &end);
+            }
+        }
+    }
+    controller
+}
+
 impl Physics {
     /// Whether a vehicle of `kind` at `position` / `yaw` is clear of buildings and walls.
     pub fn car_fits(&self, kind: u8, position: [f32; 3], yaw: f32) -> bool {
@@ -819,6 +920,13 @@ impl Physics {
         let shape = SharedShape::cuboid(hx + 0.1, hy + 0.1, hz + 0.1);
         if self.touches_static(shape.as_ref(), pose_of(position, yaw)) {
             return false;
+        }
+        // Its rear car, straight behind it.
+        if let Some(rear) = &spec(kind).rear {
+            let [hx, hy, hz] = rear.spec.half_extents.map(|half| half + 0.1);
+            if self.touches_static(SharedShape::cuboid(hx, hy, hz).as_ref(), rear_pose(rear, &pose_of(position, yaw), shared::quat::NO_TURN)) {
+                return false;
+            }
         }
         spec(kind).solids.iter().filter(|solid| solid.role == Role::Wings).all(|wings| {
             let at = pose_of(position, yaw) * Vector::from(wings.at);
@@ -829,35 +937,15 @@ impl Physics {
     /// Adds a vehicle of `kind` under `id`; read it back with [`Physics::car_pose`].
     pub fn add_car(&mut self, id: u32, kind: u8, position: [f32; 3], yaw: f32) {
         let spec = spec(kind);
-        let [hx, hy, hz] = spec.half_extents;
         let body = RigidBodyBuilder::dynamic()
             .pose(pose_of(position, yaw))
             .linear_damping(spec.linear_damping)
-            .angular_damping(0.8)
+            .angular_damping(ANGULAR_DAMPING)
             // A drone covers more than its own size in a tick, and would fly through a wall without it.
             .ccd_enabled(is_drone(kind))
             .build();
         let body = self.bodies.insert(body);
-        // A heavy vehicle's belly slides over what it rests on rather than dragging on it, as a rubber
-        // boat's wet floor slides over the rocks it scrapes across.
-        let slides = heavy(kind) || matches!(spec.lift, Lift::Boat(boat) if boat.scrape > 0.0);
-        let mut chassis = hull(kind).friction(if slides { HEAVY_HULL_FRICTION } else { 0.4 });
-        // A tracked hull or a swept one keeps the mass and balance of its whole box, whatever its
-        // outline cuts away.
-        chassis = if spec.com_drop > 0.0 || heavy(kind) || spec.sweep > 0.0 {
-            // The box's own mass and inertia, with the centre of mass lowered.
-            let mass = spec.density * 8.0 * hx * hy * hz;
-            let inertia = Vector::new(hy * hy + hz * hz, hx * hx + hz * hz, hx * hx + hy * hy) * (mass / 3.0);
-            chassis.mass_properties(MassProperties::new(Vector::new(0.0, -spec.com_drop, 0.0), mass, inertia))
-        } else {
-            chassis.density(spec.density)
-        };
-        if spec.arms.is_some() {
-            chassis = chassis.collision_groups(limbs::giant_groups());
-        } else if heavy(kind) {
-            chassis = chassis.collision_groups(super::plows_trees());
-        }
-        let collider = self.colliders.insert_with_parent(chassis.build(), body, &mut self.bodies);
+        let collider = self.colliders.insert_with_parent(chassis(spec, heavy(kind)).build(), body, &mut self.bodies);
         let extra: Vec<ColliderHandle> =
             extra_solids(kind).into_iter().map(|collider| self.colliders.insert_with_parent(collider.density(0.0).friction(0.4).build(), body, &mut self.bodies)).collect();
         let hits = spec
@@ -868,50 +956,10 @@ impl Physics {
             .map(|(index, solid)| HitSolid { shape: solid.shape(0.0), at: Vector::from(solid.at), index: index as u8, side: shed_with(kind, solid.at) })
             .collect();
         let shots = shot_solids(spec);
-        // A helicopter has no wheels, so its controller is never updated.
-        let mut controller = DynamicRayCastVehicleController::new(body);
-        // Our forward is -Z, but the controller only uses this axis to sign its own speed estimate,
-        // which we do not read.
-        controller.index_forward_axis = 2;
-        let tuning = WheelTuning {
-            suspension_stiffness: spec.springs.stiffness,
-            suspension_compression: spec.springs.compression,
-            suspension_damping: spec.springs.damping,
-            max_suspension_travel: spec.springs.travel,
-            side_friction_stiffness: SIDE_GRIP,
-            friction_slip: FRICTION_SLIP,
-            max_suspension_force: spec.max_suspension_force,
-        };
-        for &z in spec.axles {
-            let tuning = WheelTuning { side_friction_stiffness: side_grip(spec, z), ..tuning };
-            for side in [-1.0, 1.0] {
-                controller.add_wheel(
-                    Vector::new(side * spec.track_half, spec.hard_point(z), z),
-                    Vector::new(0.0, -1.0, 0.0),
-                    // The axle points right so that `up × axle` (the rolling direction) is -Z.
-                    Vector::new(1.0, 0.0, 0.0),
-                    spec.suspension_rest,
-                    spec.wheel_radius,
-                    &tuning,
-                );
-            }
-        }
-        // A track's run up round its sprocket and idler: a wheel at each end of each track, hung from
-        // the hull's top and riding clear of flat ground, that only bites where the ground rises under
-        // the nose or the tail. It lifts that end and pulls it on, over a bump or up a step.
-        if heavy(kind) && spec.steer_lock == 0.0 {
-            let [_, hy, hz] = spec.half_extents;
-            let ride = ride_height(spec);
-            let rest = (hy + ride - TRACK_END_CLEAR - spec.wheel_radius).max(0.0);
-            let end = WheelTuning { max_suspension_travel: rest, ..tuning };
-            for z in [-hz, hz] {
-                for side in [-1.0, 1.0] {
-                    controller.add_wheel(Vector::new(side * spec.track_half, hy, z), Vector::new(0.0, -1.0, 0.0), Vector::new(1.0, 0.0, 0.0), rest, spec.wheel_radius, &end);
-                }
-            }
-        }
-        self.cars.insert(id, Car { spec, heavy: heavy(kind), body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, limbs: None, hits, shots });
+        let controller = running_gear(spec, heavy(kind), body);
+        self.cars.insert(id, Car { spec, heavy: heavy(kind), body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, limbs: None, hits, shots, rear: None });
         self.add_limbs(id);
+        self.add_rear(id, kind);
     }
 
     /// Takes vehicle `id` out of the world, with everything hitched to it.
@@ -924,7 +972,9 @@ impl Physics {
         if let Some(limbs) = car.limbs.take() {
             self.remove_limbs(limbs);
         }
-        self.bodies.remove(car.body, &mut self.islands, &mut self.colliders, &mut self.impulse_joints, &mut self.multibody_joints, &mut self.soft_bodies, true);
+        for body in car.bodies() {
+            self.bodies.remove(body, &mut self.islands, &mut self.colliders, &mut self.impulse_joints, &mut self.multibody_joints, &mut self.soft_bodies, true);
+        }
     }
 
     /// Makes vehicle `id` one of `kind` where it is, as it turns and moves: a machine with two forms
@@ -955,10 +1005,11 @@ impl Physics {
         true
     }
 
-    /// Where a car's tow hitch is, in its own frame: just behind its rear face.
+    /// Where a car's tow hitch is, in its own frame, straight: just behind its rear face.
     fn tow_anchor(spec: &Spec) -> [f32; 3] {
-        let [_, hy, hz] = spec.half_extents;
-        [0.0, -hy * 0.5, hz + TOW_BACK]
+        let [_, hy, _] = spec.half_extents;
+        let [_, back] = spec.span();
+        [0.0, -hy * 0.5, back + TOW_BACK]
     }
 
     /// Where a towed gun's towing eye is, in its own frame: on its centre line at `Spec::tongue`, a
@@ -974,13 +1025,16 @@ impl Physics {
         if towed.towed_by.is_some() {
             return;
         }
+        // One built of two tows from its rear car.
+        let anchor = Self::tow_anchor(towing.spec);
+        let (tower, anchor) = towing.rear.as_ref().map_or((towing.body, anchor), |rear| (rear.body, vec3::sub(anchor, rear.rear.at)));
         let joint = SphericalJointBuilder::new()
-            .local_anchor1(Vector::from(Self::tow_anchor(towing.spec)))
+            .local_anchor1(Vector::from(anchor))
             .local_anchor2(Vector::from(Self::tongue_anchor(towed.spec)))
             .contacts_enabled(false)
             .motor_velocity(JointAxis::AngY, 0.0, HITCH_YAW_DAMPING)
             .build();
-        let handle = self.impulse_joints.insert(towing.body, towed.body, joint, true);
+        let handle = self.impulse_joints.insert(tower, towed.body, joint, true);
         if let Some(towed) = self.cars.get_mut(&mortar) {
             towed.towed_by = Some((car, handle));
         }
@@ -1047,6 +1101,7 @@ impl Physics {
             body.set_linvel(Vector::ZERO, true);
             body.set_angvel(Vector::ZERO, true);
         }
+        self.straighten(id);
     }
 
     /// Mends car `id` where it is, as `reset_car` does without moving it: a turret shot off is back,
@@ -1114,6 +1169,7 @@ impl Physics {
             body.set_linvel(Vector::ZERO, true);
             body.set_angvel(Vector::ZERO, true);
         }
+        self.straighten(id);
     }
 
     /// Points vehicle `id` `pitch` radians up from level at `yaw`, at `position`, moving along its nose
@@ -1126,20 +1182,23 @@ impl Physics {
             body.set_linvel(rotation * Vector::new(0.0, 0.0, -speed), true);
             body.set_angvel(Vector::ZERO, true);
         }
+        self.straighten(id);
     }
 
     /// Sets vehicle `id`'s linear velocity (m/s), leaving its spin alone.
     pub fn set_car_velocity(&mut self, id: u32, velocity: [f32; 3]) {
         let Some(car) = self.cars.get(&id) else { return };
-        if let Some(body) = self.bodies.get_mut(car.body) {
-            body.set_linvel(Vector::from(velocity), true);
+        for handle in car.bodies() {
+            if let Some(body) = self.bodies.get_mut(handle) {
+                body.set_linvel(Vector::from(velocity), true);
+            }
         }
     }
 
     /// How worn vehicle `id` is from now on; applied by [`Physics::drive_car`].
     /// Puts vehicle `id` in the state a snapshot reports for it: its pose, its motion and, for a kind
     /// that has one, its tank (`None` leaves the tank as it is). The client predicts its own vehicle
-    /// from there.
+    /// from there. One built of two is put there straight, for [`Physics::bend_car`] to bend.
     pub fn set_car_state(&mut self, id: u32, position: [f32; 3], rotation: [f32; 4], motion: CarMotion, tank: Option<f32>) {
         let Some(car) = self.cars.get_mut(&id) else { return };
         car.steer = motion.steer;
@@ -1153,6 +1212,7 @@ impl Physics {
             body.set_linvel(Vector::from(motion.linvel), true);
             body.set_angvel(Vector::from(motion.angvel), true);
         }
+        self.straighten(id);
     }
 
     /// What vehicle `id` can do as its wear has it. A part that has come off takes its solids with it (a
@@ -1174,7 +1234,8 @@ impl Physics {
             return controls;
         }
         let Some(car) = self.cars.get(&id) else { return controls };
-        if car.spec.lift != Lift::Wheels || car.spec.half_extents[0] > shared::consts::WASH_BAY_WIDTH / 2.0 - WASH_ROOM {
+        // One built of two is too long to be pulled through.
+        if car.spec.lift != Lift::Wheels || car.spec.rear.is_some() || car.spec.half_extents[0] > shared::consts::WASH_BAY_WIDTH / 2.0 - WASH_ROOM {
             return controls;
         }
         let Some(body) = self.bodies.get(car.body) else { return controls };
@@ -1331,6 +1392,13 @@ impl Physics {
         let loose = car.wheelspin * turn_share;
         let rear_grip = (SIDE_GRIP * (DRIFT_GRIP / SIDE_GRIP).powf(carve)).min(SIDE_GRIP * (SPIN_GRIP / SIDE_GRIP).powf(loose));
         let (spec, condition, steer) = (car.spec, car.condition, car.steer);
+        // The rear car of one built of two pushes and brakes as the front one does.
+        if let Some(rear) = &mut car.rear
+            && let Some(behind) = self.bodies.get(rear.body)
+        {
+            let share = engine * wheels as f32 / spec.engine_force;
+            rear.drive(behind.mass(), share, (brake / mass).max(handbrake / mass), condition.sides);
+        }
         for (index, wheel) in car.controller.wheels_mut().iter_mut().enumerate() {
             let front = index < front_wheels;
             // Only a car's four wheels take damage. A wrecked one points off to its own side and grips less.
@@ -1544,14 +1612,14 @@ impl Physics {
         for car in self.cars.values_mut().filter(|car| car.spec.lift.wheeled() && !car.rails) {
             // Wheel rays must not hit their own chassis, nor a fence, which the hull goes through, nor a
             // heavy one's the trees and walls it goes through.
-            let filter = QueryFilter::default().exclude_rigid_body(car.body).groups(if car.heavy { super::plows_trees() } else { super::past_fences() });
-            let queries = self.broad_phase.as_query_pipeline_mut(
-                self.narrow_phase.query_dispatcher(),
-                &mut self.bodies,
-                &mut self.colliders,
-                filter,
-            );
-            car.controller.update_vehicle(dt, queries);
+            let own: Vec<RigidBodyHandle> = car.bodies().collect();
+            let others = |_: ColliderHandle, collider: &Collider| collider.parent().is_none_or(|body| !own.contains(&body));
+            let filter = QueryFilter::default().predicate(&others).groups(if car.heavy { super::plows_trees() } else { super::past_fences() });
+            let controllers = std::iter::once(&mut car.controller).chain(car.rear.as_mut().map(|rear| &mut rear.controller));
+            for controller in controllers {
+                let queries = self.broad_phase.as_query_pipeline_mut(self.narrow_phase.query_dispatcher(), &mut self.bodies, &mut self.colliders, filter);
+                controller.update_vehicle(dt, queries);
+            }
             if car.spec.roll > 0.0 {
                 restore_roll(car, &mut self.bodies);
             }
@@ -1582,6 +1650,16 @@ impl Physics {
                 let boost = boosted(car.spec, car.flight, car.tank);
                 grounded |= wade(body, car.spec, car.flight, car.steer, car.condition, boost, &water, dt);
             }
+            if let Some(rear) = &car.rear {
+                grounded |= rear.grounded();
+                if let Some(behind) = self.bodies.get_mut(rear.body)
+                    && let Some(water) = water_under(&self.waters, waves, behind, rear.rear.spec)
+                {
+                    let boost = boosted(car.spec, car.flight, car.tank);
+                    grounded |= wade(behind, rear.rear.spec, car.flight, 0.0, car.condition, boost, &water, dt);
+                }
+            }
+            let Some(body) = self.bodies.get_mut(car.body) else { continue };
             // A sled has no downforce to hold it down over a crest, and steers itself in the air.
             if let Some(runners) = &car.spec.runners {
                 on_runners(body, runners, car.air, grounded, dt);
@@ -1601,6 +1679,11 @@ impl Physics {
                     body.reset_forces(false);
                     car.firing = thrust(body, car.flight, tank, grounded, floor(id), dt);
                 }
+            }
+            // One built of two bends, on the ground or afloat.
+            if car.rear.is_some() {
+                rear::bend(car, &mut self.bodies, grounded || floating, dt);
+                continue;
             }
             // A tracked hull on the ground holds whatever turn its driver asks for, none included: its
             // tracks keep it from swinging round downhill on a side slope. Anything else is left alone
@@ -1624,7 +1707,7 @@ impl Physics {
     pub fn car_tree_contacts(&self) -> Vec<(u32, Obj)> {
         let mut found = Vec::new();
         for (&id, car) in &self.cars {
-            for &handle in std::iter::once(&car.collider).chain(&car.extra) {
+            for &handle in std::iter::once(&car.collider).chain(&car.extra).chain(car.rear.as_ref().map(|rear| &rear.collider)) {
                 for pair in self.narrow_phase.contact_pairs_with(handle) {
                     if !pair.has_any_active_contact() {
                         continue;
@@ -1643,9 +1726,11 @@ impl Physics {
     pub fn car_impacts(&self) -> Vec<CarImpact> {
         let mut found = Vec::new();
         for (&id, car) in &self.cars {
-            let Some(body) = self.bodies.get(car.body) else { continue };
-            for &handle in std::iter::once(&car.collider).chain(&car.extra) {
-                let Some(collider) = self.colliders.get(handle) else { continue };
+            // Each solid with the body it is on and where that body is in the vehicle's frame, straight.
+            let own = std::iter::once(&car.collider).chain(&car.extra).map(|&handle| (handle, car.body, Vector::ZERO));
+            let behind = car.rear.as_ref().map(|rear| (rear.collider, rear.body, Vector::from(rear.rear.at)));
+            for (handle, body, at) in own.chain(behind) {
+                let (Some(collider), Some(body)) = (self.colliders.get(handle), self.bodies.get(body)) else { continue };
                 // A contact point is in the collider's frame, which for the turret is off the body's.
                 let offset = collider.position_wrt_parent().copied().unwrap_or(Pose::IDENTITY);
                 for pair in self.narrow_phase.contact_pairs_with(handle) {
@@ -1677,7 +1762,7 @@ impl Physics {
                         other_car,
                         object: self.objects.get(&other).copied(),
                         construct: self.construct_chunks.contains_key(&other),
-                        local: local.into(),
+                        local: (local + at).into(),
                         point: (body.position() * local).into(),
                         dv: pair.total_impulse_magnitude() / body.mass(),
                         stopped: pair.total_impulse().dot(forward).abs() / body.mass(),
@@ -1718,8 +1803,10 @@ impl Physics {
             QueryFilter::only_dynamic(),
         );
         let (hit, _) = queries.intersect_shape(Pose::from_translation(Vector::from(position)), shape).next()?;
-        let (&car, body) = self.cars.iter().find(|(_, car)| car.owns(hit)).and_then(|(id, car)| Some((id, self.bodies.get(car.body)?)))?;
-        Some(CarHit { car, position: body.translation().into(), velocity: body.linvel().into() })
+        let (&id, car) = self.cars.iter().find(|(_, car)| car.owns(hit))?;
+        // The rear car of one built of two goes its own way in a turn.
+        let body = self.bodies.get(car.rear.as_ref().filter(|rear| rear.collider == hit).map_or(car.body, |rear| rear.body))?;
+        Some(CarHit { car: id, position: body.translation().into(), velocity: body.linvel().into() })
     }
 
     /// How high vehicle `id`'s middle is over the terrain under it, metres.
@@ -1757,16 +1844,18 @@ impl Physics {
         // A vehicle's own fists and feet are bodies of their own: a round from the gun in its fist leaves
         // through them.
         let limbs = self.cars.get(&ignore).and_then(|car| car.limbs.as_ref());
+        // The rear car of the vehicle left out is left out with it.
+        let rear = self.cars.get(&ignore).map(|car| car.rear.as_ref().map(|rear| rear.body)).unwrap_or_else(|| self.obstacles.get(&ignore)?.rear.map(|(_, body)| body));
         let passable = |handle: ColliderHandle, collider: &Collider| {
             let parent = collider.parent();
-            parent.is_none_or(|parent| !shot_at_hits.contains(&parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
+            parent.is_none_or(|parent| !shot_at_hits.contains(&parent) && rear != Some(parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
         };
         // The vehicle left out is the one simulated here, or one this client only holds where the
         // server has it, as an obstacle: the one its player rides and does not drive.
         if let Some(body) = self.cars.get(&ignore).map(|car| car.body).or_else(|| self.obstacles.get(&ignore).map(|obstacle| obstacle.body)) {
             filter = filter.exclude_rigid_body(body);
         }
-        if !shot_at_hits.is_empty() || limbs.is_some() {
+        if !shot_at_hits.is_empty() || limbs.is_some() || rear.is_some() {
             filter = filter.predicate(&passable);
         }
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
@@ -1875,7 +1964,16 @@ impl Physics {
         let filter = QueryFilter::default().predicate(&mine);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         let ray = Ray::new(Vector::from(origin), Vector::from(dir));
-        let solid_hit = queries.cast_ray_and_get_normal(&ray, max, true).map(|(collider, hit)| (hit, car.extra.iter().position(|&handle| handle == collider).and_then(|index| solid_index(car.spec, index))));
+        let met = queries.cast_ray_and_get_normal(&ray, max, true);
+        // On the rear car of one built of two, the point is that car's own, given with the vehicle straight.
+        if let (Some(rear), Some((collider, hit))) = (&car.rear, &met)
+            && rear.collider == *collider
+        {
+            let to_local = self.bodies.get(rear.body)?.position().inverse();
+            let point = to_local * ray.point_at(hit.time_of_impact) + Vector::from(rear.rear.at);
+            return Some(Strike { distance: hit.time_of_impact, solid: None, normal: (to_local.rotation * hit.normal).into(), point: point.into() });
+        }
+        let solid_hit = met.map(|(collider, hit)| (hit, car.extra.iter().position(|&handle| handle == collider).and_then(|index| solid_index(car.spec, index))));
         // A solid only rounds meet (a car's cabin), if it is nearer than the hull and the others.
         let reach = solid_hit.map_or(max, |(hit, _)| hit.time_of_impact);
         let (hit, solid) = self.cast_shots(car, &ray, reach).map(|(hit, index)| (hit, Some(index))).or(solid_hit)?;
@@ -1917,8 +2015,10 @@ impl Physics {
     /// Changes vehicle `id`'s velocity by `delta` m/s at once, as a gun's recoil does.
     pub fn kick_car(&mut self, id: u32, delta: [f32; 3]) {
         let Some(car) = self.cars.get(&id) else { return };
-        if let Some(body) = self.bodies.get_mut(car.body) {
-            body.apply_impulse(Vector::from(delta) * body.mass(), true);
+        for handle in car.bodies() {
+            if let Some(body) = self.bodies.get_mut(handle) {
+                body.apply_impulse(Vector::from(delta) * body.mass(), true);
+            }
         }
     }
 
@@ -1926,10 +2026,12 @@ impl Physics {
     /// +Z back), so a wreck can be sent end over end or onto its side.
     pub fn spin_car(&mut self, id: u32, spin: [f32; 3]) {
         let Some(car) = self.cars.get(&id) else { return };
-        if let Some(body) = self.bodies.get_mut(car.body) {
-            let world = *body.rotation() * Vector::from(spin);
-            let now = body.angvel();
-            body.set_angvel(now + world, true);
+        let Some(world) = self.bodies.get(car.body).map(|body| *body.rotation() * Vector::from(spin)) else { return };
+        for handle in car.bodies() {
+            if let Some(body) = self.bodies.get_mut(handle) {
+                let now = body.angvel();
+                body.set_angvel(now + world, true);
+            }
         }
     }
 
@@ -1943,24 +2045,31 @@ impl Physics {
             if Some(id) == spare {
                 continue;
             }
-            let Some(body) = self.bodies.get_mut(car.body) else { continue };
-            let away = body.translation() - point;
-            let distance = away.length();
-            if distance >= radius {
-                continue;
+            // Each car of one built of two is shoved for itself, and the vehicle was as close as the closer.
+            let mut closest = 0.0f32;
+            for handle in car.bodies() {
+                let Some(body) = self.bodies.get_mut(handle) else { continue };
+                let away = body.translation() - point;
+                let distance = away.length();
+                if distance >= radius {
+                    continue;
+                }
+                let falloff = 1.0 - distance / radius;
+                let direction = (away / distance.max(1e-3) + Vector::new(0.0, 0.4, 0.0)).normalize();
+                let share = car.spec.gait.map_or(1.0, |gait| gait.blast_share);
+                let impulse = direction * falloff * BLAST_VELOCITY * body.mass() * share;
+                if let Some(gait) = car.spec.gait.as_ref().filter(|_| car.spec.lift == Lift::Walker) {
+                    // A tall hull catches it high up, which tips it as much as it pushes it.
+                    let shoulders = body.translation() + *body.rotation() * Vector::new(0.0, gait.blast_lever, 0.0);
+                    body.apply_impulse_at_point(impulse, shoulders, true);
+                } else {
+                    body.apply_impulse(impulse, true);
+                }
+                closest = closest.max(falloff);
             }
-            let falloff = 1.0 - distance / radius;
-            let direction = (away / distance.max(1e-3) + Vector::new(0.0, 0.4, 0.0)).normalize();
-            let share = car.spec.gait.map_or(1.0, |gait| gait.blast_share);
-            let impulse = direction * falloff * BLAST_VELOCITY * body.mass() * share;
-            if let Some(gait) = car.spec.gait.as_ref().filter(|_| car.spec.lift == Lift::Walker) {
-                // A tall hull catches it high up, which tips it as much as it pushes it.
-                let shoulders = body.translation() + *body.rotation() * Vector::new(0.0, gait.blast_lever, 0.0);
-                body.apply_impulse_at_point(impulse, shoulders, true);
-            } else {
-                body.apply_impulse(impulse, true);
+            if closest > 0.0 {
+                reached.push((id, closest));
             }
-            reached.push((id, falloff));
         }
         reached
     }
@@ -1976,7 +2085,8 @@ impl Physics {
         let (gait, planted) = (car.spec.gait, car.limbs.as_ref().is_some_and(limbs::Limbs::standing));
         let car_rotor = car.spec.rotor.is_some();
         let half = Vector::from(car.spec.half_extents);
-        let Some(body) = self.bodies.get_mut(car.body) else { return };
+        let struck = self.struck(id, car, point);
+        let Some(body) = self.bodies.get_mut(struck) else { return };
         let impulse = Vector::from(dir).normalize_or_zero() * (dv * body.mass());
         match gait {
             Some(gait) => {
@@ -2059,7 +2169,7 @@ impl Physics {
         let turn = Rotation::from_xyzw(qx, qy, qz, qw).normalize();
         let down = turn * Vector::new(0.0, -1.0, 0.0);
         let rest = spec.suspension_rest;
-        let stand_ins: Vec<RigidBodyHandle> = self.obstacles.values().map(|obstacle| obstacle.body).collect();
+        let stand_ins: Vec<RigidBodyHandle> = self.obstacles.values().flat_map(Obstacle::bodies).collect();
         let ground = |_: ColliderHandle, collider: &Collider| collider.parent().is_none_or(|body| !stand_ins.contains(&body));
         let filter = QueryFilter::exclude_dynamic().groups(super::past_fences()).predicate(&ground);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
@@ -2076,13 +2186,20 @@ impl Physics {
         let rotation = *body.rotation();
         let forward = rotation * Vector::new(0.0, 0.0, -1.0);
         let velocity = body.linvel();
+        let bend = self.car_bend(id);
+        let steer = match bend {
+            Some(bend) => (bend.yaw() / bend.rear.bend_at(forward.dot(velocity))).clamp(-1.0, 1.0),
+            None if car.spec.steer_lock > 0.0 => car.steer / car.spec.steer_lock,
+            None => 0.0,
+        };
         Some(CarPose {
             position: body.translation().into(),
             rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
             forward_speed: forward.dot(velocity),
-            steer: if car.spec.steer_lock > 0.0 { car.steer / car.spec.steer_lock } else { 0.0 },
+            steer,
             up_y: (rotation * Vector::new(0.0, 1.0, 0.0)).y,
             velocity: velocity.into(),
+            bend,
         })
     }
 }

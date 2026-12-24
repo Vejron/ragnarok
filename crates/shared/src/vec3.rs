@@ -8,6 +8,12 @@ pub fn along(point: [f32; 3], direction: [f32; 3], t: f32) -> [f32; 3] {
 
 /// `a - b`.
 #[inline]
+pub fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|axis| a[axis] + b[axis])
+}
+
+/// `a - b`.
+#[inline]
 pub fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }

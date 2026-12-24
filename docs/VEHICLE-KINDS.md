@@ -246,9 +246,9 @@ front pair). It is slower than the police car and arrives after it. Built by `bu
 
 ## Tracked and armoured
 
-The tracked kinds turn on the spot (`steer_lock` 0, `turn_rate`), have the real vehicles' side
+The tracked kinds turn on the spot (`steer_lock` 0, `turn_rate`; the Bv 206 bends instead), have the real vehicles' side
 outlines for their armour, and use the heavy boost. Their crews are sealed in (`Exposure::Sealed`),
-out of reach of small arms. Armour, modules and turrets that can be knocked off are in
+out of reach of small arms, but for the Bv 206's. Armour, modules and turrets that can be knocked off are in
 [VEHICLES.md](VEHICLES.md). With nobody in the gunner's seat, the driver aims and fires the main gun.
 
 ### Tank
@@ -317,6 +317,18 @@ It floats. `Spec::swim` (a `Swim`: draft, speed, thrust and turn rate afloat) ha
 
 It is a function of the body, the controls and the tick, so the driver's prediction swims with the
 server. A wreck fills and sinks. Model: `tools/vehicles/build_pbv.py`.
+
+### Bv 206
+
+`bv206.rs`. The Swedish army's tracked carrier, here a military ambulance: green, with red crosses, and no
+beacons or siren. It is two cars with a joint between them, both on driven tracks, and it steers by bending
+there ([built of two](VEHICLES.md#built-of-two)): it cannot turn on the spot, but follows its own front car
+through a curve, one car nodding after the other over rough ground, and bends less the faster it goes.
+
+A driver and a medic sit in front and four more in the ward behind, who get in at the rear car and out by its
+door (`BV206_DOOR_EXIT`). It carries no weapon, and its plastic bodies stop no bullet, so its sealed crew are
+hit through them. It [swims](#swimming) as the Pbv 302 does, steering by its bend. Riding in it heals nobody.
+Model: `tools/vehicles/build_bv206.py`.
 
 ### AMV XA-361
 

@@ -5,7 +5,7 @@
 //! Times are seconds on the client's own monotonic clock, passed in, so a test can run it on its own.
 
 use crate::clock::{RttEstimator, ServerClock};
-use crate::drive::{Driven, Driver, Feet, Neighbour};
+use crate::drive::{Bent, Driven, Driver, Feet, Neighbour};
 use crate::health::{ConnectionHealth, Trouble};
 use crate::messages::{ServerMessage, encode_aim, encode_hands, encode_input, encode_ping};
 use crate::predict::{Loadout, Predictor};
@@ -411,6 +411,10 @@ impl Client {
             let kind = entity.kind.as_ref().map_or(0, |kind| kind.kind);
             let rotation = unpack_quat([orientation.qx, orientation.qy, orientation.qz]);
             physics.set_obstacle(*id, kind, at, rotation, velocity, turret);
+            let bend = entity.bend.map(|bend| unpack_quat([bend.qx, bend.qy, bend.qz]));
+            if let Some(turn) = bend {
+                physics.bend_car(*id, turn, [0.0; 3]);
+            }
             seen.push(*id);
             if ours != Some(*id) {
                 let steer = entity.steer.as_ref();
@@ -427,6 +431,7 @@ impl Client {
                     damage,
                     dry: entity.fuel.as_ref().is_some_and(|fuel| fuel.level == 0),
                     turret,
+                    bend,
                 });
             }
         }
@@ -491,6 +496,10 @@ impl Client {
                 weight: share(titan.weight),
             }),
             fists: entity.titan.as_ref().map(|titan| [[titan.lx, titan.ly, titan.lz], [titan.rx, titan.ry, titan.rz]].map(|fist| fist.map(from_cm_i16))),
+            bent: entity.bend.zip(entity.swing.as_ref()).map(|(bend, swing)| Bent {
+                turn: unpack_quat([bend.qx, bend.qy, bend.qz]),
+                swing: [swing.wx, swing.wy, swing.wz].map(from_mrad),
+            }),
         })
     }
 

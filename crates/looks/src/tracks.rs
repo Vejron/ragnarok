@@ -37,3 +37,6 @@ pub const PADDED: Tracks = Tracks { pads: true, guides: 2, steel: 0x45433f, rubb
 
 /// Light steel links with a grouser and twin guides: the Pbv 302.
 pub const LIGHT_STEEL: Tracks = Tracks { pads: false, guides: 2, steel: 0x4a4741, rubber: 0x1f1f1d, mud: 0x5b4b37 };
+
+/// A wide band of rubber moulded in one, its grousers and guides too: the Bv 206.
+pub const RUBBER_BAND: Tracks = Tracks { pads: false, guides: 2, steel: 0x262624, rubber: 0x1c1c1a, mud: 0x4a3f31 };

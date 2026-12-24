@@ -14,11 +14,13 @@ import { missileLaunch, tubeSmoke } from '@/render/launch'
 import { splash } from '@/render/splash'
 import { SubmarineModel, TUBE_SMOKES, type SubView } from '@/render/submarine'
 import { TankModel } from '@/render/tank'
+import { Bv206Model } from '@/render/bv206'
 import { SkuaModel } from '@/render/skua'
 import { TitanModel } from '@/render/titan'
 import { WalkerModel } from '@/render/walker'
 import { CarModel, type VehicleModel } from '@/render/car'
 import type { DrivenPose } from '@/sim/driver'
+import { rearOf, type CarAt } from '@/sim/rear'
 import type { VehiclePose } from '@/sim/motor'
 import { TITAN_SLAM_FULL, TITAN_SLAM_RADIUS, TITAN_SLAM_RADIUS_FULL, TITAN_SLAM_SPEED, vehicleMaxHp } from '@/sim/consts'
 import { isRotorcraft, vehicleDef } from '@/sim/vehicles'
@@ -64,6 +66,8 @@ export interface Placed {
   /** Heading of the nose, soldier convention. */
   yaw: number
   rotation: readonly [number, number, number, number]
+  /** Where its rear car is, for one built of two. */
+  rear?: CarAt | null
   steer: number
   /** The player in each seat, 0 for an empty one (`Seating`). */
   seats: readonly number[]
@@ -171,6 +175,8 @@ export class Vehicles implements Presenter<Frame> {
   readonly placed = new Map<number, Placed>()
   private readonly models = new Map<number, VehicleModel>()
   private readonly motion = new Map<number, VehicleFx>()
+  /** The marks and spray of the rear car of each vehicle built of two. */
+  private readonly trailing = new Map<number, VehicleFx>()
 
   /** Where each Titan's soles were last frame, for how fast they swing through the water. */
   private readonly soles = new Map<number, Vector3[]>()
@@ -310,6 +316,9 @@ export class Vehicles implements Presenter<Frame> {
     const position: [number, number, number] = mine ? [...mine.pose.position] : [place.x, place.y, place.z]
     const rotation = mine ? mine.pose.rotation : ([q.qx, q.qy, q.qz, q.qw] as const)
     const steer = mine ? mine.pose.steer : (entity.steer?.steer ?? 0)
+    // How one built of two is bent at its joint.
+    const { bend: bent } = entity
+    const bend = bent ? (mine ? mine.pose.bend : ([bent.qx, bent.qy, bent.qz, bent.qw] as const)) : null
     const forward = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...rotation))
     const seats = this.seating.of(id, kind)
     const turret = entity.turret ?? null
@@ -344,9 +353,10 @@ export class Vehicles implements Presenter<Frame> {
       // Its wheels ride their springs on the ground under the pose it is drawn at, near enough to see.
       if (model.hubPoints.length > 0) model.setHeights(this.heights(kind, model.hubPoints, drawnAt, drawnTurn), frame.dt)
     }
+    if (model instanceof Bv206Model) model.setBend(bend)
     model.update(drawnAt, drawnTurn, steer, seats, turret, arms)
-    if (model instanceof TankModel) {
-      model.setPintle(pintle)
+    if (model instanceof TankModel) model.setPintle(pintle)
+    if (model instanceof TankModel || model instanceof Bv206Model) {
       // Its wheels are drawn plain from far off.
       const camera = this.world.fx().camera
       model.setDistance(Math.hypot(x - camera.x, y - camera.y, z - camera.z))
@@ -410,7 +420,7 @@ export class Vehicles implements Presenter<Frame> {
       if (eggs > 0) this.world.sounds.plop([x, y - 1, z])
     }
     const placed: Placed = {
-      kind, x, y, z, yaw: Math.atan2(-forward.x, -forward.z), rotation, steer, seats, manned: this.seating.manned(id), turret, pintle, arms, sub: entity.sub ?? null,
+      kind, x, y, z, yaw: Math.atan2(-forward.x, -forward.z), rotation, rear: rearOf(kind, x, y, z, rotation, bend), steer, seats, manned: this.seating.manned(id), turret, pintle, arms, sub: entity.sub ?? null,
       hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, doors: entity.doors ?? SHUT, jets, air: entity.thrust?.air ?? null, fuel: entity.fuel?.level ?? null, throttle, slip: entity.steer?.slip ?? 0,
     }
     this.placed.set(id, placed)
@@ -422,6 +432,8 @@ export class Vehicles implements Presenter<Frame> {
     this.models.delete(id)
     this.motion.get(id)?.lift(this.world.fx())
     this.motion.delete(id)
+    this.trailing.get(id)?.lift(this.world.fx())
+    this.trailing.delete(id)
     this.soles.delete(id)
     this.world.flinch?.forget(id)
     this.world.sounds.drop(id)
@@ -441,6 +453,14 @@ export class Vehicles implements Presenter<Frame> {
     fx.wheelSlip = placed.slip
     fx.throttle = placed.throttle
     fx.update(this.world.fx(), position, placed.rotation, placed.steer, powered, dt)
+    if (placed.rear) {
+      const { x, y, z, rotation } = placed.rear
+      let trailing = this.trailing.get(id)
+      if (!trailing) this.trailing.set(id, (trailing = new VehicleFx(id, kind, true)))
+      trailing.wheelSlip = placed.slip
+      trailing.throttle = placed.throttle
+      trailing.update(this.world.fx(), [x, y, z], rotation, 0, powered, dt)
+    }
     // The driver's own car is drawn from its prediction, so what is heard follows the wheel at once.
     const landing = fx.takeLanding()
     if (landing > 0) this.world.sounds.thud(position, landing)
@@ -487,5 +507,6 @@ export class Vehicles implements Presenter<Frame> {
 export function poseOf(id: number, entity: Entity): VehiclePose {
   const { x, y, z } = entity.place!
   const { qx, qy, qz, qw } = entity.orientation!
-  return { id, kind: entity.kind?.kind ?? 0, x, y, z, qx, qy, qz, qw, hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, air: entity.thrust?.air ?? null, fuel: entity.fuel?.level ?? null }
+  const bend = entity.bend
+  return { id, kind: entity.kind?.kind ?? 0, x, y, z, qx, qy, qz, qw, hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, air: entity.thrust?.air ?? null, fuel: entity.fuel?.level ?? null, ...(bend ? { bend: [bend.qx, bend.qy, bend.qz, bend.qw] as const } : {}) }
 }

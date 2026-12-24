@@ -22,6 +22,8 @@ use worldmesh::ground::surface::{SURFACE_ASPHALT, SURFACE_GRASS, SURFACE_WATER};
 const AIRBORNE: f32 = 0.15;
 /// How quickly the smoothed speed, acceleration, turn and slips follow, per second.
 const SMOOTHING: f32 = 12.0;
+/// What the first wheel of a rear car is numbered, more than any front car has.
+const REAR_WHEELS: u8 = 32;
 
 /// Where a kind's tyres or tracks meet the ground.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +71,8 @@ impl Wheels {
 #[derive(Clone, Copy, Debug)]
 pub struct Rolling {
     pub id: u32,
+    /// Whether it is the rear car of a vehicle built of two (`id`), which leaves marks of its own.
+    pub behind: bool,
     pub kind: u8,
     /// The middle of its chassis in the world, metres, and how it is turned.
     pub position: [f64; 3],
@@ -126,7 +130,8 @@ struct Followed {
 /// Every vehicle's tyres.
 #[derive(Default)]
 pub struct Tyres {
-    followed: HashMap<u32, Followed>,
+    /// By vehicle, and whether it is the rear car of one built of two.
+    followed: HashMap<(u32, bool), Followed>,
     wheels: HashMap<u8, Option<Wheels>>,
     frame: u64,
 }
@@ -136,13 +141,13 @@ impl Tyres {
     pub fn begin(&mut self, ruts: &mut Ruts) {
         let frame = self.frame;
         self.followed.retain(|_, followed| followed.frame == frame);
-        ruts.keep(|id| self.followed.contains_key(&id));
+        ruts.keep(|id| self.followed.contains_key(&(id, false)));
         self.frame += 1;
     }
 
     /// The worst of vehicle `id`'s tyres' slips, 0..1.
     pub fn slip(&self, id: u32) -> f32 {
-        self.followed.get(&id).map_or(0.0, |followed| followed.slips.iter().copied().fold(0.0, f32::max))
+        self.followed.get(&(id, false)).map_or(0.0, |followed| followed.slips.iter().copied().fold(0.0, f32::max))
     }
 
     /// Whether a vehicle of `kind` has wheels or tracks, once one of its kind has rolled.
@@ -153,18 +158,20 @@ impl Tyres {
     /// Whether one of vehicle `id`'s wheels or tracks touches the ground, or it lies upturned (the
     /// browser's `VehicleFx.grounded`): as it was last seen near enough to be marked.
     pub fn touching(&self, id: u32) -> bool {
-        self.followed.get(&id).is_none_or(|followed| !followed.airborne)
+        self.followed.get(&(id, false)).is_none_or(|followed| !followed.airborne)
     }
 
     /// The effects of `vehicle` for the `seconds` since the last frame: its marks into `ruts` and
     /// what its tyres throw up into `pool`.
     pub fn roll(&mut self, vehicle: &Rolling, land: &Land, seconds: f32, ruts: &mut Ruts, pool: &mut Pool) {
-        let followed = self.followed.entry(vehicle.id).or_default();
+        let followed = self.followed.entry((vehicle.id, vehicle.behind)).or_default();
         followed.frame = self.frame;
         let wheels = self.wheels.entry(vehicle.kind).or_insert_with(|| Wheels::of(vehicle.kind)).as_ref();
+        // A rear car's wheels are numbered on from any its front car has.
+        let first = if vehicle.behind { REAR_WHEELS } else { 0 };
         let lift = |ruts: &mut Ruts| {
             for wheel in 0..wheels.map_or(0, |wheels| wheels.contacts.len()) {
-                ruts.lift((vehicle.id, wheel as u8));
+                ruts.lift((vehicle.id, first + wheel as u8));
             }
         };
         let here = vehicle.position;
@@ -226,7 +233,7 @@ impl Tyres {
         let velocity = followed.velocity;
         followed.airborne = upright;
         for (wheel, &(local, share)) in wheels.contacts.iter().enumerate() {
-            let track = (vehicle.id, wheel as u8);
+            let track = (vehicle.id, first + wheel as u8);
             let offset = rotate(vehicle.orientation, local);
             let contact: [f64; 3] = std::array::from_fn(|k| here[k] + f64::from(offset[k]));
             let steered = share > 0.0;
@@ -336,7 +343,7 @@ mod tests {
     /// A vehicle of `kind` standing on flat ground at height 0, its wheels just touching.
     fn standing(kind: u8) -> Rolling {
         let down = Wheels::of(kind).map_or(3.0, |wheels| -wheels.contacts[0].0[1]);
-        Rolling { id: 7, kind, position: [0.0, f64::from(down) - 0.05, 0.0], orientation: LEVEL, steer: 0.0, throttle: 0.0, slip: 0.0, powered: true }
+        Rolling { id: 7, behind: false, kind, position: [0.0, f64::from(down) - 0.05, 0.0], orientation: LEVEL, steer: 0.0, throttle: 0.0, slip: 0.0, powered: true }
     }
 
     /// Drives `vehicle` for `frames` at 72 a second, moved each frame by `step`, and answers the
@@ -394,7 +401,7 @@ mod tests {
         let (marks, smoke) = driven(&mut tyres, &mut car, &land, 144, |_, car| car.position[2] -= 1.0 / 72.0);
         assert!((6..=12).contains(&marks), "two strips, two metres long: {marks}");
         assert!(smoke > 20, "{smoke}");
-        assert_eq!(tyres.followed[&car.id].slips[0], 0.0, "the front tyres grip");
+        assert_eq!(tyres.followed[&(car.id, false)].slips[0], 0.0, "the front tyres grip");
     }
 
     #[test]

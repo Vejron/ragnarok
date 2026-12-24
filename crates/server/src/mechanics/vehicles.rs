@@ -123,10 +123,13 @@ fn axes(yaw: f32) -> ([f32; 2], [f32; 2]) {
 /// The standing spot next to a car for a player leaving `seat`, or above it when it is boxed in.
 pub(super) fn exit_position(world: &World, kind: u8, pose: &CarPose, seat: usize) -> [f32; 3] {
     let half = half_extents(kind);
-    let yaw = pose.yaw();
-    let (right, back) = axes(yaw);
+    // One built of two is left from whichever of its cars the seat is in: the rear one by its door.
+    let in_rear = vehicle_def(kind).spec.rear.is_some_and(|rear| seat >= rear.first_seat);
+    let one_body = pose.bend.is_none();
+    let car = pose.rear().filter(|_| in_rear).unwrap_or(*pose);
+    let (right, back) = axes(car.yaw());
     // Whoever leaves a boat or a gun steps back onto its deck or behind it.
-    if let Some(exit) = vehicle_def(kind).exit {
+    if let Some(exit) = vehicle_def(kind).exit.filter(|_| one_body || in_rear) {
         let spot = pose.world_point(exit);
         // A Titan's is a leg's length under its hull, which is under the ground when it crouches or
         // leans: nobody is set down lower than standing on the ground, there or, where its
@@ -151,15 +154,15 @@ pub(super) fn exit_position(world: &World, kind: u8, pose: &CarPose, seat: usize
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
     let reach_side = half[0] + CAPSULE_RADIUS + 0.6;
     let reach_end = half[2] + CAPSULE_RADIUS + 0.6;
-    let y = pose.position[1] + 0.3;
+    let y = car.position[1] + 0.3;
     let around = [(side * reach_side, 0.0), (-side * reach_side, 0.0), (0.0, reach_end), (0.0, -reach_end)];
     for (lx, lz) in around {
-        let spot = [pose.position[0] + right[0] * lx + back[0] * lz, y, pose.position[2] + right[1] * lx + back[1] * lz];
+        let spot = [car.position[0] + right[0] * lx + back[0] * lz, y, car.position[2] + right[1] * lx + back[1] * lz];
         if world.physics.character_fits(spot) {
             return spot;
         }
     }
-    [pose.position[0], pose.position[1] + 2.5, pose.position[2]]
+    [car.position[0], car.position[1] + 2.5, car.position[2]]
 }
 
 /// Hitches the free towed gun (a mortar, a Pak) within `HITCH_REACH` of the car its driver drives, or lets
@@ -218,6 +221,7 @@ pub fn board(world: &mut World, id: u32) {
         return;
     }
     let here = player.character.position;
+    let away = |from: [f32; 3]| vec3::distance(from, here);
     let mut nearest: Option<(f32, u32, usize)> = None;
     for (vid, vehicle) in world.entities.all::<Vehicle>() {
         // A towed mortar is being pulled, and no one climbs on while it is. A drone is flown from afar.
@@ -238,7 +242,15 @@ pub fn board(world: &mut World, id: u32) {
         if super::traffic::crewed(world, vid) {
             continue;
         }
-        let distance = boarding_point(vehicle.kind, &pose).iter().zip(here).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt();
+        let mut distance = away(boarding_point(vehicle.kind, &pose));
+        let mut free = free;
+        // One built of two is boarded from either car, and by the rear one into a seat there if one is free.
+        if let (Some(rear), Some(car)) = (vehicle_def(vehicle.kind).spec.rear, pose.rear())
+            && away(car.position) < distance
+        {
+            distance = away(car.position);
+            free = world.entities.of::<Seats>(vid).free_from(rear.first_seat).unwrap_or(free);
+        }
         if distance <= ENTER_RADIUS && nearest.is_none_or(|(best, ..)| distance < best) {
             nearest = Some((distance, vid, free));
         }
@@ -461,11 +473,11 @@ fn plow_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
         }
         let heavy = vehicle_def(kind).body.heavy;
         // The hull is long: look at its middle and a point towards each end. A tank reaches a little
-        // past its hull; anything else is taken at its own size.
+        // past its hull; anything else is taken at its own size. Each car of one built of two is looked at.
         let [hx, _, hz] = sim::half_extents(kind);
         let (reach, spread) = if heavy { ((hz + TANK_PLOW_PAST_END - hx - TANK_PLOW_PAST_SIDE).max(0.0), hx + TANK_PLOW_PAST_SIDE) } else { ((hz - hx).max(0.0), hx + 0.1) };
-        let (fx, fz) = (-now.yaw().sin(), -now.yaw().cos());
-        let mut found: Vec<Obj> = [-reach, 0.0, reach].into_iter().flat_map(|along| world.physics.objects_near([now.position[0] + fx * along, now.position[1], now.position[2] + fz * along], spread)).collect();
+        let along = |car: CarPose| [-reach, 0.0, reach].map(|along| [car.position[0] - car.yaw().sin() * along, car.position[1], car.position[2] - car.yaw().cos() * along]);
+        let mut found: Vec<Obj> = std::iter::once(now).chain(now.rear()).flat_map(along).flat_map(|at| world.physics.objects_near(at, spread)).collect();
         found.sort_by_key(|object| match *object {
             Obj::Building(id) => (0, id),
             Obj::Tree(id) => (1, id),
@@ -540,8 +552,10 @@ fn wheel_spots(kind: u8) -> [[f32; 2]; 4] {
 /// Adds the damage of a hit `over` m/s past the threshold at `local` (the vehicle's frame) to
 /// `damage`: mostly to the side it came from, shared at a corner, and to any wheel near it.
 fn dent(kind: u8, damage: &mut [u8; shared::protocol::DAMAGE_SLOTS], local: [f32; 3], over: f32) {
-    let [hx, _, hz] = half_extents(kind);
-    let (nx, nz) = (local[0] / hx, local[2] / hz);
+    let [hx, ..] = half_extents(kind);
+    // Its front end to its back end, the rear car's on one built of two.
+    let [front, back] = vehicle_def(kind).spec.span();
+    let (nx, nz) = (local[0] / hx, (2.0 * local[2] - front - back) / (back - front));
     let sides = [(DAMAGE_FRONT, -nz), (DAMAGE_REAR, nz), (DAMAGE_LEFT, -nx), (DAMAGE_RIGHT, nx)].map(|(side, toward)| (side, toward.max(0.0).powi(2)));
     let total: f32 = sides.iter().map(|(_, weight)| weight).sum();
     let add = |value: &mut u8, amount: f32| *value = (f32::from(*value) + amount).round().min(255.0) as u8;

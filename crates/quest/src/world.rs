@@ -952,6 +952,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut loads = wrist::Loads::default();
     // How far each vehicle's wheels and rotors have turned.
     let mut turnings: HashMap<u32, spin::Turning> = HashMap::new();
+    // The running gear of the rear car of each vehicle built of two.
+    let mut trailing: HashMap<u32, spin::Turning> = HashMap::new();
     // Every running vehicle in earshot, what flies and the sirens, heard.
     let mut engines = crate::engines::Engines::default();
     let mut splashes = crate::splash::Splashes::default();
@@ -2293,6 +2295,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let half = vehicle_def(shown.kind).half_extents();
                         let pivot = [0.0, parts.centre - if shown.kind == KIND_TITAN { TITAN_RIDE_HEIGHT } else { half[1] }, 0.0];
                         let (position, orientation) = drawn(&mut flinch, ridden, shown.id, position, shown.orientation, seconds);
+                        // How one built of two is bent, and where its rear car is (`others::rear_of`).
+                        let bend = predicted.filter(|(id, _)| *id == shown.id).map_or_else(|| shown.bend(), |(_, pose)| pose.bend);
+                        let behind = others::rear_of(shown.kind, [x, y, z], shown.orientation, bend);
                         let damage = shown.entity.damage.as_ref().map(|damage| &damage.parts[..]);
                         let wrecked = shown.entity.flags.as_ref().is_some_and(|flags| flags.flags & FLAG_WRECKED != 0);
                         // How far on its lamps are: switched on by its driver, and out once it is a
@@ -2311,6 +2316,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let steer = shown.entity.steer.as_ref();
                             let rolling = crate::tyres::Rolling {
                                 id: shown.id,
+                                behind: false,
                                 kind: shown.kind,
                                 position: [x, y, z],
                                 orientation: shown.orientation,
@@ -2328,6 +2334,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 eye: std::array::from_fn(|k| floor[k] + f64::from(head[k])),
                             };
                             tyres.roll(&rolling, &land, seconds, &mut engine.ruts, &mut engine.particles);
+                            if let Some((position, orientation)) = behind {
+                                tyres.roll(&crate::tyres::Rolling { behind: true, position, orientation, ..rolling }, &land, seconds, &mut engine.ruts, &mut engine.particles);
+                            }
                         }
                         // How it is heard: what it rolls on or floats in, and how its engine is worked.
                         {
@@ -2382,7 +2391,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let shot_off = !vehicle_def(shown.kind).car_wheels && shown.entity.damage.as_ref().is_some_and(|damage| damage.parts[DAMAGE_TURRET] == TURRET_GONE);
                         let off = shot_off || (wrecked && parts.turret.is_some());
                         let turret_thrown = parts.whole_turret.as_ref().filter(|whole| shed.piece(shown.id, whole.piece, off) == crate::shed::Off::Thrown).map(|whole| (whole, Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch).turret, wrecked));
-                        let lay = (!off && (parts.turret.is_some() || parts.gun.is_some())).then(|| Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch));
+                        let joint = parts.rear.as_ref().map(|rear| rear.body.pivot);
+                        let lay = (!off && (parts.turret.is_some() || parts.gun.is_some() || joint.is_some())).then(|| Lay::of(parts.turret.map(|turret| turret.pivot), parts.gun.map(|gun| gun.pivot), yaw, pitch).bent(joint, bend));
                         hulls.insert(shown.id, (std::array::from_fn(|k| position[k] + if k == 1 { f64::from(parts.centre) } else { 0.0 }), orientation, shown.kind, yaw));
                         // Where rounds have marked it, and how grimy its hurt has made it all over.
                         let size = hull::size(half);
@@ -2401,12 +2411,17 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         // nearest face and rocks it.
                         for &(at, radius) in &gunfire.blasted {
                             let reach = f64::from(radius + (half[0] * half[0] + half[1] * half[1] + half[2] * half[2]).sqrt());
-                            if (0..3).map(|k| (at[k] - shown.position[k]).powi(2)).sum::<f64>().sqrt() > reach {
+                            let off = |car: [f64; 3]| (0..3).map(|k| (at[k] - car[k]).powi(2)).sum::<f64>().sqrt();
+                            // Whichever of its cars is nearer, for one built of two.
+                            let rear = behind.map(|(car, _)| car).filter(|car| off(*car) < off(shown.position));
+                            if off(rear.unwrap_or(shown.position)) > reach {
                                 continue;
                             }
                             let [qx, qy, qz, qw] = orientation;
-                            let local = maths::rotate([-qx, -qy, -qz, qw], std::array::from_fn(|k| (at[k] - position[k]) as f32));
-                            if let Some(blow) = hull_marks.scorch(shown.id, (local, radius), size, parts.centre, &parts.surfaces, lay.as_ref()) {
+                            let inside = |point: [f64; 3]| maths::rotate([-qx, -qy, -qz, qw], std::array::from_fn(|k| (point[k] - position[k]) as f32));
+                            let local = inside(at);
+                            let middle = rear.map_or([0.0, parts.centre, 0.0], inside);
+                            if let Some(blow) = hull_marks.scorch(shown.id, (local, radius), size, middle, &parts.surfaces, lay.as_ref()) {
                                 flinch.hit(shown.id, size, pivot, blow.at, blow.way, blow.strength);
                             }
                         }
@@ -2530,6 +2545,21 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let far = parts.far_wheels.filter(|_| off > f64::from(looks::tracks::FAR_WHEELS));
                             if let Some(shape) = far {
                                 bodies.push(Body { shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                            }
+                            // The rear car's running gear rolls as that car goes, and rides on it.
+                            if let (Some(rear), Some((at, facing)), Some(lay)) = (&parts.rear, behind, &lay) {
+                                let turning = trailing.entry(shown.id).or_default();
+                                let velocity = turning.went(at, seconds);
+                                turning.advance(&spin::Going { orientation: facing, velocity, ..going }, spec.track_half, seconds);
+                                if far.is_some() {
+                                    let (position, orientation) = lay.rear.on(position, orientation);
+                                    bodies.push(Body { shape: rear.far_wheels, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                                } else {
+                                    for spinner in &rear.spinners {
+                                        let (position, orientation) = turning.moved(spinner, &going).on_top_of(&lay.rear).on(position, orientation);
+                                        bodies.push(Body { shape: spinner.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                                    }
+                                }
                             }
                             for spinner in &parts.spinners {
                                 if far.is_some() && matches!(spinner.spin, models::Spin::Wheel { .. }) {
@@ -2891,14 +2921,14 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 let run = if along { lay.along.map(|c| -c * back) } else { maths::rotate(lay.turret.turn, [0.0, 0.0, back]) };
                                 gun.offset = std::array::from_fn(|k| gun.offset[k] + run[k]);
                             }
-                            for (on, part, moved) in [(hull::TURRET, parts.turret, lay.turret), (hull::GUN, parts.gun, gun)] {
+                            for (on, part, moved) in [(hull::TURRET, parts.turret, lay.turret), (hull::GUN, parts.gun, gun), (hull::REAR, parts.rear.as_ref().map(|rear| rear.body), lay.rear)] {
                                 if let Some(part) = part {
                                     let (position, orientation) = moved.on(position, orientation);
                                     let finish = Finish { scars: hull_marks.scars(shown.id, on, grime, &mut scars), ..plain };
                                     bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish });
                                 }
                             }
-                            if ridden == Some(shown.id) {
+                            if ridden == Some(shown.id) && (parts.turret.is_some() || parts.gun.is_some()) {
                                 let (from, _) = turret::Moved { turn: NO_TURN, offset: lay.from }.on(position, orientation);
                                 bore = Some((from, maths::rotate(orientation, lay.along), shown.position, orientation));
                             }
@@ -2906,6 +2936,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     }
                 }
                 turnings.retain(|id, _| turned.contains(id));
+                trailing.retain(|id, _| turned.contains(id));
                 // What went into the water throws it up, seen as well as heard.
                 for splash in &splashes.heard {
                     effects::splash(&mut engine.particles, splash.at, splash.size, splash.speed, std::array::from_fn(|k| floor[k] + f64::from(head[k])));

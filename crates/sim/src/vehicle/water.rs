@@ -279,7 +279,7 @@ fn swim(body: &mut RigidBody, swim: &shared::vehicles::Swim, controls: CarContro
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use shared::consts::TICK_DT;
     use shared::protocol::{KIND_AMV, KIND_JEEP, KIND_PBV, KIND_SNOWMOBILE, KIND_TANK};
@@ -287,7 +287,7 @@ mod tests {
 
     /// Flat ground at 0 over 200 m in 2.5 m cells, with a lake 3 m deep from x = -40..40 and
     /// z = -20..-90, its surface level with the shore.
-    fn pond() -> WorldFile {
+    pub fn pond() -> WorldFile {
         let side = 81u32;
         let lake = |i: u32, j: u32| {
             let (x, z) = (i as f32 * 2.5 - 100.0, j as f32 * 2.5 - 100.0);

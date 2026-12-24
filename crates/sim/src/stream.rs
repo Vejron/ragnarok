@@ -4,7 +4,7 @@
 //! trunk or a wall is the same shape on both sides.
 
 use super::*;
-use crate::vehicle::{Lift, Role, extra_solids, heavy, hull, spec, with_role};
+use crate::vehicle::{Lift, Role, extra_solids, heavy, hull, outline, rear_pose, spec, with_role};
 use shared::world::{Manifest, Tile};
 
 /// A vehicle as a snapshot shows it: a fixed body with the hull and the extra solids its kind has,
@@ -12,8 +12,17 @@ use shared::world::{Manifest, Tile};
 pub(crate) struct Obstacle {
     kind: u8,
     pub(crate) body: RigidBodyHandle,
+    /// The rear car of a vehicle built of two (`Spec::rear`), and the body that stands in for it.
+    pub(crate) rear: Option<(&'static shared::vehicles::Rear, RigidBodyHandle)>,
     extra: Vec<ColliderHandle>,
     velocity: [f32; 3],
+}
+
+impl Obstacle {
+    /// The bodies it stands in with.
+    pub(crate) fn bodies(&self) -> impl Iterator<Item = RigidBodyHandle> + use<> {
+        std::iter::once(self.body).chain(self.rear.map(|(_, body)| body))
+    }
 }
 
 /// A hole the predicted vehicle broke in a building by ramming it, as a `Carved` message would tell
@@ -412,7 +421,8 @@ impl Physics {
 
     /// Puts vehicle `id` of `kind` where a snapshot shows it, as a solid the soldier walks into,
     /// moving at `velocity` m/s. `turret` is whether a tank still has its turret.
-    /// A vehicle simulated here (`add_car`) has no stand-in: it is solid as it is.
+    /// A vehicle simulated here (`add_car`) has no stand-in: it is solid as it is. One built of two stands
+    /// straight until `bend_car` bends it.
     pub fn set_obstacle(&mut self, id: u32, kind: u8, position: [f32; 3], rotation: [f32; 4], velocity: [f32; 3], turret: bool) {
         if self.cars.contains_key(&id) {
             return;
@@ -430,12 +440,24 @@ impl Physics {
             }
             self.colliders.insert_with_parent(shape.build(), body, &mut self.bodies);
             let extra = extra_solids(kind).into_iter().map(|solid| self.colliders.insert_with_parent(solid.build(), body, &mut self.bodies)).collect();
-            self.obstacles.insert(id, Obstacle { kind, body, extra, velocity });
+            let rear = spec(kind).rear.as_ref().map(|rear| {
+                let mut shape = outline(rear.spec);
+                if heavy(kind) {
+                    shape = shape.collision_groups(plows_trees());
+                }
+                let body = self.bodies.insert(RigidBodyBuilder::fixed().build());
+                self.colliders.insert_with_parent(shape.build(), body, &mut self.bodies);
+                (rear, body)
+            });
+            self.obstacles.insert(id, Obstacle { kind, body, rear, extra, velocity });
         }
         let obstacle = self.obstacles.get_mut(&id).expect("just made");
         obstacle.velocity = velocity;
         if let Some(body) = self.bodies.get_mut(obstacle.body) {
             body.set_position(pose, false);
+        }
+        if let Some((rear, body)) = obstacle.rear.and_then(|(rear, body)| Some((rear, self.bodies.get_mut(body)?))) {
+            body.set_position(rear_pose(rear, &pose, shared::quat::NO_TURN), false);
         }
         // Only a turret can be shot off.
         for handle in with_role(spec(kind), &obstacle.extra, Role::Turret) {
@@ -448,7 +470,9 @@ impl Physics {
     /// Takes vehicle `id`'s stand-in away.
     pub fn remove_obstacle(&mut self, id: u32) {
         if let Some(obstacle) = self.obstacles.remove(&id) {
-            self.bodies.remove(obstacle.body, &mut self.islands, &mut self.colliders, &mut self.impulse_joints, &mut self.multibody_joints, &mut self.soft_bodies, true);
+            for body in obstacle.bodies() {
+                self.bodies.remove(body, &mut self.islands, &mut self.colliders, &mut self.impulse_joints, &mut self.multibody_joints, &mut self.soft_bodies, true);
+            }
         }
     }
 
@@ -474,7 +498,7 @@ impl Physics {
     /// stand-in, so that the vehicle the client predicts shoves it as the server's does rather than
     /// stopping dead on a solid nothing moves. It is moving at `velocity` m/s with its front wheels
     /// at `steer` of their lock, worn as `condition` says, and is held to `controls` by every
-    /// `drive_neighbours` until it is set again. `turret` is whether a tank still has its turret.
+    /// `drive_neighbours` until it is set again (one built of two stands straight until `bend_car` bends it). `turret` is whether a tank still has its turret.
     /// Whether it was done: not for a kind that is not one that `can_neighbour`, nor for a vehicle already
     /// simulated here in its own right.
     #[allow(clippy::too_many_arguments)]

@@ -15,10 +15,12 @@ use shared::quat::rotate;
 use std::collections::HashMap;
 use vkengine::engine::{MeshData, SCAR_DENT, Scar, Scars};
 
-/// The parts a mark can be on: the hull (all that does not move), the turret and the gun.
+/// The parts a mark can be on: the hull (all that does not move), the turret, the gun, and the rear car
+/// of a vehicle built of two.
 pub const HULL: usize = 0;
 pub const TURRET: usize = 1;
 pub const GUN: usize = 2;
+pub const REAR: usize = 3;
 
 /// A ray along a round's path starts this far before the server's point and looks this far past it,
 /// metres: the server's point is on its boxes and drums, which are only near the model.
@@ -77,10 +79,10 @@ impl Surface {
     }
 }
 
-/// The surfaces of a kind's parts a mark can be on, by `HULL`, `TURRET` and `GUN`.
+/// The surfaces of a kind's parts a mark can be on, by `HULL`, `TURRET`, `GUN` and `REAR`.
 #[derive(Clone, Debug, Default)]
 pub struct Surfaces {
-    pub parts: [Option<Surface>; 3],
+    pub parts: [Option<Surface>; 4],
 }
 
 /// One mark: the part it is on, its scar there, and whether it is a hole and its round hurt a part
@@ -175,12 +177,12 @@ impl HullMarks {
     }
 
     /// A blast that harms out to `radius` metres went off at `at` (`blast`), in the model's frame of vehicle
-    /// `id` (a vehicle `size` big, its model's origin `centre` metres under its place), whose
-    /// turret and gun are trained as `lay` has them: the face of it nearest the blast, along the
-    /// line to its middle, is sooted, more and wider the nearer it was. Nothing if no face was
+    /// `id` (a vehicle `size` big, the middle of whose body, or of the car of it nearest the blast, is
+    /// `middle`), whose turret and gun are trained as `lay` has them: the face of it nearest the blast,
+    /// along the line to that middle, is sooted, more and wider the nearer it was. Nothing if no face was
     /// within nine tenths of the radius.
-    pub fn scorch(&mut self, id: u32, (at, radius): ([f32; 3], f32), size: f32, centre: f32, surfaces: &Surfaces, lay: Trained) -> Option<Blow> {
-        let toward = sub([0.0, centre, 0.0], at);
+    pub fn scorch(&mut self, id: u32, (at, radius): ([f32; 3], f32), size: f32, middle: [f32; 3], surfaces: &Surfaces, lay: Trained) -> Option<Blow> {
+        let toward = sub(middle, at);
         let length = dot(toward, toward).sqrt();
         if length < 1e-3 {
             return None;
@@ -270,6 +272,7 @@ impl HullMarks {
         Some(match (mark.on, lay) {
             (TURRET, Some(lay)) => moved(lay.turret, at),
             (GUN, Some(lay)) => moved(lay.gun, at),
+            (REAR, Some(lay)) => moved(lay.rear, at),
             _ => at,
         })
     }
@@ -337,6 +340,7 @@ fn first(surfaces: &Surfaces, lay: Trained, from: [f32; 3], way: [f32; 3], far: 
             (HULL, _) => None,
             (TURRET, Some(lay)) => Some(lay.turret),
             (GUN, Some(lay)) => Some(lay.gun),
+            (REAR, Some(lay)) => Some(lay.rear),
             _ => continue,
         };
         let unturn = |v: [f32; 3]| part.map_or(v, |part| rotate([-part.turn[0], -part.turn[1], -part.turn[2], part.turn[3]], v));
@@ -398,8 +402,8 @@ mod tests {
     #[test]
     fn a_round_marks_the_models_own_surface_where_its_path_meets_it_on_the_part_it_struck() {
         // A hull 1 m about its middle, and a turret on top of it turned half round.
-        let surfaces = Surfaces { parts: [Some(cube([0.0, 0.0, 0.0], 1.0)), Some(cube([0.0, 1.5, 0.0], 0.5)), None] };
-        let lay = Lay { turret: Moved { turn: shared::quat::about_y(std::f32::consts::PI), offset: [0.0, 0.0, 0.0] }, gun: Moved { turn: shared::quat::NO_TURN, offset: [0.0; 3] }, from: [0.0; 3], along: [0.0, 0.0, -1.0] };
+        let surfaces = Surfaces { parts: [Some(cube([0.0, 0.0, 0.0], 1.0)), Some(cube([0.0, 1.5, 0.0], 0.5)), None, None] };
+        let lay = Lay { turret: Moved { turn: shared::quat::about_y(std::f32::consts::PI), offset: [0.0, 0.0, 0.0] }, gun: Moved { turn: shared::quat::NO_TURN, offset: [0.0; 3] }, rear: Moved { turn: shared::quat::NO_TURN, offset: [0.0; 3] }, from: [0.0; 3], along: [0.0, 0.0, -1.0] };
         let mut marks = HullMarks::default();
         // The server's point on its box, 30 cm short of the side, and a shell going in along -x.
         marks.told(&[told(MARK_PIERCED, [1.3, 0.2, 0.1], [-127, 0, 0]), told(MARK_HOLE, [0.4, 1.6, 0.2], [-127, 0, 0])]);
@@ -425,7 +429,7 @@ mod tests {
 
     #[test]
     fn bullets_chip_the_paint_without_wiping_out_a_shells_dent_and_a_wreck_put_back_is_clean() {
-        let surfaces = Surfaces { parts: [Some(cube([0.0; 3], 1.0)), None, None] };
+        let surfaces = Surfaces { parts: [Some(cube([0.0; 3], 1.0)), None, None, None] };
         let mut marks = HullMarks::default();
         marks.told(&[told(MARK_SCUFF | MARK_HEAVY, [1.2, 0.0, 0.0], [-127, 0, 0])]);
         marks.place(7, 1.0, 0.0, &surfaces, None);
@@ -452,13 +456,13 @@ mod tests {
 
     #[test]
     fn a_blast_beside_a_vehicle_soots_its_nearest_face_wider_the_nearer_it_was_and_one_too_far_does_not() {
-        let surfaces = Surfaces { parts: [Some(cube([0.0, 0.0, 0.0], 1.0)), None, None] };
+        let surfaces = Surfaces { parts: [Some(cube([0.0, 0.0, 0.0], 1.0)), None, None, None] };
         let mut marks = HullMarks::default();
         // A shell 1.5 m off the hull's +x side, and another 3 m off its -z end.
-        marks.scorch(7, ([2.5, 0.0, 0.0], 4.0), 1.0, 0.0, &surfaces, None);
-        marks.scorch(7, ([0.0, 0.0, -4.0], 4.0), 1.0, 0.0, &surfaces, None);
+        marks.scorch(7, ([2.5, 0.0, 0.0], 4.0), 1.0, [0.0; 3], &surfaces, None);
+        marks.scorch(7, ([0.0, 0.0, -4.0], 4.0), 1.0, [0.0; 3], &surfaces, None);
         // A grenade 3 m off, past nine tenths of its 3 m radius.
-        marks.scorch(7, ([4.0, 0.0, 0.0], 3.0), 1.0, 0.0, &surfaces, None);
+        marks.scorch(7, ([4.0, 0.0, 0.0], 3.0), 1.0, [0.0; 3], &surfaces, None);
         let mut out = Vec::new();
         let hull = marks.scars(7, HULL, 0.0, &mut out);
         assert_eq!(hull.count, 2);
@@ -473,7 +477,7 @@ mod tests {
 
     #[test]
     fn a_crash_dent_is_pressed_into_the_side_it_struck_and_none_is_made_in_thin_air() {
-        let surfaces = Surfaces { parts: [Some(cube([0.0, 0.0, 0.0], 1.0)), None, None] };
+        let surfaces = Surfaces { parts: [Some(cube([0.0, 0.0, 0.0], 1.0)), None, None, None] };
         let mut marks = HullMarks::default();
         // The side's middle, 30 cm off the hull, pressed in along -x.
         marks.dent(7, [1.3, 0.2, 0.0], [-1.0, 0.0, 0.0], 0.9, 0.2, &surfaces);

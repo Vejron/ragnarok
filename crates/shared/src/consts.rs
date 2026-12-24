@@ -5,6 +5,7 @@ pub use crate::vehicles::amv::*;
 pub use crate::vehicles::drone::*;
 pub use crate::vehicles::epa::*;
 pub use crate::vehicles::bus::*;
+pub use crate::vehicles::bv206::*;
 pub use crate::vehicles::cb90::*;
 pub use crate::vehicles::raft::*;
 pub use crate::vehicles::golf_cart::*;
@@ -52,7 +53,7 @@ pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 134;
+pub const PROTOCOL_VERSION: u8 = 135;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -220,6 +221,9 @@ pub const KIND_SKUA_ROBOT: u8 = 63;
 /// The Spitfire: a one-seat fighter that flies as the triplane does, faster and tougher, with a 20 mm cannon in
 /// each wing and the triplane's bombs.
 pub const KIND_SPITFIRE: u8 = 64;
+/// The Bv 206: a tracked carrier of two cars that bends at the joint between them, here a military ambulance. Not
+/// the ambulance of the emergency services (`KIND_AMBULANCE`).
+pub const KIND_BV206: u8 = 65;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 

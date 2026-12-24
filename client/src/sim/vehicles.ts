@@ -60,6 +60,8 @@ export interface VehicleDef {
   doors: readonly Door[]
   /** Which of its wheels the engine turns (`Spec::drive`): `all`, the `front` pair or the `rear`. */
   drive: 'all' | 'front' | 'rear'
+  /** For a vehicle built of two cars (`Spec::rear`): the rear one's middle with it straight and the joint, in the front car's frame, and its first seat. Null for one that is all one body. */
+  rear: { at: Triple; joint: Triple; firstSeat: number } | null
 }
 
 /** A side door that whoever sits in `seat` gets in and out by: hung on its front edge, or a gull wing hung from the roof. */
@@ -113,6 +115,7 @@ export const VEHICLES: readonly VehicleDef[] = tables.vehicles.map((row) => ({
   seatHeads: row.seatHeads.map(triple),
   mountSeat: row.mountSeat && { seat: row.mountSeat.seat, pivot: triple(row.mountSeat.pivot), head: triple(row.mountSeat.head) },
   board: row.board ? triple(row.board) : null,
+  rear: row.rear && { ...row.rear, at: triple(row.rear.at), joint: triple(row.rear.joint) },
   slits: row.slits.map((slit) => ({ ...slit, centre: triple(slit.centre), half: triple(slit.half), out: triple(slit.out), pivot: triple(slit.pivot) })),
   doors: row.doors.map((door) => ({ ...door, hinge: triple(door.hinge), spot: triple(door.spot), pivot: triple(door.pivot) })),
 }))

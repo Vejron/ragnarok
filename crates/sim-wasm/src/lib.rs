@@ -81,10 +81,11 @@ pub struct ClientSim {
     /// The vehicle the local player drives, predicted (`predict.rs`).
     driver: client_core::drive::Driver,
     /// The vehicles of the newest snapshot offered to be simulated beside the driven one at its next
-    /// reconcile, and a Titan's feet and fists as that snapshot has them.
+    /// reconcile, and a Titan's feet and fists and the bend of a vehicle built of two as that snapshot has them.
     candidates: Vec<client_core::drive::Neighbour>,
     feet: Option<client_core::drive::Feet>,
     fists: Option<[[f32; 3]; 2]>,
+    bent: Option<client_core::drive::Bent>,
     /// How many times the driver had given up on its unconfirmed holes when the browser was last told.
     forgotten: u32,
 }
@@ -112,6 +113,7 @@ impl ClientSim {
             candidates: Vec::new(),
             feet: None,
             fists: None,
+            bent: None,
             forgotten: 0,
         })
     }
@@ -223,6 +225,13 @@ impl ClientSim {
     #[wasm_bindgen(js_name = setObstacle)]
     pub fn set_obstacle(&mut self, id: u32, kind: u8, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vy: f32, vz: f32, turret: bool) {
         self.physics.set_obstacle(id, kind, [x, y, z], [qx, qy, qz, qw], [vx, vy, vz], turret);
+    }
+
+    /// Bends obstacle `id`, a vehicle built of two, at its joint: its rear car's turn against its front
+    /// one, a unit quaternion. `setObstacle` puts it there straight, so this comes after.
+    #[wasm_bindgen(js_name = bendObstacle)]
+    pub fn bend_obstacle(&mut self, id: u32, qx: f32, qy: f32, qz: f32, qw: f32) {
+        self.physics.bend_car(id, [qx, qy, qz, qw], [0.0; 3]);
     }
 
     #[wasm_bindgen(js_name = removeObstacle)]

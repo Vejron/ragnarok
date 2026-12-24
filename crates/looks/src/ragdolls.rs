@@ -58,8 +58,9 @@ pub const APE_HEAD_LENGTH: f32 = 0.3;
 pub const CAP: usize = 8;
 /// How long getting up eases out of the pose the ragdoll left, seconds.
 pub const GETUP_BLEND: f32 = 0.3;
-/// How fast a thrown body turns head over heels, rad/s for each m/s it was thrown at.
-pub const SPIN_PER_SPEED: f32 = 0.45;
+/// How fast a thrown body turns head over heels, rad/s for each m/s it was thrown at, and at most.
+pub const SPIN_PER_SPEED: f32 = 0.25;
+pub const SPIN_MOST: f32 = 3.5;
 
 /// How a killing blow throws the body, on top of how it was moving: along the blow for each m/s of its
 /// power, up, and up for each m/s of power; and the head on top of that, along and up.

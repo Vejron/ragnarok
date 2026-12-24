@@ -24,7 +24,7 @@ export interface Rotation {
 }
 
 /** An entity in the game's units: the components it has, every field scaled by its unit. */
-export type Entity = Omit<Components, 'orientation'> & { orientation?: Rotation }
+export type Entity = Omit<Components, 'orientation' | 'bend'> & { orientation?: Rotation; bend?: Rotation }
 
 /** A gun on a mount (`turret`), in the game's units: radians, and metres of range. */
 export type Turret = NonNullable<Entity['turret']>

@@ -88,6 +88,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 31, name: 'Bus', icon: 'O' },
   { kind: 32, name: 'Pbv 302', icon: 'A' },
   { kind: 33, name: 'AMV mortar', icon: 'C' },
+  // The cross on its sides. It is placed by its front car, and wants six metres clear behind that for its rear one.
+  { kind: 65, name: 'Bv 206 ambulance', icon: '✚' },
   // Her guns come with her. Only on open water, in summer.
   // Only on open water deep enough to dive in.
   { kind: 25, name: 'Submarine', icon: 'B' },

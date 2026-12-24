@@ -103,6 +103,7 @@ const MODELS: &[Named] = &[
     painted(KIND_AMBULANCE, "ambulance"),
     painted(KIND_POLICE_VAN, "police_van"),
     armoured(KIND_STRV122, "strv122"),
+    armoured(KIND_BV206, "bv206"),
     painted(KIND_SCANNER, "scanner"),
     painted(KIND_POLICE_HELI, "police_heli"),
     painted(KIND_ION, "ion"),
@@ -193,6 +194,11 @@ impl People {
 const TURRET: &str = "turret";
 /// A tracked vehicle's coarse wheels, for far off (`far_wheels` in `tools/vehicles/common.py`).
 const FAR_WHEELS: &str = "wheel_far";
+/// The rear car of a vehicle built of two, its origin on the joint, and what the names of its running
+/// gear's nodes start with, before the front car's names for them.
+const REAR: &str = "rear";
+const REAR_PREFIX: &str = "rear_";
+const REAR_FAR_WHEELS: &str = "rear_wheel_far";
 const GUN: &str = "gun";
 /// The node of a roof gun's mount, which turns with the `pintle` component's yaw on what it sits
 /// on (a turret, or a Stridsbåt 90's hull), and the gun under it, which nods with its pitch.
@@ -277,6 +283,8 @@ pub struct Spinner {
     pub shape: ShapeId,
     pub at: [f32; 3],
     pub spin: Spin,
+    /// Whether it is on the rear car of a vehicle built of two.
+    pub on_rear: bool,
     /// Which of a car's four wheels it is, front left, front right, rear left, rear right: the
     /// slot after `DAMAGE_WHEELS` that says it has come off.
     pub slot: Option<usize>,
@@ -397,7 +405,7 @@ fn laid(mut mesh: MeshData, lying: looks::prizes::Lying) -> MeshData {
 }
 
 /// Names of the parts that spin: a car's wheels (`wheel_FL`, an eight-wheeler's `wheel_FL2`), a
-/// tracked vehicle's road wheels (`wheel_L_3`), a helicopter's rotors and a plane's propeller.
+/// tracked vehicle's road wheels (`wheel_L_3`, a rear car's `rear_wheel_L_3`), a helicopter's rotors and a plane's propeller.
 fn spins(name: &str) -> Option<Spin> {
     match name {
         "rotor" => return Some(Spin::Rotor { axis: 1, share: 1.0 }),
@@ -407,7 +415,7 @@ fn spins(name: &str) -> Option<Spin> {
         "ski_F" | "ski_FL" | "ski_FR" => return Some(Spin::Ski),
         _ => {}
     }
-    let wheel = name.strip_prefix("wheel_")?;
+    let wheel = name.strip_prefix(REAR_PREFIX).unwrap_or(name).strip_prefix("wheel_")?;
     let side = match wheel.as_bytes() {
         [b'L', b'_', ..] | [_, b'L'] | [_, b'L', b'2'] => -1.0,
         [b'R', b'_', ..] | [_, b'R'] | [_, b'R', b'2'] => 1.0,
@@ -419,6 +427,15 @@ fn spins(name: &str) -> Option<Spin> {
 /// What `spins` gives a tail rotor before `spinning` puts its kind's share of the main rotor's speed
 /// on it (`looks::spin::Rotor::tail`).
 const TAIL: f32 = 1.0;
+
+/// The rear car of a vehicle built of two: its body, about the joint, and its running gear, all in the
+/// model's frame with the vehicle straight.
+#[derive(Clone)]
+pub struct RearCar {
+    pub body: Moved,
+    pub spinners: Vec<Spinner>,
+    pub far_wheels: ShapeId,
+}
 
 /// What a kind is drawn as.
 #[derive(Clone)]
@@ -447,6 +464,8 @@ pub struct Parts {
     /// A tracked vehicle's wheels as drawn from further off than `looks::tracks::FAR_WHEELS`, in
     /// place of its wheel spinners: plain discs that do not turn, about the model's origin.
     pub far_wheels: Option<ShapeId>,
+    /// The rear car of a vehicle built of two.
+    pub rear: Option<RearCar>,
     /// Its wings or legs, drawn on it until they come off (`Loose`).
     pub loose: Vec<Loose>,
     /// Its turret with the gun in it, as one piece to throw when it comes off.
@@ -615,7 +634,7 @@ fn spinners(engine: &mut Engine, model: &Model, kind: u8) -> Result<Vec<Spinner>
             springs += 1;
             springs - 1
         });
-        out.push(Spinner { shape, at, spin, slot: wheel_slot(name), sprung: on_spring, reach, piece: piece_of(name), shed_by: shed_by(kind, name) });
+        out.push(Spinner { shape, at, spin, on_rear: name.starts_with(REAR_PREFIX), slot: wheel_slot(name), sprung: on_spring, reach, piece: piece_of(name), shed_by: shed_by(kind, name) });
     }
     Ok(out)
 }
@@ -716,9 +735,9 @@ impl Models {
                     // Its glass, the canopy, a shape of its own on the node it is part of, to be seen through.
                     let panes = rig.nodes.iter().map(|node| model.part(|path| path.first() == Some(&node.name.as_str()), |material| material == GLASS).ok().map(|pane| engine.add_shape(&pane)).transpose()).collect::<Result<Vec<_>>>()?;
                     let loose = (0..rig.nodes.len()).map(|index| folded(engine, &model, &rig, index)).collect::<Result<Vec<_>>>()?;
-                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, legs: None, roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, legs: None, roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
                 }
-                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name)) || path.contains(&FAR_WHEELS);
+                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name)) || path.contains(&FAR_WHEELS) || path.contains(&REAR);
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
@@ -747,6 +766,7 @@ impl Models {
                 };
                 let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.contains(&ROOF_MOUNT) && !path.iter().any(|name| spins(name).is_some()))?;
                 let gun = moved(GUN, &|path| path.contains(&GUN))?;
+                let rear = moved(REAR, &|path| path.contains(&REAR) && !path.iter().any(|name| spins(name).is_some() || *name == REAR_FAR_WHEELS))?;
                 let roof = match (moved(ROOF_MOUNT, &|path| path.contains(&ROOF_MOUNT) && !path.contains(&ROOF_GUN))?, moved(ROOF_GUN, &|path| path.contains(&ROOF_GUN))?) {
                     (Some((mount, _)), Some((gun, _))) => Some(Roof { mount, gun, on_turret: model.under(ROOF_MOUNT, TURRET) }),
                     _ => None,
@@ -767,8 +787,16 @@ impl Models {
                     surfaces.parts[crate::hull::GUN] = Some(surface);
                     part
                 });
-                let spinners = spinners(engine, &model, named.kind)?;
+                let mut spinners = spinners(engine, &model, named.kind)?;
                 let far_wheels = model.origin(FAR_WHEELS).map(|_| -> Result<ShapeId> { engine.add_shape(&model.part(|path| path.contains(&FAR_WHEELS), |_| true)?) }).transpose()?;
+                let rear = match rear {
+                    Some((body, surface)) => {
+                        surfaces.parts[crate::hull::REAR] = Some(surface);
+                        let on_rear = spinners.extract_if(.., |spinner| spinner.on_rear).collect();
+                        Some(RearCar { body, spinners: on_rear, far_wheels: engine.add_shape(&model.part(|path| path.contains(&REAR_FAR_WHEELS), |_| true)?)? })
+                    }
+                    None => None,
+                };
                 let mut pieces = Vec::new();
                 for name in LOOSE {
                     pieces.extend(loose(engine, &model, named.kind, name, &|path| path.contains(&name) && !path.iter().any(|name| LEGS.contains(name)))?);
@@ -797,7 +825,7 @@ impl Models {
                 };
                 let steering = steering_of(&model)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, legs, roof, giant: None, fold: None, spinners, far_wheels, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, legs, roof, giant: None, fold: None, spinners, far_wheels, rear, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
@@ -824,7 +852,7 @@ impl Models {
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, legs: None, roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, legs: None, roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -1193,7 +1221,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, legs: None, roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, legs: None, roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];
@@ -1240,7 +1268,21 @@ mod tests {
             assert!(far.indices.len() * 4 < near.indices.len(), "{}: {} triangles far, {} near", named.file, far.indices.len() / 3, near.indices.len() / 3);
             tracked += 1;
         }
-        assert_eq!(tracked, 5, "the Centurion, the Strv 122, the Strv S, the Strf 90 and the Pbv 302");
+        assert_eq!(tracked, 6, "the Centurion, the Strv 122, the Strv S, the Strf 90, the Pbv 302 and the Bv 206");
+    }
+
+    #[test]
+    fn a_bv206s_rear_car_is_told_apart_from_its_front_one_and_bends_at_the_physics_joint() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let bytes = std::fs::read(dir.join("bv206.glb")).unwrap();
+        let model = Model::read(&bytes).unwrap();
+        let joint = model.origin(REAR).expect("the rear car");
+        assert!(joint.iter().zip(&BV206_JOINT).all(|(a, b)| (a - b).abs() < 0.01), "{joint:?}");
+        let wheels: Vec<_> = spinning(&model, KIND_BV206);
+        let (rear, front): (Vec<_>, Vec<_>) = wheels.iter().partition(|(name, ..)| name.starts_with(REAR_PREFIX));
+        assert!(!front.is_empty() && rear.len() == front.len(), "{} in front, {} behind", front.len(), rear.len());
+        assert!(front.iter().all(|(_, at, _)| at[2] < joint[2]) && rear.iter().all(|(_, at, _)| at[2] > joint[2]));
+        assert!(spins(REAR_FAR_WHEELS).is_none() && model.origin(REAR_FAR_WHEELS).is_some());
     }
 
     #[test]

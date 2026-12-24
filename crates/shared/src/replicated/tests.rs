@@ -61,7 +61,7 @@ fn anyone_but_the_owner_is_told_everything_but_the_owners_components() {
     let own = Replicated { vitals: Some(Vitals { hp: 40, progress: 0, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar::default()), drive: Some(Drive::default()), ..tank(0, 0) };
     assert_eq!(own.public(), tank(0, 0));
     let owned: Vec<&str> = schema().iter().filter(|component| component.owner).map(|component| component.name).collect();
-    assert_eq!(owned, ["drive", "vitals", "hotbar"]);
+    assert_eq!(owned, ["drive", "vitals", "hotbar", "swing"]);
 }
 
 #[test]
@@ -284,6 +284,8 @@ fn every_component() -> Replicated {
         reach: Some(Reach { lx: -300, ly: 1200, lz: -32768, rx: 32767, ry: 0, rz: 1, flags: crate::consts::REACH_LEFT | crate::consts::REACH_RIGHT }),
         look: Some(Look { pitch: -1570 }),
         carry: Some(Carry { what: 1 }),
+        bend: Some(Bend { qx: -900, qy: 9876, qz: 300 }),
+        swing: Some(Swing { wx: -20, wy: 450, wz: 5 }),
     }
 }
 

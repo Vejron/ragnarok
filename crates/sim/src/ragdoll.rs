@@ -1,6 +1,6 @@
 //! Ragdolls: soldiers knocked down by a blast (SOLDIER.md#knockdown), drawn as jointed bodies tumbling over the
 //! scenery. Only the client has them, and only for show: where a soldier is stays the server's
-//! (`Character`), and each ragdoll's pelvis is pulled towards it horizontally so the two agree.
+//! (`Character`), and each ragdoll is pulled towards it horizontally so the two agree.
 //!
 //! They live in a small Rapier world of their own, stepped once a frame at a steady `TICK_DT`, apart
 //! from the client's `Physics`, which car prediction steps whenever it replays. The static colliders
@@ -14,6 +14,7 @@ use rapier3d::prelude::*;
 use shared::consts::{GRAVITY, TICK_DT};
 use shared::protocol::{LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::f32::consts::{PI, TAU};
 
 /// The parts of a ragdoll, in this order: pelvis, torso, head, left upper arm and forearm, right
 /// upper arm and forearm, left thigh and shin, right thigh and shin.
@@ -24,10 +25,17 @@ pub const POSE_FLOATS: usize = 7;
 pub const SEGMENT_FLOATS: usize = 6;
 
 const PELVIS: usize = 0;
+const TORSO: usize = 1;
+const UPPER_ARM_L: usize = 3;
+const UPPER_ARM_R: usize = 5;
+const THIGH_L: usize = 7;
 /// Which part each hangs from.
 const PARENT: [usize; PARTS] = [0, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9];
 /// Each part's thickness, metres.
 const RADIUS: [f32; PARTS] = [0.12, 0.14, 0.11, 0.055, 0.05, 0.055, 0.05, 0.075, 0.06, 0.075, 0.06];
+/// How far from its own line a part's mass lies as it turns, metres: a trunk is wider than its capsule, and a limb as
+/// thin as its own spins up at a touch and shakes the body it hangs from.
+const GYRATION: [f32; PARTS] = [0.15, 0.15, 0.15, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12];
 /// Each part's mass, kg: about 75 in all.
 const MASS: [f32; PARTS] = [12.0, 22.0, 5.0, 2.5, 1.8, 2.5, 1.8, 9.0, 4.5, 9.0, 4.5];
 /// The limb (`LIMB_*`) whose loss takes each part away, 0 for those that stay. A limb comes off at
@@ -35,38 +43,44 @@ const MASS: [f32; PARTS] = [12.0, 22.0, 5.0, 2.5, 1.8, 2.5, 1.8, 9.0, 4.5, 9.0, 
 /// its stump.
 const LIMB: [u8; PARTS] = [0, 0, 0, 0, LIMB_ARM_L, 0, LIMB_ARM_R, 0, LIMB_LEG_L, 0, LIMB_LEG_R];
 
-/// How each part is joined to its parent.
+/// How each part is joined to its parent, angles in radians.
 #[derive(Clone, Copy)]
 enum Joint {
-    /// Bends and twists about its own line, up to so far each way, radians: a waist, a neck.
+    /// The pelvis, which hangs from nothing.
+    Root,
+    /// Bends any way up to so far from straight: a waist, a neck.
     Spine(f32),
-    /// Swings freely about where it was at the blast, up to so far each way, radians: a shoulder, a hip.
-    Socket(f32),
-    /// Bends only about the body's sideways axis, within this range: an elbow, a knee. Positive brings
-    /// the far end forward.
-    Hinge(f32, f32),
+    /// Swings up to `cone` from the middle of its range, `middle` (out from the body, up and forward): a shoulder, a hip.
+    Socket { middle: [f32; 3], cone: f32 },
+    /// Bends only the way it is bent already, up to so far: an elbow (`way` 1), or a knee, which bends the other way (-1).
+    Hinge { way: f32, most: f32 },
 }
 
-const JOINT: [Joint; PARTS] = [
-    Joint::Spine(0.0),
-    Joint::Spine(0.5),
-    Joint::Spine(0.7),
-    Joint::Socket(1.8),
-    Joint::Hinge(0.0, 2.5),
-    Joint::Socket(1.8),
-    Joint::Hinge(0.0, 2.5),
-    Joint::Socket(1.3),
-    Joint::Hinge(-2.5, 0.0),
-    Joint::Socket(1.3),
-    Joint::Hinge(-2.5, 0.0),
-];
+/// A hip: a thigh lifts to over a right angle ahead, 20° back, and out more than in.
+const HIP: Joint = Joint::Socket { middle: [0.15, -0.72, 0.68], cone: 1.1 };
+/// A shoulder: an arm reaches down to the side and up past the head, but not behind the back.
+const SHOULDER: Joint = Joint::Socket { middle: [0.65, -0.3, 0.7], cone: 1.5 };
+const ELBOW: Joint = Joint::Hinge { way: 1.0, most: 2.5 };
+const KNEE: Joint = Joint::Hinge { way: -1.0, most: 2.5 };
+
+const JOINT: [Joint; PARTS] = [Joint::Root, Joint::Spine(0.5), Joint::Spine(0.7), SHOULDER, ELBOW, SHOULDER, ELBOW, HIP, KNEE, HIP, KNEE];
+/// How stiffly the joints hold, Hz and a share of critical damping: Rapier's own, all but rigid, throws light limbs about.
+const HOLD: [f32; 2] = [60.0, 5.0];
+/// Limp muscle: how hard an elbow or a knee resists turning, 1/s, so that it settles rather than flails.
+const LIMP: f32 = 3.0;
+/// What brings a twisted waist, neck, shoulder or hip back, 1/s² and 1/s. It is a spring and no limit: Rapier's limit
+/// on twist turns over when a limb has swung far, and the body never lies still.
+const UNTWIST: [f32; 2] = [30.0, 5.0];
+/// A limb bent by less than this, the sine of the angle, is straight: it says nothing of which way it bends.
+const STRAIGHT: f32 = 0.15;
 
 /// Ragdoll parts never touch each other, of the same ragdoll or another: only the scenery.
 const PART_GROUP: Group = Group::GROUP_4;
-/// The pelvis is pulled towards where the server has the soldier at this stiffness (1/s²) and damping
-/// (1/s), horizontally only: the ground decides the height.
+/// A body is pulled towards where the server has the soldier at this stiffness (1/s²) and damping (1/s), no harder
+/// than `TETHER_MOST` (m/s²), horizontally only: the ground decides the height.
 const TETHER_STIFFNESS: f32 = 40.0;
 const TETHER_DAMPING: f32 = 10.0;
+const TETHER_MOST: f32 = 40.0;
 /// Scenery within this many metres of a ragdoll's pelvis is copied in, and refreshed this often, seconds.
 const SCENERY_REACH: f32 = 15.0;
 const SCENERY_EVERY: f32 = 0.5;
@@ -74,19 +88,88 @@ const SCENERY_EVERY: f32 = 0.5;
 /// seconds, has come to rest.
 const REST_DRIFT: f32 = 0.04;
 const REST_AFTER: f32 = 0.5;
-/// Now and then the solver does not settle a body bent far in several joints at once, and flings it off at tens of metres
-/// a second out of a pose it lay still in. Nothing here speeds a body's fastest part up by more than this in a step, m/s:
-/// a step that does is taken only as far as leaves that part as fast as it was, or this fast.
+/// Now and then the solver does not settle a limb bent to its limit, and flings it off at metres a second out of a pose
+/// it lay still in. Nothing here speeds a body's fastest part up by more than `JOLT` in a step, m/s, or one that all but
+/// lies by more than `STIR` and its own speed: a step that does is taken only as far as leaves that part as fast as it
+/// was, or as `SETTLES_AT`.
 const JOLT: f32 = 2.5;
+const STIR: f32 = 0.5;
 const SETTLES_AT: f32 = 0.2;
 /// The most substeps one call to `step` runs, so a long stall does not run away.
 const MAX_SUBSTEPS: u32 = 4;
 
+/// A turn whose y is along `up`, a unit vector, and whose x is as near `right` as that allows.
+fn basis(right: Vector, up: Vector) -> Rotation {
+    let x = (right - up * right.dot(up)).normalize_or(up.any_orthonormal_vector());
+    Rotation::from_mat3(&rapier3d::glamx::Mat3::from_cols(x, up, x.cross(up)))
+}
+
+/// How far a part joined as `joint` is bent, radians, its own turn `own` and the one it is measured from `on`: the
+/// angle a hinge is open, signed, or how far the part's line is from the middle of its range.
+fn bend_of(joint: Joint, on: Rotation, own: Rotation) -> f32 {
+    if let Joint::Hinge { .. } = joint {
+        let turn = on.inverse() * own;
+        let angle = 2.0 * turn.x.atan2(turn.w);
+        return (angle + PI).rem_euclid(TAU) - PI;
+    }
+    (on * Vector::Y).dot(own * Vector::Y).clamp(-1.0, 1.0).acos()
+}
+
+/// How a body to be jointed is built: the line each part runs along, and the turns of its pelvis and its torso, x to
+/// the body's right and y up.
+struct Frames<'a> {
+    directions: &'a [Vector; PARTS],
+    pelvis: Rotation,
+    torso: Rotation,
+}
+
+impl<'a> Frames<'a> {
+    /// `shoulders` runs from the left one to the right, and `side` is the soldier's right.
+    fn of(directions: &'a [Vector; PARTS], shoulders: Vector, side: Vector) -> Self {
+        let up = directions[TORSO];
+        // The pelvis's own line runs from the left hip to the right: its up is the torso's, square to that.
+        let hips = directions[PELVIS];
+        let over = (up - hips * up.dot(hips)).normalize_or(hips.any_orthonormal_vector());
+        Self { directions, pelvis: basis(hips, over), torso: basis(shoulders.normalize_or(side), up) }
+    }
+
+    /// The turn of whichever of the pelvis and the torso `part` hangs from.
+    fn trunk(&self, part: usize) -> Rotation {
+        if part >= THIGH_L { self.pelvis } else { self.torso }
+    }
+
+    /// How part `part` hangs on its parent: the turn its bend is measured from, and its own, x across it and y along it.
+    fn joint(&self, part: usize) -> (Rotation, Rotation) {
+        let along = self.directions[part];
+        let trunk = self.trunk(part);
+        let right = trunk * Vector::X;
+        // From lying along `from`, the shortest way round: it starts untwisted.
+        let turned = |on: Rotation, from: Vector| (on, Rotation::from_rotation_arc(from, along) * on);
+        match JOINT[part] {
+            Joint::Root => (trunk, trunk),
+            Joint::Spine(_) if part == TORSO => (self.pelvis, self.torso),
+            Joint::Spine(_) => turned(self.torso, self.directions[TORSO]),
+            Joint::Socket { middle: [out, up, forward], .. } => {
+                let out = if part == UPPER_ARM_L || part == THIGH_L { -out } else { out };
+                // The trunk's z is behind it.
+                let middle = (trunk * Vector::new(out, up, -forward)).normalize_or(-Vector::Y);
+                turned(basis(right, middle), middle)
+            }
+            Joint::Hinge { way, .. } => {
+                let above = self.directions[PARENT[part]];
+                let bend = above.cross(along) * way;
+                // A straight limb bends as one hanging at the side does: about the body's right.
+                let axis = if bend.length() > STRAIGHT { bend } else { Rotation::from_rotation_arc(trunk * -Vector::Y, above) * right };
+                (basis(axis, above), basis(axis, along))
+            }
+        }
+    }
+}
+
 struct Doll {
     parts: [Option<RigidBodyHandle>; PARTS],
-    /// Where the server has the soldier: the pelvis is pulled towards it.
+    /// Where the server has the soldier: the body is pulled until its pelvis is there.
     target: Option<[f32; 3]>,
-    mass: f32,
     /// Where each part was when it last moved more than `REST_DRIFT`, and how long it has stayed
     /// within that of there since, seconds: a body that only shivers in place has come to rest.
     rest: [Vector; PARTS],
@@ -133,9 +216,7 @@ impl Ragdolls {
             narrow_phase: NarrowPhase::new(),
             pipeline: PhysicsPipeline::new(),
             ccd: CCDSolver::new(),
-            // Three passes of the solver rather than Rapier's four: a ragdoll is only looked at, and three
-            // still hold every joint within its limits (`a_crowd_of_ragdolls_step_cost`: 15% cheaper).
-            parameters: IntegrationParameters { dt: TICK_DT, num_solver_iterations: 3, ..Default::default() },
+            parameters: IntegrationParameters { dt: TICK_DT, ..Default::default() },
             dolls: BTreeMap::new(),
             scenery: HashMap::new(),
             owed: 0.0,
@@ -159,8 +240,8 @@ impl Ragdolls {
 
     /// Makes ragdoll `key` (replacing any it had) from `segments`: for each part, the world points it
     /// runs between (`SEGMENT_FLOATS` each), as the soldier stood when it was thrown. `side` is the
-    /// soldier's right, the axis elbows and knees bend about. Every part sets off at `velocity` (m/s),
-    /// turning at `spin` (rad/s, about world axes). What the limbs in `lost` (`LIMB_*`) took, their forearms and shins, is left out.
+    /// soldier's right. The body sets off as one at `velocity` (m/s), turning at `spin` (rad/s, about
+    /// world axes) about its middle. What the limbs in `lost` (`LIMB_*`) took, their forearms and shins, is left out.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn(&mut self, physics: &Physics, key: u32, segments: &[f32], side: [f32; 3], velocity: [f32; 3], spin: [f32; 3], lost: u8) -> bool {
         if segments.len() < PARTS * SEGMENT_FLOATS {
@@ -174,20 +255,27 @@ impl Ragdolls {
         };
         let mut parts = [None; PARTS];
         let mut poses = [Pose::IDENTITY; PARTS];
-        let mut mass = 0.0;
+        let mut directions = [Vector::Y; PARTS];
         for part in 0..PARTS {
-            if LIMB[part] & lost != 0 {
-                continue;
-            }
             let (a, b) = segment(part);
-            let along = b - a;
-            let length = along.length().max(0.05);
-            let direction = if along.length() > 1e-4 { along / along.length() } else { Vector::Y };
-            let pose = Pose::from_parts((a + b) * 0.5, Rotation::from_rotation_arc(Vector::Y, direction));
+            directions[part] = (b - a).normalize_or(Vector::Y);
+            poses[part] = Pose::from_parts((a + b) * 0.5, Rotation::from_rotation_arc(Vector::Y, directions[part]));
+        }
+        let there = |part: &usize| LIMB[*part] & lost == 0;
+        let mass: f32 = (0..PARTS).filter(there).map(|part| MASS[part]).sum();
+        let middle = (0..PARTS).filter(there).map(|part| poses[part].translation * MASS[part]).sum::<Vector>() / mass;
+        let (velocity, spin) = (Vector::from(velocity), Vector::from(spin));
+        for part in (0..PARTS).filter(there) {
+            let (a, b) = segment(part);
+            let length = (b - a).length().max(0.05);
+            let pose = poses[part];
+            // What it takes to turn it about its own line, and end over end, kg m².
+            let about = MASS[part] * GYRATION[part] * GYRATION[part];
+            let across = about + MASS[part] * length * length / 12.0;
             let body = RigidBodyBuilder::dynamic()
                 .pose(pose)
-                .linvel(Vector::from(velocity))
-                .angvel(Vector::from(spin))
+                .linvel(velocity + spin.cross(pose.translation - middle))
+                .angvel(spin)
                 .linear_damping(0.05)
                 .angular_damping(0.8)
                 .ccd_enabled(true)
@@ -195,15 +283,13 @@ impl Ragdolls {
             let handle = self.bodies.insert(body);
             let half = (length * 0.5 - RADIUS[part]).max(0.01);
             let collider = ColliderBuilder::capsule_y(half, RADIUS[part])
-                .mass(MASS[part])
+                .mass_properties(MassProperties::new(Vector::ZERO, MASS[part], Vector::new(across, about, across)))
                 .friction(0.9)
                 .restitution(0.05)
                 .collision_groups(InteractionGroups::new(PART_GROUP, Group::ALL.difference(PART_GROUP), InteractionTestMode::And))
                 .build();
             self.colliders.insert_with_parent(collider, handle, &mut self.bodies);
             parts[part] = Some(handle);
-            poses[part] = pose;
-            mass += MASS[part];
         }
         if parts[PELVIS].is_none() {
             for handle in parts.into_iter().flatten() {
@@ -211,56 +297,45 @@ impl Ragdolls {
             }
             return false;
         }
+        let frames = Frames::of(&directions, segment(UPPER_ARM_R).0 - segment(UPPER_ARM_L).0, side);
         for part in 1..PARTS {
             let parent = PARENT[part];
             let (Some(child), Some(above)) = (parts[part], parts[parent]) else { continue };
             let (anchor, _) = segment(part);
-            let (from, to) = (poses[parent], poses[part]);
-            // The frame each limit is measured in, as each body sees it.
+            let (on, own) = frames.joint(part);
+            // Each frame as its body sees it.
             let frame = |pose: Pose, rotation: Rotation| Pose::from_parts(pose.inverse_transform_point(anchor), pose.rotation.inverse() * rotation);
-            let along = |pose: Pose| pose.rotation * Vector::Y;
-            let basis = |up: Vector| {
-                let x = (side - up * side.dot(up)).normalize_or(Vector::X);
-                Rotation::from_mat3(&rapier3d::glamx::Mat3::from_cols(x, up, x.cross(up)))
-            };
+            // One past its range already is let start there, not wrenched back.
+            let bent = bend_of(JOINT[part], on, own);
+            let range = |least: f32, most: f32| [least.min(bent), most.max(bent)];
+            let joint = |locked| GenericJointBuilder::new(locked).local_frame1(frame(poses[parent], on)).local_frame2(frame(poses[part], own));
             let joint = match JOINT[part] {
-                // Measured from each part's own line: straight is no bend at all.
-                Joint::Spine(limit) => GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
-                    .local_frame1(frame(from, basis(along(from))))
-                    .local_frame2(frame(to, basis(along(to))))
-                    .limits(JointAxis::AngX, [-limit, limit])
-                    .limits(JointAxis::AngY, [-limit * 0.6, limit * 0.6])
-                    .limits(JointAxis::AngZ, [-limit, limit]),
-                // Measured from the pose at the blast.
-                Joint::Socket(limit) => {
-                    let shared = basis(along(to));
-                    GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
-                        .local_frame1(frame(from, shared))
-                        .local_frame2(frame(to, shared))
-                        .limits(JointAxis::AngX, [-limit, limit])
-                        .limits(JointAxis::AngY, [-0.6, 0.6])
-                        .limits(JointAxis::AngZ, [-limit, limit])
-                }
-                Joint::Hinge(min, max) => GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
-                    .local_frame1(frame(from, basis(along(from))))
-                    .local_frame2(frame(to, basis(along(to))))
-                    .limits(JointAxis::AngX, [min, max]),
+                Joint::Root => continue,
+                Joint::Hinge { way, most } => joint(JointAxesMask::LOCKED_REVOLUTE_AXES)
+                    .limits(JointAxis::AngX, if way > 0.0 { range(0.0, most) } else { range(-most, 0.0) })
+                    .motor_velocity(JointAxis::AngX, 0.0, LIMP),
+                // The two swings are one: the angle between the part and the middle of its range.
+                Joint::Spine(cone) | Joint::Socket { cone, .. } => joint(JointAxesMask::LOCKED_SPHERICAL_AXES)
+                    .coupled_axes(JointAxesMask::ANG_X | JointAxesMask::ANG_Z)
+                    .limits(JointAxis::AngX, range(0.0, cone))
+                    .motor_position(JointAxis::AngY, 0.0, UNTWIST[0], UNTWIST[1]),
             };
-            self.joints.insert(above, child, joint.contacts_enabled(false).build(), true);
+            let joint = joint.softness(SpringCoefficients::new(HOLD[0], HOLD[1])).contacts_enabled(false);
+            self.joints.insert(above, child, joint.build(), true);
         }
-        self.dolls.insert(key, Doll { parts, target: None, mass, rest: poses.map(|pose| pose.translation), still: 0.0 });
+        self.dolls.insert(key, Doll { parts, target: None, rest: poses.map(|pose| pose.translation), still: 0.0 });
         self.bring_scenery(physics);
         true
     }
 
-    /// Where the server has ragdoll `key`'s soldier now: its pelvis is pulled there.
+    /// Where the server has ragdoll `key`'s soldier now: the body is pulled until its pelvis is there.
     pub fn set_target(&mut self, key: u32, target: [f32; 3]) {
         if let Some(doll) = self.dolls.get_mut(&key) {
             doll.target = Some(target);
         }
     }
 
-    /// Lets ragdoll `key`'s pelvis go: a dead body flies where it was thrown, tethered to nothing.
+    /// Lets ragdoll `key` go: a dead body flies where it was thrown, tethered to nothing.
     pub fn clear_target(&mut self, key: u32) {
         if let Some(doll) = self.dolls.get_mut(&key) {
             doll.target = None;
@@ -282,13 +357,12 @@ impl Ragdolls {
     /// carries on without them.
     pub fn sever(&mut self, key: u32, limbs: u8) {
         let Some(doll) = self.dolls.get_mut(&key) else { return };
-        for part in 0..PARTS {
-            if LIMB[part] & limbs == 0 {
+        for (part, limb) in doll.parts.iter_mut().zip(LIMB) {
+            if limb & limbs == 0 {
                 continue;
             }
-            if let Some(handle) = doll.parts[part].take() {
+            if let Some(handle) = part.take() {
                 self.bodies.remove(handle, &mut self.islands, &mut self.colliders, &mut self.joints, &mut self.multibody, &mut self.soft, true);
-                doll.mass -= MASS[part];
             }
         }
     }
@@ -389,7 +463,7 @@ impl Ragdolls {
         for (doll, before) in self.dolls.values().zip(before.chunks(PARTS)) {
             let was = before.iter().flatten().map(|(_, speed)| *speed).fold(0.0, f32::max);
             let is = doll.parts.iter().flatten().filter_map(|part| self.bodies.get(*part)).map(|body| body.linvel().length()).fold(0.0, f32::max);
-            if is <= was + JOLT {
+            if is <= was + JOLT.min(STIR + was) {
                 continue;
             }
             let share = was.max(SETTLES_AT) / is;
@@ -403,16 +477,29 @@ impl Ragdolls {
         }
     }
 
-    /// Pulls each pelvis towards its soldier, horizontally: a damped spring on the whole body's mass.
+    /// Pulls each body towards its soldier, horizontally: a damped spring on where its pelvis is and how the whole of
+    /// it moves, pulling every part alike so that it is carried along and not folded about its hips. One let go of is
+    /// pulled no more.
     fn tether(&mut self) {
         for doll in self.dolls.values() {
-            let (Some(target), Some(handle)) = (doll.target, doll.parts[PELVIS]) else { continue };
-            let Some(pelvis) = self.bodies.get_mut(handle) else { continue };
-            let at = pelvis.translation();
-            let velocity = pelvis.linvel();
-            let pull = |i: usize| doll.mass * (TETHER_STIFFNESS * (target[i] - at[i]) - TETHER_DAMPING * velocity[i]);
-            pelvis.reset_forces(false);
-            pelvis.add_force(Vector::new(pull(0), 0.0, pull(2)), true);
+            let mut pull = Vector::ZERO;
+            if let (Some(target), Some(pelvis)) = (doll.target, doll.parts[PELVIS].and_then(|handle| self.bodies.get(handle))) {
+                let bodies = || doll.parts.iter().flatten().filter_map(|&handle| self.bodies.get(handle));
+                let mass: f32 = bodies().map(|body| body.mass()).sum();
+                let velocity = bodies().map(|body| body.linvel() * body.mass()).sum::<Vector>() / mass.max(1.0);
+                pull = (Vector::from(target) - pelvis.translation()) * TETHER_STIFFNESS - velocity * TETHER_DAMPING;
+                pull.y = 0.0;
+                pull = pull.clamp_length_max(TETHER_MOST);
+            }
+            for &handle in doll.parts.iter().flatten() {
+                let Some(body) = self.bodies.get_mut(handle) else { continue };
+                // A force stays on a body until it is taken off.
+                body.reset_forces(false);
+                if pull != Vector::ZERO {
+                    let mass = body.mass();
+                    body.add_force(pull * mass, true);
+                }
+            }
         }
     }
 

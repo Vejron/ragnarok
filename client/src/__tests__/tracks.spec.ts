@@ -1,19 +1,22 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Mesh, type Node } from '@ragnarok/engine'
+import { Mesh, Quaternion, Vector3, type Node } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
-import { parseTankAsset, TankModel } from '@/render/tank'
+import { parseTankAsset } from '@/render/tank'
 import { lookOf } from '@/render/looks'
+import { RunningGear } from '@/render/runninggear'
 import { linksPerMetre } from '@/render/tracks'
-import { KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK } from '@/net/codec'
+import { KIND_BV206, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK } from '@/net/codec'
 
-/** Each tracked model and its links' pitch, metres, as its builder's `TRACK_PITCH` has it. */
+/** Each tracked model and its links' pitch, metres, as its builder's `TRACK_PITCH` has it; each car of one built of two, by what its nodes' names start with. */
 const TRACKED = [
   { file: 'tank', kind: KIND_TANK, pitch: 0.16 },
   { file: 'strvs', kind: KIND_STRV, pitch: 0.16 },
   { file: 'strf', kind: KIND_STRF, pitch: 0.15 },
   { file: 'pbv', kind: KIND_PBV, pitch: 0.13 },
   { file: 'strv122', kind: KIND_STRV122, pitch: 0.18 },
+  { file: 'bv206', kind: KIND_BV206, pitch: 0.095 },
+  { file: 'bv206', kind: KIND_BV206, pitch: 0.095, prefix: 'rear_' },
 ]
 
 async function load(file: string) {
@@ -40,11 +43,11 @@ function reachOf(wheel: Node) {
   return reach
 }
 
-/** The sprocket of one side of a tracked model: the wheel that carries its teeth's number. */
-function sprocketOf(root: Node, side: string): Node {
+/** The sprocket of one side of a tracked model (`side` its letter, after the car's prefix): the wheel that carries its teeth's number. */
+function sprocketOf(root: Node, side: string, prefix: string): Node {
   let found: Node | null = null
   root.traverse((node) => {
-    if (node.name.startsWith(`wheel_${side}_`) && typeof node.userData.teeth === 'number') found = node
+    if (node.name.startsWith(`${prefix}wheel_${side}_`) && typeof node.userData.teeth === 'number') found = node
   })
   return found!
 }
@@ -54,9 +57,9 @@ function sprocketOf(root: Node, side: string): Node {
  * where two links meet, 0.5 the middle of one. The track's tread carries how far round the loop each of
  * its points is, in links, and its material how far the links have run on.
  */
-function teethAlongLinks(root: Node, side: string): number[] {
-  const sprocket = sprocketOf(root, side)
-  const track = root.getObjectByName(`track_${side}`) as Mesh
+function teethAlongLinks(root: Node, side: string, prefix: string): number[] {
+  const sprocket = sprocketOf(root, side, prefix)
+  const track = root.getObjectByName(`${prefix}track_${side}`) as Mesh
   const centre = [sprocket.position.y, sprocket.position.z] as const
   // The tread's corners that lie round the sprocket, by their angle about its axle from the middle of the arc.
   const { positions, uvs } = track.geometry
@@ -99,20 +102,19 @@ function teethAlongLinks(root: Node, side: string): number[] {
 }
 
 describe('tracks', () => {
-  it.each(TRACKED)('$file has a sprocket whose teeth stand in the middle of the links, and stay there as it drives and turns', async ({ file, kind }) => {
+  it.each(TRACKED)('$file $prefix has a sprocket whose teeth stand in the middle of the links, and stay there as it drives and turns', async ({ file, kind, prefix = '' }) => {
     const asset = await load(file)
-    const wheelRadius = reachOf(asset.getObjectByName('wheel_L_0')!)
-    const model = new TankModel(1, asset, { kind, wheelRadius, trackHalf: 1.4 })
-    const part = model.root.children[0]!
-    const yawed = (angle: number): [number, number, number, number] => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)]
+    const wheelRadius = reachOf(asset.getObjectByName(`${prefix}wheel_L_0`)!)
+    const part = asset.clone()
+    const gear = new RunningGear(part, lookOf(kind).tracks, wheelRadius, 1.4, prefix)
     // Still, then 0.37 m on, then further and turned, which runs the two tracks apart.
     const moves = [[0, 0], [-0.37, 0], [-1.9, 0.4]] as const
     for (const [z, yaw] of moves) {
-      model.update([0, 1, z], yawed(yaw), 0, [0, 0])
+      gear.follow(new Vector3(0, 1, z), new Quaternion(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)))
       for (const side of ['L', 'R']) {
-        const sprocket = sprocketOf(part, side)
+        const sprocket = sprocketOf(part, side, prefix)
         expect(Number.isInteger(sprocket.userData.teeth)).toBe(true)
-        const along = teethAlongLinks(part, side)
+        const along = teethAlongLinks(part, side, prefix)
         // Every tooth round the half of the sprocket the track lies on, each with four corners at its end on each of two rings.
         expect(along.length).toBeGreaterThan((sprocket.userData.teeth as number) * 2)
         for (const share of along) {
@@ -121,14 +123,14 @@ describe('tracks', () => {
         }
       }
     }
-    model.dispose()
+    gear.dispose()
   })
 
-  it.each(TRACKED)('$file has a track a side, its links round the loop at its pitch and closing on a whole link', async ({ file, kind, pitch }) => {
+  it.each(TRACKED)('$file $prefix has a track a side, its links round the loop at its pitch and closing on a whole link', async ({ file, kind, pitch, prefix = '' }) => {
     const model = await load(file)
     expect(lookOf(kind).tracks).not.toBeNull()
     for (const side of ['L', 'R']) {
-      const track = model.getObjectByName(`track_${side}`)
+      const track = model.getObjectByName(`${prefix}track_${side}`)
       expect(track).toBeInstanceOf(Mesh)
       const geometry = (track as Mesh).geometry
       expect(geometry.uvs).toBeTruthy()

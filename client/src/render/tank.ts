@@ -3,14 +3,13 @@ import { parseModel } from './models'
 import { MATTE, litMaterial } from './lit'
 import { boxUvs, camoTexture } from './camo'
 import { markCreases, weatherVehicle } from './creases'
-import { linksPerMetre, trackMaterial } from './tracks'
+import { RunningGear } from './runninggear'
 import { CAR_SEATS, KIND_TANK, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
-import { wrapAngle } from '@/net/codec'
 import type { Pintle, Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
-import { camoOf, FAR_WHEELS, lookOf, pick, slideBack, slideOf } from './looks'
+import { camoOf, lookOf, pick, slideBack, slideOf } from './looks'
 
 export const TANK_MODEL_URL = assetUrl('models/tank.glb')
 
@@ -45,8 +44,8 @@ export async function parseTankModel(data: ArrayBuffer) {
  */
 export async function parseTankAsset(data: ArrayBuffer): Promise<Node> {
   // The gun is kept by name: a gun of one material (the Strv 122's bare barrel) would otherwise be joined
-  // into its turret's other parts, and could not be pitched.
-  const model = parseModel(data, undefined, { merge: true, keep: ['gun'] })
+  // into its turret's other parts, and could not be pitched. So is a rear car, which bends.
+  const model = parseModel(data, undefined, { merge: true, keep: ['gun', 'rear'] })
   // The model has no uvs: the paint gets them boxed round it, for the camo to lie on.
   const boxed = new Map<Geometry, Geometry>()
   model.traverse((node) => {
@@ -69,9 +68,7 @@ export async function loadTankModel(url = TANK_MODEL_URL) {
  * A Strv 104 (a Centurion): a hull on two track runs with eight wheels each, and a turret that swings
  * on the hull with a barrel that nods, and a heavy machine gun that turns and nods on its roof. The
  * driver's head shows in a hatch, the gunner's in the turret's cupola; the machine gunner is a soldier
- * in the roof hatch (`Riders`). Wheels roll with the movement of each track (so turning on the spot rolls them
- * in opposite directions), and each track's links run round with them (`tracks.ts`), the sprocket's teeth
- * staying between the links.
+ * in the roof hatch (`Riders`). Its wheels and tracks roll with its movement (`RunningGear`).
  */
 export class TankModel implements VehicleModel {
   readonly root = new Group()
@@ -82,27 +79,13 @@ export class TankModel implements VehicleModel {
   /** The roof gun: what turns and what nods; a tank without one (the Strv S) has neither. */
   private readonly roofMount: Node | null
   private readonly roofGun: Node | null
-  /**
-   * The wheels of each side, and how far each turns for a turn of a road wheel (its `gearing` in the
-   * model, written by `tracked_wheels` in tools/vehicles/common.py): the track goes round the sprocket
-   * and the idler on its own thickness, and the sprocket turns a tooth for each link that goes by.
-   */
-  private readonly spinners: { node: Node; side: number; gearing: number }[] = []
-  /** Its wheels as drawn from further off than `FAR_WHEELS`: plain discs that do not turn (`wheel_far`). */
-  private readonly farWheels: Node | null
-  /** Each side's track, its own material scrolled by how far that side has rolled (`tracks.ts`). */
-  private readonly tracks: { material: Material; side: number; perMetre: number }[] = []
+  private readonly gear: RunningGear
   private readonly heads: Mesh[] = []
   private readonly paint: Material
   /** This tank's own copies of the model's other lit materials, weathered as it is. */
   private readonly worn: Material[]
-  private roll = { left: 0, right: 0 }
-  private placed = false
   /** `performance.now()` of the last shot, for the barrel's recoil stroke. */
   private firedAt = -Infinity
-  private lastYaw = 0
-  private readonly last = new Vector3()
-  private readonly forward = new Vector3()
   private readonly pivot = new Vector3()
   private readonly aim = new Vector3()
   private readonly matrix = new Matrix4()
@@ -115,13 +98,6 @@ export class TankModel implements VehicleModel {
     this.paint = litMaterial({ map: camoTexture(pick(camoOf(layout.kind), id)), ...MATTE })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
-      const wheel = /^wheel_([LR])_/.exec(node.name)
-      if (wheel) this.spinners.push({ node, side: wheel[1] === 'L' ? -1 : 1, gearing: typeof node.userData.gearing === 'number' ? node.userData.gearing : 1 })
-      const track = /^track_([LR])$/.exec(node.name)
-      if (track && node instanceof Mesh && look.tracks) {
-        node.material = trackMaterial(look.tracks)
-        this.tracks.push({ material: node.material, side: track[1] === 'L' ? -1 : 1, perMetre: linksPerMetre(node.geometry) })
-      }
     })
     // Its paint and the rest of its armour are worn by the field, each tank as much as its id says.
     this.worn = weatherVehicle(model, layout.kind, id, [this.paint])
@@ -130,8 +106,7 @@ export class TankModel implements VehicleModel {
     this.gunRest = this.gun.position.z
     this.roofMount = model.getObjectByName('mg') ?? null
     this.roofGun = model.getObjectByName('mg_gun') ?? null
-    this.farWheels = model.getObjectByName('wheel_far') ?? null
-    this.setDistance(0)
+    this.gear = new RunningGear(model, look.tracks, layout.wheelRadius, layout.trackHalf)
 
     const headGeometry = sphereGeometry(0.2, 12, 10)
     for (let seat = 0; seat < CAR_SEATS; seat++) {
@@ -167,28 +142,7 @@ export class TankModel implements VehicleModel {
   ) {
     this.root.position.set(...position)
     this.root.quaternion.set(...rotation)
-    this.forward.set(0, 0, -1).applyQuaternion(this.root.quaternion)
-    const yaw = Math.atan2(-this.forward.x, -this.forward.z)
-    if (this.placed) {
-      const ahead = this.forward.x * (position[0] - this.last.x) + this.forward.y * (position[1] - this.last.y) + this.forward.z * (position[2] - this.last.z)
-      const turned = wrapAngle(yaw - this.lastYaw) * this.layout.trackHalf
-      // Turning left (+yaw) holds the left track back and drives the right one on.
-      this.roll.left -= (ahead - turned) / this.layout.wheelRadius
-      this.roll.right -= (ahead + turned) / this.layout.wheelRadius
-    }
-    this.last.set(position[0], position[1], position[2])
-    this.lastYaw = yaw
-    this.placed = true
-    for (const { node, side, gearing } of this.spinners) node.rotation.x = (side < 0 ? this.roll.left : this.roll.right) * gearing
-    // The links run round each loop as far as its wheels' rims do: the ground run back as the tank goes on.
-    for (const { material, side, perMetre } of this.tracks) {
-      const ahead = -(side < 0 ? this.roll.left : this.roll.right) * this.layout.wheelRadius * perMetre
-      // Kept within one turn of the texture, where a float's steps are fine.
-      const offset = ahead - Math.floor(ahead)
-      if (offset === material.uvOffset[0]) continue
-      material.uvOffset[0] = offset
-      material.needsUpdate()
-    }
+    this.gear.follow(this.root.position, this.root.quaternion)
 
     // A turretless tank's gun is fixed in the hull, whatever yaw it is sent.
     if (this.turret) this.turret.rotation.y = turret?.yaw ?? 0
@@ -206,15 +160,9 @@ export class TankModel implements VehicleModel {
     })
   }
 
-  /**
-   * Draws its wheels for an eye `metres` off: the turning wheels near, and from further than
-   * `FAR_WHEELS` the model's coarse ones in their place, which stand still.
-   */
+  /** Draws its wheels for an eye `metres` off (`RunningGear.setDistance`). */
   setDistance(metres: number) {
-    if (!this.farWheels) return
-    const far = metres > FAR_WHEELS
-    this.farWheels.visible = far
-    for (const { node } of this.spinners) node.visible = !far
+    this.gear.setDistance(metres)
   }
 
   /** Points the roof gun: its angles are from the turret. */
@@ -276,7 +224,7 @@ export class TankModel implements VehicleModel {
   dispose() {
     this.paint.dispose()
     for (const material of this.worn) material.dispose()
-    for (const { material } of this.tracks) material.dispose()
+    this.gear.dispose()
     for (const head of this.heads) head.material.dispose()
     this.heads[0]?.geometry.dispose()
     this.root.removeFromParent()

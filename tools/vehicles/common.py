@@ -235,9 +235,10 @@ def islands(mesh):
     return out
 
 
-def tracked_preview(directory, length, ride):
+def tracked_preview(directory, length, ride, back=0.0):
     """Renders a tracked vehicle `length` m long, whose ground is `ride` m below its origin, from the
-    side, the top, the front, the front left and the rear right into `directory`."""
+    side, the top, the front, the front left and the rear right into `directory`. The cameras stand
+    `back` m further back, for one whose middle is behind its origin."""
     scene = bpy.context.scene
     os.makedirs(directory, exist_ok=True)
     scene.render.engine = "BLENDER_WORKBENCH"
@@ -260,7 +261,7 @@ def tracked_preview(directory, length, ride):
         cam_data.type = kind
         if kind == "ORTHO":
             cam_data.ortho_scale = scale
-        cam.location = pos
+        cam.location = pos - Vector((0, back, 0))
         cam.rotation_euler = (target - pos).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = os.path.join(directory, f"{name}.png")
         bpy.ops.render.render(write_still=True)
@@ -716,11 +717,12 @@ def bolts(part, x, out, ring, size, mat, count=5):
         part.lathe([(x + out * 0.016, 0.0, mat), (x + out * 0.016, size / 2, mat), (x, size / 2, mat)], 6, at=(ring * math.cos(a), ring * math.sin(a)), smooth=False)
 
 
-def road_wheel(part, radius, depth, out, tyre, paint, metal):
+def road_wheel(part, radius, depth, out, tyre, paint, metal, small=False):
     """A tracked vehicle's road wheel in `part`, turning about its X axis: a rubber tyre on a dished steel
     wheel, with a hub cap, a ring of bolts and five ribs across the dish, which show it rolling. The
     dish is on the side `out` (-1 or 1, the side away from the hull); the side nobody sees is plain.
-    The tyre, whose outline is what is seen, is turned finer than the dish inside it."""
+    The tyre, whose outline is what is seen, is turned finer than the dish inside it. A `small` wheel
+    is turned coarser, with a plain dish that three bolts show rolling."""
     h = depth / 2
     part.lathe(
         [
@@ -730,7 +732,7 @@ def road_wheel(part, radius, depth, out, tyre, paint, metal):
             (-out * h, radius, tyre),
             (-out * h, 0.0, tyre),
         ],
-        24,
+        16 if small else 24,
     )
     # The dish's rim ends under the tyre's wall.
     part.lathe(
@@ -742,8 +744,11 @@ def road_wheel(part, radius, depth, out, tyre, paint, metal):
             (out * (h - 0.05), 0.48 * radius, paint),
             (out * (h - 0.012), 0.84 * radius, paint),
         ],
-        12,
+        8 if small else 12,
     )
+    if small:
+        bolts(part, out * h, out, 0.29 * radius, 0.12 * radius, metal, count=3)
+        return
     bolts(part, out * h, out, 0.29 * radius, 0.09 * radius, metal)
     for k in range(5):
         a = 2 * math.pi * (k + 0.5) / 5
@@ -776,10 +781,11 @@ def idler_wheel(part, radius, depth, paint, metal):
         part._tag(bmesh.ops.create_cube(part.bm, size=1.0, matrix=m)["verts"], paint)
 
 
-def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal):
+def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal, small=False):
     """A tracked vehicle's sprocket in `part`, turning about its X axis: a drum with a ring of `teeth` teeth
     at its end on the side `out` (-1 or 1, the side away from the hull), which stand up through the
-    track that lies at `radius`, the first pointing along `phase` (radians from +y towards +z)."""
+    track that lies at `radius`, the first pointing along `phase` (radians from +y towards +z).
+    A `small` one's teeth are half as deep."""
     h = depth / 2
     part.lathe(
         [
@@ -794,10 +800,10 @@ def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal):
     )
     bolts(part, out * h, out, 0.39 * radius, 0.1 * radius, metal, count=6)
     x0, x1 = sorted((out * (h - 0.05), out * (h - 0.015)))
-    part.toothed(x0, x1, 0.45 * radius, radius - 0.05, radius + 0.02, teeth, phase, metal)
+    part.toothed(x0, x1, 0.45 * radius, radius - (0.02 if small else 0.05), radius + 0.02, teeth, phase, metal)
 
 
-def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links, thickness, teeth, tyre, paint, metal):
+def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links, thickness, teeth, tyre, paint, metal, prefix="", parent=None, small=False):
     """The wheels of both tracks of a tracked vehicle, as the clients find them: `wheel_L_<n>` and
     `wheel_R_<n>`, the road wheels first (at the y's `road`, front first, `radius` across and `depth`
     wide, their axles `axle_z` high), then the sprocket and the idler (each y, z, radius), `x` out from
@@ -806,7 +812,11 @@ def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links
 
     The sprocket's teeth stand in the middle of the track's links (`track`), and stay there as both
     turn: the sprocket and the idler carry how far they turn for each turn of a road wheel as `gearing`,
-    since the track goes round them on its own thickness, and the sprocket its `teeth`."""
+    since the track goes round them on its own thickness, and the sprocket its `teeth`.
+
+    A vehicle of two cars has a set under each: the second car's is given its `parent` part, in whose
+    frame its places are, and a `prefix` for its names. `small` wheels are plainer (`road_wheel`), and
+    the idler is one of them."""
     around = track_links(outer, links)
     per_metre = links / sum(math.dist(outer[i], outer[(i + 1) % len(outer)]) for i in range(len(outer)))
     # A point of the loop on the sprocket with the next one on it too: the links run on round it from there.
@@ -822,6 +832,7 @@ def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links
         """Another wheel of a mesh already built, which the file then holds once."""
         obj = bpy.data.objects.new(name, mesh)
         obj.location = location
+        obj.parent = parent
         bpy.context.scene.collection.objects.link(obj)
         return obj
 
@@ -831,23 +842,27 @@ def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links
         first = None
         for index, y in enumerate(road):
             if first is None:
-                wheel = Part(f"wheel_{label}_{index}", location=(side * x, y, axle_z))
-                road_wheel(wheel, radius, depth, side, tyre, paint, metal)
+                wheel = Part(f"{prefix}wheel_{label}_{index}", location=(side * x, y, axle_z), parent=parent)
+                road_wheel(wheel, radius, depth, side, tyre, paint, metal, small)
                 first = wheel.build()
                 objects.append(first)
             else:
-                objects.append(again(f"wheel_{label}_{index}", first.data, (side * x, y, axle_z)))
-        wheel = Part(f"wheel_{label}_{len(road)}", location=(side * x, sy, sz))
-        sprocket_wheel(wheel, sr, depth, side, teeth, phase, paint, metal)
+                objects.append(again(f"{prefix}wheel_{label}_{index}", first.data, (side * x, y, axle_z)))
+        wheel = Part(f"{prefix}wheel_{label}_{len(road)}", location=(side * x, sy, sz), parent=parent)
+        sprocket_wheel(wheel, sr, depth, side, teeth, phase, paint, metal, small)
         obj = wheel.build()
         # One tooth for each link that goes by.
         obj["gearing"] = radius * per_metre * 2 * math.pi / teeth
         obj["teeth"] = teeth
         objects.append(obj)
-        # The idler is the same from either side, so both sides have the one mesh of it.
-        name, location = f"wheel_{label}_{len(road) + 1}", (side * x, iy, iz)
-        if spoked is None:
-            wheel = Part(name, location=location)
+        # A spoked idler is the same from either side, so both sides have the one mesh of it.
+        name, location = f"{prefix}wheel_{label}_{len(road) + 1}", (side * x, iy, iz)
+        if small:
+            wheel = Part(name, location=location, parent=parent)
+            road_wheel(wheel, ir, depth, side, tyre, paint, metal, small)
+            obj = wheel.build()
+        elif spoked is None:
+            wheel = Part(name, location=location, parent=parent)
             idler_wheel(wheel, ir, depth, paint, metal)
             spoked = wheel.build()
             obj = spoked
@@ -855,17 +870,17 @@ def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links
             obj = again(name, spoked.data, location)
         obj["gearing"] = radius / (ir + thickness)
         objects.append(obj)
-    objects.append(far_wheels(x, axle_z, radius, depth, road, sprocket, idler, tyre, paint, metal))
+    objects.append(far_wheels(x, axle_z, radius, depth, road, sprocket, idler, tyre, paint, metal, prefix, parent))
     return objects
 
 
-def far_wheels(x, axle_z, radius, depth, road, sprocket, idler, tyre, paint, metal):
+def far_wheels(x, axle_z, radius, depth, road, sprocket, idler, tyre, paint, metal, prefix="", parent=None):
     """Every wheel of both tracks as the clients draw them from far off (`looks::tracks::FAR_WHEELS`
     metres), in place of `wheel_L_<n>` and `wheel_R_<n>`: one part, `wheel_far`, of plain twelve-sided
     discs where the wheels are, which does not turn, as a round wheel looks the same turned. A road
     wheel is its tyre round a flat dish, the sprocket a drum rimmed in steel where its teeth are, and
     the idler its steel rim round a flat middle."""
-    part = Part("wheel_far")
+    part = Part(f"{prefix}wheel_far", parent=parent)
     h = depth / 2
     sy, sz, sr = sprocket
     iy, iz, ir = idler

@@ -102,7 +102,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 - `baseline` is the `server_tick` of the snapshot this one is a change from, or 0 when every entity in range comes whole. Each `update` is one entity's components: see [Entities and components](#entities-and-components).
 - `ack` is the newest input `seq` of the receiving player already applied. The client drops pending inputs up to it and replays the rest.
 - `ride` is the vehicle the receiving player stands on top of, or 0. The server carries riders with the car, so the client predicts them in the car's frame. Only the receiver's own is sent; other riders' positions already move with the car.
-- What only the receiving player is told (their health and hotbar, and the motion of the vehicle they drive) comes as owner components: `vitals`, `hotbar` and `drive`.
+- What only the receiving player is told (their health and hotbar, and the motion of the vehicle they drive) comes as owner components: `vitals`, `hotbar`, `drive` and `swing`.
 - `shot` is `[shooter u32, weapon u8, x, y, z i32, yaw i16, dip u8]`: something cosmetic that happened since the previous snapshot, at the point where it ended (cm). A burst says the heading and steepness of the shell that made it, which the client throws the blast's earth and sparks along; anything else sends `SHOT_NO_YAW` and `SHOT_NO_DIP`. `weapon` is a `WEAPON_*` and says what to draw: a burst, a spark where a vehicle gun's round or a pellet landed, a flying bullet ending (its `shooter` is the bullet's id), a glance off armour, a turret shot off, a disc thrown or in the chains, a pane of glass broken. A vehicle gun's tracers are drawn from its turret's shot counter, so a round that hits nothing sends no event. A shot goes only to players within 300 m of where it ended, at most `MAX_SHOT_EVENTS` (24) per snapshot, and is shed first.
 - `bullet` is `[id u32, shooter u32, item u8, x, y, z i32, vx, vy, vz i16, tick u32, reach u16]`, cm and cm/s: a hand gun's round that left the muzzle on `tick`. `reach` is how far along its line the first wall or soldier stood when it was fired, in decimetres, or 0 for nothing within range: clients draw it leaving the gun straight towards there before its end is told. Its flight is deterministic, so it is announced once (in two consecutive snapshots, in case one is lost; clients ignore an id they have seen) to every player within 300 m of its line, nearest first, at most `MAX_BULLET_SPAWNS` (32), and never listed again. A client works out `p + v·n·dt − (0, g·dt²·n(n+1)/2, 0)` with `g` a quarter of 20 m/s² for `n` ticks after `tick` (`client_core::rounds`). It ends with a `shot` whose `shooter` is its id, or when its gun's range is flown.
 - Projectiles in flight are entities with `projectile` (a `PROJECTILE_*`), `place` and `velocity`. Clients interpolate them and aim a rocket along its velocity. One that is removed has burst, and its burst arrives as a `shot`. Hand-gun rounds are not entities: see `bullet`.
@@ -193,6 +193,8 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 31 | `reach` | set | An ape's hands, which others draw its arms to and its own prediction resumes from |
 | 32 | `gripped` | set | A soldier in an ape's hands; their own client does not predict their walk |
 | 33 | `side` | set | The army a vehicle belongs to in a battle, whose emblem it wears; absent on any other |
+| 34 | `bend` | diff | How the rear car of a vehicle built of two (the Bv 206) is turned against its front one, packed as `orientation` is ([VEHICLES.md](VEHICLES.md#built-of-two)) |
+| 35 | `swing` | set, owner | How fast that rear car turns about the world's axes, mrad/s, for the driver's prediction |
 
 What each carries:
 
@@ -201,7 +203,7 @@ What each carries:
 | Soldier | `kind`, `place`, `heading`, `look`, `motion`, `flags`; `vitals` and `hotbar` for themself; `seated` too for a drone's pilot, who kneels where they stood; `limbs`, `struck`, `carry`, `lifted`, `held`, `gripped` or `reach` while they apply |
 | Creature (rooster, deer and the rest) | `kind`, `place`, `heading`, `flags`; `struck` once hit; `fell` while a dead wild animal lies |
 | Rider | `kind`, `seated` and no `place`, drawn at the kind's seat head point; where the crew show, also `heading`, `look` and `flags`; `vitals`, `hotbar` and `struck` as on foot |
-| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `fuel`, `damage`, `doors`, `sub`, `titan`, `side`, `flags` it has; `drive` for its driver |
+| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `fuel`, `damage`, `doors`, `sub`, `titan`, `side`, `bend`, `flags` it has; `drive` for its driver, and `swing` with a `bend` |
 | Projectile | `projectile`, `place`, `velocity` |
 | Item on the ground | `pickup`, `place` |
 

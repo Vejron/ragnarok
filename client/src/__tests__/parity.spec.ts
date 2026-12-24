@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KIND_HEN, KIND_JEEP, KIND_PBV, KIND_SKUA_ROBOT, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_TUPP, KIND_WALKER } from '../net/codec'
+import { KIND_BV206, KIND_HEN, KIND_JEEP, KIND_PBV, KIND_SKUA_ROBOT, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TITAN, KIND_TUPP, KIND_WALKER } from '../net/codec'
 import { Meter, type Strike } from '../sim/golf'
 import * as items from '../sim/items'
 import tables from '../sim/tables.generated.json'
@@ -26,7 +26,7 @@ describe('gameplay tables come from the server', () => {
     expect(vehicleDef(999).kind).toBe(KIND_JEEP)
     expect(VEHICLES.filter((def) => isLegged(def.kind)).map((def) => def.kind)).toEqual([KIND_WALKER, KIND_HEN, KIND_TUPP, KIND_TITAN, KIND_SKUA_ROBOT])
     expect(VEHICLES.filter((def) => def.fists).map((def) => def.kind)).toEqual([KIND_TITAN])
-    expect(VEHICLES.filter((def) => isTracked(def.kind)).map((def) => def.kind)).toEqual([KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV, KIND_STRV122])
+    expect(VEHICLES.filter((def) => isTracked(def.kind)).map((def) => def.kind)).toEqual([KIND_TANK, KIND_STRV, KIND_STRF, KIND_PBV, KIND_STRV122, KIND_BV206])
     expect(isLegged(undefined) || isTracked(undefined)).toBe(false)
   })
 

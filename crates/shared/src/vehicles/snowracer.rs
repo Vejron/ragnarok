@@ -109,6 +109,7 @@ pub(super) const SNOWRACER: VehicleDef = VehicleDef {
         rotor: None,
         gait: None,
         arms: None,
+        rear: Spec::ONE_BODY,
         runners: Some(Runners {
             mu: SNOWRACER_MU,
             drag: SNOWRACER_DRAG,

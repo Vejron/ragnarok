@@ -317,6 +317,8 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_SKUA_ROBOT, Paint::Modelled).firing(&muzzles::AUTOCANNON).closed(EVERY),
     // Painted by its model's own picture, brown and green; its guns run back inside its wings.
     gunned(KIND_SPITFIRE, Paint::Modelled, Slide::gun(0.04, 0.05)).marking(0.16).closed(EVERY).propelled(PLANE_PROP).folding(SPITFIRE_GEAR),
+    // The AMV's army green, under the red crosses of its model.
+    plain(KIND_BV206, Paint::Coats(&[0x5b6440])).marking(0.6).closed(EVERY).tracked(&tracks::RUBBER_BAND).weathered(),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.

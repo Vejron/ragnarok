@@ -33,6 +33,8 @@ impl Moved {
 pub struct Lay {
     pub turret: Moved,
     pub gun: Moved,
+    /// The rear car of a vehicle built of two, bent about the joint (`bent`).
+    pub rear: Moved,
     /// The point the gun nods about, as trained, metres, and the way its barrel points.
     pub from: [f32; 3],
     pub along: [f32; 3],
@@ -57,9 +59,18 @@ impl Lay {
         Self {
             turret,
             gun: Moved { turn: times(round, up), offset: std::array::from_fn(|k| ring[k] + carried[k]) },
+            rear: Moved { turn: NO_TURN, offset: [0.0; 3] },
             from: std::array::from_fn(|k| ring[k] + from[k]),
             along: rotate(times(round, up), [0.0, 0.0, -1.0]),
         }
+    }
+
+    /// With the rear car of a vehicle built of two turned by `bend` against its front one about
+    /// `joint`, a point of the model, metres; as it is for a vehicle with no such car.
+    pub fn bent(self, joint: Option<[f32; 3]>, bend: Option<[f32; 4]>) -> Self {
+        let Some((joint, bend)) = joint.zip(bend) else { return self };
+        let swung = rotate(bend, joint);
+        Self { rear: Moved { turn: bend, offset: std::array::from_fn(|k| joint[k] - swung[k]) }, ..self }
     }
 }
 

@@ -336,6 +336,42 @@ fn everyone_gets_out_of_an_air_ambulance_clear_of_its_cabin_and_tail() {
     }
 }
 
+/// A Bv 206's ward is boarded at the rear car and left by its door, wherever the bend has put them, and
+/// only its driver is told how fast that car swings.
+#[test]
+fn a_bv206s_ward_is_boarded_and_left_by_its_own_car_while_it_stands_bent() {
+    let mut game = game();
+    let vid = super::add_vehicle(&mut game.world, KIND_BV206, [0.0, 1.3, 60.0], 0.0);
+    let (driver, _driver_inbox) = join(&mut game);
+    let (medic, _medic_inbox) = join(&mut game);
+    let (mut a, mut b) = (0, 0);
+    idle(&mut game, driver, &mut a, 30);
+    let beside = |game: &mut Game, id: u32, local: [f32; 3]| {
+        let at = game.world.physics.car_pose(vid).unwrap().world_point(local);
+        game.world.entities.get_mut::<Player>(id).unwrap().character.position = [at[0], STANDING_Y, at[2]];
+    };
+    beside(&mut game, driver, [-1.8, 0.0, 0.0]);
+    press(&mut game, driver, &mut a, (0, 0), BUTTON_USE, 1);
+    // Full right, standing: it bends where it is.
+    press(&mut game, driver, &mut a, (127, 0), 0, 120);
+    beside(&mut game, medic, [1.8, 0.0, 4.2]);
+    press(&mut game, medic, &mut b, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, medic, &mut b, 3);
+    let seats = game.world.entities.of::<Seats>(vid);
+    assert_eq!((seats.rider(0), seats.rider(BV206_REAR_SEAT)), (Some(driver), Some(medic)));
+
+    let (told, seen) = (game.told(driver, vid).unwrap(), game.told(medic, vid).unwrap());
+    assert!(told.bend == seen.bend && seen.bend.is_some_and(|bend| bend.qy > 5000), "everyone sees it bent: {:?}", seen.bend);
+    assert!(told.swing.is_some() && seen.swing.is_none());
+
+    let rear = game.world.physics.car_pose(vid).unwrap().rear().unwrap();
+    press(&mut game, medic, &mut b, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, medic, &mut b, 3);
+    let out = game.world.entities.of::<Player>(medic).character.position;
+    let [x, _, z] = rear.local_point(out);
+    assert!(x.abs() < 0.3 && z > BV206_HALF_EXTENTS[2] + 0.3, "out behind the rear car, by its door: {x} {z}");
+}
+
 #[test]
 fn leaving_the_game_frees_the_seat() {
     let mut game = game();

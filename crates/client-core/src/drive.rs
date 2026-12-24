@@ -59,6 +59,15 @@ pub struct Feet {
     pub weight: f32,
 }
 
+/// How a driven vehicle built of two (`Spec::rear`) is bent, as the newest snapshot has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bent {
+    /// Its rear car's turn against its front one, a unit quaternion (x, y, z, w): its `bend` component.
+    pub turn: [f32; 4],
+    /// How fast that car turns about the world's axes, rad/s: its `swing` component.
+    pub swing: [f32; 3],
+}
+
 /// The driven vehicle as the newest snapshot has it, which its prediction starts from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Driven {
@@ -82,6 +91,8 @@ pub struct Driven {
     pub feet: Option<Feet>,
     /// Where a Titan's fists are (left, right), metres in its hull's frame.
     pub fists: Option<[[f32; 3]; 2]>,
+    /// How one built of two is bent.
+    pub bent: Option<Bent>,
 }
 
 /// Another vehicle of the same snapshot, which may be simulated beside the driven one: as the
@@ -108,6 +119,8 @@ pub struct Neighbour {
     pub dry: bool,
     /// Whether a tank still has its turret.
     pub turret: bool,
+    /// The turn of its rear car against its front one, for one built of two.
+    pub bend: Option<[f32; 4]>,
 }
 
 /// Where the predicted vehicle is: its chassis centre, metres, how it is turned, its velocity, m/s,
@@ -122,6 +135,8 @@ pub struct Pose {
     pub steer: f32,
     pub tank: Option<f32>,
     pub firing: u8,
+    /// The turn of its rear car against its front one, for one built of two (`Spec::rear`).
+    pub bend: Option<[f32; 4]>,
 }
 
 #[derive(Default)]
@@ -136,6 +151,8 @@ pub struct Driver {
     /// What corrections have left to draw away: an offset, metres, and a turn.
     error_position: [f32; 3],
     error_rotation: Option<[f32; 4]>,
+    /// The same of its bend, for one built of two.
+    error_bend: Option<[f32; 4]>,
     /// Size of the last correction, metres.
     pub last_correction: f32,
     /// How hard the newest input works the engine, -1..=1 (the throttle, or a helicopter's
@@ -311,7 +328,7 @@ impl Driver {
     fn read(&self, physics: &Physics) -> Option<Pose> {
         let (pose, motion) = (physics.car_pose(self.id)?, physics.car_motion(self.id)?);
         let (tank, firing) = physics.car_thrust(self.id).map_or((None, 0), |(tank, firing)| (Some(tank), firing));
-        Some(Pose { position: pose.position, rotation: pose.rotation, velocity: motion.linvel, steer: pose.steer, tank, firing })
+        Some(Pose { position: pose.position, rotation: pose.rotation, velocity: motion.linvel, steer: pose.steer, tank, firing, bend: pose.bend.map(|bend| bend.turn) })
     }
 
     /// The vehicles of a snapshot to simulate beside `vehicle`, the one driven, nearest first: those
@@ -348,6 +365,9 @@ impl Driver {
             let [vx, vz] = other.velocity;
             let condition = condition(other.kind, other.hp, other.damage, other.dry);
             if physics.set_neighbour(other.id, other.kind, other.position, other.rotation, [vx, 0.0, vz], other.steer, controls, condition, other.turret) {
+                if let Some(turn) = other.bend {
+                    physics.bend_car(other.id, turn, [0.0; 3]);
+                }
                 self.beside.push(other.id);
             }
         }
@@ -401,6 +421,9 @@ impl Driver {
         let near = self.near(vehicle, others);
         self.set_neighbours(physics, &near);
         physics.set_car_state(self.id, vehicle.position, vehicle.rotation, vehicle.motion, vehicle.tank);
+        if let Some(bent) = vehicle.bent {
+            physics.bend_car(self.id, bent.turn, bent.swing);
+        }
         physics.set_car_condition(self.id, condition(vehicle.kind, vehicle.hp, vehicle.damage, vehicle.dry));
         physics.set_turret(self.id, vehicle.turret);
         if let Some(feet) = vehicle.feet {
@@ -427,6 +450,7 @@ impl Driver {
             self.last_correction = 0.0;
             self.error_position = [0.0; 3];
             self.error_rotation = None;
+            self.error_bend = None;
             return;
         };
         let delta: [f32; 3] = std::array::from_fn(|k| before.position[k] - state.position[k]);
@@ -434,6 +458,7 @@ impl Driver {
         if self.last_correction > SNAP_DISTANCE.max(self.speed() * SNAP_TICKS * TICK_DT) {
             self.error_position = [0.0; 3];
             self.error_rotation = None;
+            self.error_bend = None;
             return;
         }
         // What was drawn stays where it was, and eases onto the corrected pose.
@@ -441,6 +466,7 @@ impl Driver {
             *error += d;
         }
         self.error_rotation = Some(times(self.error_rotation.unwrap_or(NO_TURN), times(before.rotation, undone(state.rotation))));
+        self.error_bend = before.bend.zip(state.bend).map(|(before, now)| times(self.error_bend.unwrap_or(NO_TURN), times(before, undone(now))));
     }
 
     /// Stops predicting: the player left the driver's seat. The next snapshot makes the vehicle, and
@@ -487,6 +513,8 @@ impl Driver {
         let error = blended(self.error_rotation.unwrap_or(NO_TURN), NO_TURN, 1.0 - decay);
         self.error_rotation = Some(error);
         let rotation = times(error, blended(previous.rotation, current.rotation, alpha));
+        let left = blended(self.error_bend.unwrap_or(NO_TURN), NO_TURN, 1.0 - decay);
+        self.error_bend = Some(left);
         Some(Pose {
             position: std::array::from_fn(|k| previous.position[k] + (current.position[k] - previous.position[k]) * alpha + self.error_position[k]),
             rotation,
@@ -494,6 +522,7 @@ impl Driver {
             steer: previous.steer + (current.steer - previous.steer) * alpha,
             tank: current.tank,
             firing: current.firing,
+            bend: current.bend.map(|bend| times(left, blended(previous.bend.unwrap_or(bend), bend, alpha))),
         })
     }
 }
@@ -522,13 +551,13 @@ mod tests {
     /// A whole vehicle of `kind` at the origin, for a snapshot to fill in.
     fn snapshot_of(kind: u8) -> Driven {
         let motion = CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
-        Driven { id: 9, kind, position: [0.0; 3], rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None }
+        Driven { id: 9, kind, position: [0.0; 3], rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None, bent: None }
     }
 
     /// The server's jeep as a snapshot would have it.
     fn snapshot(server: &Physics) -> Driven {
         let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
-        Driven { id: 9, kind: KIND_JEEP, position: pose.position, rotation: pose.rotation, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None }
+        Driven { id: 9, kind: KIND_JEEP, position: pose.position, rotation: pose.rotation, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None, bent: None }
     }
 
     #[test]
@@ -563,6 +592,49 @@ mod tests {
         }
         assert!(driver.speed() > 5.0, "it got up to {} m/s", driver.speed());
         assert!(worst < 0.1, "put right by {worst} m");
+    }
+
+    /// Both cars of a vehicle built of two are predicted, and stay bent as the server has them.
+    #[test]
+    fn a_bv206_weaving_along_is_predicted_with_the_bend_the_server_gives_it() {
+        use shared::protocol::KIND_BV206;
+        let (mut server, at) = world();
+        let (mut client, _) = world();
+        server.physics.add_car(9, KIND_BV206, [at[0], at[1] + 0.5, at[2]], 0.0);
+        let told = |server: &Physics| {
+            let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
+            let bent = pose.bend.zip(server.car_swing(9)).map(|(bend, swing)| Bent { turn: bend.turn, swing });
+            Driven { position: pose.position, rotation: pose.rotation, motion, tank: server.car_thrust(9).map(|(tank, _)| tank), bent, ..snapshot_of(KIND_BV206) }
+        };
+        let weaving = |seq: u32| InputFrame { seq, forward: 80, strafe: if seq % 120 < 60 { 127 } else { -127 }, ..Default::default() };
+        let mut driver = Driver::default();
+        driver.reconcile(&mut client.physics, 0, &told(&server.physics), Some(0), &[]);
+        let (mut worst, mut most) = (0.0f32, 0.0f32);
+        for seq in 1..=180u32 {
+            driver.apply(&mut client.physics, weaving(seq));
+            let heard = seq.saturating_sub(BEHIND);
+            let controls = if heard > 0 { CarControls::driven(KIND_BV206, &weaving(heard)) } else { CarControls::IDLE };
+            server.physics.drive_car(9, controls, TICK_DT);
+            server.physics.step_cars(TICK_DT);
+            if seq % 3 == 0 {
+                driver.reconcile(&mut client.physics, heard, &told(&server.physics), Some(seq), &[]);
+                if seq > 60 {
+                    worst = worst.max(driver.last_correction);
+                }
+            }
+            most = most.max(server.physics.car_bend(9).unwrap().yaw().abs());
+        }
+        assert!(most > 0.3 && driver.speed() > 2.0, "it wove along, bent by up to {most}");
+        assert!(worst < 0.1, "put right by {worst} m");
+        // Let go of the wheel, the two come to the same bend.
+        for seq in 181..=380u32 {
+            let idle = InputFrame { seq, ..Default::default() };
+            driver.apply(&mut client.physics, idle);
+            server.physics.drive_car(9, CarControls::driven(KIND_BV206, &idle), TICK_DT);
+            server.physics.step_cars(TICK_DT);
+        }
+        let (ours, theirs) = (driver.pose(1.0, 10.0).unwrap().bend.unwrap(), server.physics.car_bend(9).unwrap().turn);
+        assert!(ours.iter().zip(theirs).all(|(a, b)| (a - b).abs() < 0.02), "{ours:?} against {theirs:?}");
     }
 
     #[test]
@@ -680,7 +752,7 @@ mod tests {
         let snapshot = |server: &Physics| {
             let (pose, motion, limbs) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap(), server.limbs(9).unwrap());
             let feet = Some(Feet { at: limbs.planted, step: limbs.step, weight: limbs.weight });
-            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists) }
+            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists), bent: None }
         };
         let mut driver = Driver::default();
         driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), Some(0), &[]);
@@ -730,7 +802,7 @@ mod tests {
         let snapshot = |server: &Physics| {
             let (pose, motion, limbs) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap(), server.limbs(9).unwrap());
             let feet = Some(Feet { at: limbs.planted, step: limbs.step, weight: limbs.weight });
-            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists) }
+            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists), bent: None }
         };
         let mut driver = Driver::default();
         driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), Some(0), &[]);
@@ -767,7 +839,7 @@ mod tests {
     /// Vehicle `id` of `kind` as a snapshot would have it, standing at `at` facing -z.
     fn standing(id: u32, kind: u8, at: [f32; 3]) -> Driven {
         let motion = CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
-        Driven { id, kind, position: at, rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None }
+        Driven { id, kind, position: at, rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None, bent: None }
     }
 
     /// A vehicle of `kind` standing empty `ahead` metres along -z from `from` and `aside` along x, a
@@ -775,7 +847,7 @@ mod tests {
     fn parked(physics: &Physics, from: [f32; 3], id: u32, kind: u8, ahead: f32, aside: f32) -> Neighbour {
         let (x, z) = (from[0] + aside, from[2] - ahead);
         let y = physics.ground_under([x, 0.0, z]).map_or(from[1], |ground| ground + 1.0);
-        Neighbour { id, kind, position: [x, y, z], rotation: NO_TURN, velocity: [0.0; 2], steer: 0.0, throttle: 0.0, driven: false, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true }
+        Neighbour { id, kind, position: [x, y, z], rotation: NO_TURN, velocity: [0.0; 2], steer: 0.0, throttle: 0.0, driven: false, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, bend: None }
     }
 
     fn ids(near: &[&Neighbour]) -> Vec<u32> {

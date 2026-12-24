@@ -125,22 +125,58 @@ fn bend(pose: &[[f32; 7]], a: usize, b: usize) -> f32 {
     axis(&pose[a]).dot(axis(&pose[b])).clamp(-1.0, 1.0).acos()
 }
 
-#[test]
-fn a_ragdoll_thrown_at_blast_speed_keeps_every_elbow_knee_and_neck_within_its_limits() {
-    let physics = walled();
-    let mut dolls = Ragdolls::new();
-    // As hard as a blast throws anyone, into a wall, spinning.
-    dolls.spawn(&physics, 1, &standing(2.0), [1.0, 0.0, 0.0], [shared::consts::KNOCK_MAX_SPEED, 9.0, 2.0], [3.0, 1.0, -10.0], 0);
-    let mut worst = [0.0f32; PARTS];
-    for _ in 0..(3 * 60) {
-        run(&mut dolls, &physics, 1.0 / 60.0);
-        let pose = pose_of(&dolls, 1);
-        for part in [2, 4, 6, 8, 10] {
-            worst[part] = worst[part].max(bend(&pose, part, PARENT[part]));
-        }
+/// How far each part of ragdoll 1 is bent past its joint's range now, radians.
+fn past_range(dolls: &Ragdolls) -> [f32; PARTS] {
+    let mut past = [0.0; PARTS];
+    for (_, joint) in dolls.joints.iter() {
+        let part = dolls.dolls[&1].parts.iter().position(|part| *part == Some(joint.body2())).unwrap();
+        let turn = |body: RigidBodyHandle, frame: Pose| *dolls.bodies[body].rotation() * frame.rotation;
+        let bent = bend_of(JOINT[part], turn(joint.body1(), joint.data.local_frame1), turn(joint.body2(), joint.data.local_frame2));
+        let limit = joint.data.limits(JointAxis::AngX).unwrap();
+        // The shorter way round from the middle of the range.
+        let off = (bent - (limit.min + limit.max) * 0.5 + PI).rem_euclid(TAU) - PI;
+        past[part] = off.abs() - (limit.max - limit.min) * 0.5;
     }
-    for (part, limit) in [(2, 1.0f32), (4, 2.5), (6, 2.5), (8, 2.5), (10, 2.5)] {
-        assert!(worst[part] < limit + 0.35, "part {part} bent {} rad against its limit of {limit}", worst[part]);
+    past
+}
+
+/// One crouched with a rifle at the shoulder, facing -z, twisted at the waist: every joint far from straight.
+fn crouched() -> Vec<f32> {
+    let parts: [([f32; 3], [f32; 3]); PARTS] = [
+        ([-0.09, 0.55, 0.05], [0.09, 0.55, -0.05]),
+        ([0.0, 0.6, 0.0], [0.02, 1.0, -0.2]),
+        ([0.02, 1.05, -0.22], [0.02, 1.28, -0.28]),
+        ([-0.16, 0.97, -0.25], [-0.2, 0.8, -0.46]),
+        ([-0.2, 0.8, -0.46], [-0.02, 0.92, -0.72]),
+        ([0.2, 0.97, -0.15], [0.4, 0.8, -0.2]),
+        ([0.4, 0.8, -0.2], [0.14, 0.95, -0.42]),
+        ([-0.09, 0.55, 0.05], [-0.25, 0.48, -0.35]),
+        ([-0.25, 0.48, -0.35], [-0.2, 0.08, -0.25]),
+        ([0.09, 0.55, -0.05], [0.3, 0.2, 0.1]),
+        ([0.3, 0.2, 0.1], [0.25, 0.1, 0.5]),
+    ];
+    parts.iter().flat_map(|(a, b)| [a[0], a[1], a[2], b[0], b[1], b[2]]).collect()
+}
+
+#[test]
+fn a_ragdoll_thrown_at_blast_speed_keeps_every_joint_within_its_range() {
+    let physics = walled();
+    for (pose, segments) in [("standing", standing(2.0)), ("crouched", crouched())] {
+        let mut dolls = Ragdolls::new();
+        // As hard as a blast throws anyone, into a wall, spinning.
+        dolls.spawn(&physics, 1, &segments, [1.0, 0.0, 0.0], [shared::consts::KNOCK_MAX_SPEED, 9.0, 2.0], [0.3, 0.0, -3.0], 0);
+        for (part, past) in past_range(&dolls).iter().enumerate() {
+            assert!(*past < 0.01, "{pose}: part {part} starts {past} rad past its range");
+        }
+        for step in 0..180 {
+            dolls.step(&physics, TICK_DT);
+            for (part, past) in past_range(&dolls).iter().enumerate() {
+                assert!(*past < 0.6, "{pose}: part {part} is {past} rad past its range at step {step}");
+            }
+        }
+        for (part, past) in past_range(&dolls).iter().enumerate() {
+            assert!(*past < 0.15, "{pose}: part {part} lies {past} rad past its range");
+        }
     }
 }
 
@@ -226,10 +262,9 @@ fn a_crowd_of_ragdolls_step_cost() {
 fn no_ragdoll_of_many_leaps_up_from_where_it_lies() {
     let physics = flat();
     for n in 0..300 {
-        let (turn, speed) = (n as f32 * 2.4, 3.0 + (n % 10) as f32);
-        let velocity = [turn.cos() * speed, 2.0 + (n % 5) as f32, turn.sin() * speed];
+        let (velocity, spin) = thrown(n);
         let mut dolls = Ragdolls::new();
-        dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], velocity, [velocity[2] * 0.45, 0.0, -velocity[0] * 0.45], 0);
+        dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], velocity, spin, 0);
         // Every other is alive, and pulled to where the server has it.
         if n % 2 == 0 {
             dolls.set_target(1, [velocity[0] * 0.35, 0.85, velocity[2] * 0.35]);
@@ -245,4 +280,46 @@ fn no_ragdoll_of_many_leaps_up_from_where_it_lies() {
             assert!(p[1] > 0.0 && p[1] < 0.8, "body {n} lies on the ground: {p:?}");
         }
     }
+}
+
+/// How body `n` of many is thrown: the way and as hard as a round, a grenade or a car does, m/s, and its spin, rad/s.
+fn thrown(n: u32) -> ([f32; 3], [f32; 3]) {
+    let (turn, speed) = (n as f32 * 2.4, 2.0 + (n % 10) as f32);
+    let velocity = [turn.cos() * speed, 1.0 + (n % 5) as f32, turn.sin() * speed];
+    (velocity, [velocity[2] * 0.25, 0.0, -velocity[0] * 0.25])
+}
+
+#[test]
+fn a_body_lies_stretched_out_and_not_in_a_heap() {
+    let physics = flat();
+    let mut stretched = Vec::new();
+    for n in 0..200 {
+        let (velocity, spin) = thrown(n);
+        let mut dolls = Ragdolls::new();
+        dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], velocity, spin, 0);
+        run(&mut dolls, &physics, 4.0);
+        let pose = pose_of(&dolls, 1);
+        let at = |part: usize| Vector::new(pose[part][0], pose[part][1], pose[part][2]);
+        // From the head to the middle of the shins, as a share of how far it is standing.
+        stretched.push((at(2) - (at(8) + at(10)) * 0.5).length() / 1.335);
+        let lean = (bend(&pose, TORSO, PELVIS) - std::f32::consts::FRAC_PI_2).abs();
+        assert!(lean < 0.8, "body {n} is folded over one hip: {lean} rad");
+    }
+    stretched.sort_by(f32::total_cmp);
+    println!("stretched: a tenth under {:.2}, half under {:.2}", stretched[20], stretched[100]);
+    assert!(stretched[20] > 0.45 && stretched[100] > 0.7, "a tenth under {}, half under {}", stretched[20], stretched[100]);
+}
+
+#[test]
+fn a_body_let_go_of_is_pulled_no_more() {
+    let physics = flat();
+    let mut dolls = Ragdolls::new();
+    dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], [0.0; 3], [0.0; 3], 0);
+    dolls.set_target(1, [5.0, 0.85, 0.0]);
+    run(&mut dolls, &physics, 0.1);
+    dolls.clear_target(1);
+    run(&mut dolls, &physics, 4.0);
+    let pelvis = pose_of(&dolls, 1)[PELVIS];
+    assert!(pelvis[0] < 3.0, "it died down, and still goes to where the server had it: {pelvis:?}");
+    assert!(dolls.asleep(1));
 }

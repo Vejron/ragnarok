@@ -160,7 +160,7 @@ same paths in WASM.
 
 - **Rapier's solver is not where the time goes.** A vehicle is ray-cast, so the solver has few contacts:
   fewer iterations or the `simd8` feature (slower) gained nothing. What costs is the queries.
-- **The ragdoll world runs 3 solver iterations**, not 4; at 2, elbows and knees pass their limits.
+- **The ragdoll world runs Rapier's 4 solver iterations**: at 3, elbows now and then bend far past their range.
 - **A felled-able tree's trunk is a capsule**: a ray meets it for half a cylinder's price. Rocks keep
   cylinders, since a soldier stands on their flat tops.
 - **A wheeled vehicle never sleeps**: a sleeping body joins the solver a tick after something touches it,

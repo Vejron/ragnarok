@@ -66,8 +66,16 @@ export function prompt(where: Where, lying: readonly Lying[], cars: ReadonlyMap<
   let best: { distance: number; board: string } | null = null
   for (const car of cars.values()) {
     const [x, y, z] = boardingPoint(car)
-    const distance = Math.hypot(x - position[0]!, y - position[1]!, z - position[2]!)
-    const free = car.seats.indexOf(0)
+    let distance = Math.hypot(x - position[0]!, y - position[1]!, z - position[2]!)
+    let free = car.seats.indexOf(0)
+    // One built of two is boarded from either car, and by the rear one into a seat there if one is free.
+    const rear = vehicleDef(car.kind).rear
+    const behind = car.rear ? Math.hypot(car.rear.x - position[0]!, car.rear.y - position[1]!, car.rear.z - position[2]!) : Infinity
+    if (rear && behind < distance) {
+      distance = behind
+      const inside = car.seats.indexOf(0, rear.firstSeat)
+      if (inside >= 0) free = inside
+    }
     // A drone's seat is boarded by nobody: it is flown by whoever launched it.
     // The server takes a car of the traffic's driver's seat as free: whoever boards it has the wheel.
     const board = car.manned ? 'E: drag the driver out' : free < 0 ? undefined : seatView(car.kind, free).board

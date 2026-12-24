@@ -125,6 +125,7 @@ pub(super) const MISSILE: VehicleDef = VehicleDef {
         rotor: None,
         gait: None,
         arms: None,
+        rear: Spec::ONE_BODY,
         runners: None,
     },
     armor: SHEET,

@@ -240,12 +240,16 @@ export class Events {
       if (!model) continue
       const [hx, hy, hz] = vehicleDef(placed.kind).halfExtents
       const reach = radius + Math.hypot(hx, hy, hz)
-      const centre = new Vector3(placed.x, placed.y, placed.z)
+      const middle = new Vector3(placed.x, placed.y, placed.z)
+      // Whichever of its cars is nearer, for one built of two.
+      const { rear } = placed
+      const behind = rear ? new Vector3(rear.x, rear.y, rear.z) : middle
+      const centre = behind.distanceTo(at) < middle.distanceTo(at) ? behind : middle
       const distance = centre.distanceTo(at)
       if (distance > reach || distance < 1e-3) continue
       const unturn = new Quaternion(...placed.rotation).invert()
-      const local = at.clone().sub(centre).applyQuaternion(unturn)
-      const toward = local.clone().negate().normalize()
+      const local = at.clone().sub(middle).applyQuaternion(unturn)
+      const toward = centre.clone().sub(at).applyQuaternion(unturn).normalize()
       const struck = locate(placed.kind, model.root, local, toward, 0, radius)
       // Only a face the blast was near enough to char.
       if (struck.world.distanceTo(at) > radius * HULL.soot.within) continue

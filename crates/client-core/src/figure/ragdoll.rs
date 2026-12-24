@@ -17,7 +17,7 @@
 //! before they moved here), so the browser draws what that copy drew (see the tests' module doc).
 
 use super::ik::{Posing, Q, V3, back, hypot, rotate, slerp};
-use looks::ragdolls::{CAP, DRIVEN, GETUP_BLEND, HEAD, SEGMENTS, SPIN_PER_SPEED, throw_of};
+use looks::ragdolls::{CAP, DRIVEN, GETUP_BLEND, HEAD, SEGMENTS, SPIN_MOST, SPIN_PER_SPEED, throw_of};
 pub use looks::ragdolls::{APE_HEAD_LENGTH, HEAD_LENGTH};
 use rig::{Local, Rig};
 use shared::consts::{CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS};
@@ -719,8 +719,9 @@ impl Dolls {
             None => fallen.velocity,
         };
         // Head over heels the way it was thrown: about the level line across the throw.
-        let spin_per = f64::from(SPIN_PER_SPEED);
-        let spin = if hypot(&[velocity[0], velocity[2]]) > 1e-3 { [velocity[2] * spin_per, 0.0, -velocity[0] * spin_per] } else { [0.0; 3] };
+        let level = hypot(&[velocity[0], velocity[2]]);
+        let spin_per = f64::from(SPIN_PER_SPEED).min(f64::from(SPIN_MOST) / level.max(1e-3));
+        let spin = if level > 1e-3 { [velocity[2] * spin_per, 0.0, -velocity[0] * spin_per] } else { [0.0; 3] };
         let (side_f, velocity_f, spin_f) = (side.map(|c| c as f32), velocity.map(|c| c as f32), spin.map(|c| c as f32));
         let made = self.world.spawn(physics, key, &segments, side_f, velocity_f, spin_f, fallen.lost);
         let posed = made && self.world.pose(key, &mut self.pose);

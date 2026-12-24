@@ -258,6 +258,10 @@ impl Game {
             titan,
             place: Some(wire::Place { x, y, z }),
             orientation: Some(wire::Orientation { qx, qy, qz }),
+            bend: pose.bend.map(|bend| {
+                let [qx, qy, qz] = pack_quat(bend.turn);
+                wire::Bend { qx, qy, qz }
+            }),
             steer: Some(wire::Steer {
                 steer: to_axis(pose.steer),
                 throttle: driver.and_then(|_| self.world.physics.car_throttle(id)).map_or(0, to_axis),
@@ -281,6 +285,10 @@ impl Game {
             }),
             side: entities.get::<crate::battle::Enlisted>(id).map(|enlisted| wire::Side { team: enlisted.0 }),
             drive: driver.filter(|&driver| entities.has::<Player>(driver)).and_then(|_| self.drive(id)),
+            swing: driver.filter(|&driver| entities.has::<Player>(driver)).and_then(|_| self.world.physics.car_swing(id)).map(|swing| {
+                let [wx, wy, wz] = swing.map(to_milli_i16);
+                wire::Swing { wx, wy, wz }
+            }),
             ..Default::default()
         })
     }

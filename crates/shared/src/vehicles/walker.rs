@@ -167,6 +167,7 @@ pub(super) const WALKER: VehicleDef = VehicleDef {
         rotor: None,
         gait: Some(Gait::WALKER),
         arms: None,
+        rear: Spec::ONE_BODY,
         runners: None,
     },
     armor: ARMOR,

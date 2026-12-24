@@ -15,6 +15,7 @@ client also predicts it with the same physics. Its definition is `const` data in
 | `crates/shared/src/vehicles.rs`, `vehicles/<kind>.rs`, `vehicles/spec.rs` | `VehicleDef` per kind, with its `Body`, `Spec`, `Armor`, doors and mounts; `Spec`, `Lift`, `Boost`, `Drive`, `Rotorcraft` |
 | `crates/shared/src/mounts.rs`, `armor.rs`, `cockpit.rs`, `station.rs` | Weapon mounts, plates and parts, the cockpit layout, the fuel station |
 | `crates/sim/src/vehicle.rs` | Wheels, tracks, the slip, `CarCondition`, rams, armour strikes, springs as drawn |
+| `crates/sim/src/vehicle/rear.rs` | The rear car of a vehicle [built of two](#built-of-two) |
 | `crates/sim/src/vehicle/flight.rs` | The rotor, wings, drones, the Ion, legs, the boost. Water is `boat.rs`, `dive.rs`, `floats.rs`, `water.rs` |
 | `crates/server/src/mechanics/vehicles.rs`, `vehicles/doors.rs` | Placing, boarding, leaving, controls, riders, knockback, crashes, rams, wrecks; doors |
 | `crates/server/src/mechanics/gunnery.rs`, `armor.rs`, `combat.rs`, `projectiles.rs` | Guns on vehicles, armour, damage, shells in flight |
@@ -234,6 +235,25 @@ spin. It holds the rate asked for, none included, so a side slope does not swing
 - **Ride heights** such as `TANK_RIDE_HEIGHT` are whole centimetres, as snapshots carry positions: a hull
   settled half a centimetre off drifted from the server over seconds of hard driving.
 
+### Built of two
+
+`Spec::rear` (a `Rear`) hangs a second car on a vehicle: a dynamic body of its own with its own box and
+driven tracks, held to the front one by a ball joint that gives `bend`, `pitch` and `twist` radians each way
+(`crates/sim/src/vehicle/rear.rs`). The [Bv 206](VEHICLE-KINDS.md#bv-206) is the one kind that has one.
+
+- **Steering.** The stick bends it at the joint, at `turn_rate` rad/s and as far as `Rear::bend_at` its speed.
+  Both cars' yaw rates are set so that neither slides sideways, so it turns only while it drives, and bending
+  while it stands swings the two cars against each other.
+- **One vehicle.** It has one entity, health, crew and armour. Points on it (plates, parts, the exit) are given
+  in the front car's frame with the vehicle straight: `CarPose::world_point` bends those behind the joint and
+  `CarPose::local_point` undoes it. A blow moves the car it lands on, and the joint the other.
+- **Seats.** From `Rear::first_seat` on they are in the rear car. It is boarded from either car, by the rear one
+  into a seat there while one is free, and left from the car the seat is in.
+- **Wire.** `bend` is the rear car's turn against the front one, for everyone, and `swing` how fast it turns, for
+  the driver's prediction. Its place and speed follow from the front car's.
+- **Drawn.** The model's `rear` node has its origin on the joint and takes the bend; the names of its running gear
+  start with `rear_`. Each car rolls its own wheels and leaves its own marks.
+
 ### Hull outlines
 
 - **`Spec::profile`** is a hull's side outline, the corners of a convex shape as `[z, y]` across its whole
@@ -284,7 +304,7 @@ in the WASM (`crates/sim-wasm/src/predict.rs`, wrapped by `VehicleDriver`). It s
 as the predicted soldier, where the driven vehicle stands in for its snapshot solid.
 
 - **Wire.** `drive` goes to the driver only: velocity, angular velocity, front wheel angle and a tank's yaw
-  rate, which the pose lacks. Air, boost and rotor speed come in `thrust`, wear in `damage` and `fuel`.
+  rate, which the pose lacks. So does the `swing` of one [built of two](#built-of-two). Air, boost and rotor speed come in `thrust`, wear in `damage` and `fuel`.
 - **Reconciling.** Each snapshot with `drive` sets the body, drops acknowledged inputs and replays the rest.
   What is left becomes a drawn offset decaying at `ERROR_DECAY` (10/s); over `SNAP_DISTANCE` (3 m) it snaps.
 - **Neighbours.** Up to `NEIGHBOUR_MAX` (6) vehicles on wheels or tracks within `NEIGHBOUR_REACH` (30 m),

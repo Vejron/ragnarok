@@ -46,5 +46,7 @@ export function readEntity(v: Float64Array, i: number, lo: number, hi: number, w
     reach: lo & 0x80000000 ? (was?.reach && was.reach.lx === v[i] && was.reach.ly === v[i + 1] && was.reach.lz === v[i + 2] && was.reach.rx === v[i + 3] && was.reach.ry === v[i + 4] && was.reach.rz === v[i + 5] && was.reach.flags === v[i + 6] ? ((i += 7), was.reach) : { lx: v[i++]!, ly: v[i++]!, lz: v[i++]!, rx: v[i++]!, ry: v[i++]!, rz: v[i++]!, flags: v[i++]! }) : undefined,
     gripped: hi & 0x1 ? (was?.gripped && was.gripped.ape === v[i] && was.gripped.left === v[i + 1] && was.gripped.right === v[i + 2] && was.gripped.anchor === v[i + 3] ? ((i += 4), was.gripped) : { ape: v[i++]!, left: v[i++]!, right: v[i++]!, anchor: v[i++]! }) : undefined,
     side: hi & 0x2 ? (was?.side && was.side.team === v[i] ? ((i += 1), was.side) : { team: v[i++]! }) : undefined,
+    bend: hi & 0x4 ? (was?.bend && was.bend.qx === v[i] && was.bend.qy === v[i + 1] && was.bend.qz === v[i + 2] && was.bend.qw === v[i + 3] ? ((i += 4), was.bend) : { qx: v[i++]!, qy: v[i++]!, qz: v[i++]!, qw: v[i++]! }) : undefined,
+    swing: hi & 0x8 ? (was?.swing && was.swing.wx === v[i] && was.swing.wy === v[i + 1] && was.swing.wz === v[i + 2] ? ((i += 3), was.swing) : { wx: v[i++]!, wy: v[i++]!, wz: v[i++]! }) : undefined,
   }
 }

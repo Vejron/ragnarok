@@ -838,13 +838,18 @@ mod tests {
                     format!("{{\"seat\": {}, \"hinge\": [{x}, {y}, {z}], \"length\": {}, \"height\": {}, \"swing\": {}, \"spot\": [{sx}, {sy}, {sz}], \"pivot\": [{px}, {py}, {pz}], \"gull\": {gull}}}", door.seat, door.length, door.height, door.swing)
                 }).collect();
                 let doors = doors.join(", ");
+                // The rear car of a kind built of two: the client boards it, bends it and marks the ground under it.
+                let rear = d.spec.rear.map_or("null".to_string(), |rear| {
+                    let ([x, y, z], [jx, jy, jz]) = (rear.at, rear.joint);
+                    format!("{{\"at\": [{x}, {y}, {z}], \"joint\": [{jx}, {jy}, {jz}], \"firstSeat\": {}}}", rear.first_seat)
+                });
                 let drive = match d.spec.drive {
                     crate::vehicles::Drive::All => "all",
                     crate::vehicles::Drive::Front => "front",
                     crate::vehicles::Drive::Rear => "rear",
                 };
                 format!(
-                    "    {{\"kind\": {}, \"name\": \"{}\", \"hp\": {}, \"seats\": {}, \"halfExtents\": [{hx}, {hy}, {hz}], \"gun\": {}, \"arms\": {}, \"carWheels\": {}, \"trackHalf\": {}, \"axleZ\": {}, \"crew\": \"{}\", \"crewGuns\": {}, \"gunners\": [{gunners}], \"seatHeads\": [{}], \"mountSeat\": {mount_seat}, \"legged\": {}, \"tracked\": {}, \"towed\": {}, \"shedsTurret\": {}, \"drone\": {}, \"fists\": {}, \"folds\": {}, \"smoke\": {}, \"board\": {board}, \"rotor\": {rotor}, \"slits\": [{slits}], \"doors\": [{doors}], \"drive\": \"{drive}\"}}",
+                    "    {{\"kind\": {}, \"name\": \"{}\", \"hp\": {}, \"seats\": {}, \"halfExtents\": [{hx}, {hy}, {hz}], \"gun\": {}, \"arms\": {}, \"carWheels\": {}, \"trackHalf\": {}, \"axleZ\": {}, \"crew\": \"{}\", \"crewGuns\": {}, \"gunners\": [{gunners}], \"seatHeads\": [{}], \"mountSeat\": {mount_seat}, \"legged\": {}, \"tracked\": {}, \"towed\": {}, \"shedsTurret\": {}, \"drone\": {}, \"fists\": {}, \"folds\": {}, \"smoke\": {}, \"board\": {board}, \"rotor\": {rotor}, \"slits\": [{slits}], \"doors\": [{doors}], \"drive\": \"{drive}\", \"rear\": {rear}}}",
                     d.kind, d.name, d.hp, d.seats, d.gun(), d.arms(), d.car_wheels, d.track_half(), d.axle_z(), d.crew.name(), d.crew_guns, heads, d.body.legs > 0.0, d.spec.tracked(), d.body.towed, d.sheds_turret(), d.drone.is_some(), d.spec.arms.is_some(), d.folds.is_some(), d.mounts.iter().any(|mount| matches!(mount.fire, crate::mounts::Fire::Salvo { .. }))
                 )
             })

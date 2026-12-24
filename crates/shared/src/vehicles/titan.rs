@@ -430,6 +430,7 @@ pub(super) const TITAN: VehicleDef = VehicleDef {
         rotor: None,
         gait: Some(TITAN_GAIT),
         arms: Some(TITAN_ARMS),
+        rear: Spec::ONE_BODY,
         runners: None,
     },
     armor: ARMOR,

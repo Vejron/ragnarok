@@ -763,6 +763,11 @@ impl Seats {
         self.0.iter().position(Option::is_none)
     }
 
+    /// The first free seat from `index` on.
+    pub fn free_from(&self, index: usize) -> Option<usize> {
+        (index..self.0.len()).find(|&seat| self.0[seat].is_none())
+    }
+
     /// Empties seat `index`, returning who sat there.
     pub fn take(&mut self, index: usize) -> Option<u32> {
         self.0.get_mut(index).and_then(Option::take)

@@ -1667,7 +1667,10 @@ impl Mechanic for Traffic {
                 if let Some(pose) = world.physics.car_pose(vid).filter(|_| !world.physics.car_on_rails(vid)) {
                     let [hx, _, hz] = vehicle_def(vehicle.kind).spec.half_extents;
                     // A unit parked at a scene waits for nothing: it is gone round like any car left standing.
-                    self.obstacles.push(Obstacle { vid, pose, half: [hx, hz], traffic: world.entities.has::<TrafficCar>(vid) && !self.parked(vid) });
+                    let traffic = world.entities.has::<TrafficCar>(vid) && !self.parked(vid);
+                    self.obstacles.push(Obstacle { vid, pose, half: [hx, hz], traffic });
+                    // The rear car of one built of two is as much in the way, and its box as large.
+                    self.obstacles.extend(pose.rear().map(|pose| Obstacle { vid, pose, half: [hx, hz], traffic }));
                 }
             }
             self.people.extend(world.entities.all::<Player>().filter(|&(id, player)| player.seat.is_none() && world.entities.alive(id)).map(|(_, player)| player.character.position));

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 134
+export const PROTOCOL_VERSION = 135
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -292,6 +292,12 @@ export const KIND_SKUA_ROBOT = 63
  * each wing and the triplane's bombs.
  */
 export const KIND_SPITFIRE = 64
+
+/**
+ * The Bv 206: a tracked carrier of two cars that bends at the joint between them, here a military ambulance. Not
+ * the ambulance of the emergency services (`KIND_AMBULANCE`).
+ */
+export const KIND_BV206 = 65
 
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
@@ -2683,6 +2689,65 @@ export const BUS_DOOR = [1.25, 0.0, -4.6] as const
  * kerb outside the front door.
  */
 export const BUS_DOOR_EXIT = [2.1, -0.1, -4.6] as const
+
+/**
+ * The Bv 206 (`KIND_BV206`): a tracked carrier of two cars with a joint between them, here a military
+ * ambulance. The driver (seat 0) and a medic (seat 1) sit in the front car, and four more (seats 2 to
+ * 5) in the ward in the rear car, whose door is at the back. Both cars' tracks are driven, and it
+ * steers by bending at the joint. Light on wide tracks, unarmed, and its bodies are plastic: they stop
+ * no bullet. It floats. Same body axes as the tank, the front car's.
+ */
+export const BV206_SEATS = 6
+
+/**
+ * Half the box of either car, metres: 3 m long, 1.87 m wide over the tracks and 1.8 m deep from the
+ * belly, 0.36 m off the ground, to the roof.
+ */
+export const BV206_HALF_EXTENTS = [0.935, 0.9, 1.5] as const
+
+/** Road wheel radius with the track under it, metres. */
+export const BV206_WHEEL_RADIUS = 0.26
+
+/** How far each track runs from the middle, metres. */
+export const BV206_TRACK_HALF = 0.625
+
+/** Z of either car's two axles from its own middle, front first, metres: its first road wheel and its last. */
+export const BV206_AXLES_Z = [-0.7, 0.6] as const
+
+/** Where the front car's middle settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
+export const BV206_RIDE_HEIGHT = 1.26
+export const BV206_HARD_POINT_Y = -0.74
+export const BV206_SUSPENSION_REST = 0.35
+
+/** Top speed on the flat, m/s (54 km/h). */
+export const BV206_MAX_SPEED = 15.0
+
+/**
+ * How fast the rams bend it at full stick, rad/s, and how far, radians (45 degrees: by
+ * 50 the front car's mudflaps are in the rear one's tracks).
+ */
+export const BV206_BEND_RATE = 1.2
+export const BV206_BEND = 0.785
+
+/**
+ * Where the rear car's middle is with the vehicle straight, and the joint between the two, in the
+ * front car's frame, metres (`JOINT` in build_bv206.py).
+ */
+export const BV206_REAR_AT = [0.0, 0.0, 3.88] as const
+export const BV206_JOINT = [0.0, -0.58, 1.93] as const
+
+/** The first seat in the rear car. */
+export const BV206_REAR_SEAT = 2
+
+/** How deep either car floats, metres: a little over half of it is under. */
+export const BV206_DRAFT = 1.0
+
+/** Top speed afloat, m/s (6 km/h), and how hard its tracks push it there, m/s². */
+export const BV206_SWIM_SPEED = 1.8
+export const BV206_SWIM_THRUST = 1.5
+
+/** Where whoever gets out of the rear car stands, straight (the middle of a standing soldier): behind its door. */
+export const BV206_DOOR_EXIT = [0.0, -0.3, 6.2] as const
 
 /**
  * The Stridsbåt 90 (`KIND_CB90`): the Swedish fast assault craft, true to size, 15.9 m long and 3.8 m

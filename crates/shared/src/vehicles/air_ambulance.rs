@@ -151,6 +151,7 @@ pub(super) const AIR_AMBULANCE: VehicleDef = VehicleDef {
         rotor: Some(FLIGHT),
         gait: None,
         arms: None,
+        rear: Spec::ONE_BODY,
         runners: None,
     },
     armor: ARMOR,

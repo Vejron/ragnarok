@@ -575,6 +575,17 @@ replicated! {
     /// The side of a battle whose army a vehicle belongs to (`TEAM_BLUE`, `TEAM_RED`), whoever is in it: whose
     /// emblem is painted on it (GAME-MODES.md#the-battle).
     Side { team: u8 }
+
+    diff 34 bend
+    /// How the rear car of a vehicle built of two (`Spec::rear`) is turned against its front car, as the x,
+    /// y, z of a unit quaternion scaled by 32767, `w >= 0`: it hangs on the joint between them, so this
+    /// is all its pose needs. Only on such a vehicle.
+    Bend { qx: i16 as quat, qy: i16 as quat, qz: i16 as quat }
+
+    set 35 swing [owner]
+    /// How fast that rear car turns about the world's axes, mrad/s, for its driver's prediction, as `drive`
+    /// says it of the front one.
+    Swing { wx: i16 as mrad, wy: i16 as mrad, wz: i16 as mrad }
 }
 
 /// The structs a component field can hold a list of, with their fields in wire order and each one's

@@ -8,10 +8,11 @@
 //! its fists offered one call each beforehand.
 
 use crate::ClientSim;
-use client_core::drive::{Driven, Feet, Neighbour};
+use client_core::drive::{Bent, Driven, Feet, Neighbour};
 use client_core::predict::{Loadout, Stepper};
 use shared::items::HOTBAR_SLOTS;
 use shared::protocol::{ClientHands, DAMAGE_SLOTS, DAMAGE_TURRET, InputFrame, TURRET_GONE};
+use shared::quat::NO_TURN;
 use shared::vehicles::Step;
 use sim::{CarMotion, Character, Hand, Ram};
 use wasm_bindgen::prelude::*;
@@ -273,6 +274,7 @@ impl ClientSim {
         self.candidates.clear();
         self.feet = None;
         self.fists = None;
+        self.bent = None;
         news
     }
 
@@ -363,7 +365,25 @@ impl ClientSim {
     pub fn driver_offer(&mut self, id: u32, kind: u8, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vz: f32, steer: f32, throttle: f32, driven: bool, hp: u8, damage: &[u8], dry: bool) {
         let damage = wear(damage);
         let turret = damage[DAMAGE_TURRET] != TURRET_GONE;
-        self.candidates.push(Neighbour { id, kind, position: [x, y, z], rotation: [qx, qy, qz, qw], velocity: [vx, vz], steer, throttle, driven, hp, damage, dry, turret });
+        self.candidates.push(Neighbour { id, kind, position: [x, y, z], rotation: [qx, qy, qz, qw], velocity: [vx, vz], steer, throttle, driven, hp, damage, dry, turret, bend: None });
+    }
+
+    /// How the vehicle offered last is bent at its joint, for one built of two: its rear car's turn
+    /// against its front one, a unit quaternion.
+    #[wasm_bindgen(js_name = driverOfferBend)]
+    pub fn driver_offer_bend(&mut self, qx: f32, qy: f32, qz: f32, qw: f32) {
+        if let Some(offered) = self.candidates.last_mut() {
+            offered.bend = Some([qx, qy, qz, qw]);
+        }
+    }
+
+    /// How the driven vehicle is bent at its joint as the newest snapshot has it, for the next
+    /// `driverReconcile` of one built of two: its rear car's turn against its front one, a unit
+    /// quaternion, and how fast that car turns about the world's axes, rad/s.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = driverBent)]
+    pub fn driver_bent(&mut self, qx: f32, qy: f32, qz: f32, qw: f32, wx: f32, wy: f32, wz: f32) {
+        self.bent = Some(Bent { turn: [qx, qy, qz, qw], swing: [wx, wy, wz] });
     }
 
     /// Where the driven Titan's feet are as the newest snapshot has them, for the next
@@ -386,7 +406,8 @@ impl ClientSim {
     /// tick `tick` if known, and drives everything newer again, with the vehicles offered since the
     /// last reconcile near it rewound and driven with it (`Driver::reconcile`). The snapshot gives
     /// its pose, its `drive` component's motion, its tank (NaN for none), its health and damage, and
-    /// whether its fuel is out; a Titan's feet and fists are those given since the last reconcile.
+    /// whether its fuel is out; a Titan's feet and fists, and the bend of a vehicle built of two, are
+    /// those given since the last reconcile.
     /// Says what came of it, as `driverApply` does.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = driverReconcile)]
@@ -430,6 +451,7 @@ impl ClientSim {
             turret: damage[DAMAGE_TURRET] != TURRET_GONE,
             feet: self.feet.take(),
             fists: self.fists.take(),
+            bent: self.bent.take(),
         };
         let others = std::mem::take(&mut self.candidates);
         self.driver.reconcile(&mut self.physics, ack, &vehicle, tick, &others);
@@ -457,14 +479,16 @@ impl ClientSim {
 
     /// Writes where to draw the predicted vehicle into `out`, `alpha` of the way from the previous
     /// tick to the newest with what is left of the corrections, which decays over the `dt` seconds
-    /// since the last frame (`Driver::pose`): its centre, metres, how it is turned (x, y, z, w) and
-    /// its front wheels' share of their lock. False, writing nothing, when none is predicted.
+    /// since the last frame (`Driver::pose`): its centre, metres, how it is turned (x, y, z, w), its
+    /// front wheels' share of their lock, and how the rear car of one built of two is turned against its
+    /// front one (x, y, z, w; no turn for any other). False, writing nothing, when none is predicted.
     #[wasm_bindgen(js_name = driverPose)]
     pub fn driver_pose(&mut self, alpha: f32, dt: f32, out: &mut [f32]) -> bool {
         let Some(pose) = self.driver.pose(alpha, dt) else { return false };
         let [x, y, z] = pose.position;
         let [qx, qy, qz, qw] = pose.rotation;
-        for (out, value) in out.iter_mut().zip([x, y, z, qx, qy, qz, qw, pose.steer]) {
+        let [bx, by, bz, bw] = pose.bend.unwrap_or(NO_TURN);
+        for (out, value) in out.iter_mut().zip([x, y, z, qx, qy, qz, qw, pose.steer, bx, by, bz, bw]) {
             *out = value;
         }
         true

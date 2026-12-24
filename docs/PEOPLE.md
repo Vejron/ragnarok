@@ -576,16 +576,22 @@ server's. When and why is [SOLDIER.md](SOLDIER.md#knockdown).
 - **The body**: 11 capsules (`PARTS`): pelvis, torso, head and the two halves of each limb, about 75 kg
   in all, placed along the bones of the pose last drawn (`Carriage`). Lost limbs get no part. Parts touch
   only the scenery.
-- **Joints**: the waist and neck bend within 0.5 and 0.7 rad, shoulders and hips swing within 1.8 and
-  1.3 rad, elbows and knees are hinges opening 0 to 2.5 rad one way. They hold at `KNOCK_MAX_SPEED`
-  into a wall.
-- **Jolts**: a body bent far in several joints at once now and then comes out of the solver at tens of metres
-  a second, even from lying still. A step that speeds its fastest part up by more than `JOLT` (2.5 m/s) is
-  taken again no faster than the body was going (`undo_jolts`).
-- **Launch**: every part sets off at the soldier's throw, turning head over heels about the level axis
-  across it at 0.45 rad/s per m/s.
-- **Tether**: a damped spring pulls the pelvis horizontally towards where the server has the soldier,
-  so getting up does not jump. A dead body has none (`Ragdolls::clear_target`).
+- **Joints** are measured from how a body is built, not from the pose it was thrown in: the waist and neck
+  bend within 0.5 and 0.7 rad of straight, and a thigh and an upper arm swing within a cone (1.1 and
+  1.5 rad) about the middle of their range (`HIP`, `SHOULDER`), so neither goes far behind the back. Elbows
+  and knees are hinges opening 0 to 2.5 rad about the axis the limb is bent about already. A joint past
+  its range as the body is thrown starts there and is not wrenched back. Twist is held by a spring
+  (`UNTWIST`), since Rapier's twist limit turns over on a limb swung far.
+- **Weight**: a part turns as if wider than its capsule (`GYRATION`), and the joints give a little (`HOLD`):
+  limbs as thin as their capsules, rigidly held, shake the body they hang from.
+- **Jolts**: a limb bent to its limit now and then comes out of the solver at metres a second, even from lying
+  still. A step that speeds a body's fastest part up by more than `JOLT` (2.5 m/s), or by more than `STIR`
+  (0.5 m/s) and its own speed when it all but lies, is taken again no faster than the body was going
+  (`undo_jolts`).
+- **Launch**: the body sets off as one at the soldier's throw, turning head over heels about its middle and
+  the level axis across the throw, at `SPIN_PER_SPEED` (0.25 rad/s per m/s) up to `SPIN_MOST` (3.5 rad/s).
+- **Tether**: a damped spring pulls every part alike, horizontally, until the pelvis is where the server has
+  the soldier, so getting up does not jump. A dead body has none (`Ragdolls::clear_target`).
 
 ### Driving it
 

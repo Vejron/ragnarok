@@ -6,9 +6,9 @@ use crate::entities::{EntityStore, Sampled};
 use crate::titan::Limbs;
 use shared::consts::{BULLET_GRAVITY_SCALE, BULLET_SPEED, GRAVITY, KIND_SUBMARINE, KIND_TITAN, TICK_RATE, TITAN_EYE};
 use shared::quant::from_mrad;
-use shared::quat::{about_y, rotate};
+use shared::quat::{about_y, rotate, times};
 use shared::protocol::is_drone;
-use shared::replicated::{Heading, Orientation, Pintle, Place, Replicated, Turret};
+use shared::replicated::{Bend, Heading, Orientation, Pintle, Place, Replicated, Turret};
 use shared::mounts::{Aim, Fire, Muzzle, Show};
 use shared::vehicles::submarine::{SUB_HATCH, SUB_MAST_HEIGHT, SUB_SAIL_Z};
 use shared::vehicles::{seat_head, vehicle_def};
@@ -74,11 +74,26 @@ impl Shown<'_> {
         (yaw.unwrap_or(0.0) as f32, pitch.unwrap_or(0.0) as f32)
     }
 
+    /// How the rear car of a vehicle built of two is turned against its front one, a unit quaternion,
+    /// blended between the two snapshots round the moment drawn; `None` for one that is all one body.
+    pub fn bend(&self) -> Option<[f32; 4]> {
+        self.drawn.component::<Bend>().map(|q| [q[0], q[1], q[2], q[3]].map(|c| c as f32))
+    }
+
     /// A Titan's limbs, blended between the two snapshots round the moment drawn, the stepping foot's
     /// lift with them; nothing for one the server has said nothing of them for (`Sampled::limbs`).
     pub fn limbs(&self) -> Option<Limbs> {
         self.drawn.limbs()
     }
+}
+
+/// Where the middle of the rear car of a vehicle of `kind` built of two is, metres, and how it is
+/// turned, the vehicle drawn at `position` turned by `orientation` and bent by `bend`: `None` for one
+/// that is all one body.
+pub fn rear_of(kind: u8, position: [f64; 3], orientation: [f32; 4], bend: Option<[f32; 4]>) -> Option<([f64; 3], [f32; 4])> {
+    let (rear, bend) = vehicle_def(kind).spec.rear.as_ref().zip(bend)?;
+    let at = rotate(orientation, rear.bent(bend, rear.at));
+    Some((std::array::from_fn(|k| position[k] + f64::from(at[k])), times(orientation, bend)))
 }
 
 /// Someone else riding in a vehicle, with no place of their own: whoever is in seat `seat` of
@@ -233,6 +248,12 @@ pub fn seat(store: &EntityStore, own: Option<u32>, driven: Option<(u32, [f32; 3]
         hull.position = position.map(f64::from);
         hull.orientation = orientation;
     }
+    // Whoever sits in the rear car of one built of two is carried by that.
+    if vehicle_def(hull.kind).spec.rear.is_some_and(|rear| usize::from(seated.seat) >= rear.first_seat)
+        && let Some((position, orientation)) = rear_of(hull.kind, hull.position, hull.orientation, hull.bend())
+    {
+        (hull.position, hull.orientation) = (position, orientation);
+    }
     let sealed = || {
         let [x, y, z] = trained(hull.kind).map_or([0.0; 3], |turret| turret.pivot);
         [x, y + SEALED_HEAD, z]
@@ -385,6 +406,14 @@ mod tests {
         for k in 0..3 {
             assert!((head[k] - expected[k]).abs() < 1e-3, "{head:?} for {expected:?}");
         }
+        // In the ward of a Bv 206 bent a quarter to the right, they are carried by the rear car, which is
+        // out to the right of the front one and faces left of it.
+        let bent = Replicated { kind: Some(Kind { kind: shared::consts::KIND_BV206 }), bend: Some(shared::replicated::Bend { qx: 0, qy: 23170, qz: 0 }), ..tank.clone() };
+        let medic = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: 2, ..Default::default() }), ..soldier(0, 0) };
+        let ward = super::tests::replica(&[(10, vec![(1, medic.clone()), (4, bent.clone())]), (12, vec![(1, medic), (4, bent)])]);
+        let ward = super::seat(&ward, Some(1), None).expect("a seat");
+        assert!((ward.head[0] - 1.95).abs() < 0.01 && (ward.head[2] - 1.93).abs() < 0.01, "{:?}", ward.head);
+        assert!((ward.heading - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{}", ward.heading);
         assert_eq!(trained(KIND_JEEP), None);
         assert!(turret.sighted);
         // A technical's gunner trains its gun from where they stand, with no sight.

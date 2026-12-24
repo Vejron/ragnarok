@@ -43,6 +43,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_STRF, "strf", "Armour", Some("strf")),
     (KIND_PBV, "pbv", "Armour", Some("pbv")),
     (KIND_AMV, "amv", "Armour", Some("amv")),
+    (KIND_BV206, "bv206", "Armour", Some("bv206")),
     (KIND_MORTAR, "mortar", "Guns", None),
     (KIND_PAK, "pak", "Guns", None),
     (KIND_HELI, "heli", "Aircraft", Some("heli")),
@@ -280,7 +281,8 @@ fn top_speed(def: &VehicleDef) -> f32 {
 
 fn vehicle(def: &VehicleDef, slug: &str, archetype: &str, model: Option<&str>) -> Value {
     let spec = &def.spec;
-    let [hx, hy, hz] = spec.half_extents;
+    let [hx, hy, _] = spec.half_extents;
+    let [front, back] = spec.span();
     let turret = spec.solids.iter().any(|s| s.role == Role::Turret);
     let crew = match def.crew {
         Exposure::Sealed => "Sealed in armour",
@@ -314,7 +316,7 @@ fn vehicle(def: &VehicleDef, slug: &str, archetype: &str, model: Option<&str>) -
         "rotor": spec.rotor.map(|r| json!({ "radius": r.radius, "ceiling": r.ceiling })),
         "gait": spec.gait.map(|g| json!({ "maxSpeed": g.max_speed, "turnRateDeg": degrees(g.turn_rate), "jets": g.jets.is_some() })),
         "swim": spec.swim.map(|s| s.speed),
-        "length": 2.0 * hz,
+        "length": back - front,
         "width": 2.0 * hx,
         "height": 2.0 * hy,
         "mass": sim::hull_mass(def.kind),

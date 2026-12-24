@@ -41,6 +41,8 @@ pub struct Turning {
     lifts: [f32; MOST_SPRUNG],
     /// How far an aeroplane's wheels are drawn folded away, 0 down and 1 up (`looks::gear`).
     folded: f32,
+    /// Where it was at the last frame, metres, for one whose speed is only seen (`went`).
+    was: Option<[f64; 3]>,
 }
 
 /// What a vehicle is doing this frame, as far as its turning parts care.
@@ -100,6 +102,14 @@ impl Turning {
         self.rotor = (self.rotor + self.speed * seconds).rem_euclid(TAU);
     }
 
+    /// How fast it went over the ground to be at `at` after `seconds`, x and z, m/s, for the rear car of
+    /// a vehicle built of two, whose speed nobody says: still when first seen and over a jump.
+    pub fn went(&mut self, at: [f64; 3], seconds: f32) -> [f32; 2] {
+        let was = self.was.replace(at).unwrap_or(at);
+        let went = [at[0] - was[0], at[2] - was[2]].map(|metres| metres as f32 / seconds.max(1e-4));
+        if went[0].hypot(went[1]) > looks::tyres::JUMP { [0.0; 2] } else { went }
+    }
+
     /// Lets each wheel on a spring follow over `seconds` how far its spring has it up from where the
     /// model has it, settled on flat ground, metres (down, below 0), in `Spinner::sprung` order; none
     /// at all lets them back to where the model has them.
@@ -155,7 +165,7 @@ mod tests {
     }
 
     fn wheel(side: f32, steer: f32) -> Spinner {
-        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer, gearing: 1.0 }, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])), piece: None, shed_by: None }
+        Spinner { shape: ShapeId::default(), at: [side, 0.4, -1.2], spin: Spin::Wheel { side, out: 0.8, steer, gearing: 1.0 }, on_rear: false, slot: None, sprung: None, reach: std::sync::Arc::new(vkengine::debris::Reach::of(&[])), piece: None, shed_by: None }
     }
 
     #[test]

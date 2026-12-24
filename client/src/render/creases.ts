@@ -7,7 +7,7 @@ import { weatherOf } from './looks'
  */
 
 /** A track part's name: not weathered, as its links are drawn moving (`tracks.ts`). */
-const TRACK = /^track_[LR]$/
+const TRACK = /^(rear_)?track_[LR]$/
 /** How far an edge on a flat face is put, metres: further than any wear band reaches. */
 const FLAT = 100
 /** The bend between two faces below which the edge between them is no crease, and at which it is a full one, radians. */
@@ -243,7 +243,7 @@ export function weatherVehicle(root: Node, kind: number, id: number, own: readon
 
 /** The wheel `node` is or is part of, if any. */
 function wheelOf(node: Node): Node | null {
-  for (let at: Node | null = node; at; at = at.parent) if (at.name.startsWith('wheel_')) return at
+  for (let at: Node | null = node; at; at = at.parent) if (/^(rear_)?wheel_/.test(at.name)) return at
   return null
 }
 

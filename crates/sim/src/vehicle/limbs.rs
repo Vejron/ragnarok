@@ -508,12 +508,13 @@ impl Physics {
 
     /// A vehicle's mass, kilograms.
     pub fn car_mass(&self, id: u32) -> Option<f32> {
-        Some(self.bodies.get(self.cars.get(&id)?.body)?.mass())
+        Some(self.cars.get(&id)?.bodies().filter_map(|body| self.bodies.get(body)).map(|body| body.mass()).sum())
     }
 
     /// Gives vehicle `id` a knock of `dv` m/s at `point` (world), as a blow there would.
     pub fn knock_car(&mut self, id: u32, dv: [f32; 3], point: [f32; 3]) {
-        let Some(body) = self.cars.get(&id).and_then(|car| self.bodies.get_mut(car.body)) else { return };
+        let Some(struck) = self.cars.get(&id).map(|car| self.struck(id, car, point)) else { return };
+        let Some(body) = self.bodies.get_mut(struck) else { return };
         let impulse = Vector::from(dv) * body.mass();
         body.apply_impulse_at_point(impulse, Vector::from(point), true);
     }
@@ -529,7 +530,7 @@ impl Physics {
             return false;
         }
         let (Some(fist_body), Some(held_body)) = (self.bodies.get(fist.body), self.bodies.get(held.body)) else { return false };
-        if held_body.mass() > arms.lift {
+        if self.car_mass(car).is_none_or(|mass| mass > arms.lift) {
             return false;
         }
         // The vehicle stays where it is in the fist's frame.
@@ -549,8 +550,10 @@ impl Physics {
         let (car, handle) = limbs.fists[hand].holds.take()?;
         let velocity = limbs.fists[hand].world_velocity;
         self.impulse_joints.remove(handle, true);
-        if let Some(body) = self.cars.get(&car).and_then(|held| self.bodies.get_mut(held.body)) {
-            body.set_linvel(velocity, true);
+        for handle in self.cars.get(&car).into_iter().flat_map(Car::bodies) {
+            if let Some(body) = self.bodies.get_mut(handle) {
+                body.set_linvel(velocity, true);
+            }
         }
         Some(car)
     }

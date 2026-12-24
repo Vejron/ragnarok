@@ -504,3 +504,34 @@ fn a_body_lying_on_its_back_gets_up_off_it_and_one_on_its_belly_off_that_facing_
     }
 }
 
+
+#[test]
+fn a_body_let_drop_out_of_any_pose_is_not_wrenched_by_its_own_joints() {
+    let physics = flat();
+    for clip in ["idle", "free_idle", "aim", "shoulder_aim", "walk_fwd", "run_fwd", "crouch_idle", "crouch_fwd"] {
+        for time in [0.0, 0.35, 0.7] {
+            let (mut crowd, mut dolls) = (Crowd::new(), Dolls::default());
+            // High enough to fall freely, and turned by nothing but its joints.
+            let at = [0.0, standing_y() + 2.0, 0.0];
+            crowd.see(&mut dolls, 1, at, false, false, [0.0; 3], 0);
+            crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
+            let Crowd { rig, mix, kept, .. } = &mut crowd;
+            mix.clear();
+            mix.add(rig.clip(clip).unwrap(), time, 1.0);
+            mix.pose_into(rig, &mut kept.get_mut(&1).unwrap().locals);
+            dolls.see(Fallen { key: 1, intact: true, down: false, dead: true, at, velocity: [0.0; 3], lost: 0 });
+            crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
+            let turns = |dolls: &mut Dolls| {
+                let mut pose = [0.0; RAGDOLL_PARTS * RAGDOLL_POSE_FLOATS];
+                assert!(dolls.world.pose(1, &mut pose));
+                std::array::from_fn::<[f32; 4], RAGDOLL_PARTS, _>(|part| std::array::from_fn(|k| pose[part * RAGDOLL_POSE_FLOATS + 3 + k]))
+            };
+            let from = turns(&mut dolls);
+            dolls.world.step(&physics, 0.1);
+            for (part, (a, b)) in from.iter().zip(turns(&mut dolls)).enumerate() {
+                let turned = 2.0 * a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>().abs().min(1.0).acos();
+                assert!(turned < 0.2, "{clip} at {time} s: part {part} is turned {turned} rad in a tenth of a second");
+            }
+        }
+    }
+}

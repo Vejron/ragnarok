@@ -1231,7 +1231,7 @@ impl Physics {
     pub fn ground_under(&self, [x, _, z]: [f32; 3]) -> Option<f32> {
         let top = 10_000.0;
         // A vehicle's stand-in on a client (`set_obstacle`) is a fixed body too, and no ground.
-        let stand_in = |collider: &Collider| collider.parent().is_some_and(|body| self.obstacles.values().any(|obstacle| obstacle.body == body));
+        let stand_in = |collider: &Collider| collider.parent().is_some_and(|body| self.obstacles.values().any(|obstacle| obstacle.bodies().any(|own| own == body)));
         let bare = |handle: ColliderHandle, collider: &Collider| !self.objects.contains_key(&handle) && !self.construct_chunks.contains_key(&handle) && !stand_in(collider);
         let filter = QueryFilter::only_fixed().predicate(&bare);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);

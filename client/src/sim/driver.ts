@@ -3,13 +3,19 @@ import { SCANNER_AIR } from './consts'
 import { timedPhysics as timed, type Neighbour, type SimMotor, type VehiclePose } from './motor'
 import type { CarvedBuilding, ClientHands, InputFrame } from '@/net/codec'
 import type { DriveState } from '@/entities/units'
+import type { Turn } from './rear'
 
 /** A drawn vehicle: world pose and front wheel steering as a fraction of the lock. */
 export interface DrivenPose {
   position: [number, number, number]
   rotation: [number, number, number, number]
   steer: number
+  /** How the rear car of one built of two is turned against its front one; no turn for any other. */
+  bend: Turn
 }
+
+/** How fast the rear car of a vehicle built of two turns about the world's axes, rad/s, as a snapshot has it. */
+export type Swing = readonly [number, number, number]
 
 /** A Titan's feet as a snapshot has them: where each is in the world (left, right), and its `step` and `weight`. */
 export interface Feet {
@@ -51,7 +57,7 @@ export class VehicleDriver {
   private readonly breached: number
   /** What crosses to the WASM: a snapshot's damage, and the pose drawn. */
   private readonly damage = new Uint8Array(16)
-  private readonly drawn = new Float32Array(8)
+  private readonly drawn = new Float32Array(12)
 
   /** Starts predicting afresh on `motor`'s world, driving nothing and with nothing pending. */
   constructor(private readonly motor: SimMotor) {
@@ -119,16 +125,21 @@ export class VehicleDriver {
    * snapshot's: the server's next step, which the first replayed input is, so the waves on open water
    * are where the server has them. `feet` are a Titan's, which it stands on: without them the replay
    * would walk it on from wherever this client's own copy of them had got to; `fists` its fists,
-   * against which the predicted ones are put right. `others` are every other vehicle of the same
+   * against which the predicted ones are put right; `swing` how fast the rear car of one built of two
+   * turns. `others` are every other vehicle of the same
    * snapshot: the ones near it are rewound and replayed with it, so that what it rams gives way as it
    * does on the server.
    */
-  reconcile(ack: number, vehicle: VehiclePose, drive: DriveState, tick?: number, feet?: Feet | null, others: readonly Neighbour[] = [], fists: Fists | null = null) {
+  reconcile(ack: number, vehicle: VehiclePose, drive: DriveState, tick?: number, feet?: Feet | null, others: readonly Neighbour[] = [], fists: Fists | null = null, swing: Swing | null = null) {
     const sim = this.motor.sim
     const news = timed(() => {
-      for (const car of others) sim.driverOffer(car.id, car.kind, car.x, car.y, car.z, car.qx, car.qy, car.qz, car.qw, car.vx, car.vz, car.steer, car.throttle, car.driven, car.hp, this.damageOf(car.damage), car.fuel === 0)
+      for (const car of others) {
+        sim.driverOffer(car.id, car.kind, car.x, car.y, car.z, car.qx, car.qy, car.qz, car.qw, car.vx, car.vz, car.steer, car.throttle, car.driven, car.hp, this.damageOf(car.damage), car.fuel === 0)
+        if (car.bend) sim.driverOfferBend(...car.bend)
+      }
       if (feet) sim.driverFeet(feet.at[0][0], feet.at[0][1], feet.at[0][2], feet.at[1][0], feet.at[1][1], feet.at[1][2], feet.step, feet.weight)
       if (fists) sim.driverFists(fists[0][0], fists[0][1], fists[0][2], fists[1][0], fists[1][1], fists[1][2])
+      if (vehicle.bend && swing) sim.driverBent(...vehicle.bend, ...swing)
       // The wire carries a share of full (`air_byte` on the server).
       const tank = vehicle.air !== null ? vehicle.air * SCANNER_AIR : Number.NaN
       return sim.driverReconcile(ack, vehicle.id, vehicle.kind, vehicle.x, vehicle.y, vehicle.z, vehicle.qx, vehicle.qy, vehicle.qz, vehicle.qw, drive.vx, drive.vy, drive.vz, drive.wx, drive.wy, drive.wz, drive.steer, drive.spin, tank, vehicle.hp, this.damageOf(vehicle.damage), vehicle.fuel === 0, tick)
@@ -145,7 +156,7 @@ export class VehicleDriver {
   pose(alpha: number, dtSeconds: number): DrivenPose | null {
     const d = this.drawn
     if (!this.motor.sim.driverPose(alpha, dtSeconds, d)) return null
-    return { position: [d[0]!, d[1]!, d[2]!], rotation: [d[3]!, d[4]!, d[5]!, d[6]!], steer: d[7]! }
+    return { position: [d[0]!, d[1]!, d[2]!], rotation: [d[3]!, d[4]!, d[5]!, d[6]!], steer: d[7]!, bend: [d[8]!, d[9]!, d[10]!, d[11]!] }
   }
 
   dispose() {

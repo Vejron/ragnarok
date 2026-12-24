@@ -213,7 +213,8 @@ pub struct Spec {
     /// The first turns to the full lock and each behind it less, in proportion to how far it is from the
     /// middle of the axles that do not steer, so every wheel rolls round the same point.
     pub steer_axles: usize,
-    /// Yaw rate at full stick for a vehicle that turns on the spot, rad/s.
+    /// Yaw rate at full stick for a vehicle that turns on the spot, rad/s; for one that steers by
+    /// bending (`rear`), how fast its joint bends.
     pub turn_rate: f32,
     pub lift: Lift,
     pub linear_damping: f32,
@@ -289,6 +290,56 @@ pub struct Spec {
     pub gait: Option<Gait>,
     /// Its two arms, whose fists its pilot moves. `None` for everything but a Titan.
     pub arms: Option<Arms>,
+    /// The second car of a vehicle built of two that bends at the joint between them (the Bv 206).
+    /// `Spec::ONE_BODY` for everything else.
+    pub rear: Option<Rear>,
+}
+
+/// The rear car of a vehicle built of two (`Spec::rear`): a body of its own on a ball joint behind the
+/// front one, on driven tracks of its own. Such a vehicle steers by bending: rams at the joint turn the
+/// two cars against each other, and it follows the curve they make, so it does not turn on the spot.
+///
+/// The two are one vehicle: one health, one crew, one armour. Everything placed on it (plates, parts,
+/// the exit) is given in the front car's frame with the vehicle straight, the rear car reaching out
+/// behind it, and `bent` says where such a point is as it stands now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rear {
+    /// The rear car as a chassis: its box, weight, wheels, springs and its own share of the engine's
+    /// pull. What a vehicle has only one of (its seats, fuel and boost) is the front car's.
+    pub spec: &'static Spec,
+    /// Where the middle of its box is with the vehicle straight, and where the joint is, in the front
+    /// car's frame, metres.
+    pub at: [f32; 3],
+    pub joint: [f32; 3],
+    /// How far the joint gives each way, radians: bending to steer, nose up or down, and twisting.
+    pub bend: f32,
+    pub pitch: f32,
+    pub twist: f32,
+    /// The hardest its steering lets it go round a bend, m/s² sideways: the faster it goes, the less
+    /// the rams bend it.
+    pub hold: f32,
+    /// The first seat that is in the rear car: whoever sits in it or a later one gets out by the
+    /// kind's `exit`, and everyone before it beside the front car.
+    pub first_seat: usize,
+}
+
+impl Rear {
+    /// Where `point`, given with the vehicle straight, is in the front car's frame when the rear car is
+    /// turned by `turn` against it: a point ahead of the joint stays where it is.
+    pub fn bent(&self, turn: [f32; 4], point: [f32; 3]) -> [f32; 3] {
+        if point[2] <= self.joint[2] {
+            return point;
+        }
+        let from = crate::quat::rotate(turn, std::array::from_fn(|k| point[k] - self.joint[k]));
+        std::array::from_fn(|k| self.joint[k] + from[k])
+    }
+
+    /// How far the rams bend it at full stick when it goes at `speed` m/s, radians.
+    pub fn bend_at(&self, speed: f32) -> f32 {
+        // It turns at about the sine of the bend, times its speed over the distance between the cars' middles.
+        let tight = self.hold * self.at[2] / (speed * speed).max(1e-3);
+        if tight >= 1.0 { self.bend } else { tight.asin().min(self.bend) }
+    }
 }
 
 impl Spec {
@@ -298,6 +349,8 @@ impl Spec {
     pub const BOX: &'static [[f32; 2]] = &[];
     /// The `sweep` of a hull whose underside is flat from end to end.
     pub const FLAT: f32 = 0.0;
+    /// The `rear` of a vehicle that is all one body.
+    pub const ONE_BODY: Option<Rear> = None;
     /// The `boost` of a kind whose run does not boost its engine.
     pub const NO_BOOST: Option<Boost> = None;
 
@@ -306,7 +359,14 @@ impl Spec {
         if z > 0.0 { self.hard_point_y + self.tail_up } else { self.hard_point_y }
     }
 
-    /// Whether it turns on the spot on tracks rather than steering its wheels.
+    /// How far it reaches along its centre line, metres in the hull frame: the Z of its front end and of
+    /// its back end, the rear car's when it has one, straight.
+    pub fn span(&self) -> [f32; 2] {
+        let [_, _, hz] = self.half_extents;
+        [-hz, self.rear.map_or(hz, |rear| rear.at[2] + rear.spec.half_extents[2])]
+    }
+
+    /// Whether it runs on tracks, turning on the spot or by bending, rather than steering its wheels.
     pub fn tracked(&self) -> bool {
         self.turn_rate > 0.0 && self.steer_lock == 0.0 && self.lift.wheeled()
     }

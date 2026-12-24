@@ -21,7 +21,8 @@ import { InputController, type PhoneApp } from './sim/input'
 import type { Character } from './render/character'
 import { loadSim, SimMotor, type CharacterState, type Neighbour, type VehiclePose } from './sim/motor'
 import { Terrain } from './sim/terrain'
-import { VehicleDriver, type DrivenPose, type Feet, type Fists } from './sim/driver'
+import { VehicleDriver, type DrivenPose, type Feet, type Fists, type Swing } from './sim/driver'
+import { carried } from './sim/rear'
 import { Predictor } from './sim/predict'
 import type { Vec3 } from './sim/motor'
 import { Effects } from './render/effects'
@@ -580,7 +581,7 @@ export class Game {
   /** Predicts the vehicle the local player drives. */
   private driver: VehicleDriver | null = null
   /** The newest snapshot of the driven vehicle, waiting for the next frame to be reconciled with. */
-  private driverSnapshot: { ack: number; tick: number; vehicle: VehiclePose; drive: DriveState; feet: Feet | null; fists: Fists | null; others: Neighbour[] } | null = null
+  private driverSnapshot: { ack: number; tick: number; vehicle: VehiclePose; drive: DriveState; feet: Feet | null; fists: Fists | null; swing: Swing | null; others: Neighbour[] } | null = null
   /** Vehicle poses of the newest snapshot, which the predicted soldier's frame is fixed to while riding. */
   private readonly refPoses = new Map<number, VehiclePose>()
   private localId: number | null = null
@@ -1223,6 +1224,7 @@ export class Game {
     this.refPoses.clear()
     let drive: DriveState | undefined
     let limbs: Entity['titan']
+    let swung: Entity['swing']
     // The vehicles with someone in the driver's seat, and what each vehicle's `steer` says.
     const driven = new Set<number>()
     const steers = new Map<number, NonNullable<Entity['steer']>>()
@@ -1236,6 +1238,7 @@ export class Game {
       if (id === own?.seated?.vehicle) {
         drive = vehicle.drive
         limbs = vehicle.titan
+        swung = vehicle.swing
       }
     }
     this.motor?.setVehicles(moving)
@@ -1259,7 +1262,8 @@ export class Game {
       // The vehicles around it are rewound and replayed with it, so that one it rams gives way: the
       // driver picks those near it.
       const others = moving.map((pose) => ({ ...pose, steer: steers.get(pose.id)?.steer ?? 0, throttle: steers.get(pose.id)?.throttle ?? 0, driven: driven.has(pose.id) }))
-      this.driverSnapshot = { ack: message.ack, tick: message.tick, vehicle: mount, drive, feet, fists, others }
+      const swing: Swing | null = swung ? [swung.wx, swung.wy, swung.wz] : null
+      this.driverSnapshot = { ack: message.ack, tick: message.tick, vehicle: mount, drive, feet, fists, swing, others }
     } else {
       this.driverSnapshot = null
       this.driver?.leave()
@@ -1459,13 +1463,13 @@ export class Game {
     this.lastFrame = now
 
     if (this.driverSnapshot) {
-      const { ack, tick, vehicle, drive, feet, fists, others } = this.driverSnapshot
+      const { ack, tick, vehicle, drive, feet, fists, swing, others } = this.driverSnapshot
       this.driverSnapshot = null
       if (this.driver) {
         // The walls cut since the last frame are cut in the physics first: the replay starts from
         // where the server's vehicle is, which may be in the hole it has just made.
         this.view.reshapeNear(this.cameraAt.set(this.scene.camera.position.x, this.scene.camera.position.y, this.scene.camera.position.z))
-        this.driver.reconcile(ack, vehicle, drive, tick, feet, others, fists)
+        this.driver.reconcile(ack, vehicle, drive, tick, feet, others, fists, swing)
         this.health.corrected(this.driver.lastCorrection, now, this.driver.speed)
       }
     }
@@ -2469,11 +2473,9 @@ export class Game {
     const ref = this.refPoses.get(ride)
     const now = ride === 0 ? null : sampled.get(ride)?.entity
     if (!ref || !now?.place || !now.orientation) return position
-    const local = new Vector3(position[0] - ref.x, position[1] - ref.y, position[2] - ref.z)
-    local.applyQuaternion(new Quaternion(ref.qx, ref.qy, ref.qz, ref.qw).invert())
-    const { qx, qy, qz, qw } = now.orientation
-    local.applyQuaternion(new Quaternion(qx, qy, qz, qw))
-    return [now.place.x + local.x, now.place.y + local.y, now.place.z + local.z]
+    const drawn = poseOf(ride, now)
+    const stood = (pose: VehiclePose) => ({ kind: pose.kind, x: pose.x, y: pose.y, z: pose.z, rotation: [pose.qx, pose.qy, pose.qz, pose.qw] as const, bend: pose.bend ?? null })
+    return carried(stood(ref), stood(drawn), position)
   }
 
   /** The soft-lighting options in force. */
