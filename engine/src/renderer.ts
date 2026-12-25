@@ -211,6 +211,17 @@ interface Batch {
   count: number
 }
 
+/** What a GPU calls reading textures kept in BC blocks. */
+const BLOCKS: GPUFeatureName = 'texture-compression-bc'
+
+/** The GPU a `Renderer` draws with. */
+const chosenAdapter = () => navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+
+/** Whether a `Renderer` here reads textures kept in blocks (`LevelData`'s BC5); if not they are given as plain texels. */
+export async function readsBlocks(): Promise<boolean> {
+  return (navigator.gpu && (await chosenAdapter())?.features.has(BLOCKS)) ?? false
+}
+
 /**
  * Draws a `Scene` with WebGPU. All object transforms of a frame go into one storage buffer, all
  * materials live in another, and all geometry in one vertex and one index buffer, so a draw call is a
@@ -452,10 +463,12 @@ export class Renderer {
 
   static async create(canvas: HTMLCanvasElement, options: RendererOptions = {}): Promise<Renderer> {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser')
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+    const adapter = await chosenAdapter()
     if (!adapter) throw new Error('No WebGPU adapter')
     const requiredFeatures: GPUFeatureName[] = []
     if (adapter.features.has('timestamp-query')) requiredFeatures.push('timestamp-query')
+    // Textures kept in blocks (`LevelData`): a quarter of the memory. Every desktop GPU has it.
+    if (adapter.features.has(BLOCKS)) requiredFeatures.push(BLOCKS)
     // The geometry arena is one vertex buffer; take what the GPU allows rather than the 256 MB default.
     // Scars dent vertices when the vertex stage may read one more storage buffer than the default 8:
     // asked for where the adapter has it (VERTEX_SCAR_BUFFERS).

@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Geometry, Mesh, boxGeometry } from '@ragnarok/engine'
 import { creaseData } from '@/render/creases'
-import { parseTankModel, TankModel } from '@/render/tank'
+import { parseStrv122Model, Strv122Model } from '@/render/strv122'
 import { CarModel, parseCarModel } from '@/render/car'
 import { HeliModel, parseHeliModel } from '@/render/heli'
 
@@ -124,9 +124,9 @@ describe('the creases a weathered model wears', () => {
     expect(nearestCrease(g, 1, point)).toBeCloseTo(0.25, 3)
   })
 
-  it('every tank part is marked, and each tank is worn as its own id says', async () => {
-    await parseTankModel(glb('tank'))
-    const one = new TankModel(1), two = new TankModel(2)
+  it('every part of a weathered tank is marked, and each tank is worn as its own id says', async () => {
+    await parseStrv122Model(glb('strv122'))
+    const one = new Strv122Model(1), two = new Strv122Model(2)
     expect(wearsOf(one.root)).toHaveLength(1)
     expect(wearsOf(one.root)[0]).not.toBe(wearsOf(two.root)[0])
     let marked = 0
@@ -140,8 +140,8 @@ describe('the creases a weathered model wears', () => {
   })
 
   it('a tank’s wheels are weathered without creases, so their coarse rings chip in no sawtooth', async () => {
-    await parseTankModel(glb('tank'))
-    const tank = new TankModel(1)
+    await parseStrv122Model(glb('strv122'))
+    const tank = new Strv122Model(1)
     let wheels = 0
     tank.root.traverse((node) => {
       if (!(node instanceof Mesh) || !node.geometry.custom) return
@@ -155,8 +155,8 @@ describe('the creases a weathered model wears', () => {
   })
 
   it('the AMV is weathered and a jeep and the gunship, worn in its own picture, are not, and the weathered parts of the AMV stay indexed for its damage to cut', async () => {
-    await parseCarModel('amv', glb('amv'))
-    await parseCarModel('jeep', glb('jeep'))
+    parseCarModel('amv', glb('amv'))
+    parseCarModel('jeep', glb('jeep'))
     await parseHeliModel(glb('heli'))
     expect(wearsOf(new CarModel('amv', 4).root)).toHaveLength(1)
     expect(wearsOf(new HeliModel().root)).toHaveLength(0)

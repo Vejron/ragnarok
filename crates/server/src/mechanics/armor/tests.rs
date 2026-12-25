@@ -126,7 +126,7 @@ fn rifle_bullets_do_not_go_through_a_tank_anywhere_but_its_slits() {
 }
 
 /// Where the tank's driver's visor is in its glacis, in the hull frame.
-const VISOR: [f32; 3] = [-0.7, 0.32, -3.15];
+const VISOR: [f32; 3] = [-0.79, 0.32, -3.15];
 
 #[test]
 fn a_shell_goes_through_the_side_easily_and_the_engine_grille_more_easily_than_the_roof() {
@@ -739,7 +739,7 @@ fn a_hail_of_rifle_rounds_on_a_tank_is_one_scuff_a_snapshot_but_every_one_is_cal
     // A round through the visor leaves its mark even so: in the hull's frame, where the visor is, going back along the hull.
     fire_at(&mut game, VISOR);
     let (hole, _) = *game.world.marks.iter().find(|(mark, _)| mark.style == MARK_HOLE).expect("a hole");
-    assert_eq!((hole.x, hole.y, hole.z), (-70, 32, -315));
+    assert_eq!((hole.x, hole.y, hole.z), (-79, 32, -315));
     assert!(hole.dz > 120, "{hole:?}");
 }
 
@@ -844,13 +844,13 @@ fn a_torpedo_wrecks_a_tank_in_a_hit_or_two_even_through_its_front() {
     assert!(after.len() <= 2, "{after:?}");
 }
 
-/// A Volvo 240 and a technical, parked along the road.
+/// A Volvo 240 and an RG-32, parked along the road.
 fn cars() -> Game {
     let spawns: Vec<[i32; 2]> = [[-25_000, 0], [25_000, 0]].into_iter().chain((0..8).map(|i| [i * 2700 - 12_000, 0])).collect();
     let map = WorldFile {
         version: WORLD_VERSION,
         half_extent: 30_000,
-        placed_vehicles: crate::mechanics::for_tests::parked(&spawns, &[shared::protocol::KIND_VOLVO_240, shared::protocol::KIND_TECHNICAL]),
+        placed_vehicles: crate::mechanics::for_tests::parked(&spawns, &[shared::protocol::KIND_VOLVO_240, shared::protocol::KIND_RG32]),
         spawns,
         roads: vec![Road { width: 800, kind: 0, carried: false, points: vec![[-30_000, 0], [30_000, 0]], ..Default::default() }],
         ..Default::default()
@@ -877,18 +877,21 @@ fn a_rifle_round_through_a_cars_window_hits_whoever_sits_behind_it_and_breaks_th
 }
 
 #[test]
-fn rifle_rounds_into_a_technicals_gun_break_it_but_a_revolvers_do_not() {
+fn an_rg32_keeps_rifle_rounds_off_the_crew_in_its_cab_but_not_off_the_gunner_in_its_hatch() {
+    use shared::vehicles::rg32::{RG32_MG_SEAT, RG32_SEAT_HEADS};
     let mut game = cars();
-    let vid = of_kind(&game, shared::protocol::KIND_TECHNICAL);
-    let receiver = shared::vehicles::technical::TECHNICAL_MG_PIVOT;
-    let full = part(&game, vid, Part::Breech);
-    gun_at(&mut game, shared::items::ITEM_REVOLVER, vid, receiver, [-1.0, 0.0, 0.0]);
-    assert_eq!(part(&game, vid, Part::Breech), full, "its steel stops a revolver's round");
-    assert!(game.world.marks.iter().any(|(mark, _)| mark.vehicle == vid && mark.style == shared::protocol::MARK_SCUFF), "{:?}", game.world.marks);
-    for _ in 0..2 {
-        rifle_at(&mut game, vid, receiver, [-1.0, 0.0, 0.0]);
-    }
-    assert!(part_gone(&game.world, vid, Part::Breech), "two rifle rounds break it: {}", part(&game, vid, Part::Breech));
+    let vid = of_kind(&game, shared::protocol::KIND_RG32);
+    let (driver, gunner) = (seat(&mut game, vid, 0), seat(&mut game, vid, RG32_MG_SEAT));
+    let hp = |game: &Game, id: u32| game.world.entities.of::<Health>(id).hp;
+    let before = [vid, driver, gunner].map(|id| hp(&game, id));
+    // Through the side window at the driver's face, and at the door below it.
+    let [x, y, z] = RG32_SEAT_HEADS[0];
+    rifle_at(&mut game, vid, [x, y - 0.05, z], [-1.0, 0.0, 0.0]);
+    rifle_at(&mut game, vid, [x, 0.2, z], [-1.0, 0.0, 0.0]);
+    assert_eq!([vid, driver, gunner].map(|id| hp(&game, id)), before, "its glass and its doors stop a rifle");
+    let [x, y, z] = RG32_SEAT_HEADS[RG32_MG_SEAT];
+    rifle_at(&mut game, vid, [x, y - 0.25, z], [-1.0, 0.0, 0.0]);
+    assert!(hp(&game, gunner) < before[2], "the gunner stands head and shoulders above the armour");
 }
 
 #[test]

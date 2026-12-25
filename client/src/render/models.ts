@@ -1,6 +1,25 @@
-import { Geometry, Material, Mesh, loadTextures, parseGlb, type Gltf, type Node } from '@ragnarok/engine'
+import { Geometry, Material, Mesh, loadTextures, parseGlb, type Gltf, type Node, type Texture } from '@ragnarok/engine'
 import { FIGURE, GLASSY, litMaterial } from './lit'
 import { assetUrl } from '@/assets'
+
+/** What a model's surface is baked into (`Material.surface` and its normals), by `tools/vehicles/surface.py`. */
+export interface Surface {
+  normal: Texture
+  surface: Texture
+}
+
+/** A lit material's settings drawn with `baked`, if there is any. */
+export const surfaced = (baked: Surface | null | undefined) => (baked ? { normalMap: baked.normal, tangentNormals: true, surface: baked.surface } : {})
+
+interface ModelOptions {
+  merge?: boolean
+  keep?: readonly string[]
+  /** Its baked surface: every lit part with uvs is drawn with it, but the tracks, whose uvs count links. */
+  surface?: Surface
+}
+
+/** A track part's name: drawn as moving links of its own (`tracks.ts`). */
+export const TRACK = /^(rear_)?track_[LR]$/
 
 /**
  * Parses a `.glb` into a node tree whose materials are the game's flat lit ones with a figure's rim
@@ -13,7 +32,7 @@ import { assetUrl } from '@/assets'
 export function parseModel(
   data: ArrayBuffer,
   convert?: (source: Material) => Material | null,
-  options: { merge?: boolean; keep?: readonly string[] } = {},
+  options: ModelOptions = {},
 ): Node {
   return modelOf(parseGlb(data), convert, options)
 }
@@ -26,20 +45,21 @@ export function parseModel(
 export async function parsePaintedModel(
   data: ArrayBuffer,
   convert?: (source: Material) => Material | null,
-  options: { merge?: boolean; keep?: readonly string[] } = {},
+  options: ModelOptions = {},
 ): Promise<Node> {
   const gltf = parseGlb(data)
   if (typeof createImageBitmap === 'function') await loadTextures(gltf)
   return modelOf(gltf, convert, options)
 }
 
-function modelOf(gltf: Gltf, convert: ((source: Material) => Material | null) | undefined, options: { merge?: boolean; keep?: readonly string[] }): Node {
+function modelOf(gltf: Gltf, convert: ((source: Material) => Material | null) | undefined, options: ModelOptions): Node {
   const { scene } = gltf
   scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
     const source = node.material
     node.material = convert?.(source) ?? litMaterial({ color: source.color, name: source.name, map: source.map, ...FIGURE, ...(source.name === 'glass' ? GLASSY : {}) })
     node.castShadow = true
+    if (options.surface && node.geometry.uvs && node.material.lit && !node.material.glass && !TRACK.test(node.name)) Object.assign(node.material, surfaced(options.surface))
   })
   if (options.merge) {
     mergeParts(scene, options.keep ?? [])
@@ -50,11 +70,21 @@ function modelOf(gltf: Gltf, convert: ((source: Material) => Material | null) | 
 
 /** What every merged part is drawn with: the colour of each piece is in its vertices. */
 const mergedMaterial = litMaterial({ vertexColors: true, name: 'merged', ...FIGURE })
+/** The same for a model with a baked surface, by that surface. */
+const mergedSurfaces = new WeakMap<Texture, Material>()
+
+function mergedFor(source: Material): Material {
+  const { surface, normalMap: normal } = source
+  if (!surface || !normal) return mergedMaterial
+  let material = mergedSurfaces.get(surface)
+  if (!material) mergedSurfaces.set(surface, (material = litMaterial({ vertexColors: true, name: 'merged', ...FIGURE, ...surfaced({ normal, surface }) })))
+  return material
+}
 
 /**
  * Cuts a model's draws down. Under every node that holds several meshes (a glTF node with several
  * materials), the plain lit ones are joined into one mesh whose vertices carry each piece's colour.
- * Left alone: the `paint` (every vehicle recolours it) and the materials in `keep`, unlit lamps, anything textured or with uvs for a texture (a tank's tracks), double
+ * Left alone: the `paint` (every vehicle recolours it) and the materials in `keep`, unlit lamps, anything textured or with uvs for a texture (a tank's tracks) but a baked surface's, which every part is drawn by, double
  * sided or transparent, and the nodes themselves, so every part the game moves by name still moves.
  */
 function mergeParts(root: Node, keep: readonly string[]) {
@@ -70,8 +100,7 @@ function mergeParts(root: Node, keep: readonly string[]) {
       !keep.includes(m.name) &&
       !keep.includes(mesh.name) &&
       !m.map &&
-      !m.normalMap &&
-      !mesh.geometry.uvs &&
+      (m.surface !== null || (!m.normalMap && !mesh.geometry.uvs)) &&
       m.side === 'front' &&
       m.blend === 'opaque' &&
       m.opacity === 1 &&
@@ -104,7 +133,7 @@ function mergeParts(root: Node, keep: readonly string[]) {
       geometry.colors = colors
       return geometry
     })
-    const merged = new Mesh(Geometry.merge(pieces), mergedMaterial)
+    const merged = new Mesh(Geometry.merge(pieces), mergedFor(parts[0]!.material))
     merged.name = `${parent.name}_parts`
     merged.castShadow = true
     for (const mesh of parts) parent.remove(mesh)

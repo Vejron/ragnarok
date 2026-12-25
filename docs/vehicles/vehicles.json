@@ -1704,7 +1704,7 @@
         "canvas": false,
         "modules": [
           {
-            "hp": 130,
+            "hp": 140,
             "part": "Engine",
             "turret": false
           },
@@ -1714,8 +1714,23 @@
             "turret": false
           },
           {
-            "hp": 60,
-            "part": "Breech",
+            "hp": 0,
+            "part": "Crew (seat 0)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 1)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 2)",
+            "turret": false
+          },
+          {
+            "hp": 0,
+            "part": "Crew (seat 3)",
             "turret": false
           }
         ],
@@ -1723,8 +1738,8 @@
           {
             "face": null,
             "glass": false,
-            "mm": 6.0,
-            "name": "receiver",
+            "mm": 14.0,
+            "name": "armoured cab",
             "on": "solid 0",
             "ricochet": 75.0,
             "slit": false,
@@ -1732,12 +1747,56 @@
             "weak": 1.0
           },
           {
-            "face": null,
+            "face": "Top",
             "glass": false,
-            "mm": 1.5,
-            "name": "body",
-            "on": "any",
-            "ricochet": 82.0,
+            "mm": 8.0,
+            "name": "engine cover",
+            "on": "hull",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": "Front",
+            "glass": false,
+            "mm": 10.0,
+            "name": "nose",
+            "on": "hull",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": "Side",
+            "glass": false,
+            "mm": 14.0,
+            "name": "hull side",
+            "on": "hull",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": "Back",
+            "glass": false,
+            "mm": 14.0,
+            "name": "back door",
+            "on": "hull",
+            "ricochet": 75.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": "Belly",
+            "glass": false,
+            "mm": 20.0,
+            "name": "belly",
+            "on": "hull",
+            "ricochet": 75.0,
             "slit": false,
             "slope": 0.0,
             "weak": 1.0
@@ -1746,30 +1805,30 @@
       },
       "boostSpeed": 1.0499999523162842,
       "carWheels": true,
-      "crew": "In the open",
+      "crew": "Behind armoured glass",
       "crewGuns": true,
-      "density": 270.0,
+      "density": 818.0,
       "doors": [],
       "drive": "All",
       "drone": null,
-      "engineForce": 13000.0,
+      "engineForce": 36000.0,
       "fuel": 600.0,
       "gait": null,
-      "height": 0.800000011920929,
-      "hp": 130,
+      "height": 0.9700000286102295,
+      "hp": 150,
       "kind": 23,
-      "length": 5.079999923706055,
+      "length": 4.840000152587891,
       "lift": "Wheels",
-      "mass": 1975.10400390625,
-      "maxSpeed": 30.0,
-      "model": "technical",
+      "mass": 7296.658203125,
+      "maxSpeed": 28.0,
+      "model": "rg32",
       "mountSeat": 2,
       "mounts": [
         {
           "aim": {
             "centre": 0.0,
             "pitch": [
-              -17.18873405456543,
+              -14.323945045471191,
               51.566200256347656
             ],
             "slew": 143.2394561767578,
@@ -1777,43 +1836,41 @@
             "yawLimit": null
           },
           "ammo": null,
-          "cooldownS": 0.25,
+          "cooldownS": 0.10000000149011612,
           "fire": {
-            "damage": 40,
+            "damage": 16,
             "name": "Machine gun",
             "pen": {
-              "calibre": 14.5,
-              "far": 18.0,
+              "calibre": 12.699999809265137,
+              "far": 12.0,
               "farM": 300.0,
               "kind": "Ball",
-              "near": 30.0
+              "near": 20.0
             },
-            "planeDamage": 20,
+            "planeDamage": 8,
             "range": 300.0,
             "speed": 280.0,
             "type": "bullet",
-            "vehicleDamage": 10
+            "vehicleDamage": 4
           },
-          "jamRounds": 9.0,
-          "needs": [
-            "breech intact"
-          ],
-          "rpm": 240.0,
+          "jamRounds": 25.0,
+          "needs": [],
+          "rpm": 600.0,
           "seat": 2,
           "sight": false,
-          "spreadDeg": 0.8021409511566162,
+          "spreadDeg": 0.687549352645874,
           "standIn": null
         }
       ],
-      "name": "Technical",
+      "name": "RG-32",
       "rotor": null,
-      "seats": 3,
-      "slug": "technical",
+      "seats": 4,
+      "slug": "rg32",
       "swim": null,
-      "topSpeed": 30.0,
+      "topSpeed": 28.0,
       "turnRateDeg": 0.0,
       "turretHp": null,
-      "width": 1.7999999523162842
+      "width": 1.899999976158142
     },
     {
       "airframe": null,

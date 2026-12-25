@@ -4,12 +4,13 @@ import { BV206_BEND, BV206_JOINT, BV206_TRACK_HALF, KIND_BV206 } from '@/sim/con
 import type { Turn } from '@/sim/rear'
 import { vehicleDef } from '@/sim/vehicles'
 import type { VehicleModel } from './car'
-import { weatherVehicle } from './creases'
 import { Dash } from './dash'
 import { HungDoors } from './hungdoors'
 import { GLASSY, litMaterial, MATTE } from './lit'
 import { coatsOf, lookOf, pick } from './looks'
+import { surfaced } from './models'
 import { RunningGear } from './runninggear'
+import { loadSurface, plainSurface } from './baked'
 import { parseTankAsset } from './tank'
 
 export const BV206_MODEL_URL = assetUrl('models/bv206.glb')
@@ -21,18 +22,22 @@ const GLASS_OPACITY = 0.35
 
 let asset: Node | null = null
 
+/** What its surface is baked into: plain until it has loaded. */
+export const BV206_SURFACE = plainSurface()
+
 /** Parses `bv206.glb` (built by `tools/vehicles/build_bv206.py`) for every `Bv206Model` to share. */
 export async function parseBv206Model(data: ArrayBuffer) {
   asset = await parseTankAsset(data, (source) => {
     if (source.name !== 'glass') return null
     return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
-  })
+  }, BV206_SURFACE)
 }
 
 export async function loadBv206Model(url = BV206_MODEL_URL) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
   await parseBv206Model(await response.arrayBuffer())
+  void loadSurface('bv206', BV206_SURFACE)
 }
 
 /**
@@ -51,8 +56,6 @@ export class Bv206Model implements VehicleModel {
   /** Its steering wheel and its speedometer. */
   readonly dash: Dash
   private readonly paint: Material
-  /** This one's own copies of the model's other lit materials, weathered as it is. */
-  private readonly worn: Material[]
   private readonly gear: { front: RunningGear; rear: RunningGear }
   private readonly at = new Vector3()
 
@@ -60,11 +63,10 @@ export class Bv206Model implements VehicleModel {
     if (!asset) throw new Error('loadBv206Model() must finish before a Bv 206 is created')
     const model = asset.clone()
     this.root.add(model)
-    this.paint = litMaterial({ color: pick(coatsOf(KIND_BV206), id), ...MATTE })
+    this.paint = litMaterial({ color: pick(coatsOf(KIND_BV206), id), ...MATTE, ...surfaced(BV206_SURFACE) })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })
-    this.worn = weatherVehicle(model, KIND_BV206, id, [this.paint])
     this.rear = model.getObjectByName('rear')!
     this.dash = new Dash(this.root, BV206_BEND)
     this.doors = new HungDoors(this.root, model, vehicleDef(KIND_BV206).doors)
@@ -99,7 +101,6 @@ export class Bv206Model implements VehicleModel {
   /** Frees what this one owns; the model's geometry and other materials are shared by every Bv 206. */
   dispose() {
     this.paint.dispose()
-    for (const material of this.worn) material.dispose()
     this.gear.front.dispose()
     this.gear.rear.dispose()
     this.root.removeFromParent()

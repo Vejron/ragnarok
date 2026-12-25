@@ -174,6 +174,15 @@ fn tangentNormal(n: vec3f, mapped: vec3f, dWorldX: vec3f, dWorldY: vec3f, dUvX: 
 // The highlight (Material.gloss): how tight the spot is, and how bright at full gloss.
 const GLOSS_POWER = 48.0;
 const GLOSS_STRENGTH = 0.45;
+// The highlight of a baked surface (Material.surface): how tight the spot is on the roughest and on the
+// smoothest, and how much of the sky's light the smoothest mirrors seen along it.
+const SHINE_ROUGH = 6.0;
+const SHINE_SMOOTH = 160.0;
+const SHEEN = 0.5;
+// How much steeper a baked surface's relief is drawn than it is, as the sun here falls off softly; and how
+// much of all the light its shut-in places lose besides the sky's, so that they read in the sun as well.
+const SURFACE_RELIEF = 2.2;
+const SURFACE_SHUT = 0.55;
 
 // Glass (Material.glass): the share of what is round it that it mirrors seen square on and seen along
 // it (Schlick's curve, steeper than real glass's so a pane reads as glass from across a field); how
@@ -210,8 +219,10 @@ fn glassMirror(ray: vec3f) -> vec3f {
 
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let material = materials[in.ids.x];
+  let flags = material.params.x;
   // Sampled before any branching: implicit-derivative sampling must be in uniform control flow.
-  let texel = textureSample(colorMap, mapSampler, in.uv);
+  let texel = textureSample(colorMap, mapSampler, select(in.uv, in.custom.xy, (flags & MAT_MAP_CUSTOM) != 0u));
   let normalTexel = textureSample(normalMap, mapSampler, in.uv);
   let stonesTexel = textureSample(stonesMap, mapSampler, in.uv);
   // Metres a pixel spans on the surface, for the craters' rim lines: a derivative, so taken up here too.
@@ -224,12 +235,14 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let dUvX = dpdx(in.uv);
   let dUvY = dpdy(in.uv);
   let facePixel = length(abs(dWorldX) + abs(dWorldY)) * 0.6;
-  let material = materials[in.ids.x];
-  let flags = material.params.x;
   let marshy = (flags & MAT_MARSH) != 0u;
   // A marsh's map has no room for the normal's y: it is the rest of a unit vector, as a heightfield's always points up.
   let packed = normalTexel.xy * 2.0 - 1.0;
   let mapped = select(normalTexel.xyz * 2.0 - 1.0, vec3f(packed.x, sqrt(max(0.0, 1.0 - dot(packed, packed))), packed.y), marshy);
+  // A baked surface's normal has no room for its z either; with it, how open to the sky it is and how rough.
+  let surfaced = (flags & MAT_SURFACE) != 0u;
+  let open = select(1.0, stonesTexel.r, surfaced);
+  let rough = stonesTexel.g;
   // Mirroring for a reflection: what is under the water plane is not part of the picture.
 ${reflect ? `  if (frame.lightCount.z > 0.5 && dot(in.world, frame.mirror.xyz) < frame.mirror.w) {
     discard;
@@ -357,7 +370,7 @@ ${edges ? `    if (!asphalt.keep) {
     var n = normalize(in.normal);
     if ((flags & MAT_NORMAL_MAP) != 0u) {
       if ((flags & MAT_TANGENT_NORMALS) != 0u) {
-        n = tangentNormal(n, mapped, dWorldX, dWorldY, dUvX, dUvY);
+        n = tangentNormal(n, select(mapped, vec3f(packed * SURFACE_RELIEF, sqrt(max(0.0, 1.0 - dot(packed, packed)))), surfaced), dWorldX, dWorldY, dUvX, dUvY);
       } else {
         n = normalize(normalMatrix(objects[in.ids.z].model) * mapped);
       }
@@ -392,12 +405,13 @@ ${edges ? `    if (!asphalt.keep) {
       unshadowed = sunShadow(in.world, n);
       shadow *= unshadowed * cloudShade(in.world);
     }
-    let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * n.y + 0.5) * marks.sky;
+    let hemi = mix(frame.hemiGround.rgb, frame.hemiSky.rgb, 0.5 * n.y + 0.5) * marks.sky * open;
+    rgb *= 1.0 - SURFACE_SHUT * (1.0 - open);
     let albedo = rgb;
     rgb = rgb / PI * (frame.sunColor.rgb * sunlit * shadow + hemi + pointLight(in.world, n));
     let rim = material.emissive.w;
     let gloss = bitcast<f32>(material.params.z);
-    if (rim + gloss > 0.0) {
+    if (rim + gloss > 0.0 || surfaced) {
       let toEye = normalize(frame.cameraPos.xyz - in.world);
       if (rim > 0.0) {
         // Light growing toward the outline, as wide on a far figure as on a near one (it goes by the
@@ -405,9 +419,19 @@ ${edges ? `    if (!asphalt.keep) {
         let turned = 1.0 - max(dot(n, toEye), 0.0);
         let band = smoothstep(RIM_FROM - RIM_SOFT, RIM_FROM + RIM_SOFT, turned);
         let sunward = smoothstep(-0.3, 0.5, dotNL) * shadow;
-        rgb += albedo * band * rim * (frame.hemiSky.rgb * RIM_SKY + frame.sunColor.rgb * sunward * RIM_SUN);
+        rgb += albedo * band * rim * (frame.hemiSky.rgb * RIM_SKY * open + frame.sunColor.rgb * sunward * RIM_SUN);
       }
-      if (gloss > 0.0) {
+      if (surfaced) {
+        // The same spot, wide and faint where the surface is rough and small and bright where it is smooth, and
+        // the sky mirrored along it. Soot and char take the shine off.
+        let smoothness = (1.0 - rough) * (1.0 - max(max(scar.soot, scar.char), max(scar.hole, scar.blood)));
+        let toSun = normalize(frame.sunDir.xyz + toEye);
+        let mirror = pow(max(dot(n, toSun), 0.0), mix(SHINE_ROUGH, SHINE_SMOOTH, smoothness * smoothness));
+        let spot = smoothstep(0.05, mix(1.2, 0.7, smoothness), mirror) * smoothstep(0.0, 0.15, dotNL);
+        rgb += frame.sunColor.rgb * spot * smoothness * smoothness * shadow * GLOSS_STRENGTH;
+        let along = pow(1.0 - max(dot(n, toEye), 0.0), 4.0);
+        rgb += frame.hemiSky.rgb / PI * along * smoothness * smoothness * open * SHEEN;
+      } else if (gloss > 0.0) {
         // One hard-edged spot where the surface mirrors the sun toward the eye.
         let toSun = normalize(frame.sunDir.xyz + toEye);
         let mirror = pow(max(dot(n, toSun), 0.0), GLOSS_POWER);

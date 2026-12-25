@@ -53,7 +53,7 @@ export interface SeatView {
   chase?: true
   /** Holding aim looks down the gun's sight. */
   sight?: true
-  /** Its occupant stands rather than sits: a technical's gunner, on their feet in the bed behind the gun. */
+  /** Its occupant stands rather than sits: an RG-32's gunner, on their feet in the roof hatch. */
   stand?: true
   /**
    * Its occupant works a collective lever (`CollectiveLever`): jump raises it and run lowers it, and it

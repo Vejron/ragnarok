@@ -598,7 +598,7 @@ Most of it is the browser's look ported to the engine; each module's header name
   (`add_shape`); a frame hands the engine its bodies (shape, place, quaternion, `Finish`), culled on
   the CPU, all the bodies of one shape one instanced draw (`body_vs`, `body_fs` with the browser's rim
   light). `Body::scale` rides in the length of the quaternion, so a row stays eight floats. A vehicle
-  painted by pictures (the gunship's airframe and cabin, the technical's body and the rest of its own), like the flags and emblems of a battle (`battle.glb`), has them in the layers of `pictures` after the people's
+  painted by pictures (the gunship's airframe and cabin, the Skua's skin, the Spitfire's camouflage), like the flags and emblems of a battle (`battle.glb`), has them in the layers of `pictures` after the people's
   (`VEHICLE_PICTURES`), and its vertices name where in it they are (`models::PICTURED`), which
   `hull_fs` reads.
 - **Someone on foot is a figure** skinned by `crates/rig` (`add_figure`, `figure_vs`), posed by the
@@ -909,7 +909,8 @@ worked out alone, so an edge is a texel's step. In winter all but asphalt is sno
 
 Near the eye, where the paint is green, `terrain_fs` draws the browser's sward (`sward.wgsl.ts`, as
 `sward_layer`): two of its four layers of grass strokes (9 cm and 22 cm cells), each fading once its
-cells are a few pixels across. The browser goes by its grass mask; here it goes by how much greener
+cells are a few pixels across. Its strokes lie every way and in a harder contrast than the browser's,
+which match the turf's blades, as here there are no blades over them. The browser goes by its grass mask; here it goes by how much greener
 the paint is. It is the dearest single look; leaving out the coarse layer is the next cut.
 
 ### Fences, walls and power lines

@@ -36,7 +36,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_SNOWMOBILE, "snowmobile", "Snow", Some("snowmobile")),
     (KIND_SNOWRACER, "snowracer", "Snow", Some("snowracer")),
     (KIND_JEEP, "jeep", "Light armed", Some("jeep")),
-    (KIND_TECHNICAL, "technical", "Light armed", Some("technical")),
+    (KIND_RG32, "rg32", "Light armed", Some("rg32")),
     (KIND_TANK, "tank", "Armour", Some("tank")),
     (KIND_STRV122, "strv122", "Armour", Some("strv122")),
     (KIND_STRV, "strv", "Armour", Some("strvs")),

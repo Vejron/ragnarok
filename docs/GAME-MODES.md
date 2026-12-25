@@ -156,7 +156,7 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 ### Rules
 
-- **The armies.** Fifty-six fighters a side, in five platoons of three vehicles, two AMV mortar carriers, three triplanes, two drone operators and three riflemen on foot, and a Spitfire standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and a technical. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. One rifleman of each such pair, and one of those on foot, has a Carl Gustaf. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
+- **The armies.** Fifty-six fighters a side, in five platoons of three vehicles, two AMV mortar carriers, three triplanes, two drone operators and three riflemen on foot, and a Spitfire standing in the base for people. Two platoons are two tanks and a Strf 90, one is two tanks and a PBV 302, and two are a Strf 90, a PBV 302 and an RG-32. Every vehicle has a crew of two, and a Strf 90 or PBV 302 carries two riflemen as well. One rifleman of each such pair, and one of those on foot, has a Carl Gustaf. Each person takes the place of one bot, who comes back when they leave, so the sides stay even.
 - **Open bases.** A base has no trees or bushes in it, and none in a lane 30 m wide and 200 m long from its Spitfire towards the enemy's base, so that planes can take off. Rocks, houses and fences stay.
 - **Joining.** The pause screen, and the Quest's menu, has **Your side**. Without a choice you get the side with fewer people. Picking the other side rejoins there.
 - **The points** all start as nobody's, and only the next one in line can be taken: the first one the side does not hold, counted from its own base. Where the lines meet that is the enemy's foremost. The side with more living fighters in the circle takes it, in 20 s for one more, down to 8 s for seven or more. Equal numbers freeze it, and left alone it slips back. Aircraft do not count.
@@ -170,9 +170,9 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 Everyone in a battle, bots as well, starts as a menig and rises through the Swedish army's 21 ranks to general by **merit**, so much for each of the enemy's they kill or destroy:
 
-| Bot | Person | Technical | PBV 302 | AMV | Triplane, Spitfire | Strf 90 | Tank |
+| Bot | Person | RG-32 | PBV 302 | AMV | Triplane, Spitfire | Strf 90 | Tank |
 |---|---|---|---|---|---|---|---|
-| 1 | 3 | 3 | 5 | 6 | 8 | 8 | 10 |
+| 1 | 3 | 4 | 5 | 6 | 8 | 8 | 10 |
 
 - **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. The crew that goes up with a vehicle counts as well, each by themselves.
 - **What the ranks take** rises from 2 for a vicekorpral over 20 for a sergeant and 78 for a fänrik to 300 for a general. In a battle of bots alone the best ends about a förvaltare or a fänrik.
@@ -210,7 +210,7 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
     "army": {
       "platoons": [
         ["tank", "tank", "strf"], ["tank", "tank", "pbv"], ["tank", "tank", "strf"],
-        ["strf", "pbv", "technical"], ["strf", "pbv", "technical"], ["amv", "amv"]
+        ["strf", "pbv", "rg32"], ["strf", "pbv", "rg32"], ["amv", "amv"]
       ],
       "planes": 3,
       "infantry": 3,
@@ -223,7 +223,7 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
 }
 ```
 
-`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. `sides` is what blue and red are called, up to 32 characters each, in the news, on the scoreboard and where a side is picked; without it they are Blue and Red. Their colours, flags and emblems are the same whatever they are called. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv`, `technical` or `amv`, the AMVs in a platoon of their own, and `drones` is how many drone operators it has; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
+`points` run from blue's base to red's. `army` and `minutes` may be left out, for the numbers above. `sides` is what blue and red are called, up to 32 characters each, in the news, on the scoreboard and where a side is picked; without it they are Blue and Red. Their colours, flags and emblems are the same whatever they are called. An army has up to eight platoons of one to five vehicles, each a `tank`, `strf`, `pbv`, `rg32` or `amv`, the AMVs in a platoon of their own, and `drones` is how many drone operators it has; they park, and first set out, in the order they are listed. The points want to be on roads, as far apart as each other, and the middle one as far by road from both bases; a base wants open ground for all the vehicles. The editor keeps the key but has no tools for it.
 
 ### How the armies fight
 
@@ -376,7 +376,7 @@ Some stores sell vehicles. A dealer is an OpenStreetMap store, those with the bi
   | 20–80 | snowracer, golf cart, EPA tractor, snowmobile |
   | 120–200 | the period saloons and estates, Transporter |
   | 250–450 | jeep, roadster, sports car, police car, ambulance, bus |
-  | 400–700 | technical, Pak, mortar, Pbv |
+  | 400–700 | RG-32, Pak, mortar, Pbv |
   | 900–1000 | AMV, air ambulance, helicopter |
   | 1200–1500 | Strf 90, T-55, Strv |
 

@@ -209,8 +209,8 @@ the pull's multiplier on the boost and the shares of `max_speed` it tops out at 
 
 | `Boost` | Power | Top off / on | Kinds |
 |---|---|---|---|
-| `Boost::CAR` | ×1.8 | 90 % / 105 % | cars, golf cart, technical |
-| `Boost::HEAVY` | ×1.5 | 90 % / 105 % | bus, AMV, tracked vehicles |
+| `Boost::CAR` | ×1.8 | 90 % / 105 % | cars, golf cart |
+| `Boost::HEAVY` | ×1.5 | 90 % / 105 % | bus, RG-32, AMV, tracked vehicles |
 | `Boost::GOVERNED` | ×1.5 | 100 % / 100 % | EPA traktor, 30 km/h by law |
 | `Boost::BOAT` | ×1.6 | 90 % / 105 % | CB90, raft |
 | `SNOWMOBILE_BOOST` | ×1.8 | 100 % / 135 % | snowmobile |
@@ -642,6 +642,41 @@ dark (`nightAt`), 15 % by day, out while a car's front lamps are smashed (`LIGHT
 `lamp` meshes (40 m), the helicopters from a searchlight under the nose (80 m), a Titan from its visor ([TITAN.md](TITAN.md)), anything else from its hull's front
 (`Headlights.hullLamp`). Towed guns, missiles and the hen have none.
 
+## Baked surfaces
+
+A model's bolts, seams, ribs and rounded edges, how open to the sky each point of it is and how rough can be
+baked into two pictures beside its `.glb`, `<kind>.normal.ktx2` and `<kind>.surface.ktx2`, by
+`tools/vehicles/surface.py`. The browser draws by them ([RENDERING.md](RENDERING.md#look-toy-shading)); the Bv 206,
+the Strf 90, the Pbv 302, the Strv 104 and the RG-32 have them. Their builders are the examples (`build_bv206.py`,
+`build_strf.py`, `build_pbv.py`, `build_tank.py` and `build_rg32.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
+
+- What is seen from its edge or casts a shadow is a solid; the rest is in the pictures. They have no colour, so
+  what is of another colour on a flat wall (the rubber round a door, a grille, a red cross) is a flat face just off
+  it (`Body.sheet`, `band`), and what is on it (louvres, a rubber's round) is baked.
+- `surface.drop_unseen` takes away the faces nothing can be seen of, judged with the doors away. `shade_round`
+  shades the body as one moulded piece over its soft corners, for no more faces.
+- `surface.unwrap` lays the parts out in one picture, each face as large as it is seen from outside: a cab's inside
+  and a roof get less. Parts that are copies share their place (`twins`, `copy_uvs`), and so do a part's right side
+  and its left where they mirror each other (`mirror_faces`), but where the builder says that something is on one
+  side alone (`apart`). Glass and the tracks, whose uvs count links, are left out.
+- A `Relief` says what is on it, in metres on the vehicle: `bolts`, `seam`, `rib`, `ringed`, `plate` (a pocket when
+  its height is under nought), `louvres`, `tread`. `surface.Wall` makes hinges, latches and brackets of them, `surface.wheel_relief` a wheel's rim and bolts.
+  Nothing is drawn on the picture by hand. A texel is about 8 mm, so a detail under 25 mm is a blur; drawing the
+  small ones taller than they are makes them read. What lies lower than what is round it is darkened too.
+- `Bake` takes the parts in groups that shade each other. What moves against the rest, as a rear car does, is a
+  group of its own. A turret is one too, and its gun another; the hull is shaded by a plain disc in the turret's
+  place, left out of the file, so that the shade under it is right whichever way it points.
+- It needs `basisu` on the PATH (`brew install basis_universal`). `--plain` leaves the bake out for a quick look
+  at the shape, and `--keep <dir>` keeps the pictures as PNGs.
+- The model's class makes a `plainSurface`, gives it to `parseTankAsset` (a car's is `surface` in its row of `KINDS` in
+  `render/car.ts`) and to its own paint, and calls
+  `loadSurface` once the model is there.
+
+Two pictures of 1024 and 512 texels come to about 250 KB. Camouflage lies beside them:
+the paint's uvs are the baked surface's, so its place on the camo is in the geometry's custom attribute (`boxCustom`
+in `render/camo.ts`, `Material.mapCustom`). The Strv 104 has both; the Strf 90 and the Pbv 302 have a plain coat
+(`KindLook::plainly`). All of them are drawn clean, with no weathering (`KindLook::clean`), which would hide the detail.
+
 ## Damage
 
 A vehicle has `Health` (0 is a burning wreck) and a replicated `damage` (absent while unhurt): slots 0–3 front,
@@ -715,8 +750,7 @@ vehicle never drives or collides with:
   shell bursts on it as on any plate.
 - **The glass breaks where a round went in**, even on its way to someone beyond (`combat::land`), drawn as
   broken glass (`SCAR_CRACK`).
-- **The technical's gun** has a 6 mm drum round its pivot, so it can be shot out.
-- The open cars (jeep, Roadster, the technical's cab) have no cabin, so their crews are hit directly.
+- The open cars (jeep, Roadster) have no cabin, so their crews are hit directly.
 - Only `Physics::cast_round` and `Physics::armor_strike` meet these, and only near vehicles a round passes;
   bots' sight and the client's aim lines use the plain ray.
 - A kind struck on hit shapes (`Role::Hit`: the gunship, the Titan) is met on those, and `Plate::anywhere`

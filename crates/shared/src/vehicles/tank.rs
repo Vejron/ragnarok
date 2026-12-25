@@ -44,12 +44,13 @@ pub const TANK_TURRET_HP: u8 = 90;
 
 /// The seat that works the roof machine gun.
 pub const TANK_MG_SEAT: usize = 2;
-/// Where the roof gun turns, from the turret ring in the turret's frame, over the hatch on its right.
-pub const TANK_MG_AT: [f32; 3] = [0.5, 0.75, 0.35];
-/// The machine gunner's head from the ring, with the turret ahead: out of the hatch, behind the gun, and
+/// Where the roof gun turns, from the turret ring in the turret's frame, on the front of the cupola on its right.
+pub const TANK_MG_AT: [f32; 3] = [0.46, 0.9, 0.1];
+/// The machine gunner's head from the ring, with the turret ahead: out of the cupola, behind the gun, and
 /// clear over the turret's solid, so they can be shot from all round.
-pub const TANK_MG_HEAD: [f32; 3] = [0.5, 1.15, 0.85];
-pub const TANK_MG_LENGTH: f32 = 1.1;
+pub const TANK_MG_HEAD: [f32; 3] = [0.46, 1.18, 0.63];
+/// The RG-32's gun, turning further along its receiver.
+pub const TANK_MG_LENGTH: f32 = 1.33;
 /// How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is
 /// up): steep enough for aircraft.
 pub const TANK_MG_YAW_LIMIT: f32 = 1.57;
@@ -76,8 +77,8 @@ const PROFILE: &[[f32; 2]] = &[[-3.8, -0.1], [-2.68, 0.625], [3.5, 0.625], [3.8,
 /// and a well-aimed round can go in through either.
 const ARMOR: Armor = Armor {
     plates: &[
-        Plate::slit("driver's visor", Zone::Top, Box3::new([-0.7, 0.33, -3.15], [0.16, 0.06, 0.1])).looks(Zone::Front),
-        Plate::slit("gunner's sight", Zone::Front, Box3::new([0.45, 1.25, -1.46], [0.07, 0.04, 0.1])).on(0),
+        Plate::slit("driver's visor", Zone::Top, Box3::new([-0.79, 0.33, -3.15], [0.1, 0.06, 0.1])).looks(Zone::Front),
+        Plate::slit("gunner's sight", Zone::Front, Box3::new([0.45, 1.175, -1.46], [0.07, 0.04, 0.1])).on(0),
         Plate::hull("mantlet", Zone::Front, 60.0).on(0).within(Box3::new([0.0, 1.125, -1.55], [0.4, 0.3, 0.15])).glances(72.0),
         Plate::hull("turret front", Zone::Front, 50.0).on(0).glances(68.0),
         Plate::hull("turret roof", Zone::Top, 12.0).on(0).glances(80.0),

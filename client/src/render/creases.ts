@@ -1,13 +1,12 @@
 import { Geometry, Mesh, Vector3, type Material, type Node } from '@ragnarok/engine'
 import { weatherOf } from './looks'
+import { TRACK } from './models'
 
 /**
  * Where a model's creases are, for the engine's weathering (`Material.weathering`, weathered.wgsl) to
  * chip paint along its outward edges and gather dirt in its inward ones.
  */
 
-/** A track part's name: not weathered, as its links are drawn moving (`tracks.ts`). */
-const TRACK = /^(rear_)?track_[LR]$/
 /** How far an edge on a flat face is put, metres: further than any wear band reaches. */
 const FLAT = 100
 /** The bend between two faces below which the edge between them is no crease, and at which it is a full one, radians. */

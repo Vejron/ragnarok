@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { groundColorAt } from '@/render/terrainmesh'
 import { cellGeometry, FIELD_SIDE, FIELD_TEXEL, levelFrom, TURF_CELL, TURF_FULL, TURF_LITE, TURF_MAX, TurfField, type TurfGround } from '@/render/turf'
 
 /** A slope rising a metre every ten along x, meadow where x is under 100 and nothing beyond; `asked` counts the samples taken. */
@@ -65,6 +66,25 @@ describe('turf', () => {
     expect(field.settled).toBe(true)
     expect(field.bladeAt(6, 6)).toBe(0)
     expect(field.bladeAt(30, 30)).toBeGreaterThan(0)
+  })
+
+  it('colours the blades as the ground under them is painted, and leaves no colour where the ground went bare', () => {
+    let bare = false
+    const field = new TurfField({ shadeAt: () => (bare ? 0 : 1), heightAt: () => 5 })
+    field.centre(0, 0)
+    settle(field)
+    const at = (ix: number, iz: number) => Array.from(field.colours.slice((iz * FIELD_SIDE + ix) * 4, (iz * FIELD_SIDE + ix) * 4 + 4))
+    const painted = new Set<number>()
+    for (const [ix, iz] of [[0, 0], [30, 7], [61, 44], [12, 70]] as const) {
+      const hex = groundColorAt(null, ix * FIELD_TEXEL, iz * FIELD_TEXEL)
+      painted.add(hex)
+      expect(at(ix, iz)).toEqual([hex >> 16, (hex >> 8) & 255, hex & 255, 255])
+    }
+    expect(painted.size).toBeGreaterThan(1)
+    bare = true
+    field.invalidate(2, 2, 4, 4)
+    settle(field)
+    expect(at(6, 6)[3]).toBe(0)
   })
 
   it('spreads a cell\'s blades evenly, a coarser level the first blades of a finer one', () => {

@@ -66,7 +66,7 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   // For the ski slopes: it slides down them fast and creeps back up.
   { kind: 29, name: 'Snowracer', icon: 'Z' },
   { kind: 22, name: 'Golf cart', icon: 'G' },
-  { kind: 23, name: 'Technical', icon: 'Q' },
+  { kind: 23, name: 'RG-32', icon: 'Q' },
   // Every letter is taken: its slow-vehicle triangle says it.
   { kind: 38, name: 'EPA traktor', icon: '▲' },
   // The period cars: every letter is taken, so they are numbered.

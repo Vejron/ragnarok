@@ -19,7 +19,7 @@ beforeAll(async () => {
     const bytes = readFileSync(resolve(process.cwd(), `public/models/${name}.glb`))
     const copy = new Uint8Array(bytes.length)
     copy.set(bytes)
-    await parseCarModel(name, copy.buffer)
+    parseCarModel(name, copy.buffer)
   }
 })
 

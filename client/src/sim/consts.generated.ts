@@ -89,8 +89,8 @@ export const KIND_STAG = 21
 /** The golf cart: two seats side by side under a roof, an electric motor, and a bag rack on the back. */
 export const KIND_GOLF_CART = 22
 
-/** The technical: a pickup with a machine gun in its bed, a driver, a passenger and a gunner. */
-export const KIND_TECHNICAL = 23
+/** The RG-32: a mine-protected patrol car for four, one of them on the machine gun in its roof hatch. */
+export const KIND_RG32 = 23
 
 /**
  * A zombie: a soldier's body with no gun and no mind but hunger, that rises at night in a scenario's
@@ -1049,7 +1049,7 @@ export const SMOKE_CANISTER_RADIUS = 0.08
  * Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
  * this far above that, looking along the look. The middle of the screen is that ray, and the server
  * points the gun at what the ray meets (`MountDef::eye`), so a round goes where the reticle is.
- * A gunner's: a tank's, a technical's, a helicopter's nose gun, a plane's rear gun, a Pak's.
+ * A gunner's: a tank's, an RG-32's, a helicopter's nose gun, a plane's rear gun, a Pak's.
  */
 export const GUNNER_BACK = 6.5
 export const GUNNER_UP = 2.6
@@ -1851,7 +1851,7 @@ export const DEALER_HELI_OUT = 14.0
  * What a dealer sells, in the order its phone app lists them, and what each costs from a player's
  * delivery cash (`DEALER_PRICES`, the same order). No planes, walkers, boats or the Titan.
  */
-export const DEALER_KINDS = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV] as const
+export const DEALER_KINDS = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_RG32, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV] as const
 
 /**
  * A dealer buys back a vehicle driven in through its door for its price (`DEALER_PRICES`) over this,
@@ -1869,7 +1869,7 @@ export const DEALER_SELL_REACH = 1.0
 export const STARTING_CASH = 1000
 
 /** What each of `DEALER_KINDS` costs: a delivery pays about 20 to 110. */
-export const DEALER_PRICES = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 350, 400, 350, 350, 450, 500, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500] as const
+export const DEALER_PRICES = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 350, 400, 350, 350, 450, 600, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500] as const
 
 /**
  * How far back the server will rewind other players to meet a shooter's view, in ticks (250 ms).
@@ -3684,9 +3684,9 @@ export const PBV_SWIM_TURN = 0.5
 
 /**
  * Where the turret's ring sits in the hull frame (the middle of the turret's solid): at the front
- * left, over the gunner and beside the driver.
+ * left, over the gunner and behind the driver.
  */
-export const PBV_TURRET_PIVOT = [-0.75, 0.95, -0.95] as const
+export const PBV_TURRET_PIVOT = [-0.8, 0.95, -0.53] as const
 
 /**
  * The turret's solid: a small cylinder on the ring, its base on the hull's roof and its top 2.3 m off
@@ -3695,8 +3695,8 @@ export const PBV_TURRET_PIVOT = [-0.75, 0.95, -0.95] as const
 export const PBV_TURRET_RADIUS = 0.5
 export const PBV_TURRET_HALF_HEIGHT = 0.25
 
-/** How far the muzzle is from the ring, metres: it reaches a little past the nose. */
-export const PBV_BARREL_LENGTH = 2.0
+/** How far the muzzle is from the ring, metres: it stops half a metre short of the nose. */
+export const PBV_BARREL_LENGTH = 1.65
 
 /** How fast the turret and barrel follow the gunner's aim, rad/s. */
 export const PBV_TURRET_SLEW = 1.8
@@ -4163,6 +4163,70 @@ export const RAFT_MOTOR_SWING = 0.5
 
 /** The driver on the left tube at the stern, a hand on the tiller, and the other on the thwart in the bow. */
 export const RAFT_SEAT_HEADS = [[-0.5, 1.05, 1.15], [0.0, 1.0, -0.85]] as const
+
+/**
+ * The RG-32 (`KIND_RG32`): a mine-protected patrol car, the Swedish army's Galten, at the size of the real
+ * one. The driver (seat 0) and three more ride in an armoured cab that rifles do not get into: a passenger
+ * beside them (seat 1) and one behind (seat 3), who fire their own guns out of the ports in its windows,
+ * and the gunner (seat 2), who stands in the roof hatch behind a heavy machine gun, head and shoulders in
+ * the open, turning with it all the way round.
+ */
+export const RG32_SEATS = 4
+
+/**
+ * Half the box of its lower hull, metres: from the belly, 0.65 m off the ground, to the windows' foot, and
+ * from the back wall to the bumper. The cab stands on it (`CAB`).
+ */
+export const RG32_HALF_EXTENTS = [0.95, 0.485, 2.42] as const
+export const RG32_WHEEL_RADIUS = 0.54
+export const RG32_TRACK_HALF = 0.91
+
+/** Where its front and rear axles are along it, front first, metres: 2.9 m apart. */
+export const RG32_AXLES_Z = [-1.39, 1.51] as const
+export const RG32_HARD_POINT_Y = -0.27
+export const RG32_SUSPENSION_REST = 0.5
+
+/** Measured by `ride_heights_differ_between_cars` in vehicle.rs. */
+export const RG32_RIDE_HEIGHT = 1.135
+export const RG32_MAX_STEER = 0.5
+
+/** About 100 km/h, slower than the jeep. */
+export const RG32_MAX_SPEED = 28.0
+
+/** The seat that works the machine gun. */
+export const RG32_MG_SEAT = 2
+
+/**
+ * Where the gun turns and tips: over the middle of the hatch, on the barrel's line, at the gunner's
+ * shoulders. The gun is on arms ahead of them, so it turns round them.
+ */
+export const RG32_MG_PIVOT = [0.0, 1.525, 0.5] as const
+
+/** The gunner's head from the pivot, with the gun pointing ahead. */
+export const RG32_MG_HEAD = [0.0, 0.28, 0.1] as const
+export const RG32_MG_LENGTH = 1.75
+
+/** Its elevation, radians (+ is up): steep enough for aircraft, and down as far as clears the roof. */
+export const RG32_MG_PITCH_MIN = -0.25
+export const RG32_MG_PITCH_MAX = 0.9
+export const RG32_MG_SLEW = 2.5
+
+/** The same 12.7 mm gun as on the tank's roof: ten rounds a second. */
+export const RG32_MG_COOLDOWN_TICKS = 6
+export const RG32_MG_SPREAD = 0.012
+export const RG32_MG_RANGE = 300.0
+export const RG32_MG_DAMAGE = 16
+export const RG32_MG_PLANE_DAMAGE = 8
+export const RG32_MG_VEHICLE_DAMAGE = 4
+
+/** Heat a round puts in the barrel: about six seconds of holding the trigger jams it. */
+export const RG32_MG_HEAT = 10.5
+
+/**
+ * The driver on the left, the passenger beside them, the gunner as they stand with the gun ahead
+ * (`RG32_MG_PIVOT` plus `RG32_MG_HEAD`), and the one behind on the right (`HEADS` in build_rg32.py).
+ */
+export const RG32_SEAT_HEADS = [[-0.45, 0.815, -0.1], [0.45, 0.815, -0.1], [0.0, 1.805, 0.6], [0.5, 0.815, 0.85]] as const
 
 /**
  * The Roadster (`KIND_ROADSTER`), shown as the Gullwing: a flat, sharp-edged eighties wedge in bare
@@ -5151,15 +5215,17 @@ export const TANK_TURRET_HP = 90
 /** The seat that works the roof machine gun. */
 export const TANK_MG_SEAT = 2
 
-/** Where the roof gun turns, from the turret ring in the turret's frame, over the hatch on its right. */
-export const TANK_MG_AT = [0.5, 0.75, 0.35] as const
+/** Where the roof gun turns, from the turret ring in the turret's frame, on the front of the cupola on its right. */
+export const TANK_MG_AT = [0.46, 0.9, 0.1] as const
 
 /**
- * The machine gunner's head from the ring, with the turret ahead: out of the hatch, behind the gun, and
+ * The machine gunner's head from the ring, with the turret ahead: out of the cupola, behind the gun, and
  * clear over the turret's solid, so they can be shot from all round.
  */
-export const TANK_MG_HEAD = [0.5, 1.15, 0.85] as const
-export const TANK_MG_LENGTH = 1.1
+export const TANK_MG_HEAD = [0.46, 1.18, 0.63] as const
+
+/** The RG-32's gun, turning further along its receiver. */
+export const TANK_MG_LENGTH = 1.33
 
 /**
  * How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is
@@ -5178,83 +5244,6 @@ export const TANK_MG_VEHICLE_DAMAGE = 4
 
 /** Heat a round puts in the barrel: about six seconds of holding the trigger jams it. */
 export const TANK_MG_HEAT = 10.5
-
-/**
- * The technical (`KIND_TECHNICAL`): a pickup with a DShK heavy machine gun on a post in its open bed, at
- * the size of the real one. A driver and a passenger sit in the cab (seats 0 and 1, the passenger firing
- * their own guns) and the gunner (seat 2) stands in the bed behind the gun, turning with it all the way
- * round. On long soft springs it wallows through corners but rides over rough ground.
- */
-export const TECHNICAL_SEATS = 3
-export const TECHNICAL_HALF_EXTENTS = [0.9, 0.4, 2.54] as const
-export const TECHNICAL_WHEEL_RADIUS = 0.405
-export const TECHNICAL_TRACK_HALF = 0.75
-
-/**
- * Where its front and rear axles are along it, front first: the bonnet overhangs the front wheels by
- * less than the bed does the rear ones, so the front axle is further from the middle.
- */
-export const TECHNICAL_AXLES_Z = [-1.771, 1.331] as const
-export const TECHNICAL_HARD_POINT_Y = -0.1
-export const TECHNICAL_SUSPENSION_REST = 0.6
-
-/** Measured by `ride_heights_differ_between_cars` in vehicle.rs. */
-export const TECHNICAL_RIDE_HEIGHT = 0.9
-export const TECHNICAL_MAX_STEER = 0.5
-
-/** About 108 km/h, a little slower than the jeep. */
-export const TECHNICAL_MAX_SPEED = 30.0
-
-/** The seat that works the machine gun. */
-export const TECHNICAL_MG_SEAT = 2
-
-/**
- * Where the gun turns on top of its post, on the barrel's line, over the bed and above the cab's roof,
- * so it fires over it.
- */
-export const TECHNICAL_MG_PIVOT = [0.0, 1.043, 1.363] as const
-
-/**
- * The gunner's head from the pivot, with the gun pointing ahead: standing in the bed behind it, their
- * feet on its floor (0.1 m under the hull's middle) and their head 1.64 m above them.
- */
-export const TECHNICAL_MG_HEAD = [0.0, 0.51, 0.75] as const
-export const TECHNICAL_MG_LENGTH = 1.155
-
-/** Its elevation, radians (+ is up): steep enough for aircraft. It turns all the way round. */
-export const TECHNICAL_MG_PITCH_MIN = -0.3
-export const TECHNICAL_MG_PITCH_MAX = 0.9
-export const TECHNICAL_MG_SLEW = 2.5
-
-/**
- * A heavy, slow gun: four rounds a second, each one hitting hard. It deals what the tank's roof gun does
- * in a second, but in fewer, bigger blows: four put a soldier down.
- */
-export const TECHNICAL_MG_COOLDOWN_TICKS = 15
-export const TECHNICAL_MG_SPREAD = 0.014
-export const TECHNICAL_MG_RANGE = 300.0
-export const TECHNICAL_MG_DAMAGE = 40
-export const TECHNICAL_MG_PLANE_DAMAGE = 20
-export const TECHNICAL_MG_VEHICLE_DAMAGE = 10
-
-/**
- * Heat a round puts in the barrel: about four seconds of holding the trigger jams it, a little sooner
- * than the tank's roof gun, and about three more before it has cooled enough to clear.
- */
-export const TECHNICAL_MG_HEAT = 31.0
-
-/**
- * The driver on the left and the passenger in the cab, then the gunner as they stand with the gun ahead
- * (`TECHNICAL_MG_PIVOT` plus `TECHNICAL_MG_HEAD`).
- */
-export const TECHNICAL_SEAT_HEADS = [[-0.425, 0.63, -0.45], [0.425, 0.63, -0.45], [0.0, 1.553, 2.113]] as const
-
-/**
- * How far round its pivot the gun's receiver reaches, and half its height, metres: it turns all the
- * way round, so a round meets it in a drum that holds it at any bearing.
- */
-export const TECHNICAL_RECEIVER_RADIUS = 0.3
-export const TECHNICAL_RECEIVER_HALF_HEIGHT = 0.12
 
 /**
  * The Titan (`KIND_TITAN`): a giant robot about fifty metres high, one pilot sealed in its head. Its

@@ -2,7 +2,7 @@
 //! general. What earns them is merit, which is so much for each enemy killed and each of the enemy's vehicles
 //! destroyed. How each one's insignia look is `looks::ranks`.
 
-use crate::consts::{KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SOLDIER, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_TECHNICAL};
+use crate::consts::{KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SOLDIER, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
 
 /// A rank, and the merit it takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub const RANKS: [Rank; 21] = [
 
 /// What a battle's losses are counted by, and the merit of each: soldiers on foot or in a crew, and every kind of
 /// vehicle an army has. The clients list them in this order.
-pub const LOSSES: [(u8, u16); 8] = [(KIND_TANK, 10), (KIND_STRF, 8), (KIND_PBV, 5), (KIND_AMV, 6), (KIND_TECHNICAL, 3), (KIND_PLANE, 8), (KIND_SPITFIRE, 8), (KIND_SOLDIER, 1)];
+pub const LOSSES: [(u8, u16); 8] = [(KIND_TANK, 10), (KIND_STRF, 8), (KIND_PBV, 5), (KIND_AMV, 6), (KIND_RG32, 4), (KIND_PLANE, 8), (KIND_SPITFIRE, 8), (KIND_SOLDIER, 1)];
 /// The merit of a soldier who is a person and not a bot.
 pub const PERSON_MERIT: u16 = 3;
 

@@ -23,7 +23,7 @@ A browser multiplayer game, with a native Quest 3 client that plays in the same 
 
 ## Generated files: the edit loop
 
-Never edit a `*.generated.*` file by hand. `cd client && npm run regen` rewrites every one of them that is made from the source alone (all the rows below but the models and the vehicle sheet), in order; the rows say what each step does.
+Never edit a `*.generated.*` file by hand. `cd client && npm run regen` rewrites every one of them that is made from the source alone (all the rows below but the models, the transcoder and the vehicle sheet), in order; the rows say what each step does.
 
 | You changed | Run | It writes |
 |---|---|---|
@@ -31,7 +31,8 @@ Never edit a `*.generated.*` file by hand. `cd client && npm run regen` rewrites
 | A `VehicleDef`, item or other table | `UPDATE_PARITY=1 cargo test -p shared` | `client/src/sim/tables.generated.json` |
 | A message in `protocol.rs` or a component in `replicated.rs` | `UPDATE_PARITY=1 cargo test -p shared` | `client/src/net/*.generated.ts`, `client/src/entities/units.generated.ts` and the `__tests__/*.fixture.json` files |
 | Anything in `crates/looks` (a kind's engine sound is in `looks/src/engines.rs`), or the ground cover's colours in `worldmesh/src/ground/paint.rs` | `UPDATE_PARITY=1 cargo test -p looks` | `client/src/render/looks.generated.json` |
-| A model (`tools/vehicles/build_*.py`, `tools/character/`) | `/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_<name>.py` | `client/public/models/<kind>.glb` |
+| A model (`tools/vehicles/build_*.py`, `tools/character/`) | `/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_<name>.py` | `client/public/models/<kind>.glb`, and its baked surface's `.ktx2` where it has one |
+| The surfaces' transcoder (`tools/basis/transcoder.cpp`) | `tools/basis/build.sh` (needs Emscripten) | `client/src/render/basis.generated.wasm` |
 | The day and night (`render/daynight.ts`, a palette in `look.ts`, the engine's atmosphere) or the clouds (`engine/src/passes/sky.ts`) | `cd client && UPDATE_QUEST_SKY=1 npx vitest run src/__tests__/quest-sky.spec.ts` | The Quest's baked day and its cloud checks in `crates/vkengine/src/` |
 | The browser's trees (`render/trees.ts`, `leafspray.ts`, `impostors.ts`, `treebake.ts`) | `cd client && UPDATE_QUEST_TREES=1 npx vitest run src/__tests__/quest-trees.spec.ts` | The Quest's tree solids, leaf sprays and impostor atlas in `crates/vkengine/src/trees/` |
 | The browser's synths (`sound/enginesynth.ts`, `gritsynth.ts`) | `cd client && UPDATE_QUEST_ENGINES=1 npx vitest run src/__tests__/quest-engines.spec.ts` | `crates/quest/src/engines.checks.generated.json` |
@@ -65,7 +66,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cd client && npm run build:wasm && npm run type-check && npm run lint && npx vitest run
 ```
 
-- **Run the crates you changed, filtered, first** (`cargo test -p sim -- technical`), and the workspace in the background. The server crate has no lib target, so `--lib` fails on it.
+- **Run the crates you changed, filtered, first** (`cargo test -p sim -- rg32`), and the workspace in the background. The server crate has no lib target, so `--lib` fails on it.
 - **A test printing "has been running for over 60 seconds" is stuck,** not slow: stop it and read it. Cap any loop that runs until something is hit.
 - In the client, run one spec: `npx vitest run src/__tests__/car.spec.ts`. The real type check is `vue-tsc --build`; `tsc` on the root `tsconfig.json` checks nothing.
 - Vehicle physics tests run on a small flat world that ends about 200 m out. Water in a test world has waves; call `calm_waters()` for still water.
@@ -91,13 +92,14 @@ cd client && npm run build:wasm && npm run type-check && npm run lint && npx vit
 - **Mechanics are generic over the data.** Arming a vehicle is a `MountDef` row, not new gunnery code.
 - **Comments are full sentences** that say what a thing is in the game's terms, with units, in British spelling. Match the density of the code around you.
 - **A test earns its place.** It guards something a player would miss, the wire format, or the two clients agreeing. Don't check a table against itself, a look, sound or balance that will be tuned, or code another test already goes through. A new vehicle joins the loop over kinds that is there, not a copy of another kind's tests.
-- **Tests describe behaviour in their names** (`a_technicals_gun_jams_when_hot_shows_it_and_clears`). Physics numbers such as ride heights are measured by tests, then written into the constants.
+- **Tests describe behaviour in their names** (`an_rg32s_gun_jams_when_hot_shows_it_and_clears`). Physics numbers such as ride heights are measured by tests, then written into the constants.
 - **Docs describe how the game works now.** Add to the doc of the area (README lists them) rather than starting a new doc per feature. No history ("used to", "before vN"), no lists of test names, no dated measurements: git and the commit message keep those. Name modules and main types, not every function. Wire changes also update docs/NETWORKING.md.
 
 ## Skills
 
 - `.claude/skills/add-vehicle`: adding a vehicle kind, end to end.
 - `.claude/skills/low-poly-model`: building a low-poly model to a detailed reference, measured with its Blender scripts.
+- `.claude/skills/bake-vehicle-surface`: giving a vehicle a normal map, ambient occlusion and roughness, and taking out the polygons they replace.
 - `.claude/skills/animate-soldier`: adding or reworking a clip of the soldier.
 - `.claude/skills/add-orienteering-map`: putting an OCAD map into a world.
 - `.claude/skills/ship-quest`: shipping a Quest build to the ALPHA channel.

@@ -28,7 +28,7 @@ beforeAll(async () => {
     if (name === 'tank') await parseTankModel(copy.buffer)
     else if (name === 'air_ambulance') await parseAirAmbulanceModel(copy.buffer)
     else if (name === 'heli') await parseHeliModel(copy.buffer)
-    else await parseCarModel(name, copy.buffer)
+    else parseCarModel(name, copy.buffer)
   }
   readModels(MORTAR_MODEL)
 })

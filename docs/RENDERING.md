@@ -146,7 +146,7 @@ The style is flat and bright, not physically based.
   hard spot, whole however clear the pane. A cracked or holed part mirrors nothing, and a lit window's
   lamp shows under the mirror. The Quest draws glass alike (`glazed` in `shaders/frame.slang`).
 - **Weathered vehicles** (`Material.weathering`, `MAT_WEATHERED`, `engine/src/materials/weathered.wgsl.ts`).
-  The military kinds (the camouflaged `TankModel` family and the AMV) wear the field: paint
+  The military kinds (the Strv S, the Strv 122, the CB 90 and the AMV) wear the field: paint
   chipped to primer and to steel in stretches along their outward edges, the steel rusting, grime and rust
   streaked down upright faces, dirt and shut-out light in inward creases, rust pooled where a crease looks
   up, and dust on what faces up. It needs no texture or uvs. `markCreases`
@@ -161,6 +161,24 @@ The style is flat and bright, not physically based.
   vehicle's wear and seed from its id, and `weatherVehicle` gives it its own weathered materials. A piece
   `CarWear` cuts off keeps its creases. Bands thinner than a few pixels fade out as
   they recede, so nothing shimmers far off. The scars are drawn over it.
+- **Baked surfaces** (`Material.surface`, `MAT_SURFACE`; `render/baked.ts`). A model can carry its fine shape
+  and how it takes the light in two pictures beside its `.glb`, both of two channels and neither with any
+  colour, so paint and scars go on as before: the normal's x and y, and how open to the sky each point
+  is (ambient occlusion) with how rough it is. A kind with one is drawn clean: it is not weathered as well.
+  The Bv 206, the Strf 90, the Pbv 302, the Strv 104 and the RG-32 have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
+  says how they are made).
+  - *Openness* dims the hemisphere light and the sky's share of the rim, and by `SURFACE_SHUT` the sun a
+    little too, so that it reads on a sunny day.
+  - *Roughness* sets how wide and how bright the sun's spot is, and how much sky a smooth part mirrors seen
+    along it. The spot fades out softly, as satin paint's does. It is the toy look's highlight, not a physical one.
+  - *The relief* is drawn steeper than it is (`SURFACE_RELIEF`), as the sun's fall-off is soft.
+  - *Its slot* is the one the ground's stones use, so a lit material reads no more textures than before.
+  - *Camouflage* under it (the Strv 104's) is the material's `map`, sampled at the geometry's custom x and y
+    (`Material.mapCustom`, `MAT_MAP_CUSTOM`), as the uvs are the surface's.
+  - *The files* are KTX2 (ETC1S). `loadSurface` has a worker unpack them (`basis.worker.ts`) to BC5, or to
+    plain texels on a GPU without it (`readsBlocks`), every level of detail made beforehand (`LevelData`).
+    Nothing waits for them: a vehicle is drawn plain until they are there. The transcoder,
+    `basis.generated.wasm`, is Basis Universal's cut down to this one format (`tools/basis/`).
 - **Tracks of linked shoes** (`render/tracks.ts`). Each side's track is a part of its own in the model
   (`track_L`, `track_R`, made by `track` in `tools/vehicles/common.py`). Its uv's u counts links round
   the loop, a whole number of them so the texture meets itself where the loop closes. Its v picks one of

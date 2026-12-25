@@ -102,7 +102,7 @@ struct ArmySpec {
 
 impl Default for ArmySpec {
     fn default() -> Self {
-        let platoons: [&[&str]; 6] = [&["tank", "tank", "strf"], &["tank", "tank", "pbv"], &["tank", "tank", "strf"], &["strf", "pbv", "technical"], &["strf", "pbv", "technical"], &["amv", "amv"]];
+        let platoons: [&[&str]; 6] = [&["tank", "tank", "strf"], &["tank", "tank", "pbv"], &["tank", "tank", "strf"], &["strf", "pbv", "rg32"], &["strf", "pbv", "rg32"], &["amv", "amv"]];
         Self { platoons: platoons.map(|platoon| platoon.iter().map(|&name| name.to_owned()).collect()).to_vec(), planes: 3, infantry: 3, drones: 2 }
     }
 }

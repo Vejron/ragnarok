@@ -1,15 +1,14 @@
 import { Matrix4, type Node, Vector3 } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
 import { CarModel } from './car'
-import { KIND_TECHNICAL } from '@/sim/consts'
+import { KIND_RG32 } from '@/sim/consts'
 import { slideBack, slideOf } from './looks'
 
-
 /**
- * The technical: a car like the jeep, with a machine gun on a post in its bed. The mount (`turret`)
- * turns on the post and the gun (`gun`) elevates in it, both as the server aims them, in the hull frame.
+ * The RG-32: a car, with a machine gun on a ring round its roof hatch. The ring and its yoke (`turret`)
+ * turn and the gun (`gun`) tips in them, both as the server aims them, in the hull frame.
  */
-export class TechnicalModel extends CarModel {
+export class Rg32Model extends CarModel {
   private readonly turret: Node
   private readonly gun: Node
   private readonly gunRest: number
@@ -19,13 +18,13 @@ export class TechnicalModel extends CarModel {
   private readonly matrix = new Matrix4()
 
   constructor(id: number) {
-    super('technical', id)
+    super('rg32', id)
     this.turret = this.root.getObjectByName('turret')!
     this.gun = this.root.getObjectByName('gun')!
     this.gunRest = this.gun.position.z
   }
 
-  /** Places the truck as any car, then turns and elevates the gun to the server's aim. */
+  /** Places it as any car, then turns and elevates the gun to the server's aim. */
   override update(
     position: readonly [number, number, number],
     rotation: readonly [number, number, number, number],
@@ -37,7 +36,7 @@ export class TechnicalModel extends CarModel {
     this.turret.rotation.y = turret?.yaw ?? 0
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
-    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_TECHNICAL), since)
+    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_RG32), since)
   }
 
   /** A round was just fired: the gun kicks back. */

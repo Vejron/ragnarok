@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { EngineSynth, type SynthSpec } from '@/sound/enginesynth'
 import { GritSynth } from '@/sound/gritsynth'
-import { KIND_HELI, KIND_ION, KIND_JEEP, KIND_MISSILE, KIND_SNOWMOBILE, KIND_TANK, KIND_TECHNICAL } from '@/sim/consts'
+import { KIND_HELI, KIND_ION, KIND_JEEP, KIND_MISSILE, KIND_SNOWMOBILE, KIND_TANK, KIND_RG32 } from '@/sim/consts'
 import { soundOf, type Motor } from '@/render/looks'
 
 /** The engine kind `kind` carries, as `looks::engines` has it. */
 const synthOf = (kind: number) => (soundOf(kind).engine as Motor).synth
 const METEOR_V12 = synthOf(KIND_TANK)
 const TWO_STROKE_TWIN = synthOf(KIND_SNOWMOBILE)
-const DIESEL_FOUR = synthOf(KIND_TECHNICAL)
+const DIESEL_SIX = synthOf(KIND_RG32)
 /** A loud V8: the jeep's, with a shorter pipe and much more crackle. */
 const PETROL_V8 = { ...synthOf(KIND_JEEP), crackle: 0.9, pipe: 1.1, body: 400 }
 const TURBOSHAFT = synthOf(KIND_HELI)
@@ -54,7 +54,7 @@ describe('EngineSynth', () => {
     for (const [spec, rpm, hz] of [
       [{ ...METEOR_V12, imbalance: 0, jitter: 0 }, 1800, 180],
       [{ ...TWO_STROKE_TWIN, imbalance: 0, jitter: 0 }, 6000, 200],
-      [{ ...DIESEL_FOUR, imbalance: 0, jitter: 0 }, 2400, 80],
+      [{ ...DIESEL_SIX, imbalance: 0, jitter: 0 }, 2400, 120],
     ] as const) {
       const x = render(spec, 8000, rpm, 0.7)
       const expected = RATE / hz

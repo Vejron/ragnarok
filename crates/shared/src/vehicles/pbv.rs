@@ -34,14 +34,14 @@ pub const PBV_SWIM_SPEED: f32 = 2.5;
 pub const PBV_SWIM_THRUST: f32 = 2.0;
 pub const PBV_SWIM_TURN: f32 = 0.5;
 /// Where the turret's ring sits in the hull frame (the middle of the turret's solid): at the front
-/// left, over the gunner and beside the driver.
-pub const PBV_TURRET_PIVOT: [f32; 3] = [-0.75, 0.95, -0.95];
+/// left, over the gunner and behind the driver.
+pub const PBV_TURRET_PIVOT: [f32; 3] = [-0.8, 0.95, -0.53];
 /// The turret's solid: a small cylinder on the ring, its base on the hull's roof and its top 2.3 m off
 /// the ground, metres.
 pub const PBV_TURRET_RADIUS: f32 = 0.5;
 pub const PBV_TURRET_HALF_HEIGHT: f32 = 0.25;
-/// How far the muzzle is from the ring, metres: it reaches a little past the nose.
-pub const PBV_BARREL_LENGTH: f32 = 2.0;
+/// How far the muzzle is from the ring, metres: it stops half a metre short of the nose.
+pub const PBV_BARREL_LENGTH: f32 = 1.65;
 /// How fast the turret and barrel follow the gunner's aim, rad/s.
 pub const PBV_TURRET_SLEW: f32 = 1.8;
 pub const PBV_BARREL_SLEW: f32 = 1.4;
@@ -64,22 +64,22 @@ pub const PBV_CANNON_PLANE_DAMAGE: u8 = 20;
 /// rear doors.
 pub const PBV_DOOR_EXIT: [f32; 3] = [0.0, -0.1, 3.6];
 
-/// The hull's side outline, `[z, y]`, a blunt boat's: a short upright nose plate at mid height, from
-/// which the glacis climbs at 38 degrees above level to the roof and the bow plate drops back to the
-/// belly; a flat roof; and the upright rear with the two doors in it.
-const PROFILE: &[[f32; 2]] = &[[-2.675, 0.1], [-1.9, 0.7], [2.675, 0.7], [2.675, -0.35], [2.4, -0.7], [-2.25, -0.7], [-2.675, -0.2]];
+/// The hull's side outline, `[z, y]`: a low, blunt nose, from which the glacis climbs at 43 degrees above
+/// level to the roof and the bow plate drops back to the belly; a flat roof; and the upright rear. The
+/// model's rear plate, with the two doors in it, stands 0.23 m ahead of this one.
+const PROFILE: &[[f32; 2]] = &[[-2.675, -0.16], [-1.76, 0.7], [2.675, 0.7], [2.675, -0.35], [2.4, -0.7], [-2.25, -0.7], [-2.675, -0.2]];
 
 /// Thin plate all round, proof against rifles and splinters: 23 mm in front, where the glacis leans far
 /// enough back that a level shot has half as much again to get through. The driver looks out through a
-/// periscope in the middle of the glacis and the gunner through a sight in the turret's face; the rear
+/// periscope at the top of the glacis and the gunner through a sight in the turret's face; the rear
 /// is the two troop doors.
 const ARMOR: Armor = Armor {
     plates: &[
-        Plate::slit("driver's periscope", Zone::Top, Box3::new([0.0, 0.58, -2.05], [0.16, 0.06, 0.08])).looks(Zone::Front),
-        Plate::slit("gunner's sight", Zone::Front, Box3::new([-0.6, 0.95, -1.43], [0.07, 0.04, 0.1])).on(0),
+        Plate::slit("driver's periscope", Zone::Top, Box3::new([0.0, 0.64, -1.82], [0.16, 0.06, 0.08])).looks(Zone::Front),
+        Plate::slit("gunner's sight", Zone::Front, Box3::new([-1.07, 0.94, -0.98], [0.07, 0.05, 0.1])).on(0),
         Plate::hull("turret roof", Zone::Top, 8.0).on(0).glances(80.0),
         Plate::hull("turret", Zone::Side, 12.0).on(0).all_round().glances(70.0),
-        Plate::hull("glacis", Zone::Top, 23.0).within(Box3::new([0.0, 0.4, -2.29], [1.43, 0.38, 0.45])).glances(74.0),
+        Plate::hull("glacis", Zone::Top, 23.0).within(Box3::new([0.0, 0.27, -2.22], [1.43, 0.42, 0.47])).glances(74.0),
         Plate::hull("lower front", Zone::Front, 23.0).glances(66.0),
         Plate::hull("hull side", Zone::Side, 14.0).glances(74.0),
         Plate::hull("rear doors", Zone::Back, 10.0).glances(78.0),
@@ -95,10 +95,10 @@ const ARMOR: Armor = Armor {
         Module::new(Part::Engine, [0.3, -0.35, -0.3], [0.6, 0.3, 0.7], 70),
         Module::new(Part::Transmission, [0.0, -0.2, -2.15], [0.85, 0.25, 0.2], 70),
         Module::new(Part::Fuel, [0.0, -0.5, 1.4], [0.9, 0.15, 0.5], 45),
-        Module::new(Part::Ammo, [-0.75, 0.1, -0.4], [0.3, 0.3, 0.25], 50),
-        Module::crew(0, [0.0, 0.1, -1.6], [0.33, 0.45, 0.4]),
-        Module::new(Part::Breech, [-0.75, 0.95, -1.25], [0.1, 0.1, 0.3], 40).in_turret(),
-        Module::crew(1, [-0.75, 0.75, -0.95], [0.38, 0.4, 0.38]).in_turret(),
+        Module::new(Part::Ammo, [-0.8, 0.03, -0.4], [0.3, 0.3, 0.25], 50),
+        Module::crew(0, [0.0, 0.1, -1.45], [0.33, 0.45, 0.4]),
+        Module::new(Part::Breech, [-0.8, 0.95, -0.83], [0.1, 0.1, 0.3], 40).in_turret(),
+        Module::crew(1, [-0.8, 0.75, -0.53], [0.38, 0.4, 0.38]).in_turret(),
         Module::crew(2, [-0.7, 0.1, 1.5], [0.4, 0.45, 0.9]),
         Module::crew(3, [0.7, 0.1, 1.5], [0.4, 0.45, 0.9]),
     ],

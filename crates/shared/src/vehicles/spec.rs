@@ -930,7 +930,7 @@ pub enum Role {
     /// `Physics::armor_strike`.
     Hit,
     /// Only something for a round to hit, as well as the hull and the other solids, which stay in the
-    /// physics: a car's cabin over its hull box, or a technical's gun. It is not in the physics either,
+    /// physics: a car's cabin over its hull box. It is not in the physics either,
     /// so it changes nothing about how the vehicle drives, and only rays standing for a round meet it
     /// (the sim's `Physics::cast_round` and `Physics::armor_strike`).
     Shot,

@@ -21,7 +21,7 @@ use client_core::figure::gait::{self, Door, Figure, Op, Seat, Table};
 use client_core::figure::ik::{Ik, Layer, Posing, Told};
 use client_core::figure::ragdoll::{Bodies, Body, Carriage, Dolls, HEAD_LENGTH, Held};
 use client_core::figure::turns;
-use shared::consts::{CARRY_BACKPACK, CARRY_PARCEL, CARRY_POLING, CARRY_SKIS, KIND_CB90, KIND_TECHNICAL, KIND_ZOMBIE, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM};
+use shared::consts::{CARRY_BACKPACK, CARRY_PARCEL, CARRY_POLING, CARRY_SKIS, KIND_CB90, KIND_RG32, KIND_ZOMBIE, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM};
 use shared::protocol::{FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, LIMB_LEGS};
 use shared::quant::{from_cm, from_mrad};
 use shared::replicated::Replicated;
@@ -35,10 +35,10 @@ pub fn hold_prefix(item: u8) -> &'static str {
 }
 
 /// Whether whoever sits in seat `seat` of a `kind` stands at its gun rather than sitting (the
-/// browser's `SeatView.stand`): a technical's gunner in the bed and a Stridsbåt 90's in the ring
+/// browser's `SeatView.stand`): an RG-32's gunner in the roof hatch and a Stridsbåt 90's in the ring
 /// behind the cannon, each on its turning mount.
 pub fn stands(kind: u8, seat: u8) -> bool {
-    matches!(kind, KIND_TECHNICAL | KIND_CB90) && shared::vehicles::vehicle_def(kind).mount_seat.is_some_and(|mount| mount.seat == usize::from(seat))
+    matches!(kind, KIND_RG32 | KIND_CB90) && shared::vehicles::vehicle_def(kind).mount_seat.is_some_and(|mount| mount.seat == usize::from(seat))
 }
 
 /// What the server says of someone on foot, as their gait is told it.
@@ -843,7 +843,7 @@ mod tests {
             figures.seat(1, &Sat { standing: true, ..sat }, DT, false, &mut Dolls::default(), &mut joints);
         }
         assert_eq!(playing(&figures, 1)[0].0, "idle", "standing at the gun");
-        assert!(stands(KIND_TECHNICAL, 2) && stands(KIND_CB90, 1) && !stands(KIND_TECHNICAL, 1));
+        assert!(stands(KIND_RG32, 2) && stands(KIND_CB90, 1) && !stands(KIND_RG32, 1));
     }
 
     #[test]
@@ -875,7 +875,7 @@ mod tests {
 
     #[test]
     fn the_seats_stood_in_are_the_browsers() {
-        // The browser's seat views say `stand: true` of a technical's gunner and a Stridsbåt's alone,
+        // The browser's seat views say `stand: true` of an RG-32's gunner and a Stridsbåt's alone,
         // each on its turning gun.
         let kinds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/src/kinds");
         let mut standing = Vec::new();
@@ -888,7 +888,7 @@ mod tests {
             }
         }
         standing.sort();
-        assert_eq!(standing, ["cb90", "technical"]);
+        assert_eq!(standing, ["cb90", "rg32"]);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import type { Node } from '@ragnarok/engine'
+import { loadSurface, plainSurface } from './baked'
 import { TankModel, parseTankAsset, type TankLayout } from './tank'
 import { KIND_PBV, PBV_TRACK_HALF } from '@/sim/consts'
 import { assetUrl } from '@/assets'
@@ -7,20 +8,23 @@ export const PBV_MODEL_URL = assetUrl('models/pbv.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_pbv.py). */
 const WHEEL_RADIUS = 0.33
-/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
-const LAYOUT: TankLayout = { kind: KIND_PBV, wheelRadius: WHEEL_RADIUS, trackHalf: PBV_TRACK_HALF }
+/** What its surface is baked into: plain until it has loaded. */
+export const PBV_SURFACE = plainSurface()
+/** Its coat, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+const LAYOUT: TankLayout = { kind: KIND_PBV, wheelRadius: WHEEL_RADIUS, trackHalf: PBV_TRACK_HALF, surface: PBV_SURFACE }
 
 let asset: Node | null = null
 
 /** Parses `pbv.glb` (built by `tools/vehicles/build_pbv.py`) for every `PbvModel` to share. */
 export async function parsePbvModel(data: ArrayBuffer) {
-  asset = await parseTankAsset(data)
+  asset = await parseTankAsset(data, undefined, PBV_SURFACE)
 }
 
 export async function loadPbvModel(url = PBV_MODEL_URL) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
   await parsePbvModel(await response.arrayBuffer())
+  void loadSurface('pbv', PBV_SURFACE)
 }
 
 /**

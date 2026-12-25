@@ -185,7 +185,7 @@ def rebase(obj, at):
     obj.location = obj.location + at
 
 
-# An imported model's own normals (the gunship's, the technical's) are kept as they are. Blender stores
+# An imported model's own normals (the gunship's, the Spitfire's) are kept as they are. Blender stores
 # them relative to the faces round each corner, which deleting faces, moving points and joining meshes
 # scramble, so each corner's is held as a plain vector until the parts are final (`restore_normals`).
 def keep_normals(target):
@@ -496,6 +496,102 @@ def clipped(points, *keep):
     return [tuple(p) for p in points]
 
 
+def solid_object(points, mat):
+    """The convex solid round `points` as an object of its own, for a boolean."""
+    part = Part("cut")
+    convex(part, [tuple(p) for p in points], mat)
+    bmesh.ops.recalc_face_normals(part.bm, faces=part.bm.faces)
+    mesh = bpy.data.meshes.new("cut")
+    part.bm.to_mesh(mesh)
+    part.bm.free()
+    for m in MATERIALS:
+        mesh.materials.append(m)
+    obj = bpy.data.objects.new("cut", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+class Shell:
+    """A solid cut by others: `points` of a convex solid of `mat`, to which more are joined and from which
+    more are cut away, the faces a cut leaves being of the cutting solid's material."""
+
+    def __init__(self, points, mat):
+        self.obj = solid_object(points, mat)
+
+    def _apply(self, operation, points, mat):
+        other = solid_object(points, mat)
+        cut = self.obj.modifiers.new("cut", "BOOLEAN")
+        cut.object, cut.operation, cut.solver, cut.material_mode = other, operation, "EXACT", "INDEX"
+        made = bpy.data.meshes.new_from_object(self.obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        self.obj.modifiers.clear()
+        self.obj.data = made
+        bpy.data.objects.remove(other)
+        return self
+
+    def join(self, points, mat):
+        return self._apply("UNION", points, mat)
+
+    def join_all(self, solids, mat):
+        """`join` for many solids at once, each a list of points. One join after another rounds the corners a little
+        each time, until pieces that share a plane no longer meet and the solver gives up on them."""
+        bm = bmesh.new()
+        bm.from_mesh(self.obj.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(self.obj.data)
+        bm.free()
+        others = bpy.data.collections.new("joined")
+        for points in solids:
+            others.objects.link(solid_object(points, mat))
+        joined = self.obj.modifiers.new("cut", "BOOLEAN")
+        joined.operand_type, joined.collection, joined.operation, joined.solver, joined.material_mode = "COLLECTION", others, "UNION", "EXACT", "INDEX"
+        made = bpy.data.meshes.new_from_object(self.obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        self.obj.modifiers.clear()
+        self.obj.data = made
+        for other in list(others.objects):
+            bpy.data.objects.remove(other)
+        bpy.data.collections.remove(others)
+        return self
+
+    def cut(self, points, mat):
+        return self._apply("DIFFERENCE", points, mat)
+
+    def piece(self, points, mat):
+        """What of it is inside the solid round `points`, as a shell of its own."""
+        copy = Shell.__new__(Shell)
+        copy.obj = self.obj.copy()
+        copy.obj.data = self.obj.data.copy()
+        bpy.context.scene.collection.objects.link(copy.obj)
+        return copy._apply("INTERSECT", points, mat)
+
+    def even(self):
+        """Makes its right side the mirror image of its left, corner for corner, as the cuts leave them only nearly
+        so: the two then share their place in the baked picture."""
+        bm = bmesh.new()
+        bm.from_mesh(self.obj.data)
+        everything = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=everything, plane_co=(0, 0, 0), plane_no=(1, 0, 0), clear_outer=True, dist=1e-5)
+        bmesh.ops.mirror(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], axis="X", merge_dist=1e-5)
+        bm.to_mesh(self.obj.data)
+        bm.free()
+        return self
+
+    def into(self, part, origin):
+        """Adds it to `part`, whose own origin is at `origin` in the frame it was drawn in, and is done with it."""
+        mesh = self.obj.data
+        # The faces the cuts left in pieces in one plane, joined again.
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+        bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts, edges=bm.edges, delimit={"MATERIAL"})
+        bm.to_mesh(mesh)
+        bm.free()
+        verts = [part.bm.verts.new(v.co - origin) for v in mesh.vertices]
+        for polygon in mesh.polygons:
+            part.bm.faces.new([verts[i] for i in polygon.vertices]).material_index = polygon.material_index
+        bpy.data.objects.remove(self.obj)
+
+
 class Part:
     """A mesh under construction: primitives are added in the part's own frame, each with a material."""
 
@@ -722,8 +818,12 @@ def road_wheel(part, radius, depth, out, tyre, paint, metal, small=False):
     wheel, with a hub cap, a ring of bolts and five ribs across the dish, which show it rolling. The
     dish is on the side `out` (-1 or 1, the side away from the hull); the side nobody sees is plain.
     The tyre, whose outline is what is seen, is turned finer than the dish inside it. A `small` wheel
-    is turned coarser, with a plain dish that three bolts show rolling."""
+    is its tyre, a disc and a hub: its rims and bolts are left to its baked surface (`surface.py`)."""
     h = depth / 2
+    if small:
+        part.lathe([(out * h, 0.86 * radius, tyre), (out * h, radius, tyre), (-out * h, radius, tyre), (-out * h, 0.0, tyre)], 16)
+        part.lathe([(out * (h + 0.04), 0.0, paint), (out * (h + 0.04), 0.17 * radius, paint), (out * (h - 0.01), 0.22 * radius, paint), (out * (h - 0.01), 0.9 * radius, paint)], 12)
+        return
     part.lathe(
         [
             (out * h, 0.78 * radius, tyre),
@@ -732,7 +832,7 @@ def road_wheel(part, radius, depth, out, tyre, paint, metal, small=False):
             (-out * h, radius, tyre),
             (-out * h, 0.0, tyre),
         ],
-        16 if small else 24,
+        24,
     )
     # The dish's rim ends under the tyre's wall.
     part.lathe(
@@ -744,11 +844,8 @@ def road_wheel(part, radius, depth, out, tyre, paint, metal, small=False):
             (out * (h - 0.05), 0.48 * radius, paint),
             (out * (h - 0.012), 0.84 * radius, paint),
         ],
-        8 if small else 12,
+        12,
     )
-    if small:
-        bolts(part, out * h, out, 0.29 * radius, 0.12 * radius, metal, count=3)
-        return
     bolts(part, out * h, out, 0.29 * radius, 0.09 * radius, metal)
     for k in range(5):
         a = 2 * math.pi * (k + 0.5) / 5
@@ -781,11 +878,12 @@ def idler_wheel(part, radius, depth, paint, metal):
         part._tag(bmesh.ops.create_cube(part.bm, size=1.0, matrix=m)["verts"], paint)
 
 
-def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal, small=False):
+def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal, small=False, cog=None):
     """A tracked vehicle's sprocket in `part`, turning about its X axis: a drum with a ring of `teeth` teeth
     at its end on the side `out` (-1 or 1, the side away from the hull), which stand up through the
     track that lies at `radius`, the first pointing along `phase` (radians from +y towards +z).
-    A `small` one's teeth are half as deep."""
+    A `small` one's teeth are half as deep, and its bolts are left to its baked surface. The teeth are of `cog`,
+    or of `metal` as the hub is."""
     h = depth / 2
     part.lathe(
         [
@@ -798,12 +896,13 @@ def sprocket_wheel(part, radius, depth, out, teeth, phase, paint, metal, small=F
         ],
         16,
     )
-    bolts(part, out * h, out, 0.39 * radius, 0.1 * radius, metal, count=6)
+    if not small:
+        bolts(part, out * h, out, 0.39 * radius, 0.1 * radius, metal, count=6)
     x0, x1 = sorted((out * (h - 0.05), out * (h - 0.015)))
-    part.toothed(x0, x1, 0.45 * radius, radius - (0.02 if small else 0.05), radius + 0.02, teeth, phase, metal)
+    part.toothed(x0, x1, 0.45 * radius, radius - (0.02 if small else 0.05), radius + 0.02, teeth, phase, metal if cog is None else cog)
 
 
-def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links, thickness, teeth, tyre, paint, metal, prefix="", parent=None, small=False):
+def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links, thickness, teeth, tyre, paint, metal, prefix="", parent=None, small=False, cog=None):
     """The wheels of both tracks of a tracked vehicle, as the clients find them: `wheel_L_<n>` and
     `wheel_R_<n>`, the road wheels first (at the y's `road`, front first, `radius` across and `depth`
     wide, their axles `axle_z` high), then the sprocket and the idler (each y, z, radius), `x` out from
@@ -816,7 +915,7 @@ def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links
 
     A vehicle of two cars has a set under each: the second car's is given its `parent` part, in whose
     frame its places are, and a `prefix` for its names. `small` wheels are plainer (`road_wheel`), and
-    the idler is one of them."""
+    the idler is one of them. The sprockets' teeth are of `cog`, if given."""
     around = track_links(outer, links)
     per_metre = links / sum(math.dist(outer[i], outer[(i + 1) % len(outer)]) for i in range(len(outer)))
     # A point of the loop on the sprocket with the next one on it too: the links run on round it from there.
@@ -849,7 +948,7 @@ def tracked_wheels(x, axle_z, radius, depth, road, sprocket, idler, outer, links
             else:
                 objects.append(again(f"{prefix}wheel_{label}_{index}", first.data, (side * x, y, axle_z)))
         wheel = Part(f"{prefix}wheel_{label}_{len(road)}", location=(side * x, sy, sz), parent=parent)
-        sprocket_wheel(wheel, sr, depth, side, teeth, phase, paint, metal, small)
+        sprocket_wheel(wheel, sr, depth, side, teeth, phase, paint, metal, small, cog)
         obj = wheel.build()
         # One tooth for each link that goes by.
         obj["gearing"] = radius * per_metre * 2 * math.pi / teeth

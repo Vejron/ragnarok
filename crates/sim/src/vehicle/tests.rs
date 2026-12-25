@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -169,7 +169,7 @@ fn a_car_climbs_a_slope_like_wasm() {
 #[test]
 fn ride_heights_differ_between_cars() {
     let mut heights = vec![];
-    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_TECHNICAL, TECHNICAL_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT), (KIND_SCANNER, SCANNER_RIDE_HEIGHT), (KIND_STRF, STRF_RIDE_HEIGHT), (KIND_STRV122, STRV122_RIDE_HEIGHT), (KIND_PBV, PBV_RIDE_HEIGHT), (KIND_BV206, BV206_RIDE_HEIGHT)] {
+    for (kind, ride) in [(KIND_JEEP, JEEP_RIDE_HEIGHT), (KIND_SPORTS, SPORTS_RIDE_HEIGHT), (KIND_GOLF_CART, GOLF_CART_RIDE_HEIGHT), (KIND_RG32, RG32_RIDE_HEIGHT), (KIND_SNOWRACER, SNOWRACER_RIDE_HEIGHT), (KIND_BUS, BUS_RIDE_HEIGHT), (KIND_AMV, AMV_RIDE_HEIGHT), (KIND_EPA, EPA_RIDE_HEIGHT), (KIND_SAAB_900, SAAB_900_RIDE_HEIGHT), (KIND_SAAB_9000, SAAB_9000_RIDE_HEIGHT), (KIND_VOLVO_240, VOLVO_240_RIDE_HEIGHT), (KIND_VOLVO_740, VOLVO_740_RIDE_HEIGHT), (KIND_GTI, GTI_RIDE_HEIGHT), (KIND_TRANSPORTER, TRANSPORTER_RIDE_HEIGHT), (KIND_KADETT, KADETT_RIDE_HEIGHT), (KIND_OMEGA, OMEGA_RIDE_HEIGHT), (KIND_SIERRA, SIERRA_RIDE_HEIGHT), (KIND_ESCORT, ESCORT_RIDE_HEIGHT), (KIND_POLICE_CAR, POLICE_CAR_RIDE_HEIGHT), (KIND_AMBULANCE, AMBULANCE_RIDE_HEIGHT), (KIND_POLICE_VAN, POLICE_VAN_RIDE_HEIGHT), (KIND_ROADSTER, ROADSTER_RIDE_HEIGHT), (KIND_SCANNER, SCANNER_RIDE_HEIGHT), (KIND_STRF, STRF_RIDE_HEIGHT), (KIND_STRV122, STRV122_RIDE_HEIGHT), (KIND_PBV, PBV_RIDE_HEIGHT), (KIND_BV206, BV206_RIDE_HEIGHT)] {
         let mut physics = Physics::new(&flat()).unwrap();
         physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
         let pose = run(&mut physics, COAST, 240);
@@ -178,7 +178,7 @@ fn ride_heights_differ_between_cars() {
     }
     // Ground clearance under the chassis: the jeep clears at least four times what the sports car does.
     assert!(heights[0] > 0.4 && heights[1] < 0.15 && heights[0] > 3.0 * heights[1], "{heights:?}");
-    // The technical, a pickup on its own wheels, clears more than the jeep, and the AMV nearly as much.
+    // The RG-32, whose belly stands well off a mine, clears more than the jeep, and the AMV nearly as much.
     assert!(heights[3] > heights[0] + 0.05, "{heights:?}");
     assert!(heights[6] > 0.4, "{heights:?}");
     // The Gullwing stands clear of the ground by more than the sports car does.
@@ -309,7 +309,7 @@ fn crosses_shelled_ground(kind: u8) -> Option<f32> {
 
 #[test]
 fn ground_shelled_over_and_over_can_still_be_driven_over() {
-    for kind in [KIND_AMV, KIND_TANK, KIND_STRF, KIND_TECHNICAL] {
+    for kind in [KIND_AMV, KIND_TANK, KIND_STRF, KIND_RG32] {
         let took = crosses_shelled_ground(kind);
         assert!(took.is_some_and(|seconds| seconds < 25.0), "kind {kind} took {took:?} s over 120 m");
     }
@@ -348,14 +348,14 @@ fn an_amv_steers_two_axles_and_turns_tighter_than_a_bus() {
 }
 
 #[test]
-fn a_technical_gets_going_and_stays_on_its_wheels_at_full_lock() {
+fn an_rg32_gets_going_and_stays_on_its_wheels_at_full_lock() {
     let mut physics = Physics::new(&flat()).unwrap();
-    physics.add_car(1, KIND_TECHNICAL, [0.0, 1.5, 0.0], 0.0);
+    physics.add_car(1, KIND_RG32, [0.0, 1.5, 0.0], 0.0);
     run(&mut physics, COAST, 60);
     let early = run(&mut physics, FORWARD, 60 * 3);
     let top = run(&mut physics, FORWARD, 60 * 5);
     assert!(early.forward_speed > 10.0, "gets going: {early:?}");
-    assert!(top.forward_speed > cruise(KIND_TECHNICAL) - 3.0 && top.forward_speed <= cruise(KIND_TECHNICAL) + 1.0, "tops out at its own speed: {top:?}");
+    assert!(top.forward_speed > cruise(KIND_RG32) - 3.0 && top.forward_speed <= cruise(KIND_RG32) + 1.0, "tops out at its own speed: {top:?}");
     let start = yaw(&top);
     let mut worst = 1.0_f32;
     for _ in 0..60 * 3 {

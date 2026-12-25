@@ -16,7 +16,7 @@ beforeAll(async () => {
   const bytes = readFileSync(resolve(process.cwd(), 'public/models/amv.glb'))
   const copy = new Uint8Array(bytes.length)
   copy.set(bytes)
-  await parseCarModel('amv', copy.buffer)
+  parseCarModel('amv', copy.buffer)
 })
 
 describe('the AMV', () => {

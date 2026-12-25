@@ -3064,7 +3064,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     let physics = &link.client.world.physics;
                     let pivot = maths::rotate(turn, turret.pivot);
                     let head: [f64; 3] = std::array::from_fn(|k| floor[k] + f64::from(head[k]));
-                    // A gun with no sight (a technical's, a helicopter's) is laid from its gunner's eye.
+                    // A gun with no sight (an RG-32's, a helicopter's) is laid from its gunner's eye.
                     let eye = if turret.sighted { [hull[0] + f64::from(pivot[0]), hull[1] + f64::from(pivot[1] + SIGHT_EYE_UP), hull[2] + f64::from(pivot[2])] } else { head };
                     let hit = physics.cast_ray(eye.map(|c| c as f32), ahead, SIGHT_REACH, vehicle);
                     ranged = hit.filter(|_| turret.sighted);

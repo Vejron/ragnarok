@@ -53,7 +53,7 @@ The difference comes from how GPU state is organised, not from per-call speed:
 - **Materials:** `Material` is lit by the sun (a smooth half-Lambert fall-off, `sunShare`, or the ground's deeper one with `terrain`) and the hemisphere, or unlit.
   - It supports `map`, an object-space `normalMap`, `emissive`, vertex colours, alpha or additive blending, depth bias, double-siding and fog.
   - `ShaderMaterial` takes a WGSL `surface()` function plus named uniforms and textures. With `coverage`, `surface()` may set `surfaceMask`, the samples of the pixel it covers (`SAMPLES` of them): two surfaces that share a pixel's samples blend as the frame resolves, for a cross-fade or an anti-aliased alpha-tested edge.
-- **Textures:** `Texture` takes a canvas, an image or raw RGBA pixels, in sRGB or linear, and generates its own mipmaps.
+- **Textures:** `Texture` takes a canvas, an image or raw RGBA pixels, in sRGB or linear, and generates its own mipmaps, or two channels with every level made beforehand (`LevelData`), as BC5 blocks where `readsBlocks()` says the GPU has them.
 - **Models:** `parseGlb` / `loadGlb` read binary glTF: meshes, materials (base colour), skins and animations.
 - **Animation:** `Animator` blends clips with hand-set weights and times, or runs them on its own clock.
 - **Effects:** an `Effect` is a node drawn by its own GPU code, after all meshes, with the scene's depth readable.

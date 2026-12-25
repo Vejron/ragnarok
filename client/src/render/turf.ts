@@ -1,7 +1,9 @@
-import { Geometry, Group, InstancedMesh, ShaderMaterial, Texture, type Color } from '@ragnarok/engine'
+import { Geometry, Group, InstancedMesh, ShaderMaterial, SWATHE_WGSL, Texture, type Color } from '@ragnarok/engine'
 import { GROUND_LIGHT_WGSL } from './groundlight'
 import { FLOOR_GRASS, GRASS_LEAN_WGSL, PALETTE, PALETTE_WET, leanUniforms, patchAt, writeBends, BLASTS, type Bender, type GrassBlast } from './grass'
 import { GARDEN_SHADE, SHADE_FLOORS } from './grassmask'
+import { groundColorAt } from './terrainmesh'
+import { COVER_GARDEN, COVER_PARK, COVER_WOOD } from '@/world'
 
 /**
  * Turf: the dense carpet of grass on lawns, parks, meadows and forest floors (GROUND-COVER.md#turf). Hundreds
@@ -46,6 +48,18 @@ function turfHeight(shade: number, x: number, z: number): number {
   // A park is kept; a meadow grows as it likes, taller in its thick patches.
   if (shade === 2) return 0.16
   return 0.2 + 0.26 * patchAt(x, z)
+}
+
+/**
+ * The cover each `PALETTE` shade's ground is painted as (null for open meadow), where the blades are the
+ * paint's own colour: they take its drifts too. A forest's floor is no colour of its grass.
+ */
+const SHADE_COVERS: Record<number, number | null> = { 1: null, 2: COVER_PARK, 3: COVER_WOOD, [GARDEN_SHADE]: COVER_GARDEN }
+
+/** The colour (sRGB hex) of the blades on ground of `shade` at `(x, z)`. */
+function bladeColor(shade: number, x: number, z: number): number {
+  const cover = SHADE_COVERS[shade]
+  return cover === undefined ? (PALETTE[shade] as Color).getHex() : groundColorAt(cover, x, z)
 }
 
 /** What grows at a point of the ground: the `PALETTE` shade (0 for nothing) and the ground's height there, metres (null where it is not loaded). */
@@ -160,8 +174,13 @@ export class TurfField {
     this.heights[o + 1] = (packed >>> 8) & 255
     this.heights[o + 2] = packed & 255
     this.heights[o + 3] = shade === 0 ? 0 : Math.max(1, Math.round((turfHeight(shade, x, z) / TURF_MAX) * 255))
-    if (shade === 0) return
-    const hex = (PALETTE[shade] as Color).getHex()
+    // Bare: a blade at the grass's edge that would take its colour here is none, not the colour of what the
+    // field held here before it moved.
+    if (shade === 0) {
+      this.colours[o + 3] = 0
+      return
+    }
+    const hex = bladeColor(shade, x, z)
     this.colours[o] = hex >>> 16
     this.colours[o + 1] = (hex >>> 8) & 255
     this.colours[o + 2] = hex & 255
@@ -190,14 +209,14 @@ export interface TurfDensity {
   far: number
 }
 
-export const TURF_FULL: TurfDensity = { perMetre: 300, full: 6, far: 34 }
-export const TURF_LITE: TurfDensity = { perMetre: 130, full: 5, far: 22 }
+export const TURF_FULL: TurfDensity = { perMetre: 320, full: 6, far: 34 }
+export const TURF_LITE: TurfDensity = { perMetre: 140, full: 5, far: 22 }
 
 /**
  * The shares of a cell's blades its three levels of detail hold, and how many segments a blade has at
  * each under its tip. A level takes over where the thinning has left no more than its share.
  */
-const LEVELS = [{ share: 1, segments: 3 }, { share: 1 / 3, segments: 2 }, { share: 1 / 10, segments: 1 }] as const
+const LEVELS = [{ share: 1, segments: 2 }, { share: 1 / 3, segments: 1 }, { share: 1 / 10, segments: 1 }] as const
 /** Metres a level's change is kept back past where the thinning allows it: a cell is judged by its middle, its blades by their roots. */
 const LEVEL_MARGIN = 2.5
 
@@ -257,13 +276,21 @@ export function cellGeometry(perMetre: number, share: number, segments: number):
  * the root: its facing, height, droop and tone from a hash of where it stands, thinned and widened
  * with distance, and leant by the wind, the movers and the blasts (`GRASS_LEAN_WGSL`).
  *
- * To the fragment: `extra[0]` is how burnt, how far up the blade, across it (-1 to 1) and how much a
- * gust combs it; `extra[1]` the ground's normal and the blade's tone; `extra[2]` its colour and facing.
+ * Neighbouring blades droop much the same way, in still swathes a few metres across, so the carpet reads
+ * as combed rather than as so many blades.
+ *
+ * To the fragment: `extra[0]` is how burnt and how far up the blade it is shaded as; `extra[1]` the
+ * ground's normal and the blade's tone; `extra[2]` its colour and how much a gust combs it. With distance
+ * every blade is shaded more as the height that has the ground's own colour (`TURF_EVEN`), and its tone goes
+ * to 1, so the last blades melt into the painted ground.
  */
 const TURF_VERTEX_WGSL = /* wgsl */ `
+${SWATHE_WGSL}
 ${GRASS_LEAN_WGSL}
 
 const TURF_SIDE = ${FIELD_SIDE};
+// How far up a blade its shade is the ground's own colour: where \`params.tone\` crosses 1.
+const TURF_EVEN = 0.63;
 
 fn turfHash(p: vec2f) -> vec4f {
   var q = fract(p.xyxy * vec4f(0.1031, 0.1030, 0.0973, 0.1099));
@@ -286,8 +313,8 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
   let along = custom.y;
   let rank = custom.z;
   let hash = turfHash(floor(world.xz * 64.0) + custom.ww * 97.0);
-  // Off the sequence's lattice a little, so no rows show from above.
-  let root = world.xz + (hash.xy - 0.5) * 0.08;
+  // Well off the sequence's lattice: blades that lean alike would show its rows, far off most of all.
+  let root = world.xz + (hash.xy - 0.5) * 0.3;
   let f = root / ${FIELD_TEXEL.toFixed(2)};
   let cell = vec2i(floor(f));
   let w = f - floor(f);
@@ -315,12 +342,13 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
   let base = vec3f(root.x, y - 0.03, root.y);
   let crater = craterGrass(root);
   let gust = sin(dot(root, params.wind.xy) * 0.09 - frame.fog.w * 1.3) * 0.5 + 0.5;
-  vertexExtra[0] = vec4f(crater.z, along, side, gust);
-  vertexExtra[1] = vec4f(ground, 0.82 + 0.36 * hash.z);
+  let melt = smoothstep(params.fade.z, params.fade.y * 0.8, eye);
+  vertexExtra[0] = vec4f(crater.z, mix(along, TURF_EVEN, melt), 0.0, 0.0);
+  vertexExtra[1] = vec4f(ground, mix(0.94 + 0.12 * hash.z, 1.0, melt));
+  vertexExtra[2] = vec4f(tint.rgb, gust);
   let facing = hash.x * 6.2832;
-  vertexExtra[2] = vec4f(tint.rgb, facing);
   // Nothing grows here, or the distance has taken this blade: all its vertices on one point.
-  let h = grown * (0.55 + 0.9 * hash.y * hash.y + 0.25 * hash.w) * grow;
+  let h = grown * (0.85 + 0.35 * hash.y) * grow;
   if (h <= 0.001 || tint.a < 0.5) {
     return base;
   }
@@ -329,8 +357,10 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
   let across = vec2f(cos(facing), sin(facing));
   let width = params.shape.x * (0.7 + 0.6 * hash.w) * wide * (1.0 - 0.45 * along) * min(1.0, h * 6.0 + 0.3);
   var p = base + vec3f(across.x, 0.0, across.y) * (side * width * 0.5) + vec3f(0.0, along * h + 0.03, 0.0);
-  // Its own droop, to the side it faces, and what the wind, the movers and the craters add to it.
-  let droop = vec2f(-across.y, across.x) * (params.shape.y + params.shape.z * hash.y);
+  // Its droop, mostly its swathe's and a little to the side it faces, and what the wind, the movers and
+  // the craters add to it.
+  let swathe = grassSwathe(root);
+  let droop = vec2f(cos(swathe), sin(swathe)) * params.shape.y + vec2f(-across.y, across.x) * (params.shape.z * hash.w);
   let lean = droop + grassLean(root, hash.x * 6.2832) + crater.xy;
   let amount = length(lean);
   if (along <= 0.0 || amount < 1e-4) {
@@ -346,8 +376,8 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
 
 /**
  * The blades' colour. Lit as the ground they stand on is (by its normal, in its shadows), so the
- * carpet shades as one surface, then: dark at the root and bright at the tip, which is the shade the
- * grass casts into itself; a glow through the blade when the sun is behind it; and a sheen across it.
+ * carpet shades as one surface, then: a little darker at the root and brighter at the tip, which is the
+ * shade the grass casts into itself; and a glow through the blade when the sun is behind it.
  */
 const TURF_WGSL = /* wgsl */ `
 ${GROUND_LIGHT_WGSL}
@@ -358,16 +388,15 @@ fn surface(s: Surface) -> vec4f {
   // there, out past the blade's root, where how far up it has run below 0, and pow() of that is NaN,
   // which the bloom draws as a white speck.
   let t = clamp(s.extra[0].y, 0.0, 1.0);
-  let across = s.extra[0].z;
-  let gust = s.extra[0].w;
+  let gust = s.extra[2].w;
   let ground = normalize(s.extra[1].xyz);
   let shadow = sunShadowTap(s.world, ground);
   let lit = groundLight(s.world, ground, shadow);
   var c = s.extra[2].rgb * s.extra[1].w;
-  // The depths of the grass are dark and its tips catch the light; a gust lays the blades over, paler.
+  // The depths of the grass are darker and its tips catch the light; a gust lays the blades over, paler.
   c *= mix(params.tone.x, params.tone.y, pow(t, 1.4)) * (1.0 + params.tone.w * smoothstep(0.55, 0.9, gust) * t);
   // Young growth at the tip is yellower than the old blade under it.
-  c *= mix(vec3f(1.0), vec3f(1.16, 1.08, 0.62), t * t);
+  c *= mix(vec3f(1.0), vec3f(1.08, 1.04, 0.8), t * t);
   c = mix(c, vec3f(0.035, 0.028, 0.02), burnt * (0.6 + 0.4 * t));
   var rgb = c / PI * lit;
   let toEye = normalize(frame.cameraPos.xyz - s.world);
@@ -376,13 +405,6 @@ fn surface(s: Surface) -> vec4f {
   // The sun through the blade: warm, toward the tip, when looking into the light.
   let through = pow(max(dot(-toEye, sun), 0.0), 3.0) * t * params.tone.z;
   rgb += c / PI * direct * through * vec3f(1.15, 1.0, 0.45);
-  // A sheen: the blade is a shallow trough, its normal turning across its width.
-  let facing = s.extra[2].w;
-  let face = vec3f(-sin(facing), 0.0, cos(facing));
-  let wide = vec3f(cos(facing), 0.0, sin(facing));
-  var n = normalize(face * select(-1.0, 1.0, dot(face, toEye) > 0.0) + wide * across * 0.7 + vec3f(0.0, 0.9, 0.0));
-  let sheen = pow(max(dot(n, normalize(sun + toEye)), 0.0), 18.0) * t * params.shape.w;
-  rgb += (c + vec3f(0.04)) * direct * sheen / PI;
   return vec4f(rgb, 1.0);
 }
 `
@@ -418,10 +440,10 @@ export class Turf {
       uniforms: {
         ...leanUniforms(0.22),
         fade: [0, 0, 1, 0],
-        // A blade's width at its root (m), its own droop (tip offset per metre of blade) and how much more the droopiest have, and its sheen.
-        shape: [0.034, 0.45, 0.9, 1.2],
+        // A blade's width at its root (m), its swathe's droop (tip offset per metre of blade) and the most of its own.
+        shape: [0.025, 0.5, 0.45, 0],
         // What the root and the tip keep of the colour, the glow of the sun through a blade, and how much paler a gust lays it.
-        tone: [0.38, 1.5, 1.6, 0.22],
+        tone: [0.82, 1.16, 0.9, 0.12],
       },
       textures: { turfHeights: this.heights, turfColours: this.colours },
       side: 'double',

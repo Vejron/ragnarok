@@ -20,8 +20,13 @@ export interface MaterialParams {
   opacity?: number
   emissive?: Color | number
   vertexColors?: boolean
-  /** Multiplies the colour; sampled at the geometry's uv. */
+  /** Multiplies the colour; sampled at the geometry's uv, or as `mapCustom` says. */
   map?: Texture | null
+  /**
+   * The `map` is sampled at the geometry's custom x and y, not its uv: a camouflage's place on a model whose uvs
+   * are its baked `surface`'s. Not with what else reads the custom attribute (`weathering`, `walls` and the ribbons).
+   */
+  mapCustom?: boolean
   /** An object-space normal map (as three's ObjectSpaceNormalMap): the texel is the normal in the mesh's own space. */
   normalMap?: Texture | null
   /**
@@ -30,6 +35,12 @@ export interface MaterialParams {
    * needs no tangents.
    */
   tangentNormals?: boolean
+  /**
+   * How the surface takes the light, baked: red is how open to the sky it is (ambient occlusion), green
+   * how rough. Its `normalMap` goes with it, in tangent space, and holds the normal's x and y alone. The
+   * roughness then takes the place of `gloss`. Not with `stones`, whose place it takes.
+   */
+  surface?: Texture | null
   /** Added to the geometry's uv before the maps are sampled, in uv units: change it each frame to scroll them. */
   uvOffset?: [number, number]
   /** The normal map's alpha scales the colour: alpha × 2, so 0.5 leaves it as it is (baked shading, say). */
@@ -139,9 +150,11 @@ export class Material {
   readonly emissive: Color
   vertexColors: boolean
   map: Texture | null
+  mapCustom: boolean
   normalMap: Texture | null
   normalMapTone: boolean
   tangentNormals: boolean
+  surface: Texture | null
   readonly uvOffset: [number, number]
   craters: boolean
   snow: boolean
@@ -180,9 +193,11 @@ export class Material {
     this.emissive = toColor(params.emissive ?? 0x000000)
     this.vertexColors = params.vertexColors ?? false
     this.map = params.map ?? null
+    this.mapCustom = params.mapCustom ?? false
     this.normalMap = params.normalMap ?? null
     this.normalMapTone = params.normalMapTone ?? false
     this.tangentNormals = params.tangentNormals ?? false
+    this.surface = params.surface ?? null
     this.uvOffset = params.uvOffset ? [params.uvOffset[0], params.uvOffset[1]] : [0, 0]
     this.craters = params.craters ?? false
     this.snow = params.snow ?? false
@@ -225,9 +240,11 @@ export class Material {
       emissive: this.emissive,
       vertexColors: this.vertexColors,
       map: this.map,
+      mapCustom: this.mapCustom,
       normalMap: this.normalMap,
       normalMapTone: this.normalMapTone,
       tangentNormals: this.tangentNormals,
+      surface: this.surface,
       uvOffset: this.uvOffset,
       craters: this.craters,
       snow: this.snow,

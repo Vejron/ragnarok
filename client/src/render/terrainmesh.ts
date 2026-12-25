@@ -163,27 +163,77 @@ function layerHash(i: number, j: number, salt: number): number {
   return ((h ^ (h >>> 15)) >>> 8) / 16777216
 }
 
-/**
- * A noise, 0 to 1, at each texel of a square tile that repeats at its edges: `cells` lattice cells
- * across, and a second octave of twice as many at half the weight.
- */
+/** Smooth noise on a lattice that repeats every `n` cells, at `(x, z)` cells into it. */
+function octave(n: number, x: number, z: number, seed: number): number {
+  const i = Math.floor(x), j = Math.floor(z)
+  const u = x - i, v = z - j
+  const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v)
+  const i0 = i % n, i1 = (i + 1) % n, j0 = j % n, j1 = (j + 1) % n
+  const a = layerHash(i0, j0, seed), b = layerHash(i0, j1, seed)
+  const top = a + (layerHash(i1, j0, seed) - a) * su
+  return top + (b + (layerHash(i1, j1, seed) - b) * su - top) * sv
+}
+
+/** A layer's noise, 0 to 1, at `(x, z)` cells into its tile: `cells` lattice cells across, and a second octave of twice as many at half the weight. */
+function noiseAt(cells: number, salt: number, x: number, z: number): number {
+  return (octave(cells, x, z, salt) * 2 + octave(cells * 2, x * 2, z * 2, salt + 101)) / 3
+}
+
+/** `noiseAt` at each texel of a square tile that repeats at its edges. */
 export function layerNoise(cells: number, salt: number, pixels = LAYER_PIXELS): Float32Array {
   const out = new Float32Array(pixels * pixels)
-  const octave = (n: number, x: number, z: number, seed: number) => {
-    const i = Math.floor(x), j = Math.floor(z)
-    const u = x - i, v = z - j
-    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v)
-    const at = (di: number, dj: number) => layerHash((i + di) % n, (j + dj) % n, seed)
-    const top = at(0, 0) + (at(1, 0) - at(0, 0)) * su
-    return top + (at(0, 1) + (at(1, 1) - at(0, 1)) * su - top) * sv
-  }
   for (let row = 0; row < pixels; row++) {
-    for (let column = 0; column < pixels; column++) {
-      const x = (column / pixels) * cells, z = (row / pixels) * cells
-      out[row * pixels + column] = (octave(cells, x, z, salt) * 2 + octave(cells * 2, x * 2, z * 2, salt + 101)) / 3
-    }
+    for (let column = 0; column < pixels; column++) out[row * pixels + column] = noiseAt(cells, salt, (column / pixels) * cells, (row / pixels) * cells)
   }
   return out
+}
+
+/** How light a layer without a tint lays its grey where its noise is `value`, 0 to 1. */
+function greyOf(value: number): number {
+  return Math.min(1, Math.max(0, 0.5 + (value - 0.5) * 2.2))
+}
+
+/** How much of the ground a layer's tint hides where its noise is `value`, 0 to 1, before its strength. */
+function coverOf(layer: CoverLayer, value: number): number {
+  // The noise of two octaves keeps to the middle: this much of it is under each level, near enough.
+  const level = 0.5 + (0.5 - (layer.share ?? 0)) * 0.5
+  return Math.min(1, Math.max(0, (value - level) / 0.08))
+}
+
+/**
+ * The colour (sRGB hex) the ground of cover `kind` is painted at `(x, z)`, metres, drifts and all; null is
+ * the open ground nothing covers. What `paintLayers` lays over the whole ground, worked out for one point,
+ * so that what grows there takes the colour it stands on.
+ */
+export function groundColorAt(kind: number | null, x: number, z: number): number {
+  const hex = kind === null ? GRASS_COLOR : (COVER_COLORS[kind] ?? GRASS_COLOR)
+  const painted = kind === null ? undefined : COVER_LAYERS[kind]
+  if (kind !== null && !painted) return hex
+  const layers = painted?.layers ?? MEADOW_LAYERS
+  const salt = (painted?.salt ?? MEADOW_SALT) * 16
+  let r = (hex >> 16) / 255, g = ((hex >> 8) & 255) / 255, b = (hex & 255) / 255
+  for (let index = 0; index < layers.length; index++) {
+    const layer = layers[index]!
+    const { period, cells, strength, tint } = layer
+    const value = noiseAt(cells, salt + index, ((((x % period) + period) % period) / period) * cells, ((((z % period) + period) % period) / period) * cells)
+    if (tint === undefined) {
+      const grey = greyOf(value)
+      r += (overlay(r, grey) - r) * strength
+      g += (overlay(g, grey) - g) * strength
+      b += (overlay(b, grey) - b) * strength
+    } else {
+      const share = coverOf(layer, value) * strength
+      r += ((tint >> 16) / 255 - r) * share
+      g += (((tint >> 8) & 255) / 255 - g) * share
+      b += ((tint & 255) / 255 - b) * share
+    }
+  }
+  return (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255)
+}
+
+/** A canvas's `overlay` of `grey` on `c`: mid-grey leaves it as it is. */
+function overlay(c: number, grey: number): number {
+  return c < 0.5 ? 2 * c * grey : 1 - 2 * (1 - c) * (1 - grey)
 }
 
 type Painter = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -211,15 +261,13 @@ function layerTile(layer: CoverLayer, salt: number): CanvasImageSource | null {
   }
   const noise = layerNoise(layer.cells, salt)
   const image = ctx.createImageData(LAYER_PIXELS, LAYER_PIXELS)
-  // The noise of two octaves keeps to the middle: this much of it is under each level, near enough.
-  const level = 0.5 + (0.5 - (layer.share ?? 0)) * 0.5
   for (let k = 0; k < noise.length; k++) {
     const value = noise[k]!
     if (layer.tint === undefined) {
-      const grey = Math.round(Math.min(1, Math.max(0, 0.5 + (value - 0.5) * 2.2)) * 255)
+      const grey = Math.round(greyOf(value) * 255)
       image.data.set([grey, grey, grey, 255], k * 4)
     } else {
-      const cover = Math.min(1, Math.max(0, (value - level) / 0.08))
+      const cover = coverOf(layer, value)
       image.data.set([layer.tint >> 16, (layer.tint >> 8) & 255, layer.tint & 255, Math.round(cover * 255)], k * 4)
     }
   }

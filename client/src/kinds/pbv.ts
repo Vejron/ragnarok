@@ -34,8 +34,8 @@ export const PBV: VehicleKind = {
     wheels: PBV_TRACKS,
     drivenFrom: 0,
     exhaust: 'pipe',
-    // The engine is under the roof grille behind the driver.
-    bay: [0.1, 0.7, -0.3],
+    // The engine is under the roof's grilles behind the driver.
+    bay: [0, 0.7, -0.25],
     roost: { at: [[-PBV_TRACK_HALF, PBV_HALF_EXTENTS[2] + 0.1], [PBV_TRACK_HALF, PBV_HALF_EXTENTS[2] + 0.1]], accel: [0.5, 3], width: 0.3, up: 3.5, power: 1 },
   },
 }

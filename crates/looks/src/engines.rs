@@ -177,14 +177,11 @@ pub const DIESEL_V12: SynthSpec = SynthSpec { cylinders: 12.0, imbalance: 0.2, j
 /// A big turbocharged V8 diesel (the Strf 90's Scania): a heavy, lumpy beat with the turbo's whistle.
 pub const DIESEL_V8: SynthSpec = SynthSpec { cylinders: 8.0, imbalance: 0.32, jitter: 0.2, pulse: 2.5, knock: 0.5, pipe: 1.8, resonance: 0.55, body: 200.0, intake: 0.4, mech: 0.25, whine: 0.16, whine_ratio: 22.0, roar: 0.08, roar_hz: 3000.0, gain: 1.15, ..NONE };
 
-/// A six-cylinder truck diesel (the Pbv 302's Volvo, the AMV's Scania): a steady clattering drone.
+/// A six-cylinder truck diesel (the Pbv 302's Volvo, the AMV's Scania, the RG-32's Steyr): a steady clattering drone.
 pub const DIESEL_SIX: SynthSpec = SynthSpec { cylinders: 6.0, imbalance: 0.25, jitter: 0.2, pulse: 2.4, knock: 0.55, pipe: 1.5, resonance: 0.5, body: 220.0, intake: 0.35, mech: 0.3, whine: 0.1, whine_ratio: 18.0, gain: 1.15, ..NONE };
 
 /// A city bus's diesel, under the back seats: low and soft, with a turbo sigh.
 pub const BUS_DIESEL: SynthSpec = SynthSpec { imbalance: 0.2, knock: 0.4, pipe: 2.4, body: 160.0, whine: 0.12, whine_ratio: 20.0, ..DIESEL_SIX };
-
-/// A pickup's four-cylinder diesel: rough and rattly, knocking hard at idle.
-pub const DIESEL_FOUR: SynthSpec = SynthSpec { cylinders: 4.0, imbalance: 0.35, jitter: 0.3, pulse: 2.2, knock: 0.7, pipe: 1.4, resonance: 0.45, body: 260.0, intake: 0.35, mech: 0.35, gain: 1.15, ..NONE };
 
 /// An old saloon's petrol four: a plain, slightly uneven drone with an exhaust that has seen better
 /// days.
@@ -334,9 +331,9 @@ pub const KINDS: &[KindSound] = &[
         engine: Some(Motor { name: Drive::Electric, synth: SMALL_ELECTRIC, idle: 0.0, redline: 4500.0, spin: 0.5, shifts: &[0.0], top: golf_cart::GOLF_CART_MAX_SPEED, level: 0.12, tracks: false }),
     },
     KindSound {
-        kind: KIND_TECHNICAL,
+        kind: KIND_RG32,
         chop: PLAIN_CHOP,
-        engine: Some(Motor { name: Drive::Gears, synth: DIESEL_FOUR, idle: 750.0, redline: 3800.0, spin: 0.9, shifts: &[0.0, 0.2, 0.42, 0.68], top: technical::TECHNICAL_MAX_SPEED, level: 0.42, tracks: false }),
+        engine: Some(Motor { name: Drive::Gears, synth: DIESEL_SIX, idle: 700.0, redline: 3400.0, spin: 1.2, shifts: &[0.0, 0.2, 0.42, 0.68], top: rg32::RG32_MAX_SPEED, level: 0.42, tracks: false }),
     },
     // Electric motors under water: a low hum.
     // No wheels: it carves a wake while it runs on the surface.

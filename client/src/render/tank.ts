@@ -1,7 +1,8 @@
 import { Group, Mesh, sphereGeometry, type Geometry, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
-import { parseModel } from './models'
+import { parseModel, surfaced, type Surface } from './models'
+import { loadSurface, plainSurface } from './baked'
 import { MATTE, litMaterial } from './lit'
-import { boxUvs, camoTexture } from './camo'
+import { boxCustom, boxUvs, camoTexture } from './camo'
 import { markCreases, weatherVehicle } from './creases'
 import { RunningGear } from './runninggear'
 import { CAR_SEATS, KIND_TANK, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
@@ -9,7 +10,7 @@ import type { Pintle, Turret } from '@/entities/units'
 import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
-import { camoOf, lookOf, pick, slideBack, slideOf } from './looks'
+import { camoOf, coatsOf, lookOf, pick, slideBack, slideOf } from './looks'
 
 export const TANK_MODEL_URL = assetUrl('models/tank.glb')
 
@@ -17,51 +18,66 @@ export const TANK_MODEL_URL = assetUrl('models/tank.glb')
 const WHEEL_RADIUS = 0.38
 
 /**
- * What differs between the tanks this model draws: their kind, whose look (`looks.ts`) gives its camo, its
- * gun's slide and where each seat's head shows, and how the tracks turn the wheels.
+ * What differs between the tanks this model draws: their kind, whose look (`looks.ts`) gives its paint, its
+ * gun's slide and where each seat's head shows, how the tracks turn the wheels, and what its surface is baked
+ * into, for one that has one.
  */
 export interface TankLayout {
   kind: number
   wheelRadius: number
   trackHalf: number
+  surface?: Surface
 }
 
-const TANK_LAYOUT: TankLayout = { kind: KIND_TANK, wheelRadius: WHEEL_RADIUS, trackHalf: TANK_TRACK_HALF }
+/** What its surface is baked into: plain until it has loaded. */
+export const TANK_SURFACE = plainSurface()
+const TANK_LAYOUT: TankLayout = { kind: KIND_TANK, wheelRadius: WHEEL_RADIUS, trackHalf: TANK_TRACK_HALF, surface: TANK_SURFACE }
 
 let asset: Node | null = null
 
 /**
  * Parses `tank.glb` (built by `tools/vehicles/build_tank.py`) for every `TankModel` to share. Its
- * materials become flat lit ones to match the rest of the scene; `paint` is replaced per tank by camo.
+ * materials become flat lit ones to match the rest of the scene; `paint` is replaced per tank by its own.
  */
 export async function parseTankModel(data: ArrayBuffer) {
-  asset = await parseTankAsset(data)
+  asset = await parseTankAsset(data, undefined, TANK_SURFACE)
+  // Its uvs are the baked surface's, so the camo's go beside them.
+  boxPaint(asset, boxCustom)
 }
 
 /**
  * Parses a tank-family `.glb` into lit materials, for `TankModel` and its kin to share, with every lit
  * part's creases marked for its weathering (`creases.ts`). `convert` can swap a material, as `parseModel`'s.
+ * `surface` is what its surface is baked into, for a model laid out for one: its paint keeps its uvs, and it is
+ * not weathered, so nothing of it is marked.
  */
-export async function parseTankAsset(data: ArrayBuffer, convert?: (source: Material) => Material | null): Promise<Node> {
+export async function parseTankAsset(data: ArrayBuffer, convert?: (source: Material) => Material | null, surface?: Surface): Promise<Node> {
   // The gun is kept by name: a gun of one material (the Strv 122's bare barrel) would otherwise be joined
   // into its turret's other parts, and could not be pitched. So is a rear car, which bends.
-  const model = parseModel(data, convert, { merge: true, keep: ['gun', 'rear'] })
-  // The model has no uvs: the paint gets them boxed round it, for the camo to lie on.
+  const model = parseModel(data, convert, { merge: true, keep: ['gun', 'rear'], surface })
+  if (surface) return model
+  // Any other model has no uvs: the paint gets them boxed round it, for the camo to lie on.
+  boxPaint(model, boxUvs)
+  markCreases(model)
+  return model
+}
+
+/** Gives every painted part of `model` its place on the camo by `box` (`boxUvs`, or `boxCustom` beside a baked surface). */
+function boxPaint(model: Node, box: (geometry: Geometry) => Geometry) {
   const boxed = new Map<Geometry, Geometry>()
   model.traverse((node) => {
     if (!(node instanceof Mesh) || node.material.name !== 'paint') return
     let geometry = boxed.get(node.geometry)
-    if (!geometry) boxed.set(node.geometry, (geometry = boxUvs(node.geometry)))
+    if (!geometry) boxed.set(node.geometry, (geometry = box(node.geometry)))
     node.geometry = geometry
   })
-  markCreases(model)
-  return model
 }
 
 export async function loadTankModel(url = TANK_MODEL_URL) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
   await parseTankModel(await response.arrayBuffer())
+  void loadSurface('tank', TANK_SURFACE)
 }
 
 /**
@@ -95,7 +111,9 @@ export class TankModel implements VehicleModel {
     const model = source.clone()
     this.root.add(model)
     const look = lookOf(layout.kind)
-    this.paint = litMaterial({ map: camoTexture(pick(camoOf(layout.kind), id)), ...MATTE })
+    // A plain coat or camouflage, whichever its look says; on a baked surface the camo has its own place (`boxCustom`).
+    const coat = look.paint && 'camo' in look.paint ? { map: camoTexture(pick(camoOf(layout.kind), id)), mapCustom: !!layout.surface } : { color: pick(coatsOf(layout.kind), id) }
+    this.paint = litMaterial({ ...coat, ...MATTE, ...surfaced(layout.surface) })
     model.traverse((node) => {
       if (node instanceof Mesh && node.material.name === 'paint') node.material = this.paint
     })

@@ -122,6 +122,7 @@ Add only what reads from a few metres away and gives the kind its character. For
 
 Use a box or a low cylinder each, and a thin `dark` inset for a grille, a lens or a seam rather than modelled holes.
 
+- **A kind with a baked surface** has its grilles, hinges, bolts and seams in its pictures instead: follow the bake-vehicle-surface skill once the big shapes match.
 - **Seat every detail on the surface under it.** When a surface moves (a roof lowered to the source's height), check what stood on it; the Strv 122's sight box was left floating.
 - **Materials:**
   - **`paint`:** each vehicle is given its camouflage at runtime. Use it only for painted armour.

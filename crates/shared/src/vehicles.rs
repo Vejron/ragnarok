@@ -13,7 +13,7 @@ use crate::consts::*;
 use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, Show};
 use crate::items::*;
 use crate::protocol::{
-    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPITFIRE, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_TECHNICAL, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
+    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPITFIRE, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
     PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
@@ -52,7 +52,7 @@ pub mod strv122;
 pub mod strv;
 pub mod submarine;
 pub mod tank;
-pub mod technical;
+pub mod rg32;
 pub mod titan;
 pub mod tupp;
 pub mod walker;
@@ -501,7 +501,7 @@ pub static VEHICLES: &[VehicleDef] = &[
     tupp::TUPP,
     snowmobile::SNOWMOBILE,
     golf_cart::GOLF_CART,
-    technical::TECHNICAL,
+    rg32::RG32,
     submarine::SUBMARINE,
     missile::MISSILE,
     seaplane::SEAPLANE,
@@ -580,7 +580,7 @@ pub fn crew_shows(kind: u8, index: usize) -> bool {
 }
 
 /// Whether seat `index` of a `kind` fires its occupant's own guns: a car's passengers, but not whoever
-/// works one of its mounts (a technical's gunner, a Stridsbåt 90's).
+/// works one of its mounts (an RG-32's gunner, a Stridsbåt 90's).
 pub fn crew_gun(kind: u8, index: usize) -> bool {
     let def = vehicle_def(kind);
     def.crew_guns && index != 0 && def.mounts.iter().all(|mount| mount.seat != index)
@@ -701,7 +701,7 @@ mod tests {
     #[test]
     fn only_the_wheeled_cars_have_a_swept_underside_and_it_leaves_a_flat_floor_between() {
         for def in VEHICLES {
-            let swept = [KIND_JEEP, KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_TECHNICAL, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN].contains(&def.kind);
+            let swept = [KIND_JEEP, KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_RG32, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN].contains(&def.kind);
             assert_eq!(def.spec.sweep > 0.0, swept, "{}", def.name);
             // A hull has one shape: a sweep goes with no outline, bow or nose of its own.
             assert!(!swept || (def.spec.profile.is_empty() && def.spec.bow == 0.0 && def.spec.nose == 0.0), "{}", def.name);

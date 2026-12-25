@@ -2,7 +2,7 @@
 //! (`emblem_blue` and `emblem_red` of `battle.glb`, built by `tools/vehicles/build_battle.py`) laid on a flat
 //! plate of the model, on both sides of it. Every kind an army can have has a row.
 
-use shared::consts::{KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_TECHNICAL};
+use shared::consts::{KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
 
 /// What of a vehicle an emblem is on, and moves and comes off with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,13 +45,14 @@ const RIGHT: [f32; 3] = [1.0, 0.0, 0.0];
 
 /// The emblems of each kind an army can have.
 pub const EMBLEMS: [(u8, &[Emblem]); 7] = [
-    (KIND_TANK, &[Emblem { on: On::Turret, at: [1.234, 1.06, 0.24], out: RIGHT, up: UP, size: 0.45 }]),
+    // On the front plate of its skirts.
+    (KIND_TANK, &[Emblem { on: On::Hull, at: [1.704, 0.07, -1.62], out: RIGHT, up: UP, size: 0.56 }]),
     (KIND_STRF, &[Emblem { on: On::Hull, at: [1.714, 0.25, 1.05], out: RIGHT, up: UP, size: 0.6 }]),
     // Between the rail along its side and the edge of its roof.
-    (KIND_PBV, &[Emblem { on: On::Hull, at: [1.434, 0.53, 0.3], out: RIGHT, up: UP, size: 0.4 }]),
+    (KIND_PBV, &[Emblem { on: On::Hull, at: [1.404, 0.4, -0.3], out: RIGHT, up: UP, size: 0.4 }]),
     (KIND_AMV, &[Emblem { on: On::Hull, at: [1.404, 0.41, 0.0], out: RIGHT, up: UP, size: 0.8 }]),
-    // On the side of its bed: its doors open and come off.
-    (KIND_TECHNICAL, &[Emblem { on: On::Hull, at: [0.863, 0.126, 0.7], out: [0.998, 0.053, -0.032], up: UP, size: 0.35 }]),
+    // On the armour bolted to its rear doors.
+    (KIND_RG32, &[Emblem { on: On::Hull, at: [0.866, 0.235, 0.78], out: RIGHT, up: UP, size: 0.36 }]),
     (KIND_PLANE, &[
         Emblem { on: On::Hull, at: [0.414, 0.3, -0.4], out: [0.995, 0.074, 0.06], up: UP, size: 0.4 },
         Emblem { on: On::Wing, at: [1.7, 1.259, -1.2], out: UP, up: AHEAD, size: 0.8 },

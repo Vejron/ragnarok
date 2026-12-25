@@ -519,28 +519,15 @@ mod tests {
     }
 
     #[test]
-    fn the_technical_is_painted_from_two_layers_its_small_pictures_shelved_into_one_and_its_lamps_and_panes_are_not() {
-        let read = |file: &str| std::fs::read(format!("{}/../../client/public/models/{file}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        let (heli, technical, skua, spitfire, battle) = (read("heli"), read("technical"), read("skua"), read("spitfire"), read("battle"));
-        let first = crate::engine::PEOPLE_PICTURES as u16 + 2;
-        let technical = Model::read(&technical).unwrap().painted_from(first);
-        // The body's picture is a layer of its own; the cab's, the gun's, the fittings' and the tyres' share one.
-        assert_eq!(technical.pictures().unwrap().len(), 2);
-        let painted = [heli, skua, spitfire, battle].iter().map(|bytes| Model::read(bytes).unwrap().pictures().unwrap().len()).sum::<usize>() + technical.pictures().unwrap().len();
-        assert_eq!(painted, crate::engine::VEHICLE_PICTURES as usize, "the layers kept for the vehicles painted by pictures");
-        let body = technical.shape_of(|_| true, |material| !matches!(material, GLASS | "lamp" | "red")).unwrap();
-        let pictured = body.vertices.iter().filter(|v| v.extra[3] == PICTURED).count();
-        assert!(pictured > body.vertices.len() * 9 / 10, "{pictured} of {}", body.vertices.len());
-        assert!(body.vertices.iter().filter(|v| v.extra[3] == PICTURED).all(|v| v.extra[2] == first || v.extra[2] == first + 1));
-        for made in [GLASS, "lamp", "red"] {
-            assert!(technical.shape_of(|_| true, |material| material == made).unwrap().vertices.iter().all(|v| v.extra == [0; 4]), "{made}");
-        }
+    fn there_is_a_layer_for_every_picture_the_vehicles_are_painted_from() {
+        let pictures = |file: &str| Model::read(&std::fs::read(format!("{}/../../client/public/models/{file}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap().pictures().unwrap().len();
+        assert_eq!(["heli", "skua", "spitfire", "battle"].map(pictures).iter().sum::<usize>(), crate::engine::VEHICLE_PICTURES as usize);
     }
 
     #[test]
     fn the_skuas_armour_is_painted_from_its_skin_cut_into_four_layers_and_its_glass_and_lamps_are_not() {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/public/models/skua.glb")).unwrap();
-        let first = crate::engine::PEOPLE_PICTURES as u16 + 4;
+        let first = crate::engine::PEOPLE_PICTURES as u16 + 2;
         let skua = Model::read(&bytes).unwrap().painted_from(first);
         // One picture twice a layer's side.
         assert_eq!(skua.pictures().unwrap().len(), 4);

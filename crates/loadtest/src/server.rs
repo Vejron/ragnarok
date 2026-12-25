@@ -102,7 +102,7 @@ pub struct LocalServer {
 /// Vehicles for a run's drivers, as `RAGNAROK_PARK` takes them: `count` of them in rings round
 /// `at` (metres x and z), cars and jeeps mostly, with a tank and a bus among them.
 pub fn parked(at: [f32; 2], count: usize) -> String {
-    const KINDS: [u8; 8] = [KIND_JEEP, KIND_SPORTS, KIND_VOLVO_240, KIND_TECHNICAL, KIND_TANK, KIND_SAAB_900, KIND_ROADSTER, KIND_BUS];
+    const KINDS: [u8; 8] = [KIND_JEEP, KIND_SPORTS, KIND_VOLVO_240, KIND_RG32, KIND_TANK, KIND_SAAB_900, KIND_ROADSTER, KIND_BUS];
     // Twelve to a ring, the rings 14 m apart from 18 m out: room between them for the longest.
     (0..count)
         .map(|n| {

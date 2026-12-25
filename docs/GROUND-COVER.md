@@ -106,21 +106,24 @@ of rock. Snow needs nothing of its own: it lies on the flat and leaves steep roc
 
 ## Turf
 
-Grass on lawns, parks, meadows and forest floors is a closed carpet of 300 curved blades a square metre
-near the eye, dark in its depths and bright at its tips (`client/src/render/turf.ts`). It hides no one.
+Grass on lawns, parks, meadows and forest floors is a soft, even carpet of 320 fine curved blades a square
+metre near the eye, combed in swathes (`client/src/render/turf.ts`). It hides no one.
 
 ### Blades made by the vertex shader
 
 No blade is built on the CPU. One geometry of blades in a 2 m cell (`cellGeometry`) is drawn at every cell
 round the camera, an `InstancedMesh` with a cell an instance. A vertex carries only its root's place in the
 cell, its side, its height up the blade, the blade's rank and a draw; the vertex shader
-(`TURF_VERTEX_WGSL`) builds the blade, and a hash of where the root falls gives its facing, height, width,
-droop and tone.
+(`TURF_VERTEX_WGSL`) builds the blade, and a hash of where the root falls gives its facing, height, width
+and tone, and moves the root up to 15 cm off the cell's pattern, whose rows would show far off. Heights and
+tones differ little from blade to blade, and most of a blade's droop is its swathe's: a smooth direction,
+fixed to the ground, that turns over a few metres. The swathes keep still; only the wind moves the blades.
 
 `TurfField` tells the shader about the ground: two 160 × 160 textures, a sample every half metre, 80 m
 across, addressed by wrapping as the camera moves. `heights` holds the ground's height in three bytes and
-how tall the grass grows in the fourth; `colours` the cover's blade colour, of which a blade takes one of the
-two nearest by its draw, so blades of two covers mingle. A tile arriving or a crater dug refills that much
+how tall the grass grows in the fourth; `colours` the blades' colour, of which a blade takes one of the
+two nearest by its draw, so blades of two covers mingle. On meadows, parks, lawns and the plain wood's floor that
+is the colour the ground is painted there, drifts and pale patches too (`groundColorAt` in `terrainmesh.ts`). A tile arriving or a crater dug refills that much
 of it (`Grass.onChange`). The height is by the cover (`turfHeight`): a lawn 9 cm, a park 16 cm, a meadow 20
 to 46 cm by its patches, a forest floor about 10 to 26 cm.
 
@@ -139,15 +142,17 @@ Every blade has a rank. Within `full` metres all show; past it only those ranked
 (full / distance)², the ones near the cut shrinking while the rest grow up to three times wider, and from
 72% of `far` the last shrink to nothing. A cell further off is drawn with a geometry of only the first
 blades with fewer segments (`InstancedMesh.levels`), taking over where the thinning has left no more than it
-holds (`levelFrom`), so nothing pops. `TURF_FULL` is 300 blades a square metre to 6 m, gone by 34 m;
-`TURF_LITE` (medium and low) 130, to 5 m, gone by 22 m.
+holds (`levelFrom`), so nothing pops. `TURF_FULL` is 320 blades a square metre to 6 m, gone by 34 m;
+`TURF_LITE` (medium and low) 140, to 5 m, gone by 22 m.
 
 ### The sward
 
 Where blades are thin, gone or kept off, grassy ground is a pattern of strokes in the terrain's shader
 (`engine/src/materials/sward.wgsl.ts`), told by the cover's colour being green over red and blue: four layers
-of strokes 6 to 18 cm long, each layer's grid turned to the others', dark at the root (`SWARD_ROOT`), bright
-and yellower at the tip (`SWARD_TIP`, `SWARD_YOUNG`), over darker gaps (`SWARD_GAP`). A stroke's edge is as
+of strokes 6 to 18 cm long, each layer's grid turned to the others', a little dark at the root (`SWARD_ROOT`),
+brighter and yellower at the tip (`SWARD_TIP`, `SWARD_YOUNG`), over darker gaps (`SWARD_GAP`). The strokes lie
+along the swathes the turf droops in (`SWATHE_WGSL`, one function for both), and the layers multiply, so each has
+about half the blades' contrast: change the turf's `tone` and these go with it. A stroke's edge is as
 soft as a pixel is wide, a layer fades to its average colour as its cells shrink to a few pixels, and none is
 drawn past where a pixel spans 12 cm. Swaying clumps a metre across were tried: too coarse beside the blades,
 and their movement drew the eye.
@@ -155,12 +160,14 @@ and their movement drew the eye.
 ### Shading, ink and wind
 
 `TURF_WGSL` lights the carpet as the ground under it (by the ground's normal, in its shadows), so it shades
-as one surface and meets the painted ground beyond. Over that: 0.38 of its colour at the root to 1.5 at the
-tip, which makes it look deep; a warm glow looking into the sun; a sheen; paler where a gust lays it over;
-charred where the ground is (`craterGrass`).
+as one surface. Over that: 0.82 of its colour at the root to 1.16 at the tip, a low contrast, as more reads as
+specks; a warm glow looking into the sun; paler where a gust lays it over; charred where the ground is
+(`craterGrass`). Past `full` a blade is shaded more and more as the height whose shade is the ground's own
+colour (`TURF_EVEN`, which goes with the root's and tip's shares), so the last blades melt into the painted
+ground and no edge shows where they end.
 
 The material is `inkless`: it writes 0 to the picture's alpha and the ink pass skips an edge whose nearer
-side did (`inkTaken` in `engine/src/passes/output.wgsl.ts`), so the carpet is not blackened by lines while a
+side did, even in one sample of the pixel (`inkTaken` in `engine/src/passes/output.wgsl.ts`), so the carpet is not blackened by lines while a
 soldier in it keeps their outline.
 
 Turf, sedge and wheat move by the same code (`GRASS_LEAN_WGSL`, `writeBends` in `grass.ts`): gusts running

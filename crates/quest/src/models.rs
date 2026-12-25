@@ -78,7 +78,7 @@ const MODELS: &[Named] = &[
     painted(KIND_ROADSTER, "roadster"),
     painted(KIND_SNOWMOBILE, "snowmobile"),
     painted(KIND_GOLF_CART, "golf_cart"),
-    painted(KIND_TECHNICAL, "technical"),
+    painted(KIND_RG32, "rg32"),
     painted(KIND_SEAPLANE, "seaplane"),
     armoured(KIND_STRF, "strf"),
     painted(KIND_SNOWRACER, "snowracer"),
@@ -1195,7 +1195,7 @@ mod tests {
             _ => None,
         });
         assert_eq!(gearing("wheel_L_0"), Some(1.0));
-        assert!(gearing("wheel_L_6").is_some_and(|gearing| (0.85..0.99).contains(&gearing)) && gearing("wheel_L_6") == gearing("wheel_R_6"), "{:?}", gearing("wheel_L_6"));
+        assert!(gearing("wheel_L_6").is_some_and(|gearing| (0.8..0.99).contains(&gearing)) && gearing("wheel_L_6") == gearing("wheel_R_6"), "{:?}", gearing("wheel_L_6"));
         // A helicopter's rotor about y and its tail rotor about x, faster; a plane's propeller about z.
         let bytes = read("heli");
         let model = Model::read(&bytes).unwrap();
@@ -1275,7 +1275,8 @@ mod tests {
             assert!(spins(FAR_WHEELS).is_none(), "{}", named.file);
             let far = model.part(|path| path.contains(&FAR_WHEELS), |_| true).unwrap();
             let near = model.part(|path| path.iter().any(|name| matches!(spins(name), Some(Spin::Wheel { .. }))), |_| true).unwrap();
-            assert!(far.indices.len() * 4 < near.indices.len(), "{}: {} triangles far, {} near", named.file, far.indices.len() / 3, near.indices.len() / 3);
+            // Half at most: a kind with a baked surface has plain wheels up close too.
+            assert!(far.indices.len() * 2 < near.indices.len(), "{}: {} triangles far, {} near", named.file, far.indices.len() / 3, near.indices.len() / 3);
             tracked += 1;
         }
         assert_eq!(tracked, 6, "the Centurion, the Strv 122, the Strv S, the Strf 90, the Pbv 302 and the Bv 206");

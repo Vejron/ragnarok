@@ -280,7 +280,7 @@ flash at its size against a rifle's, its sparks and a wisp of smoke, and throws 
 | `RIFLE` | AK5, and any hand gun not named | 2, 0.9 m | 1.5 s | 2.5 s, only after a long burst |
 | `SNIPER` | sniper, AT rifle | 5, 1.4 m, and some from each side of the brake; dust when fired low | 2.2 s | 2 s |
 | `SHOTGUN` | shotgun | 4, 1.2 m, a long tongue of fire | 1.6 s | 1.5 s |
-| `MACHINE_GUN` | a vehicle's MGs: technical, planes, police helicopter | 1 a round | 1.4 s | no |
+| `MACHINE_GUN` | a vehicle's MGs: RG-32, planes, police helicopter | 1 a round | 1.4 s | no |
 
 Small arms' smoke is pale haze (smokeless powder), not a cannon's grey.
 

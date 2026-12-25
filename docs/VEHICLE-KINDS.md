@@ -175,27 +175,24 @@ off stands outside that door (`exit`). The physics box is the frame under the fl
 a weightless solid (`BUS_BODY_HALF`). `MAX_SEATS` bounds a vehicle's seat list for it. Built by
 `build_bus`.
 
-### Technical
+### RG-32
 
-`technical.rs`. An olive pickup with a DShK, a 14.5 mm heavy machine gun, on a post in its open bed, at
-the size of the real one: its front axle is further from its middle than its rear one
-(`TECHNICAL_AXLES_Z`). Three seats, all in the open and all shootable: the driver, a passenger
-who fires their own guns, and a gunner standing in the bed (`stand` on the seat's view) whose hands
-are on the gun.
+`rg32.rs`. A mine-protected patrol car, the Swedish army's Galten, at the size of the real one: an armoured cab
+high over four big wheels. Four seats: the driver, a passenger beside them and one behind, who fire their own guns
+out of the ports in its windows, and a gunner who stands in the roof hatch (`stand` on the seat's view).
 
-- **The gun** follows the gunner's look all the way round and steep enough for aircraft, firing over
-  the cab: few, heavy rounds. It heats with each round and jams when held on, clearing as it cools;
-  short bursts never jam it. A round through the receiver (`Part::Breech`) silences it.
-- **The springs** are about half as stiff as a car's (`Spec::springs`; every other car uses
-  `Springs::FIRM`), with long travel and weak damping, so it crosses rough ground that shakes the jeep
-  but leans and pitches. Its centre of mass is dropped well below the box to keep it on its wheels at
-  full lock.
+- **Its armour** (`Exposure::Armoured`) stops rifles, buckshot and other vehicles' 7.62 mm guns, glass and all, so
+  the three in the cab are reached only by something heavier: a 12.7 mm gun close by, an AT rifle, a cannon, a
+  rocket. The gunner's head and shoulders are above the roof, in the open. The floor is its thickest plate.
+- **The gun** is a 12.7 mm on a ring round the hatch, as strong as the one on the tank's roof. It turns with
+  the gunner all the way round and steep enough for aircraft. It heats with each round and jams when held on,
+  clearing as it cools; short bursts never jam it.
+- **On the road** it is slower off the mark than a car, and wide. Its springs are softer than a car's, with a long
+  travel for rough ground, and its centre of mass is low enough to keep it on its wheels at full lock.
 
-Imported by `build_technical` (`tools/vehicles/build_car.py`) from a ready-made model in
-`tools/vehicles/dshk/`, with the load in its bed, its undercarriage and the slogans on its paint left out. It
-is painted by the source's pictures (`Paint::Modelled`: no coat), the body's a layer of its own on the Quest
-and the rest shelved into one; its lamps and windows are the game's own, so they break as any car's do. It has
-`turret` and `gun` nodes; `TechnicalModel` (`client/src/render/technical.ts`) turns and elevates them.
+Its doors do not open: one gets in and out as of an open car. Built by `tools/vehicles/build_rg32.py`, with its
+hinges, bolts, port rims, tread and grilles in a [baked surface](VEHICLES.md#baked-surfaces). `Rg32Model`
+(`client/src/render/rg32.ts`) turns its `turret` and tips its `gun`.
 
 ## Emergency services
 
@@ -257,7 +254,9 @@ out of reach of small arms, but for the Bv 206's. Armour, modules and turrets th
 turret and fires the main gun (armour-piercing or high explosive), and a machine gunner out of the roof
 hatch whose 12.7 mm gun turns either side of the cannon and lifts steep enough for aircraft and jams
 when held on. The turret is a weightless solid cylinder on the ring, and can be knocked off. Model:
-`tools/vehicles/build_tank.py`.
+`tools/vehicles/build_tank.py`, measured off pictures of the real one, with a
+[baked surface](VEHICLES.md#baked-surfaces) under a faint M90 camouflage and no wear. Its roof gun is the RG-32's
+(`tools/vehicles/mg.py`).
 
 ### Strv S
 
@@ -291,7 +290,8 @@ full stick flat out; thinner armour all round.
   the ramp is blocked.
 
 Model: `tools/vehicles/build_strf.py`, its outlines measured from a detailed model of the CV9040C (the
-low-poly-model skill); `StrfModel` is a `TankModel` in Swedish camouflage.
+low-poly-model skill), with a [baked surface](VEHICLES.md#baked-surfaces); `StrfModel` is a `TankModel` in
+one plain grey-green coat, with no camouflage and no wear.
 
 ### Pbv 302
 
@@ -316,7 +316,11 @@ It floats. `Spec::swim` (a `Swim`: draft, speed, thrust and turn rate afloat) ha
   faster than it swims.
 
 It is a function of the body, the controls and the tick, so the driver's prediction swims with the
-server. A wreck fills and sinks. Model: `tools/vehicles/build_pbv.py`.
+server. A wreck fills and sinks.
+
+Model: `tools/vehicles/build_pbv.py`, with a [baked surface](VEHICLES.md#baked-surfaces); `PbvModel` is a
+`TankModel` in one plain dark grey-green coat, with no camouflage and no wear. Its rear plate is drawn 0.23 m
+ahead of the outline it is struck on, as that reaches back to the guards behind the tracks.
 
 ### Bv 206
 
@@ -326,9 +330,10 @@ there ([built of two](VEHICLES.md#built-of-two)): it cannot turn on the spot, bu
 through a curve, one car nodding after the other over rough ground, and bends less the faster it goes.
 
 A driver and a medic sit in front, each by a [door](VEHICLES.md#doors) of their own, and four more in the ward
-behind, by the one at its back, which goes with the rear car as it bends. The crew are seen through the windows,
+behind, by the one at its back, which goes with the rear car as it bends. The front car's rear doors and the one on the ward's right are
+only drawn: they do not open. The crew are seen through the windows,
 and its plastic bodies stop no bullet, so they are hit through those too. It carries no weapon. It [swims](#swimming) as the Pbv 302 does, steering by its bend. Riding in it heals nobody.
-Model: `tools/vehicles/build_bv206.py`.
+Model: `tools/vehicles/build_bv206.py`, with a [baked surface](VEHICLES.md#baked-surfaces).
 
 ### AMV XA-361
 

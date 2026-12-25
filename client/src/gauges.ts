@@ -28,7 +28,7 @@ export function roofGun(pintle: Pintle | null): Pick<HudStats, 'heat' | 'jammed'
   return { heat: pintle?.heat ?? null, jammed: ((pintle?.flags ?? 0) & PINTLE_JAMMED) !== 0, bombs: null, stall: false }
 }
 
-/** What the gunner of a machine gun on a mount (a technical's) sees on the HUD: its heat and whether it has jammed. */
+/** What the gunner of a machine gun on a mount (an RG-32's) sees on the HUD: its heat and whether it has jammed. */
 export function mountGun(turret: Turret | null): Pick<HudStats, 'heat' | 'jammed' | 'bombs' | 'stall'> {
   return { heat: turret?.heat ?? null, jammed: ((turret?.flags ?? 0) & TURRET_JAMMED) !== 0, bombs: null, stall: false }
 }

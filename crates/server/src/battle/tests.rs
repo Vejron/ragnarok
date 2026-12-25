@@ -455,10 +455,10 @@ fn a_battle_of_the_armies_alone() {
     println!("a tick: p50 {:?} p99 {:?} worst {:?}", took[took.len() / 2], took[took.len() * 99 / 100], took[took.len() - 1]);
 }
 
-/// A flat world 600 m across with a battle for the point in the middle, two technicals and four
+/// A flat world 600 m across with a battle for the point in the middle, two RG-32s and four
 /// soldiers a side.
 fn field() -> crate::game::Game {
-    field_of(Army { platoons: vec![vec![shared::consts::KIND_TECHNICAL; 2]], planes: 0, infantry: 4, drones: 0 }, 300)
+    field_of(Army { platoons: vec![vec![shared::consts::KIND_RG32; 2]], planes: 0, infantry: 4, drones: 0 }, 300)
 }
 
 /// The same with such armies, in a world that reaches `half` metres from its middle.
@@ -938,14 +938,14 @@ fn an_enemys_vehicle_behind_a_hill_is_marked_only_when_a_friend_sees_it() {
     assert!(marked(&game, tanks[1], 0));
 }
 
-/// A battle on open ground whose second platoon, a technical alone, has orders to hold the point blue has, with a person of
-/// blue's who stands at `at`. Returns the game, the person and the technical.
+/// A battle on open ground whose second platoon, an RG-32 alone, has orders to hold the point blue has, with a person of
+/// blue's who stands at `at`. Returns the game, the person and the RG-32.
 fn with_a_person_at(at: [f32; 2]) -> (crate::game::Game, u32, u32) {
-    use shared::consts::KIND_TECHNICAL;
+    use shared::consts::KIND_RG32;
     let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
     let mut battle = Battle::new([place("blue", -500.0, 40.0), place("red", 500.0, 40.0)], vec![place("west", -150.0, 30.0), place("east", 150.0, 30.0)], 20.0);
     battle.held = [1, 0];
-    let mut game = field_between(army_of(&[&[KIND_TECHNICAL], &[KIND_TECHNICAL]]), 600, |_, _| 0, battle);
+    let mut game = field_between(army_of(&[&[KIND_RG32], &[KIND_RG32]]), 600, |_, _| 0, battle);
     no_enemy(&mut game);
     let vid = blues(&game).iter().map(|&(vid, _)| vid).max().unwrap();
     let person = join(&mut game, "blue");
@@ -1023,7 +1023,7 @@ fn lost(game: &crate::game::Game, side: usize, kind: u8) -> u16 {
 
 #[test]
 fn a_vehicle_destroyed_is_its_armys_loss_once_and_raises_whoever_of_the_enemy_did_it_in_rank() {
-    use shared::consts::KIND_TECHNICAL;
+    use shared::consts::KIND_RG32;
     use shared::protocol::{Promoted, S_PROMOTED, S_TOLL, Toll, decode, peek_tag};
     let mut game = field();
     let (blue, mut inbox) = joined(&mut game, "blue");
@@ -1032,9 +1032,9 @@ fn a_vehicle_destroyed_is_its_armys_loss_once_and_raises_whoever_of_the_enemy_di
     crate::mechanics::damage_vehicle(&mut game.world, vid, u8::MAX, Some(blue));
     // It burns, and goes up a while later.
     steps(&mut game, 6.0);
-    assert_eq!([lost(&game, 0, KIND_TECHNICAL), lost(&game, 1, KIND_TECHNICAL)], [0, 1]);
+    assert_eq!([lost(&game, 0, KIND_RG32), lost(&game, 1, KIND_RG32)], [0, 1]);
     let merit = merit_of(&game.world, blue);
-    assert_eq!(merit.downed[shared::ranks::loss_of(KIND_TECHNICAL).unwrap()], 1);
+    assert_eq!(merit.downed[shared::ranks::loss_of(KIND_RG32).unwrap()], 1);
     let rank = shared::ranks::rank_of(merit.points);
     assert!(rank > 0, "{merit:?}");
     // And they are told so.
@@ -1049,13 +1049,13 @@ fn a_vehicle_destroyed_is_its_armys_loss_once_and_raises_whoever_of_the_enemy_di
     }
     assert_eq!(risen.map(|promoted| usize::from(promoted.rank)), Some(rank));
     let toll = toll.unwrap();
-    let row = toll.losses.iter().find(|loss| loss.kind == KIND_TECHNICAL).unwrap();
+    let row = toll.losses.iter().find(|loss| loss.kind == KIND_RG32).unwrap();
     assert_eq!((toll.merit, row.blue, row.red, row.yours), (merit.points, 0, 1, 1));
 }
 
 #[test]
 fn a_vehicle_lost_to_nobody_and_a_soldier_who_falls_are_losses_to_no_ones_credit() {
-    use shared::consts::{KIND_SOLDIER, KIND_TECHNICAL};
+    use shared::consts::{KIND_SOLDIER, KIND_RG32};
     let mut game = field();
     let red = join(&mut game, "red");
     let vid = emptied(&mut game, 0);
@@ -1063,7 +1063,7 @@ fn a_vehicle_lost_to_nobody_and_a_soldier_who_falls_are_losses_to_no_ones_credit
     let fell = game.world.entities.all::<Player>().find(|(_, player)| player.team == TEAM_BLUE && player.seat.is_none()).unwrap().0;
     crate::mechanics::damage_entity(&mut game.world, fell, crate::mechanics::Harm::new(shared::consts::PLAYER_MAX_HP, None, 0));
     game.step();
-    assert_eq!((lost(&game, 0, KIND_TECHNICAL), lost(&game, 0, KIND_SOLDIER)), (1, 1));
+    assert_eq!((lost(&game, 0, KIND_RG32), lost(&game, 0, KIND_SOLDIER)), (1, 1));
     assert_eq!((merit_of(&game.world, red).points, game.world.battle.as_ref().unwrap().kills), (0, [0, 0]));
 }
 

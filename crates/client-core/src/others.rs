@@ -197,7 +197,7 @@ pub fn conning(seat: u8) -> [f32; 3] {
 pub const COCKPIT_AHEAD: f32 = 0.7;
 
 /// A gun a kind's crew trains by looking: a turret (`Aim::Turret`), a gun on a mount (`Aim::Mount`,
-/// a technical's, a helicopter's chin gun), a mortar's tube (`Aim::Lob`) or a roof gun.
+/// an RG-32's, a helicopter's chin gun), a mortar's tube (`Aim::Lob`) or a roof gun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trained {
     /// The seat that aims and fires it, and the seat that does while that one is empty.
@@ -266,7 +266,7 @@ pub fn seat(store: &EntityStore, own: Option<u32>, driven: Option<(u32, [f32; 3]
     let cockpit = (hull.kind == KIND_TITAN).then_some([TITAN_EYE[0], TITAN_EYE[1], TITAN_EYE[2] - COCKPIT_AHEAD]);
     // A drone or a missile is flown from the camera in its nose, taken as its middle.
     let nose = is_drone(hull.kind).then_some([0.0; 3]);
-    // Whoever sits on a turning mount (a roof gun's, a technical's) turns with its turret.
+    // Whoever sits on a turning mount (a roof gun's, an RG-32's) turns with its turret.
     // A submarine's crew look out from its sail.
     let sail = (hull.kind == KIND_SUBMARINE).then(|| conning(seated.seat));
     let head = cockpit.or(nose).or(sail).or_else(|| seat_head(hull.kind, usize::from(seated.seat), hull.turret().0)).unwrap_or_else(sealed);
@@ -424,15 +424,15 @@ mod tests {
         assert!((ward.heading - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{}", ward.heading);
         assert_eq!(trained(KIND_JEEP), None);
         assert!(turret.sighted);
-        // A technical's gunner trains its gun from where they stand, with no sight.
-        let gun = trained(shared::consts::KIND_TECHNICAL).expect("a gun");
-        assert_eq!((gun.seat, gun.sighted), (shared::vehicles::technical::TECHNICAL_MG_SEAT, false));
+        // An RG-32's gunner trains its gun from where they stand, with no sight.
+        let gun = trained(shared::consts::KIND_RG32).expect("a gun");
+        assert_eq!((gun.seat, gun.sighted), (shared::vehicles::rg32::RG32_MG_SEAT, false));
         // Its roof gun is worked from the seat on the roof and fires bullets.
         let roof = roof_gun(KIND_TANK).expect("a roof gun");
         assert_eq!((roof.seat, roof.pivot, roof.arc), (shared::vehicles::tank::TANK_MG_SEAT, shared::vehicles::tank::TANK_TURRET_PIVOT, Some((BULLET_SPEED, GRAVITY * BULLET_GRAVITY_SCALE))));
         assert_eq!(roof_gun(KIND_JEEP), None);
         // On the tank's roof gun they sit outside, and turn with its turret: a quarter turn left puts
-        // the head that sat 0.85 m behind the pivot 0.85 m right of it.
+        // the head that sat 0.63 m behind the pivot 0.63 m right of it.
         let turned = Replicated { turret: Some(Turret { yaw: 1571, ..Default::default() }), ..tank.clone() };
         let gunner = Replicated { place: None, seated: Some(Seated { vehicle: 4, seat: shared::vehicles::tank::TANK_MG_SEAT as u8, ..Default::default() }), ..soldier(0, 0) };
         let roof = super::tests::replica(&[(10, vec![(1, gunner.clone()), (4, turned.clone())]), (12, vec![(1, gunner), (4, turned)])]);
@@ -441,7 +441,7 @@ mod tests {
         for k in 0..3 {
             assert!((head[k] - expected[k]).abs() < 1e-2, "{head:?} for {expected:?}");
         }
-        assert!(head[0] > 0.8, "{head:?}");
+        assert!(head[0] > 0.6, "{head:?}");
         // At the wheel of a hull their own prediction has 2 m further along +x, they are 2 m further too.
         let ahead = super::seat(&replica, Some(1), Some((4, [7.0, 0.0, 0.0], seat.orientation))).expect("a seat");
         assert!((ahead.head[0] - seat.head[0] - 2.0).abs() < 1e-3, "{:?}", ahead.head);

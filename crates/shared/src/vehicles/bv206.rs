@@ -46,7 +46,7 @@ pub const BV206_SEAT_HEADS: [[f32; 3]; 6] = [[-0.42, 0.58, -0.45], [0.42, 0.58, 
 /// The driver's door, whose mirror is the medic's, and the ward's at the back, measured off the model
 /// (`build_bv206.py` prints them): the hinge, the length and the height of each.
 pub const BV206_DOOR: DoorDef = DoorDef::front([-0.926, -0.3, -1.1], 0.867, 1.09);
-pub const BV206_BACK_DOOR: DoorDef = DoorDef::back([BV206_REAR_SEAT, BV206_SEATS - 1], [-0.52, -0.35, 5.279], 1.04, 1.055);
+pub const BV206_BACK_DOOR: DoorDef = DoorDef::back([BV206_REAR_SEAT, BV206_SEATS - 1], [-0.64, -0.35, 5.279], 1.28, 1.055);
 
 /// The front car's side outline, `[z, y]`: its nose and windscreen as one slope up to the roof, the bins
 /// behind the cab falling away a little, and the underside swept up at both ends over the tracks.

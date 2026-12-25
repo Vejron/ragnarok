@@ -1,4 +1,4 @@
-import type { PixelData, Texture } from '../scene/texture'
+import type { LevelData, PixelData, Texture } from '../scene/texture'
 
 export interface TextureSlot {
   texture: GPUTexture
@@ -28,6 +28,17 @@ fn fs(in: Out) -> @location(0) vec4f {
   return textureSampleLevel(source, linearSampler, in.uv, 0.0);
 }
 `
+
+/** How each of `source`'s levels is written: blocks are copied whole, so a level smaller than one takes all of it. */
+export function levelWrites(source: LevelData) {
+  const blocks = source.format === 'bc5-rg-unorm'
+  return source.levels.map((data, level) => {
+    const width = Math.max(1, source.width >> level), height = Math.max(1, source.height >> level)
+    const across = blocks ? Math.ceil(width / 4) : width
+    const size: [number, number] = blocks ? [across * 4, Math.ceil(height / 4) * 4] : [width, height]
+    return { level, data, bytesPerRow: across * (blocks ? 16 : 2), size }
+  })
+}
 
 /**
  * GPU copies of textures, uploaded on first use and re-uploaded when their version changes, with mip
@@ -68,10 +79,12 @@ export class TextureStore {
     }
     // Its source is gone: drawn from the copy held here, or white when that was another device's.
     if (texture.released) return slot ? slot.view : this.white
-    const format: GPUTextureFormat = texture.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm'
+    const source = texture.source
+    const made = 'levels' in source ? source : null
+    const format: GPUTextureFormat = made ? made.format : texture.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm'
     const width = texture.width
     const height = texture.height
-    const mipLevelCount = texture.mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1
+    const mipLevelCount = made ? made.levels.length : texture.mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1
     if (!slot || slot.texture.width !== width || slot.texture.height !== height || slot.texture.format !== format || slot.texture.mipLevelCount !== mipLevelCount) {
       slot?.texture.destroy()
       const gpu = this.device.createTexture({
@@ -79,21 +92,22 @@ export class TextureStore {
         size: [width, height],
         format,
         mipLevelCount,
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (made ? 0 : GPUTextureUsage.RENDER_ATTACHMENT),
       })
       slot = { texture: gpu, view: gpu.createView(), version: -1, device: this.device }
       texture.gpu = slot
       this.live.add(texture)
     }
     slot.version = texture.version
-    const source = texture.source
-    if ('data' in source && source.data instanceof Uint8Array) {
+    if (made) {
+      for (const { level, data, bytesPerRow, size } of levelWrites(made)) this.device.queue.writeTexture({ texture: slot.texture, mipLevel: level }, data as Uint8Array<ArrayBuffer>, { bytesPerRow }, size)
+    } else if ('data' in source && source.data instanceof Uint8Array) {
       const pixels = source as PixelData
       this.device.queue.writeTexture({ texture: slot.texture }, pixels.data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, height])
     } else {
       this.device.queue.copyExternalImageToTexture({ source: source as GPUCopyExternalImageSource }, { texture: slot.texture }, [width, height])
     }
-    if (mipLevelCount > 1) this.generateMips(slot.texture)
+    if (!made && mipLevelCount > 1) this.generateMips(slot.texture)
     if (texture.uploadOnce) texture.release()
     return slot.view
   }

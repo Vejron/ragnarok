@@ -6,8 +6,8 @@
         ["tank", "tank", "strf"],
         ["tank", "tank", "pbv"],
         ["tank", "tank", "strf"],
-        ["strf", "pbv", "technical"],
-        ["strf", "pbv", "technical"],
+        ["strf", "pbv", "rg32"],
+        ["strf", "pbv", "rg32"],
         ["amv", "amv"]
       ],
       "planes": 3,

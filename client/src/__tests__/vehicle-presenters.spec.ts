@@ -138,7 +138,7 @@ describe('the vehicle presenters', () => {
     expect(log).toEqual(['flash of 3', 'muzzle light', 'cannon'])
   })
 
-  it('paint an army’s vehicle with its side’s emblem, on the turret where that is where it goes, until it is a wreck', () => {
+  it('paint an army’s vehicle with its side’s emblem on both sides, on the wing where that is where it goes, until it is a wreck', () => {
     const { store, draw, vehicles } = harness()
     const emblems = (id: number) => {
       const found: Mesh[] = []
@@ -147,8 +147,7 @@ describe('the vehicle presenters', () => {
     }
     store.push(10, new Map([[3, { ...tank(1), side: { team: TEAM_RED } }], [4, tank(2)], [5, { ...plane(3), side: { team: TEAM_BLUE } }]]))
     draw(10)
-    const turret = vehicles.model(3)!.root.getObjectByName('turret')
-    expect(emblems(3).map((disc) => [disc.parent === turret, disc.geometry === battleModel()!.sides.get(TEAM_RED)!.emblem])).toEqual([[true, true], [true, true]])
+    expect(emblems(3).map((disc) => [Math.sign(disc.position.x), disc.geometry === battleModel()!.sides.get(TEAM_RED)!.emblem])).toEqual([[1, true], [-1, true]])
     expect(emblems(4)).toEqual([])
     expect(emblems(5).map((disc) => disc.parent!.name).filter((name) => name.startsWith('wing')).sort()).toEqual(['wing_L', 'wing_R'])
     store.push(12, new Map([[3, { ...tank(1, { hp: 0 }), side: { team: TEAM_RED }, flags: { flags: FLAG_WRECKED, stance: 0, held: 0 } }]]))

@@ -160,6 +160,17 @@ impl KindLook {
         Self { weathering: Some(weathering::IN_SERVICE), ..self }
     }
 
+    /// As it is, but in one plain coat, picked by its id from `coats`, and drawn clean: for a kind whose detail is
+    /// in its baked surface, which wear would hide.
+    const fn plainly(self, coats: &'static [u32]) -> Self {
+        Self { paint: Paint::Coats(coats), weathering: None, ..self }
+    }
+
+    /// As it is, but drawn clean: for a camouflaged kind whose detail is in its baked surface.
+    const fn clean(self) -> Self {
+        Self { weathering: None, ..self }
+    }
+
     /// As it is, a helicopter whose rotors turn as `rotor` says, with `searchlight`.
     const fn flying(self, rotor: Rotor, searchlight: Searchlight) -> Self {
         Self { rotor: Some(rotor), searchlight: Some(searchlight), ..self }
@@ -184,12 +195,20 @@ impl KindLook {
 /// The paints of a car whose own kind names none: bright colours handed out by id.
 pub const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
 
-/// Every tank's camouflage, the Swedish M90: a light olive base under khaki, dark green and a violet
+/// The tanks' camouflage, the Swedish M90: a light olive base under khaki, dark green and a violet
 /// black, laid on in that order. One fresh, one sun-faded and one dusty.
 const TANK_CAMO: &[[u32; 4]] = &[
     [0x7b7b3a, 0x9a9278, 0x4e5034, 0x3b3640],
     [0x82814f, 0xa29b84, 0x575a3e, 0x433f48],
     [0x88855d, 0xa9a189, 0x5e5f46, 0x4a464d],
+];
+
+/// The Strv 104's M90, faint: a mid green under a brown with some pink in it, a dark green and a violet grey, all
+/// nearly as dark as each other. One fresh, one a little browner and one a little paler.
+const FAINT_CAMO: &[[u32; 4]] = &[
+    [0x696f56, 0x6f665a, 0x5d634d, 0x5c5659],
+    [0x6b6d55, 0x6f6457, 0x5f614d, 0x5d5757],
+    [0x70765e, 0x766e63, 0x646b55, 0x635e62],
 ];
 
 /// How wide the mark of a car's tyre is, metres, unless its row says otherwise.
@@ -221,7 +240,7 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_JEEP, Paint::Coats(&[0xc79a5b, 0x9b2a22, 0x2d4a78, 0x5a3b26, 0xe8e2d2])).marking(0.32),
     // The driver's head shows in the hatch at the front left of the hull's roof; the gunner's in the
     // loader's hatch on the turret's left.
-    tank(KIND_TANK, TANK_CAMO, 0.5, Some([-0.7, 0.75, -2.25]), Some([-0.5, 0.62, 0.35])).marking(0.6).closed(CREW).tracked(&tracks::CAST_STEEL),
+    tank(KIND_TANK, FAINT_CAMO, 0.5, Some([-0.49, 0.74, -2.16]), Some([-0.37, 0.64, 0.48])).marking(0.6).closed(CREW).tracked(&tracks::CAST_STEEL).clean(),
     // Its searchlight is the lamp fixed under its nose.
     plain(KIND_HELI, Paint::Modelled).closed(EVERY).flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Nose { at: HELI_LAMP, ahead: 0.3, dip: 0.25 }),
     // Signal yellow, red, white, black and silver, as the Mantas came.
@@ -242,21 +261,23 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_TUPP, Paint::Modelled),
     plain(KIND_SNOWMOBILE, Paint::Coats(BODY_COLOURS)),
     plain(KIND_GOLF_CART, Paint::Coats(BODY_COLOURS)).marking(0.18),
-    // Painted by its model's own pictures, olive drab and dirty.
-    gunned(KIND_TECHNICAL, Paint::Modelled, Slide::gun(0.09, 0.12)).firing(&muzzles::MACHINE_GUN).marking(0.36),
+    // The army's plain green, as its rims are in the model. The gunner is out in the open air.
+    gunned(KIND_RG32, Paint::Coats(&[0x55654f]), Slide::gun(0.05, 0.08)).firing(&muzzles::MACHINE_GUN).marking(0.34).closed(0b1011),
     plain(KIND_SUBMARINE, Paint::Modelled).closed(EVERY).propelled(SUBMARINE_SCREW),
     unlit(KIND_MISSILE, Paint::Modelled),
     // Naval greys and blues, a rescue orange and a mail plane's cream.
     gunned(KIND_SEAPLANE, Paint::Coats(&[0x5f7786, 0xc8672a, 0x2f4d7a, 0xd8cfae]), Slide::gun(0.05, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.12).propelled(PLANE_PROP),
     // The driver's head shows in the hatch at the front left of the glacis; the gunner's in the flat
-    // hatch on the turret's right, behind his sight. The 40 mm barrel kicks back a short way.
-    tank(KIND_STRF, TANK_CAMO, 0.18, Some([-0.75, 0.58, -1.6]), Some([0.59, 0.52, 0.38])).firing(&muzzles::AUTOCANNON).marking(0.5).closed(EVERY).tracked(&tracks::PADDED),
+    // hatch on the turret's right, behind his sight. The 40 mm barrel kicks back a short way. In the army's plain
+    // grey-green, with no camouflage over it.
+    tank(KIND_STRF, TANK_CAMO, 0.18, Some([-0.75, 0.58, -1.6]), Some([0.59, 0.52, 0.38])).firing(&muzzles::AUTOCANNON).marking(0.5).closed(EVERY).tracked(&tracks::PADDED).plainly(&[0x86887a]),
     plain(KIND_SNOWRACER, Paint::Coats(BODY_COLOURS)).marking(0.1),
     plain(KIND_TITAN, Paint::Pairs(&[[0xd99a1c, 0x1c3a78], [0xb8402a, 0x2c3138], [0xd8d4c8, 0x2f5d3a], [0x8a9aa8, 0x7a2f2a]])).firing(&muzzles::ROTARY).closed(EVERY),
     plain(KIND_BUS, Paint::Coats(BODY_COLOURS)).marking(0.3).closed(EVERY),
     // The driver's head shows in the hatch in the middle of the front; the gunner's in the hatch on the
-    // turret's roof. The 20 mm barrel kicks back a short way.
-    tank(KIND_PBV, TANK_CAMO, 0.1, Some([0.0, 0.85, -1.4]), Some([0.0, 0.37, 0.12])).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY).tracked(&tracks::LIGHT_STEEL),
+    // turret's left. The 20 mm barrel kicks back a short way. In the army's plain dark grey-green, with no camouflage
+    // over it.
+    tank(KIND_PBV, TANK_CAMO, 0.1, Some([0.0, 0.85, -1.24]), Some([-0.25, 0.37, 0.12])).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY).tracked(&tracks::LIGHT_STEEL).plainly(&[0x546156]),
     // Army green, whoever drives it. Its mortars run back along their barrels, at one speed.
     gunned(KIND_AMV, Paint::Coats(&[0x5b6440]), Some(Slide { stroke: 0.25, seconds: 0.35, eased: false, along: true })).firing(&muzzles::MORTAR).marking(0.4).closed(0b101).weathered(),
     // The boat's crew are soldiers, drawn where they are (the driver behind the cockpit's glass, the
@@ -318,7 +339,7 @@ pub const KINDS: &[KindLook] = &[
     // Painted by its model's own picture, brown and green; its guns run back inside its wings.
     gunned(KIND_SPITFIRE, Paint::Modelled, Slide::gun(0.04, 0.05)).marking(0.16).closed(EVERY).propelled(PLANE_PROP).folding(SPITFIRE_GEAR),
     // The AMV's army green, under the red crosses of its model.
-    plain(KIND_BV206, Paint::Coats(&[0x5b6440])).marking(0.6).closed(EVERY).tracked(&tracks::RUBBER_BAND).weathered(),
+    plain(KIND_BV206, Paint::Coats(&[0x66755f])).marking(0.6).closed(EVERY).tracked(&tracks::RUBBER_BAND),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.
@@ -358,8 +379,8 @@ mod tests {
         assert_eq!(cannon.back(0.0), 0.5);
         assert!((cannon.back(0.175) - 0.125).abs() < 1e-6, "halfway home in time, a quarter of the stroke left");
         assert_eq!(cannon.back(1.0), 0.0);
-        let gun = look(KIND_TECHNICAL).unwrap().slide.unwrap();
-        assert!((gun.back(0.06) - 0.045).abs() < 1e-6);
+        let gun = look(KIND_RG32).unwrap().slide.unwrap();
+        assert!((gun.back(0.04) - 0.025).abs() < 1e-6);
         assert_eq!(look(KIND_TITAN).unwrap().slide, None, "a Titan's gun kicks its fist instead");
     }
 

@@ -117,7 +117,26 @@ export function camoTexture(scheme: readonly number[]): Texture {
  */
 export function boxUvs(geometry: Geometry, metresPerTile = 5): Geometry {
   const flat = geometry.toNonIndexed()
-  const p = flat.positions
+  flat.uvs = projected(flat.positions, metresPerTile)
+  if (!flat.normals) flat.computeNormals()
+  return flat
+}
+
+/**
+ * As `boxUvs`, for a model whose uvs are its baked surface's: they stay, and the camo's go in the custom
+ * attribute's x and y, where a material with `mapCustom` reads its map.
+ */
+export function boxCustom(geometry: Geometry, metresPerTile = 5): Geometry {
+  const flat = geometry.toNonIndexed()
+  const uvs = projected(flat.positions, metresPerTile)
+  const custom = new Float32Array(uvs.length * 2)
+  for (let v = 0; v < uvs.length / 2; v++) custom.set([uvs[v * 2]!, uvs[v * 2 + 1]!], v * 4)
+  flat.custom = custom
+  return flat
+}
+
+/** The uvs of `boxUvs` for the corners `p` of loose triangles. */
+function projected(p: Float32Array, metresPerTile: number) {
   const uvs = new Float32Array((p.length / 3) * 2)
   for (let t = 0; t < p.length; t += 9) {
     const ax = p[t + 3]! - p[t]!, ay = p[t + 4]! - p[t + 1]!, az = p[t + 5]! - p[t + 2]!
@@ -132,7 +151,5 @@ export function boxUvs(geometry: Geometry, metresPerTile = 5): Geometry {
       uvs[uv + 1] = p[v + b]! / metresPerTile
     }
   }
-  flat.uvs = uvs
-  if (!flat.normals) flat.computeNormals()
-  return flat
+  return uvs
 }

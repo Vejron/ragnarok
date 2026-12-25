@@ -53,6 +53,7 @@ The docs are in [docs/](docs/), one for each area of the game. Each says how tha
 - Rust 1.85+ (edition 2024), with the WASM target: `rustup target add wasm32-unknown-unknown`
 - `wasm-bindgen` of the version `crates/sim-wasm/Cargo.toml` pins: `cargo install wasm-bindgen-cli --version 0.2.129 --locked`. The client's prediction runs the server's own physics (`crates/sim`) built to WASM; `npm run dev`, `npm test`, `npm run type-check` and `npm run build` build it first (`npm run build:wasm`). It is built with WebAssembly SIMD (`.cargo/config.toml`), which Rapier's solver uses through `wide`: vehicles step about a third faster than without it. `wasm-opt` was tried and left out: about 5% slower for 45 KB less gzipped.
 - Node 22.18+ or 24.12+
+- To rebuild models: Blender, and for a [baked surface](docs/VEHICLES.md#baked-surfaces) `basisu` (`brew install basis_universal`). To rebuild the browser's transcoder (`tools/basis/build.sh`): Emscripten. None of these is needed to run the game
 - A browser with WebTransport: Chrome, Edge or Firefox
 
 ## Run locally

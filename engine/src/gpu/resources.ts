@@ -84,7 +84,8 @@ export class MaterialResources {
   standard(material: Material): number {
     const map = material.map
     const normal = material.normalMap
-    const stones = material.stones
+    // What a surface is baked with is bound where the ground has its stones.
+    const stones = material.surface ?? material.stones
     if (!map && !normal && !stones) return 0
     const last = this.remembered.get(material)
     if (

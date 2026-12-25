@@ -1046,7 +1046,7 @@ fn dropped(kind: u8, height: f32) -> (u8, [u8; 4], bool) {
 #[test]
 fn a_car_that_lands_hard_on_its_wheels_is_unhurt_and_a_long_fall_still_hurts_it() {
     // Five metres down onto its belly: a jump off a bank, which its springs and underbody take.
-    for kind in [KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_JEEP, KIND_TECHNICAL, KIND_BUS] {
+    for kind in [KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_JEEP, KIND_RG32, KIND_BUS] {
         assert_eq!(dropped(kind, 5.0), (vehicle_hp(kind), [0; 4], false), "kind {kind}");
     }
     // Off a cliff, it does not.

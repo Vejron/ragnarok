@@ -164,7 +164,8 @@ fn inkEdge(p: vec2i, w: i32, mid: f32) -> vec2f {
 }
 
 // How much ink the edge at p takes, 0 to 1: the line is the nearer thing's, and what that thing wrote
-// to the picture's alpha says whether it takes one (0 for a material that is \`inkless\`).
+// to the picture's alpha says whether it takes one (0 for a material that is \`inkless\`). One of the four
+// samples from something inkless is enough for none, or the edges of thin blades would be specked.
 fn inkTaken(p: vec2i, w: i32) -> f32 {
   var at = p;
   var nearest = viewDepth(p);
@@ -178,7 +179,7 @@ fn inkTaken(p: vec2i, w: i32) -> f32 {
       at = q;
     }
   }
-  return textureLoad(hdr, clamp(at, vec2i(0), vec2i(textureDimensions(hdr)) - 1), 0).a;
+  return saturate(textureLoad(hdr, clamp(at, vec2i(0), vec2i(textureDimensions(hdr)) - 1), 0).a * 4.0 - 3.0);
 }
 
 fn toSrgb(c: vec3f) -> vec3f {

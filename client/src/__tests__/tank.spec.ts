@@ -4,7 +4,7 @@ import { Mesh } from '@ragnarok/engine'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { boxOf, drawnTriangleCount } from './helpers'
 import { FAR_WHEELS } from '@/render/looks'
-import { parseTankModel, TankModel } from '@/render/tank'
+import { parseTankModel, TANK_SURFACE, TankModel } from '@/render/tank'
 import { TANK_BARREL_LENGTH, TANK_TURRET_PIVOT } from '@/sim/consts'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
@@ -31,15 +31,29 @@ describe('TankModel', () => {
     tank.dispose()
   })
 
-  it('stays low-poly, and from far off draws its wheels plain for under half of it', () => {
-    // Most of it is its running gear: the road wheels, sprockets and idlers are round and detailed for a close look.
+  it('stays low-poly, and from far off draws its wheels plain for a good deal less', () => {
     const tank = new TankModel(1)
     const near = drawnTriangleCount(tank.root)
-    expect(near).toBeLessThan(9500)
+    expect(near).toBeLessThan(6900)
     tank.setDistance(FAR_WHEELS + 1)
-    expect(drawnTriangleCount(tank.root)).toBeLessThan(near / 2)
+    expect(drawnTriangleCount(tank.root)).toBeLessThan(0.75 * near)
     tank.setDistance(FAR_WHEELS - 1)
     expect(drawnTriangleCount(tank.root)).toBe(near)
+    tank.dispose()
+  })
+
+  it('wears its camouflage beside its baked surface, each at its own place on the paint', () => {
+    const tank = new TankModel(1)
+    const painted: Mesh[] = []
+    tank.root.traverse((node) => void (node instanceof Mesh && node.material.name === '' && node.material.map && node.material.mapCustom && painted.push(node)))
+    // The hull, the turret, the gun and the machine gun's cradle.
+    expect(painted.length).toBeGreaterThan(3)
+    for (const { material, geometry } of painted) {
+      expect(material.surface).toBe(TANK_SURFACE.surface)
+      // The camo runs on over the hull at one scale, many times over; the baked surface's uvs stay on its picture.
+      expect(geometry.custom!.length).toBe(geometry.vertexCount * 4)
+      expect(Math.max(...geometry.uvs!)).toBeLessThanOrEqual(1)
+    }
     tank.dispose()
   })
 

@@ -10,7 +10,7 @@ use super::{Battle, Enlisted, Place, SIDES, count, merit, spotting};
 use crate::entities::{Respawn, With};
 use crate::game::{Bot, Crew, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, starting_hotbar};
 use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
-use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_TECHNICAL, RED_COLOR, TICK_RATE};
+use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
 use shared::vec3;
@@ -32,7 +32,7 @@ pub struct Army {
 }
 
 /// The vehicles a platoon can have, by the names `scenario.json` gives them.
-pub const KINDS: [(&str, u8); 5] = [("tank", KIND_TANK), ("strf", KIND_STRF), ("pbv", KIND_PBV), ("technical", KIND_TECHNICAL), ("amv", KIND_AMV)];
+pub const KINDS: [(&str, u8); 5] = [("tank", KIND_TANK), ("strf", KIND_STRF), ("pbv", KIND_PBV), ("rg32", KIND_RG32), ("amv", KIND_AMV)];
 
 /// One in this many of the soldiers on foot carries a Carl Gustaf, the first of them always; and so does one of the
 /// troops of each carrier.

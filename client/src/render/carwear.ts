@@ -270,7 +270,7 @@ export class CarWear {
       // So are a weathered part's creases (`creases.ts`): without them its piece would be all edge.
       const custom = geometry.custom
       const cutCustom: number[] = []
-      // And where in its pictures a part painted by them (the technical's) is.
+      // And where in its pictures a part drawn by a baked surface (the RG-32's) is.
       const uvs = geometry.uvs
       const cutUvs: number[] = []
       for (let t = 0; t + 2 < index.length; t += 3) {

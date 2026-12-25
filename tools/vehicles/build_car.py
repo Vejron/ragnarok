@@ -5,8 +5,7 @@ thruster Roadster, the utility vehicles and the sleds, and exports them to clien
     /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_car.py -- \
         [--out DIR] [--only <name in BUILDERS>] [--preview DIR [--open RADIANS]]
 
-Everything is procedural and flat-shaded, about a thousand triangles each, but the technical, which is
-imported from a ready-made model and painted by its pictures (`build_technical`).
+Everything is procedural and flat-shaded, about a thousand triangles each.
 
 Conventions
   * Blender: Z up, the nose points along +Y, the car's right hand side is +X. The glTF exporter turns
@@ -28,8 +27,7 @@ Conventions
                                                        dial's middle: the game turns it about Y (glTF Z) with the speed
       `nozzle_rear_N`, `nozzle_lift_N`                the Roadster's thruster mouths: the rear ones blow backwards, the lift ones down
   * Materials: `paint` is tinted per car at runtime; `lamp` is drawn unlit; `dark` (tyres, trim, seats),
-    `glass`, `steel` (rims, bars), `red`, `white` and `amber` keep their colours. The technical's `bodywork`,
-    `cabin`, `fittings`, `weapon` and `tyre` are painted by its source's pictures, exported as WebP.
+    `glass`, `steel` (rims, bars), `red`, `white` and `amber` keep their colours.
 """
 
 import math
@@ -70,9 +68,6 @@ SPECS = {
     "snowmobile": dict(half=(0.55, 0.3, 1.6), wheel_radius=0.22, wheel_width=0.16, track=0.55, axle=1.2, ride=0.559),
     # GOLF_CART_*: small wheels close in under a short body.
     "golf_cart": dict(half=(0.6, 0.28, 1.2), wheel_radius=0.23, wheel_width=0.18, track=0.5, axle=0.82, ride=0.397),
-    # TECHNICAL_*: the imported pickup at its real size (`build_technical`): `axles` are where its front and
-    # rear hubs are along it (TECHNICAL_AXLES_Z, game z), the front further from the middle.
-    "technical": dict(half=(0.9, 0.4, 2.54), wheel_radius=0.405, track=0.75, axles=(-1.771, 1.331), ride=0.9),
     # SNOWRACER_*: `track` is half the runners' stance, `axle` where the steering ski is.
     "snowracer": dict(half=(0.3, 0.15, 0.75), wheel_radius=0.1, wheel_width=0.1, track=0.25, axle=0.55, ride=0.202),
     # BUS_*: `half` is the frame under the floor; the body stands on it up to 2.3 m over the origin.
@@ -615,258 +610,6 @@ def build_golf_cart():
     # GOLF_CART_SEAT_HEADS, in this frame: x, -z, y.
     add_seats([(-0.28, -0.25, 0.82), (0.28, -0.25, 0.82)])
     return [body_obj, steering, *wheels]
-
-
-# --------------------------------------------------------------------------------------------------
-# The technical: a pickup with a DShK heavy machine gun on a post in its bed, imported from a ready-made
-# model in tools/vehicles/dshk/: "Russian DShK technical"
-# (https://sketchfab.com/3d-models/russian-dshk-technical-a59bb08a4e0f4cfeb2f90ef21cbb15d4) by 42manako
-# (https://sketchfab.com/42manako), licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/).
-# Its meshes, their own normals and its pictures are used as they are; what this changes is:
-#   * Frame: ours is the source turned a quarter about Z (its nose along +X becomes ours along +Y), with its
-#     tyres' feet `ride` under the origin and the origin halfway along its body. It is real size, so its
-#     front axle is further from the middle than its rear one (TECHNICAL_AXLES_Z).
-#   * Left out: the load in the bed and the roll bar's braces (`gear5`, `gear563`, `permgear`), everything
-#     under the floor (`chassis`), whose place a plain dark floor pan takes, and the source's steering wheel,
-#     for the game's own (`cockpit`), which turns.
-#   * The slogans sprayed on its bonnet, doors and bed are painted out of the body's picture (`paint_out`).
-#   * Its lenses are `lamp` in front and `red` behind and its windows `glass`, so they break and crack as
-#     any car's do; the rest is painted by the source's pictures (`bodywork`, `cabin`, `fittings`,
-#     `weapon`, `tyre`), which no coat goes over.
-# The mount (`turret`) yaws on the post and the gun (`gun`, its child) pitches, both about
-# TECHNICAL_MG_PIVOT, on the barrel's line over the post.
-# --------------------------------------------------------------------------------------------------
-DSHK = os.path.join(HERE, "dshk", "scene.gltf")
-# The source's meshes by the name of the node each hangs from: each wheel's rim and tyre, what is left out, and
-# which of the game's materials each of the rest is (the source's own pictures, or ours).
-DSHK_WHEELS = {"FL": ("wheel2", "tire06"), "FR": ("wheel", "tire09"), "RL": ("wheel4", "tire08"), "RR": ("wheel3", "tire10")}
-DSHK_LEFT_OUT = {"chassis", "gear5", "gear563", "permgear"}
-DSHK_TURRET = {"mount"}
-DSHK_GUN = {"weapon", "mg_bracket", "bracket"}
-DSHK_GLASS = {"window", "object01", "object02"}
-DSHK_LENSES = {"lens"}
-# The source's steering wheel, loose faces among the cab's insides whose middles are in this box (its frame).
-DSHK_STEERING = (Vector((0.88, 0.24, 1.11)), Vector((1.06, 0.61, 1.42)))
-DSHK_STEERING_FACES = 69
-# Where the game's steering wheel goes instead: the middle of the source's rim (its frame), and its radius;
-# and the back edge of the top of the source's dash (its x and z), which the speedometer stands on.
-DSHK_STEERING_AT = Vector((0.97, 0.425, 1.27))
-DSHK_STEERING_RADIUS = 0.17
-DSHK_DASH = (1.09, 1.38)
-# The slogans in the body's picture: boxes of texels, (left, top, right, bottom) from its top left corner,
-# in which the spray paint is what is brighter than the middle of the olive round it.
-SLOGANS = [(700, 55, 995, 295), (35, 505, 435, 615), (605, 545, 715, 655), (605, 750, 715, 855), (45, 785, 385, 885)]
-# Where the gun yaws and pitches (Blender frame): on the post and on the barrel's line. Keep in step with
-# TECHNICAL_MG_PIVOT.
-TECHNICAL_MG_PIVOT = (0.0, -1.363, 1.943 - 0.9)
-
-
-def paint_out(image, boxes):
-    """Paints the light spray paint inside `boxes` (texels from the top left) out of `image`: it is
-    filled in from the paint round it, inwards from its edges, with the grime of a clean stretch of the
-    bonnet laid over the fill so that it does not show as smooth."""
-    import numpy as np
-
-    w, h = image.size
-    px = np.array(image.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1].copy()
-    rgb = px[..., :3]
-    lum = rgb @ np.array([0.3, 0.59, 0.11], dtype=np.float32)
-    mask = np.zeros((h, w), bool)
-    for x0, y0, x1, y1 in boxes:
-        box = lum[y0:y1, x0:x1]
-        mask[y0:y1, x0:x1] = box > np.median(box) + 0.06
-    # The spray's soft edge too.
-    grown = mask.copy()
-    for dy in range(-5, 6):
-        for dx in range(-5, 6):
-            if dx * dx + dy * dy <= 25:
-                grown |= np.roll(np.roll(mask, dy, 0), dx, 1)
-    mask = grown
-
-    def blur(a, r):
-        for axis in (0, 1):
-            pad = [(0, 0)] * a.ndim
-            pad[axis] = (r + 1, r)
-            c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis)
-            n = a.shape[axis]
-            a = (np.take(c, range(2 * r + 1, 2 * r + 1 + n), axis=axis) - np.take(c, range(n), axis=axis)) / (2 * r + 1)
-        return a
-
-    known = (~mask).astype(np.float32)
-    fill = rgb * known[..., None]
-    while known.min() < 1:
-        weight = blur(known, 4)
-        smooth = blur(fill * known[..., None], 4) / np.maximum(weight, 1e-6)[..., None]
-        reached = (known < 1) & (weight > 0.02)
-        fill[reached] = smooth[reached]
-        known[reached] = 1
-    fill = np.where(mask[..., None], blur(fill, 3), rgb)
-    clean = rgb[120:300, 450:650]
-    detail = clean - blur(clean, 6)
-    grime = np.tile(detail, (h // detail.shape[0] + 1, w // detail.shape[1] + 1, 1))[:h, :w]
-    soft = blur(mask.astype(np.float32), 3)[..., None]
-    px[..., :3] = np.clip(rgb * (1 - soft) + (fill + grime) * soft, 0.0, 1.0)
-    image.pixels[:] = px[::-1].ravel()
-    return int(mask.sum())
-
-
-def build_technical():
-    spec = SPECS["technical"]
-    ride = spec["ride"]
-    assert abs(TECHNICAL_MG_PIVOT[2] - (1.943 - ride)) < 1e-6, "TECHNICAL_MG_PIVOT is on the barrel's line over the ride"
-    bpy.ops.import_scene.gltf(filepath=DSHK)
-    source = {o.parent.name: o for o in scene.objects if o.type == "MESH"}
-    assert len(source) == 36, f"the source's meshes: {sorted(source)}"
-    for name in DSHK_LEFT_OUT:
-        bpy.data.objects.remove(source.pop(name), do_unlink=True)
-
-    # The source's pictures, each a material of ours; the body's without its slogans.
-    def pictured(name, stem):
-        image = next(i for i in bpy.data.images if i.name.startswith(stem))
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        tree = m.node_tree
-        bsdf = tree.nodes["Principled BSDF"]
-        bsdf.inputs["Roughness"].default_value = 1.0
-        texture = tree.nodes.new("ShaderNodeTexImage")
-        texture.image = image
-        tree.links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
-        MATERIALS.append(m)
-        return len(MATERIALS) - 1, image
-
-    BODYWORK, body_picture = pictured("bodywork", "pickup-hull_0_baseColor")
-    CABIN, _ = pictured("cabin", "pickup-interior_7_baseColor")
-    FITTINGS, _ = pictured("fittings", "pickup-extra_5_baseColor")
-    WEAPON, _ = pictured("weapon", "t-55m-extras_10_baseColor")
-    TYRE, _ = pictured("tyre", "pickup-wheel_1_baseColor")
-    painted = paint_out(body_picture, SLOGANS)
-    assert painted > 50_000, f"only {painted} texels of the slogans were painted out"
-    # The import packs the pictures into the scene: the painted one is packed again, as it is now.
-    body_picture.pack()
-
-    # Into our frame: a quarter turn about Z, and the origin `ride` over the tyres' feet.
-    frame = Matrix.Translation((0.0, 0.0, -ride)) @ Matrix.Rotation(math.pi / 2, 4, "Z")
-    for obj in source.values():
-        world = obj.matrix_world.copy()
-        obj.parent = None
-        obj.matrix_world = frame @ world
-    for obj in [o for o in scene.objects if o.type != "MESH"]:
-        bpy.data.objects.remove(obj, do_unlink=True)
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in source.values():
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = source["hull"]
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-
-    def picture_of(obj):
-        stem = obj.data.materials[0].node_tree.nodes
-        image = next(n.image.name for n in stem if n.type == "TEX_IMAGE")
-        for prefix, index in (("pickup-hull_0", BODYWORK), ("pickup-interior_7", CABIN), ("pickup-extra_5", FITTINGS), ("t-55m-extras_10", WEAPON), ("pickup-wheel_1", TYRE)):
-            if image.startswith(prefix):
-                return index
-        raise AssertionError(f"{obj.name} is painted by {image}")
-
-    for name, part in source.items():
-        index = GLASS if name in DSHK_GLASS else picture_of(part)
-        common.keep_normals(part)
-        part.data.materials.clear()
-        for m in MATERIALS:
-            part.data.materials.append(m)
-        for face in part.data.polygons:
-            face.material_index = index
-        # The lamps in front, the tail lamps behind.
-        if name in DSHK_LENSES:
-            for face in part.data.polygons:
-                face.material_index = LAMP if face.center.y > 0 else RED
-        # A door's picture runs on past the edge of the source's, round to its start: the Quest packs the
-        # pictures together, so none may repeat.
-        uv = part.data.uv_layers.active
-        for face in part.data.polygons:
-            us = [uv.data[k].uv[0] for k in face.loop_indices]
-            if min(us) >= 0.999:
-                for k in face.loop_indices:
-                    uv.data[k].uv[0] -= 1.0
-            else:
-                assert max(us) < 1.02, f"{name} has a face across its picture's edge"
-
-    # The source's steering wheel comes out of the cab's insides.
-    cab = source["hullb"]
-    low, high = [frame @ corner for corner in DSHK_STEERING]
-    low, high = Vector(map(min, low, high)), Vector(map(max, low, high))
-    wheel_faces = [f.index for f in cab.data.polygons if all(low[i] <= f.center[i] <= high[i] for i in range(3))]
-    assert len(wheel_faces) == DSHK_STEERING_FACES, f"the source's steering wheel is {len(wheel_faces)} faces"
-    bm = bmesh.new()
-    bm.from_mesh(cab.data)
-    bm.faces.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[bm.faces[f] for f in wheel_faces], context="FACES")
-    bm.to_mesh(cab.data)
-    bm.free()
-
-    # The wheels: each one's rim and tyre, about its hub, hung from its pivot.
-    wheels = []
-    for tag, (rim, tyre) in DSHK_WHEELS.items():
-        rim_obj, tyre_obj = source.pop(rim), source.pop(tyre)
-        points = [v.co for v in tyre_obj.data.vertices]
-        middle = Vector([(min(p[i] for p in points) + max(p[i] for p in points)) / 2 for i in range(3)])
-        radius = (max(p.z for p in points) - min(p.z for p in points)) / 2
-        # The tyre is turned about the hub the physics has, which its middle is within a few millimetres of.
-        x = -spec["track"] if tag[1] == "L" else spec["track"]
-        z = spec["axles"][0] if tag[0] == "F" else spec["axles"][1]
-        hub = Vector((x, -z, spec["wheel_radius"] - ride))
-        assert (middle - hub).length < 0.01 and abs(radius - spec["wheel_radius"]) < 0.01, f"wheel {tag} is {radius} m round at {middle}"
-        bpy.ops.object.select_all(action="DESELECT")
-        rim_obj.select_set(True)
-        tyre_obj.select_set(True)
-        bpy.context.view_layer.objects.active = tyre_obj
-        bpy.ops.object.join()
-        tyre_obj.name = tyre_obj.data.name = f"wheel_{tag}"
-        common.rebase(tyre_obj, hub)
-        common.restore_normals(tyre_obj)
-        pivot = empty(f"pivot_{tag}", hub)
-        tyre_obj.parent = pivot
-        tyre_obj.location = (0.0, 0.0, 0.0)
-        wheels.append(tyre_obj)
-
-    # The gun: the mount yaws on the post, the gun with its cradle and box pitches in it.
-    pivot = Vector(TECHNICAL_MG_PIVOT)
-    turret_obj = source.pop("mount")
-    gun_parts = [source.pop(name) for name in DSHK_GUN]
-    bpy.ops.object.select_all(action="DESELECT")
-    for part in gun_parts:
-        part.select_set(True)
-    bpy.context.view_layer.objects.active = gun_parts[0]
-    bpy.ops.object.join()
-    gun_obj = gun_parts[0]
-    barrel = [v.co for v in gun_obj.data.vertices if v.co.y > pivot.y + 0.8]
-    assert abs(sum(p.z for p in barrel) / len(barrel) - pivot.z) < 0.01, "the gun pitches on the barrel's line"
-    assert abs(max(v.co.y for v in gun_obj.data.vertices) - pivot.y - 1.155) < 0.01, "TECHNICAL_MG_LENGTH reaches the muzzle"
-
-    # Everything else is the body, with a dark pan under its floor, the game's steering wheel and its
-    # speedometer.
-    pan = Part("pan")
-    pan.box((0.0, 0.0, 0.54 - ride), (1.24, 4.6, 0.05), DARK)
-    steering = cockpit(pan, tuple(frame @ DSHK_STEERING_AT), radius=DSHK_STEERING_RADIUS, dash=(DSHK_DASH[0], DSHK_DASH[1] - ride))
-    pan_obj = pan.build()
-    common.keep_normals(pan_obj)
-    body_obj = source["hull"]
-    bpy.ops.object.select_all(action="DESELECT")
-    for part in [*source.values(), pan_obj]:
-        part.select_set(True)
-    bpy.context.view_layer.objects.active = body_obj
-    bpy.ops.object.join()
-    body_obj.name = body_obj.data.name = "body"
-    for part in (body_obj, turret_obj, gun_obj):
-        if part is not body_obj:
-            common.rebase(part, pivot)
-        common.restore_normals(part)
-    turret_obj.name = turret_obj.data.name = "turret"
-    turret_obj.parent = body_obj
-    gun_obj.name = gun_obj.data.name = "gun"
-    gun_obj.parent = turret_obj
-    gun_obj.location = (0.0, 0.0, 0.0)
-    # TECHNICAL_SEAT_HEADS, in this frame: x, -z, y.
-    add_seats([(-0.425, 0.45, 0.63), (0.425, 0.45, 0.63), (0.0, -2.113, 1.553)])
-    return [body_obj, steering, turret_obj, gun_obj, *wheels]
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2284,7 +2027,7 @@ def build_scanner():
     return [*objects, *lamps]
 
 
-BUILDERS = {"amv": build_amv, "bus": build_bus, "jeep": build_jeep, "sports": build_sports, "roadster": build_roadster, "snowmobile": build_snowmobile, "golf_cart": build_golf_cart, "technical": build_technical, "snowracer": build_snowracer, "epa": build_epa, "saab_900": build_saab_900, "saab_9000": build_saab_9000, "volvo_240": build_volvo_240, "volvo_740": build_volvo_740, "gti": build_gti, "transporter": build_transporter, "kadett": build_kadett, "omega": build_omega, "sierra": build_sierra, "escort": build_escort, "police_car": build_police_car, "ambulance": build_ambulance, "police_van": build_police_van, "scanner": build_scanner}
+BUILDERS = {"amv": build_amv, "bus": build_bus, "jeep": build_jeep, "sports": build_sports, "roadster": build_roadster, "snowmobile": build_snowmobile, "golf_cart": build_golf_cart, "snowracer": build_snowracer, "epa": build_epa, "saab_900": build_saab_900, "saab_9000": build_saab_9000, "volvo_240": build_volvo_240, "volvo_740": build_volvo_740, "gti": build_gti, "transporter": build_transporter, "kadett": build_kadett, "omega": build_omega, "sierra": build_sierra, "escort": build_escort, "police_car": build_police_car, "ambulance": build_ambulance, "police_van": build_police_van, "scanner": build_scanner}
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2305,9 +2048,6 @@ def export(path):
         export_lights=False,
         export_extras=False,
         export_materials="EXPORT",
-        # A car painted by pictures (the technical) carries them as WebP, which the Quest reads.
-        export_image_format="WEBP",
-        export_image_quality=90,
     )
     valid = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     bpy.ops.export_scene.gltf(**{k: v for k, v in kwargs.items() if k in valid})
@@ -2317,8 +2057,7 @@ def preview(directory, name):
     os.makedirs(directory, exist_ok=True)
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
-    # A car painted by pictures is shown in them.
-    scene.display.shading.color_type = "TEXTURE" if bpy.data.images else "MATERIAL"
+    scene.display.shading.color_type = "MATERIAL"
     scene.render.resolution_x, scene.render.resolution_y = 900, 520
     cam_data = bpy.data.cameras.new("cam")
     cam = bpy.data.objects.new("cam", cam_data)

@@ -7,7 +7,18 @@ export interface PixelData {
   height: number
 }
 
-export type TextureSource = PixelData | HTMLCanvasElement | OffscreenCanvas | ImageBitmap | HTMLImageElement | ImageData
+/**
+ * An image as the GPU holds it, every level of detail made beforehand, the finest first and each half the
+ * one before: two channels, in blocks of 4 × 4 texels (BC5, where the device reads it) or plain bytes.
+ */
+export interface LevelData {
+  format: 'bc5-rg-unorm' | 'rg8unorm'
+  levels: readonly Uint8Array[]
+  width: number
+  height: number
+}
+
+export type TextureSource = PixelData | LevelData | HTMLCanvasElement | OffscreenCanvas | ImageBitmap | HTMLImageElement | ImageData
 
 export interface TextureParams {
   /** Colour textures are sRGB (decoded to linear when sampled); data such as normal maps are not. */

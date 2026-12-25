@@ -629,7 +629,7 @@ fn the_forward_guns_jam_when_hot_and_clear_when_cool() {
         }
     }
     let jammed_at = jammed_at.expect("the guns jam");
-    assert!((60 * 3..60 * 6).contains(&jammed_at), "after about four seconds: {jammed_at} ticks");
+    assert!((60 * 4..60 * 7).contains(&jammed_at), "after about six seconds: {jammed_at} ticks");
     let shots = shown(&game, vid, Show::Guns).shots;
     aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, BUTTON_FIRE, 60);
     assert_eq!(shown(&game, vid, Show::Guns).shots, shots, "a jammed gun does not fire");
@@ -1037,13 +1037,13 @@ fn letting_go_early_wastes_a_tupps_charge() {
     assert_eq!(turret(&game, vid).charge, 0);
 }
 
-/// A technical with a gunner on its machine gun (seat 2), settled.
-fn technical_crewed() -> (Game, u32, u32, u32) {
+/// An RG-32 with a gunner on its machine gun (seat 2), settled.
+fn rg32_crewed() -> (Game, u32, u32, u32) {
     let mut game = game();
     let (gunner, inbox) = join(&mut game);
     std::mem::forget(inbox);
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_TECHNICAL, [0.0, 2.0, 20.0], 0.0);
-    seat(&mut game, gunner, vid, TECHNICAL_MG_SEAT);
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_RG32, [0.0, 2.0, 20.0], 0.0);
+    seat(&mut game, gunner, vid, RG32_MG_SEAT);
     let mut seq = 0;
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 90);
@@ -1051,11 +1051,11 @@ fn technical_crewed() -> (Game, u32, u32, u32) {
 }
 
 #[test]
-fn a_technicals_gun_turns_all_the_way_round_and_only_its_gunner_fires_it() {
-    let (mut game, gunner, vid, mut seq) = technical_crewed();
+fn an_rg32s_gun_turns_all_the_way_round_and_only_its_gunner_fires_it() {
+    let (mut game, gunner, vid, mut seq) = rg32_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
-    // Over the tailgate, then round over the cab. The gun is laid from the hull, which sits a little
-    // tail down on its rear springs, which carry more of it.
+    // Over the tail, then round over the bonnet. The gun is laid from the hull, which does not sit quite
+    // level on its springs.
     aim_and_hold(&mut game, gunner, &mut seq, hull + 3.0, 0.2, 0, 120);
     let gun = turret(&game, vid);
     let pose = game.world.physics.car_pose(vid).unwrap();
@@ -1065,13 +1065,13 @@ fn a_technicals_gun_turns_all_the_way_round_and_only_its_gunner_fires_it() {
     let gun = turret(&game, vid);
     assert!(wrap_angle(gun.yaw + 0.5).abs() < 0.02, "{gun:?}");
     assert!(gun.shots >= 4, "it fires: {gun:?}");
-    assert!(!shared::vehicles::crew_gun(shared::protocol::KIND_TECHNICAL, TECHNICAL_MG_SEAT), "its gunner has no hands free for their own gun");
-    assert!(shared::vehicles::crew_gun(shared::protocol::KIND_TECHNICAL, 1), "but the passenger does");
+    assert!(!shared::vehicles::crew_gun(shared::protocol::KIND_RG32, RG32_MG_SEAT), "its gunner has no hands free for their own gun");
+    assert!(shared::vehicles::crew_gun(shared::protocol::KIND_RG32, 1), "but the passenger does");
 }
 
 #[test]
-fn a_technicals_gun_jams_when_hot_shows_it_and_clears() {
-    let (mut game, gunner, vid, mut seq) = technical_crewed();
+fn an_rg32s_gun_jams_when_hot_shows_it_and_clears() {
+    let (mut game, gunner, vid, mut seq) = rg32_crewed();
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
     let mut jammed_at = None;
     for tick in 0..60 * 10 {
@@ -1082,7 +1082,7 @@ fn a_technicals_gun_jams_when_hot_shows_it_and_clears() {
         }
     }
     let jammed_at = jammed_at.expect("the gun jams");
-    assert!((60 * 3..60 * 6).contains(&jammed_at), "after about four seconds: {jammed_at} ticks");
+    assert!((60 * 4..60 * 7).contains(&jammed_at), "after about six seconds: {jammed_at} ticks");
     let seen = game.seen(vid).unwrap().turret.unwrap();
     assert!(seen.flags & shared::protocol::TURRET_JAMMED != 0 && seen.heat > 240, "the gunner sees it: {seen:?}");
     let shots = turret(&game, vid).shots;
@@ -1162,18 +1162,18 @@ fn a_shell_is_laid_high_enough_to_fall_onto_its_mark() {
 }
 
 #[test]
-fn the_roof_gun_and_a_technicals_gun_point_at_what_the_reticle_is_on() {
+fn the_roof_gun_and_an_rg32s_gun_point_at_what_the_reticle_is_on() {
     let (mut game, gunner, vid, mut seq) = mg_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull + 0.4, -0.12, 0, 240);
     let (miss, range) = reticle_miss(&game, vid, 1, gunner, Eye { back: ROOF_AIM_BACK, up: ROOF_AIM_UP, inside: None });
     assert!(range < 100.0 && miss < 0.1, "the roof gun: {miss} m off at {range} m");
 
-    let (mut game, gunner, vid, mut seq) = technical_crewed();
+    let (mut game, gunner, vid, mut seq) = rg32_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull - 0.3, -0.15, 0, 240);
     let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
-    assert!(range < 100.0 && miss < 0.1, "the technical's gun: {miss} m off at {range} m");
+    assert!(range < 100.0 && miss < 0.1, "the RG-32's gun: {miss} m off at {range} m");
 }
 
 #[test]
@@ -1209,8 +1209,8 @@ fn the_lay_eases_to_a_new_distance_rather_than_jumping() {
 }
 
 #[test]
-fn a_technicals_bullets_fly_fall_and_land_on_the_reticle() {
-    let (mut game, gunner, vid, mut seq) = technical_crewed();
+fn an_rg32s_bullets_fly_fall_and_land_on_the_reticle() {
+    let (mut game, gunner, vid, mut seq) = rg32_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull, -0.06, 0, 240);
     let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
@@ -1225,7 +1225,7 @@ fn a_technicals_bullets_fly_fall_and_land_on_the_reticle() {
     }
     let round = round.expect("the round is a bullet in flight");
     assert_eq!(round.kind, PROJECTILE_BULLET);
-    assert_eq!(round.hits.map(|hits| hits.damage), Some(TECHNICAL_MG_DAMAGE), "with the gun's own damage");
+    assert_eq!(round.hits.map(|hits| hits.damage), Some(RG32_MG_DAMAGE), "with the gun's own damage");
     assert!((vec3::length(round.velocity) - BULLET_SPEED).abs() < 0.1);
 }
 

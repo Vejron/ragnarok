@@ -11,7 +11,7 @@ pub use crate::vehicles::raft::*;
 pub use crate::vehicles::golf_cart::*;
 pub use crate::vehicles::heli::*;
 pub use crate::vehicles::hen::*;
-pub use crate::vehicles::technical::*;
+pub use crate::vehicles::rg32::*;
 pub use crate::vehicles::tupp::*;
 pub use crate::vehicles::jeep::*;
 pub use crate::vehicles::loiter::*;
@@ -111,8 +111,8 @@ pub const KIND_DEER: u8 = 20;
 pub const KIND_STAG: u8 = 21;
 /// The golf cart: two seats side by side under a roof, an electric motor, and a bag rack on the back.
 pub const KIND_GOLF_CART: u8 = 22;
-/// The technical: a pickup with a machine gun in its bed, a driver, a passenger and a gunner.
-pub const KIND_TECHNICAL: u8 = 23;
+/// The RG-32: a mine-protected patrol car for four, one of them on the machine gun in its roof hatch.
+pub const KIND_RG32: u8 = 23;
 /// A zombie: a soldier's body with no gun and no mind but hunger, that rises at night in a scenario's
 /// zombie areas (GAME-MODES.md#zombies). Replicated like a soldier, drawn with the soldier's model in rags.
 pub const KIND_ZOMBIE: u8 = 24;
@@ -718,7 +718,7 @@ pub const SMOKE_CANISTER_RADIUS: f32 = 0.08;
 /// Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
 /// this far above that, looking along the look. The middle of the screen is that ray, and the server
 /// points the gun at what the ray meets (`MountDef::eye`), so a round goes where the reticle is.
-/// A gunner's: a tank's, a technical's, a helicopter's nose gun, a plane's rear gun, a Pak's.
+/// A gunner's: a tank's, an RG-32's, a helicopter's nose gun, a plane's rear gun, a Pak's.
 pub const GUNNER_BACK: f32 = 6.5;
 pub const GUNNER_UP: f32 = 2.6;
 /// Over the shoulder of the gunner on a tank's roof.
@@ -1260,7 +1260,7 @@ pub const DEALER_MIN_PARKING: f32 = 800.0;
 pub const DEALER_HELI_OUT: f32 = 14.0;
 /// What a dealer sells, in the order its phone app lists them, and what each costs from a player's
 /// delivery cash (`DEALER_PRICES`, the same order). No planes, walkers, boats or the Titan.
-pub const DEALER_KINDS: [u8; 31] = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_TECHNICAL, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV];
+pub const DEALER_KINDS: [u8; 31] = [KIND_SNOWRACER, KIND_GOLF_CART, KIND_EPA, KIND_SNOWMOBILE, KIND_KADETT, KIND_ESCORT, KIND_SIERRA, KIND_VOLVO_240, KIND_GTI, KIND_VOLVO_740, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_TRANSPORTER, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_BUS, KIND_RG32, KIND_PAK, KIND_MORTAR, KIND_PBV, KIND_AMV, KIND_AIR_AMBULANCE, KIND_HELI, KIND_STRF, KIND_TANK, KIND_STRV];
 /// A dealer buys back a vehicle driven in through its door for its price (`DEALER_PRICES`) over this,
 /// when whole; less as its health is less.
 pub const DEALER_RESALE_DIVISOR: u32 = 6;
@@ -1270,7 +1270,7 @@ pub const DEALER_SELL_REACH: f32 = 1.0;
 /// The cash a player joins with, to spend at a dealer before their first delivery (GAME-MODES.md#vehicle-dealers).
 pub const STARTING_CASH: u32 = 1000;
 /// What each of `DEALER_KINDS` costs: a delivery pays about 20 to 110.
-pub const DEALER_PRICES: [u32; 31] = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 350, 400, 350, 350, 450, 500, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500];
+pub const DEALER_PRICES: [u32; 31] = [20, 40, 60, 80, 120, 120, 140, 150, 160, 170, 170, 180, 200, 180, 250, 300, 350, 400, 350, 350, 450, 600, 400, 600, 700, 900, 900, 1000, 1200, 1400, 1500];
 
 /// How far back the server will rewind other players to meet a shooter's view, in ticks (250 ms).
 /// A shot never reaches further into the past than this, so a laggy shooter has a cap on how far
