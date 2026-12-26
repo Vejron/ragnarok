@@ -21,9 +21,9 @@ A frame with it filling the view takes no longer than with it hidden.
 
 ## 0. Can this kind have one?
 
-- **A camouflaged kind (the tanks) can keep its camo.** The uvs are the baked surface's, so the camo's place goes in the geometry's custom attribute (`boxCustom`, `mapCustom`), as `client/src/render/tank.ts` does it. Ask the user which they want: camo, or one plain coat, as the Strf 90 has (`.plainly(&[…])` on its row in `kinds.rs`). The game's grading makes camo stronger than its numbers look: for a faint one, bring the four colours close together.
+- **A camouflaged kind (the tanks) can keep its camo.** The uvs are the baked surface's, so the camo's place goes in the geometry's custom attribute (`boxCustom`, `mapCustom`), as `client/src/render/tank.ts` does it. Ask the user which they want: camo, or one plain coat, as the Pbv 302 has (`.plainly(&[…])` on its row in `kinds.rs`). The game's grading makes camo stronger than its numbers look: for a faint one, bring the four colours close together.
 - **The Quest does not draw baked surfaces.** Whatever moves from polygons into the pictures is gone there. Say so to the user, and add the kind to its line in `docs/PARITY.md`.
-- **A baked kind is drawn clean.** The procedural rust and grime hid the detail, so `.weathered()` comes off its row in `crates/looks/src/kinds.rs`, and a `tank(…)` row gets `.clean()`. Tell the user if they have not asked for that.
+- **A baked kind is drawn clean.** The procedural rust and grime hid the detail, so its `tank(…)` row in `crates/looks/src/kinds.rs` gets `.clean()`. Tell the user if they have not asked for that.
 
 ## 1. Look before you build
 
@@ -45,7 +45,7 @@ python3 $S/texels.py client/public/models/<kind>.glb
 | A change of colour on a flat wall (rubber round a door, a grille, a cross) | A flat face just off the wall: `Body.sheet`, `band`, `window` |
 | Neither (hinges, latches, bolts, louvres, seams, pressed panels, tread) | Relief in the pictures only: `detail` in the builder |
 
-The pictures hold no colour, so the paint stays the game's to choose, and dents and bullet holes still draw on top.
+The pictures hold no colour, so the paint stays the game's to choose, and dents and bullet holes still draw on top. A kind that is painted one way for good can have its colours, markings and wear in a third picture from the same bake (`Bake.coat`, as `build_titan.py`), which the Quest draws too.
 
 ## 3. Take out the polygons
 
@@ -112,7 +112,6 @@ The first line it prints gives the vehicle's size and `surface 512 bc5-rg-unorm`
 | Speckled or noisy patches | Hidden faces lying against each other: join the solids. `texels.py <glb> 1024 u,v` names the faces at a spot in the picture |
 | Detail on the wrong side as well | It was mirrored: put it in `apart` |
 | Relief pressed in where it should stand out | A channel of the normals is flipped. `baked.spec.ts` catches it |
-| No louvres on a grille's sheet, though the wall under it has them | The wall is level or upright, so the box round the detail has no thickness and misses the sheet off it: draw them on a `Wall` at the sheet's own height, a hair off true (`slats` in `build_pbv.py`) |
 | Hard pale stripes on the corners | The paint is too smooth: raise its roughness |
 | A part with no detail among others that have it | Its material was swapped without `surfaced(...)`, or its uvs are at the spare point (`lay_flat`) |
 | Hardly any change from before | It is still weathered, or the detail is too small to read |

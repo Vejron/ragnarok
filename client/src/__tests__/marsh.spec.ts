@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { chunkBlades, grassMask } from '@/render/grass'
 import { packedShadeAt } from '@/render/grassmask'
-import { inMarshPool, marshField, marshPoolLevel, packMarsh, wetnessPixels } from '@/render/marshnoise'
+import { inMarshPool, marshField, marshPoolLevel, packMarsh, value, wetnessPixels } from '@/render/marshnoise'
+import { NOISE_CELLS, noisePixels } from '../../../engine/src/materials/noise.wgsl'
 import { rasterSurface, SURFACE_MUD, SURFACE_MUD_DEEP, SURFACE_MUD_FAINT, surfaceWetness } from '@/sim/surface'
 import { COVER_MARSH, COVER_MARSH_DEEP, COVER_MARSH_FAINT, COVER_PARK, COVER_WOOD, ROAD_PATH, type Building, type Point2 } from '@/world'
 
 const square = (x0: number, z0: number, x1: number, z1: number): Point2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
 
 describe('marsh', () => {
-  // The shader's `marshField` (engine/src/materials/marsh.wgsl.ts) is the same arithmetic in f32: if
-  // these change, the sedge and the splashes no longer sit where the pools are drawn.
-  it('lies the same everywhere, every time', () => {
-    expect(marshField(0, 0)).toBeCloseTo(0.1187, 4)
-    expect(marshField(12.5, -7.25)).toBeCloseTo(0.2613, 4)
-    expect(marshField(-301.3, 845.9)).toBeCloseTo(0.5045, 4)
+  // The shader's `marshField` (engine/src/materials/marsh.wgsl.ts) reads its noise from the engine's map:
+  // if the two differ, the sedge and the splashes no longer sit where the pools are drawn.
+  it('lies as the engine draws it', () => {
+    const map = noisePixels()
+    for (const [x, z] of [[0, 0], [255, 3], [256, 3], [-1, -7], [-3000, 1701]] as const) {
+      expect(value(x, z)).toBeCloseTo(map[((z & 255) * NOISE_CELLS + (x & 255)) * 2]! / 255, 6)
+    }
     const values = Array.from({ length: 4000 }, (_, i) => marshField((i % 63) * 0.71, Math.floor(i / 63) * 0.67 - 20))
     expect(Math.min(...values)).toBeGreaterThanOrEqual(0)
     expect(Math.max(...values)).toBeLessThanOrEqual(1)

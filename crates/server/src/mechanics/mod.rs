@@ -1,6 +1,7 @@
 //! Game mechanics are small modules that hook into the game loop. Adding a feature (vehicles,
 //! pickups, game modes) means adding a `Mechanic`, not editing the loop.
 
+pub(crate) mod aid;
 mod armor;
 mod backpack;
 mod bots;
@@ -48,7 +49,7 @@ pub use carwash::Carwash;
 pub use dealers::Dealers;
 pub use civilians::{CIVILIAN_SLANT, Civilian, Civilians, is_noncombatant};
 pub use buses::{Bus, BusCall, BusDriver, Buses};
-pub use bots::{Bots, DRIVER, GUNNER, Operator, Sortie, gunner_seat, lobs, nearest_waypoint, road_route};
+pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Operator, Sortie, glide, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
 pub use combat::{Combat, armoured, bearing, position_of};
 #[cfg(test)]
 pub use combat::{cook_off, damage_object, damage_vehicle};
@@ -67,6 +68,7 @@ pub use golf::Golf;
 pub use gunnery::Gunnery;
 pub use life::{Life, record_trails};
 pub use lifts::Lifts;
+pub use aid::Aid;
 pub use mend::Mend;
 pub use limbs::{Struck, Wounds, lost as limbs_lost};
 pub use movement::Movement;
@@ -181,7 +183,7 @@ pub fn register_components(ecs: &mut bevy_ecs::world::World) {
 /// `Vehicles`, which steps the cars it places and drives (and `Folding` just before it, so a machine that folds is driven in its new form the same tick), and `Carwash` after it heals what that drove out of a wash. `Life` brings the dead back before `Npcs` and `Wildlife` move them.
 /// `Ghosts` goes before `Movement`, so that a ghost that starts taking shape is not flown that tick.
 pub fn default_mechanics() -> Vec<Box<dyn Mechanic>> {
-    vec![Box::<Bots>::default(), Box::<Zombies>::default(), Box::<Emergency>::default(), Box::<Civilians>::default(), Box::<Buses>::default(), Box::new(Spawn), Box::<Titans>::default(), Box::<Lifts>::default(), Box::new(Pickups), Box::new(Submarines), Box::new(Drones), Box::new(Gates::seated()), Box::<Traffic>::default(), Box::new(folding::Folding), Box::new(Vehicles), Box::<Carwash>::default(), Box::<Dealers>::default(), Box::<Gates>::default(), Box::new(Gunnery), Box::new(Ghosts), Box::new(Movement), Box::<Tearing>::default(), Box::new(Breath), Box::<Mend>::default(), Box::new(Backpack), Box::new(Deliveries), Box::new(Life), Box::new(Npcs), Box::<Wildlife>::default(), Box::new(Combat), Box::new(Golf), Box::<DiscGolf>::default(), Box::new(Structure), Box::new(Scores), Box::new(Statistics)]
+    vec![Box::<Bots>::default(), Box::<Zombies>::default(), Box::<Emergency>::default(), Box::<Civilians>::default(), Box::<Buses>::default(), Box::new(Spawn), Box::<Titans>::default(), Box::<Lifts>::default(), Box::new(Pickups), Box::new(Submarines), Box::new(Drones), Box::new(Gates::seated()), Box::<Traffic>::default(), Box::new(folding::Folding), Box::new(Vehicles), Box::<Carwash>::default(), Box::<Dealers>::default(), Box::<Gates>::default(), Box::new(Gunnery), Box::new(Ghosts), Box::new(Movement), Box::<Tearing>::default(), Box::new(Breath), Box::<Mend>::default(), Box::<Aid>::default(), Box::new(Backpack), Box::new(Deliveries), Box::new(Life), Box::new(Npcs), Box::<Wildlife>::default(), Box::new(Combat), Box::new(Golf), Box::<DiscGolf>::default(), Box::new(Structure), Box::new(Scores), Box::new(Statistics)]
 }
 
 /// What a tap on player `id`'s phone asks: to buy a vehicle at the dealer they stand by

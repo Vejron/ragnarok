@@ -125,7 +125,8 @@ describe('felling a tree', () => {
 
 import { Effects } from '@/render/effects'
 import { Particles } from '@/render/particles'
-import { buildTile, rebuildBuildings } from '@/render/world'
+import { buildingBuffers, SHELL } from '@/render/buildingmesh'
+import { buildingsOf, buildTile, relevelBuildings, showBuildings } from '@/render/world'
 import type { SimMotor } from '@/sim/motor'
 import { flatMotor, tileBytes } from './worlds'
 import { Shell, shellOf } from '@/sim/carve'
@@ -183,52 +184,22 @@ describe('building triangle ranges', () => {
   })
 })
 
-describe('redrawing a tile without a building', () => {
-  /** Corners of the merged meshes' triangles that are drawn: a building taken out in place leaves its own collapsed to a point. */
-  const vertexCount = (group: Group) =>
-    group.children.reduce((n, c) => {
-      if (!(c instanceof Mesh) || !c.userData.merged) return n
-      const p = c.geometry.positions
-      const indices = c.geometry.indices!
-      for (let i = 0; i < indices.length; i += 3) {
-        const [a, b, d] = [indices[i]! * 3, indices[i + 1]! * 3, indices[i + 2]! * 3]
-        const [ax, ay, az, bx, by, bz, cx, cy, cz] = [p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[d], p[d + 1], p[d + 2]]
-        const [ux, uy, uz, vx, vy, vz] = [bx! - ax!, by! - ay!, bz! - az!, cx! - ax!, cy! - ay!, cz! - az!]
-        if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 0) n += 3
-      }
-      return n
-    }, 0)
-
-  it('drops that building\'s triangles from the merged meshes and no others', () => {
+describe('drawing a tile without a building', () => {
+  it('leaves out every level of that building and no other, and draws it again when it is whole', () => {
     const tile = twoHouses()
     const group = buildTile(tile, 0)
-    // Each house is drawn from its look.
-    const both = vertexCount(group)
-    rebuildBuildings(group, tile, 0, new Set([0]))
-    const second = vertexCount(group)
-    rebuildBuildings(group, tile, 0, new Set([1]))
-    const first = vertexCount(group)
-    expect(first).toBeGreaterThan(0)
-    expect(second).toBeGreaterThan(0)
-    expect(first + second).toBe(both)
-    rebuildBuildings(group, tile, 0, new Set([0, 1]))
-    expect(vertexCount(group)).toBe(0)
-  })
-
-  it('takes a building out in place when it only leaves out more of them', () => {
-    const tile = twoHouses()
-    const group = buildTile(tile, 0)
-    const mesh = group.children.find((c): c is Mesh => c instanceof Mesh && c.userData.merged === true)!
-    const geometry = mesh.geometry
-    rebuildBuildings(group, tile, 0, new Set([0]))
-    // The same geometry, with only the first house's vertices collapsed.
-    expect(group.children.find((c) => c instanceof Mesh && c.userData.merged)).toBe(mesh)
-    expect(geometry.collapsedRanges).toHaveLength(2)
-    const fresh = buildTile(tile, 0, null, undefined, new Set([0]))
-    expect(vertexCount(group)).toBe(vertexCount(fresh))
-    // Bringing a house back takes a new mesh.
-    rebuildBuildings(group, tile, 0, new Set())
-    expect(group.children.find((c) => c instanceof Mesh && c.userData.merged)).not.toBe(mesh)
+    const { parts, userData } = buildingsOf(group)!
+    const drawn = () => [...(userData.buildings as Uint32Array)].filter((_, part) => !parts!.hidden[part]).sort()
+    expect(drawn()).toEqual([0, 1])
+    showBuildings(group, new Set([0]))
+    expect(drawn()).toEqual([1])
+    showBuildings(group, new Set())
+    expect(drawn()).toEqual([0, 1])
+    // Made again at other levels, it is told anew which of them stand.
+    relevelBuildings(group, buildingBuffers(tile, 0, SHELL), SHELL)
+    expect(buildingsOf(group)!.parts!.from).toEqual([0])
+    showBuildings(group, new Set([1]))
+    expect([...buildingsOf(group)!.parts!.hidden]).toHaveLength(2)
   })
 })
 

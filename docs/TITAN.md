@@ -2,9 +2,9 @@
 
 The Titan (`KIND_TITAN`, `crates/shared/src/vehicles/titan.rs`) is a robot about fifty metres high
 with one pilot sealed in its head. The pilot walks it and moves its two fists: it punches, picks up
-soldiers and vehicles and throws them, and crushes what it steps on. Its right fist holds a
-three-barrel rotary cannon, and four launch tubes on its left shoulder send up the submarine's guided
-missile. Everyone else has to bring it down with shells, rockets, bombs and torpedoes.
+soldiers and vehicles and throws them, and crushes what it steps on. Beside its right forearm it carries
+a six-barrel rotary cannon, and a pod over each shoulder holds six of the submarine's guided
+missiles. Everyone else has to bring it down with shells, rockets, bombs and torpedoes.
 
 It is piloted with mouse and keyboard in the browser, and from the Quest with the pilot's own hands as
 its fists (`fists_from_hands`; the triggers fire the gun and launch a missile,
@@ -14,14 +14,14 @@ other kinds in [VEHICLE-KINDS.md](VEHICLE-KINDS.md).
 ## In play
 
 - **Size.** Its torso's middle stands about 33 m up (`TITAN_RIDE_HEIGHT`) and its head near 50 m. Its
-  feet are about 10 m apart, so it wants open ground. Only the map editor places it.
+  feet are about 14 m apart, so it wants open ground. Only the map editor places it.
 - **Boarding.** E on the ground between its feet climbs in, and E again sets the pilot down in front
   of them.
 - **Walking.** W and S walk it at up to about 40 km/h, half that backwards; A and D turn it. It takes a
   few seconds to get going and to stop, and walks one foot at a time in long, slow steps
   ([The walk](#the-walk)).
-- **Crouching.** Holding C (`Buttons::Stride`) bends its legs: the torso comes down about 16 m and
-  leans forward, which brings its fists to the ground.
+- **Crouching.** Holding C (`Buttons::Stride`) bends its legs: the torso comes down about 19 m and
+  leans forward, which brings its fists to the ground up to about 14 m ahead.
 - **The camera** sits far behind and above its shoulders and looks where the mouse looks, free of
   where the legs face. The fists go to what the middle of the screen is on: the ground there, or a
   point out along the look.
@@ -46,7 +46,7 @@ through `sim-wasm`'s `TitanGuard`:
 - **The guard.** With no button held both fists are up and open, out towards what the pilot looks at,
   between its head and an opponent it faces.
 - **Left click** throws the left fist at the point, closed: a punch. It comes back when let go.
-- **Right click** fires the gun in the right fist ([The rotary cannon](#the-rotary-cannon)).
+- **Right click** fires the gun beside the right forearm ([The rotary cannon](#the-rotary-cannon)).
 - **Shift** reaches both hands out to the point, open. An open hand does no harm, however fast.
 - **Shift and a left click** closes the left hand on what is there. Let go of Shift and the arm comes
   back in with it; let go of the button and the hand opens.
@@ -77,7 +77,7 @@ rammed or felled. A swinging foot does not kick: it hurts only where it comes do
 
 ## Flying and the slam
 
-- **Thrusters** in its feet (`TITAN_JETS`, its `Gait::jets`). Space on the ground leaps about 10 m up
+- **Thrusters** on its back and calves (`TITAN_JETS`, its `Gait::jets`). Space on the ground leaps about 10 m up
   for a share of the fuel. Space held in the air fires the thrusters: they climb, carry it along with
   W and S, turn it with A and D and keep it level, up to a ceiling over the ground. Let go, or out of
   fuel, it falls; held on the way down they slow a fall.
@@ -94,7 +94,8 @@ rammed or felled. A swinging foot does not kick: it hurts only where it comes do
   out to twice as far; vehicles are thrown out and up and badly hurt (again by the slam's own strength,
   `Physics::knock_car`, since a blast shoves every vehicle alike); buildings lose a bite and trees
   fall.
-- **On the client** the flames are `thrusterFlame` and the dust `slamDust`
+- **On the client** the flames are `thrusterFlame`, out of the two nozzles under its pods and the two behind
+  its calves (`TITAN_BACK_NOZZLE`, `TITAN_CALF_NOZZLE`), and the dust `slamDust`
   (`client/src/render/tyres.ts`). `TitanModel` reports a landing once with how fast it came down
   (`takeSlam`), and the presenter adds the thud, a boom and a shake of cameras close by. The server
   sends no event for a slam: the client reads it from how fast it saw the Titan come down.
@@ -110,34 +111,35 @@ works while it is fallen (`Need::Upright`) or while its pilot is away flying a m
   seen to fly, drawn as big as a mortar bomb. It bursts on what it meets (`TITAN_ROUND_RADIUS`) with
   more than a tank's armour-piercing shell, but against a wall bites a fraction of what a mortar bomb
   does.
-- **Rate and heat.** About two and a half rounds a second (`TITAN_GUN_COOLDOWN`); its three barrels
-  (`TITAN_GUN_BARRELS`) turn a third of a turn between rounds. Held, it jams (`TITAN_GUN_HEAT`) and
+- **Rate and heat.** About two and a half rounds a second (`TITAN_GUN_COOLDOWN`); its six barrels
+  (`TITAN_GUN_BARRELS`) turn a sixth of a turn between rounds. Held, it jams (`TITAN_GUN_HEAT`) and
   clears once cool.
-- **Where the rounds go.** From the fist along the forearm, from the elbow to the fist, as the arm is
-  bent at that moment (`Muzzle::Fist`, `Physics::forearm`), appearing at the muzzles
-  `TITAN_GUN_LENGTH` out. The arm aims it, so the mount is `Aim::Fixed`. Under mouse and keyboard the
-  forearm is laid on what the middle of the screen is on (`lay_forearm` in
+- **Where the rounds go.** The way the forearm points, along a line `TITAN_GUN_OUT` outside it
+  (`titan::gun_line`), as the arm is bent at that moment (`Muzzle::Fist`, `Physics::arm_gun`), appearing at
+  the muzzles `TITAN_GUN_LENGTH` past the fist. The arm aims it, so the mount is `Aim::Fixed`. Under mouse
+  and keyboard the gun's own line is laid on what the middle of the screen is on (`lay_forearm` in
   `crates/client-core/src/titan.rs`). The fist lags the mouse, so the HUD draws a second, open cross
   where the barrel points now (`titanSight` in `client/src/gauges.ts`).
 - **The trigger** is right click (`BUTTON_ALT`), but not while Shift is held
   (`Need::Released(BUTTON_RUN)`).
 - **Its own fist.** A ray that ignores a vehicle passes through that vehicle's own fists and feet
-  (`cast_ray_hit`), so a round leaves through the fist that fires it.
+  (`cast_ray_hit`), so the fist beside the gun never stops its round.
 - **Drawn** as the vehicle's `turret`: the guns presenter draws the flash, the barrels turning and the
   bang from its shot counter, and the fist kicks once for each round counted, up to
   `client_core::mounted::MOST_ROUNDS` a frame.
 
-### The missile tubes
+### The missile pods
 
-- **A launch.** G (`BUTTON_CHUTE`) sends up a guided missile (`KIND_MISSILE`, `Fire::Guided`) out of
-  the next of four hatches in the top of the left shoulder block (`TITAN_TUBE_AT`), nose up at
-  `MISSILE_LAUNCH_PITCH` and tipped towards the look. The pilot flies it from its nose as the
+- **A launch.** G (`BUTTON_CHUTE`) sends a guided missile (`KIND_MISSILE`, `Fire::Guided`) out of the next
+  tube in the faces of its two pods (`Muzzle::Rack`, `TITAN_TUBE_AT`), ahead and up at `TITAN_TUBE_PITCH`.
+  The pods take turns, from their tops. Which tube is next goes by how many are left, and each client
+  draws as many missiles in the pods, so the one that flies is the one that is gone. The pilot flies it from its nose as the
   submarine's weapons officer does (`drones::launch_at`, flown from the Titan's seat); their body stays
   in the Titan, and when the missile ends they are back.
 - **Meanwhile the Titan stands**: a vehicle gets a driver's controls only while the driver sits in it,
   and its arms hang once the pilot stops sending hands.
-- **Reloading.** Four tubes, regrowing one every `TITAN_TUBE_RELOAD`, at least a second apart. They
-  show as the vehicle's `arms` rack, four pips over the gun's heat bar.
+- **Reloading.** Twelve tubes, regrowing one every `TITAN_TUBE_RELOAD`, fired at least a second apart. They
+  show as the vehicle's `arms` rack, twelve pips over the gun's heat bar.
 
 ## Titan against Titan
 
@@ -151,8 +153,9 @@ works while it is fallen (`Need::Upright`) or while its pilot is away flying a m
     speed and rocks it by `TITAN_PUNCH_ROCK` times the turn of that push (`Physics::punch_car`). A full
     punch to the head rocks it several degrees and shoves it a step; it is hurt as a vehicle is, of
     which it feels a tenth.
-  - One landing on its guard, an arm or a fist, swings that arm away (`Physics::knock_fist`) and
-    passes on only `TITAN_BLOCK_SHARE` of the shove and the damage.
+  - One landing on its guard, an arm or a fist, swings that arm away (`Physics::knock_fist`), but
+    not so far that the same punch goes on past it, and passes on only `TITAN_BLOCK_SHARE` of the shove
+    and the damage.
   - An open hand, or a slow fist, only pushes (`TITAN_PUSH_SHARE`). The puncher is pushed back by
     `TITAN_PUNCH_RECOIL` of what it gave.
 - A run of clean punches on one still rocking can fell it, and it gets up as from any great blow.
@@ -163,7 +166,7 @@ works while it is fallen (`Need::Upright`) or while its pilot is away flying a m
   (`Body::tough`), rounded: a rifle or machine-gun round is nothing, and it takes about 25 tank shells.
   Walking into things does not hurt it. Its plates are 50 to 90 mm, so armour-piercing rounds still
   have to get through.
-- **The reactor** is in its chest behind the glowing slot between its chest plates. Shot out, the
+- **The reactor** is in its chest behind the round light. Shot out, the
   Titan falls.
 - **Blasts and blows.** A blast shoves it a twenty-fifth as hard as a walker (`Gait::blast_share`). A
   great enough blow staggers or fells it, and it gets up by itself. Wrecked, it falls over, burns, and
@@ -228,7 +231,7 @@ Its physics box does not match its shape, so rounds are not shot at its physics
   `build_titan.py`, the chest and waist as `Shape::Frustum`s. A `Role::Hit` solid is never a collider;
 - **its arms and legs as drawn**: a capsule along each bone (`Physics::hit_bones`), bent by the same
   two-bone IK as the clients' (`titan::bend` in `crates/shared`, with `TITAN_ELBOW_POLE` and
-  `TITAN_KNEE_POLE`). The shared crate writes its inputs and answers to
+  `TITAN_KNEE_POLE`, from the shoulders and from `TITAN_HIP`). The shared crate writes its inputs and answers to
   `client/src/__tests__/titan-bend.fixture.json`, which the browser's `client/src/render/bend.ts` is
   checked against;
 - **its fists and feet**, which are colliders anyway.
@@ -250,18 +253,26 @@ tracked hull's shape, and its limbs go through the trees.
 `tools/vehicles/build_titan.py` builds `client/public/models/titan.glb`:
 
 ```sh
-/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_titan.py -- --preview <dir>
+/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_titan.py
 ```
 
-A stocky, angular machine in two colours on a dark frame: a wedge of a chest under two raked plates
-meeting in a prow with a glowing slot between them, a low block over each shoulder with a small helmet
-and red visor sunk between them, heavy forearms behind shields, and broad feet. The colours (`paint`
-and `trim`) are a pair per Titan, picked by id from the kind's pairs in `crates/looks/src/kinds.rs`.
-Its big plates are cut into a grid (`DENT_GRID`) for shells' dents ([VEHICLES.md](VEHICLES.md)),
-which puts it near 25,000 triangles. Every limb is its own node hanging straight down from its joint
-(`upper_L/R`, `fore_L/R`, `fist_L/R` with `open_` and `closed_` fingers, `thigh_L/R`, `shin_L/R`,
-`foot_L/R`), none another's child. `head` turns on the neck. `gun_R` and `barrels_R` are children of
-the right fist; the client turns the barrels about the forearm's line.
+A blue and off-white machine with yellow accents over a gunmetal frame: a wedge of a chest with a round
+light between two framed intakes, a segmented waist, armour standing out over the shoulders, a missile pod
+over each that runs down the back into a thruster, pods with thrusters of their own on the calves, and
+toed feet. Every Titan is painted the same.
+
+- **Three pictures** come from one bake over one layout ([VEHICLES.md](VEHICLES.md#baked-surfaces)): its colours,
+  2048 texels inside the `.glb`, and the relief and surface beside it. The panels' gaps, bolts, louvres,
+  grilles, stripes, lettering, chipped edges and rust are in them alone. A texel is about 4 cm. The bake
+  takes some minutes; `--plain` leaves it out. The chest's light, the visor and the insides of the
+  thrusters are unlit materials of their own.
+- **Triangles.** At most 25,000. Its big plates are cut into a grid after the bake (`DENT_GRID`) for shells'
+  dents ([VEHICLES.md](VEHICLES.md)).
+- **Nodes.** Every limb is its own node hanging straight down from its joint (`shoulder_L/R`, `upper_L/R`,
+  `fore_L/R`, `fist_L/R` with `open_` and `closed_` fingers, `thigh_L/R`, `shin_L/R`, `foot_L/R`), none
+  another's child. The armour over a shoulder follows the upper arm part of the way. `head` turns on the
+  neck. `gun_R` and `barrels_R` are children of the right fist, and the client turns the barrels about the
+  gun's line. `missile_1` to `missile_12` are the missiles in its pods in the order they go.
 
 ## Not done
 

@@ -281,7 +281,7 @@ const MOUNTS: &[MountDef] = &[
     MountDef {
         seat: 0,
         aim: Aim::Bore { pitch: (CB90_MG_PITCH_MIN, CB90_MG_PITCH_MAX), slew: CB90_MG_SLEW },
-        muzzle: Muzzle::Twin { pivot: CB90_MG_PIVOT, x: CB90_MG_BARREL_X, drop: 0.0 },
+        muzzle: Muzzle::Twin { pivot: CB90_MG_PIVOT, x: CB90_MG_BARREL_X, drop: 0.0, ahead: 0.0 },
         fire: MG,
         trigger: BUTTON_FIRE,
         cooldown: CB90_MG_COOLDOWN_TICKS,

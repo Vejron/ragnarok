@@ -18,7 +18,7 @@ export function lensOf(lens: Node): Lens {
   return { meshes, at: new Vector3(lens.position.x, lens.position.y, lens.position.z) }
 }
 
-/** A model whose beacons flash while its siren sounds (`Beacons`): a police car's, an ambulance's or the police helicopter's. */
+/** A model whose beacons flash while its siren sounds (`Beacons`): a police car's, a police van's or an ambulance's. */
 export interface Flasher {
   readonly root: Node
   /** Whether it has two lenses to flash. */

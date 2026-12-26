@@ -21,7 +21,7 @@ const error = ref<string | null>(null)
 /** Where the start of the game is, for the loading screen; after the first frame, what is still arriving behind it. */
 const load = shallowRef<LoadProgress | null>(null)
 const input = shallowRef<InputController | null>(null)
-const look = ref<Look>({ soft: true, contact: true, far: true, ink: true, hatch: false, rays: true, reflect: true, grass: true, scorch: true, adaptive: true, netStats: false })
+const look = ref<Look>({ soft: true, contact: true, far: true, rays: true, reflect: true, grass: true, scorch: true, adaptive: true, netStats: false })
 const lookOpen = ref(false)
 const quality = ref<Quality>('auto')
 const controls = ref<Controls>(defaultControls())

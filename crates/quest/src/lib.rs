@@ -25,7 +25,6 @@ pub mod loading;
 pub mod menu;
 pub mod hands;
 pub mod harm;
-pub mod hatch;
 pub mod hum;
 pub mod gpu;
 pub mod models;

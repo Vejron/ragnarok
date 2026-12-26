@@ -10,7 +10,7 @@ The user's screenshots are in `shots/`. F2 in the game saves `shots/<world>-<x>_
 
 ### Players dropping, rejoining or reloading
 
-"Out of step with the server" and "Connection lost" are read off the live server's log first. Headless Chrome cannot connect to a server. Each session ends in a `session ended`, `player left` and, for a rejoin, a `client rejoining why=…` line, and NETWORKING.md's [Debugging](NETWORKING.md#debugging-with-a-bad-network) says what their fields mean. The log is lost with the container at each deploy, so read it before deploying again:
+"Out of step with the server" and "Connection lost" are read off the live server's log first. Each session ends in a `session ended`, `player left` and, for a rejoin, a `client rejoining why=…` line, and NETWORKING.md's [Debugging](NETWORKING.md#debugging-with-a-bad-network) says what their fields mean. The log is lost with the container at each deploy, so read it before deploying again:
 
 ```sh
 set -a; . ./.env.local; set +a
@@ -39,7 +39,7 @@ node scripts/cdp.mjs eval "<js>"     # runs in the page; prints at most 3000 cha
 node scripts/cdp.mjs shot <out.png>  # a screenshot to read back
 ```
 
-Port 5199 belongs to another of the user's projects. WebTransport fails headless, so the game stays in SOLO, with no server behind it. The dev build exposes `window.__game`:
+Port 5199 belongs to another of the user's projects. The game stays in SOLO, with no server behind it: the server only lets in pages from port 5173. The dev build exposes `window.__game`:
 
 - Move the player with `__game.predictor.place(x, y, z)`. Aim the camera with `__game.input.yaw` and `.pitch`; a yaw of -π/2 looks along +x.
 - Set the shot's time of day with `__game.scene.setTimeOfDay(phase)`. `?time=` does nothing in SOLO.
@@ -47,7 +47,9 @@ Port 5199 belongs to another of the user's projects. WebTransport fails headless
 - Hide the "Click to play" panel before a screenshot, or it covers the middle of the view.
 - To narrow a fault down, find a mesh by walking `__game.scene.scene` and switch it off, or its `receiveShadow`, and screenshot again.
 
-Stop Chrome and Vite when you are done.
+To play it with a server, beside one that is already running, start a second on its own port with its own data (`RAGNAROK_PORT=8798 RAGNAROK_DATA=<scratch dir>`; `RAGNAROK_PARK=<kind>:<x>,<z>` parks a vehicle and `RAGNAROK_DROP_FROM=3` lands you at once). Have Vite's proxy fetch the certificate hash from port 8799, with a config of your own that merges `client/vite.config.ts`. Then start Chrome with `--host-resolver-rules="MAP localhost:5173 [::1]:5287, MAP 127.0.0.1:8698 127.0.0.1:8798"` and open `http://localhost:5173/`, which is then your Vite and your server. Headless Chrome takes no pointer lock: define `document.pointerLockElement` as `__game.input.element`, dispatch `pointerlockchange`, and set `__game.input`'s `yaw`, `pitch`, `aiming` and `firing`.
+
+Stop Chrome, Vite and any server you started when you are done.
 
 ## Adding a field to the predicted soldier
 

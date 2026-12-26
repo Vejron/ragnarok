@@ -298,6 +298,31 @@ canopy over a villa's. Nothing collides with them. A hurt house keeps each while
 (its `anchor`: the roof under the chimney, the wall over the door) stands and has something to hang
 from.
 
+## What is fitted to a building
+
+In the browser a building is finished in full (`Finish::Full`): besides its chimney and porch it has the parts
+that keep it from being a box. The Quest draws it plainly (`Finish::Plain`). They are drawn only, as the
+chimney is: rounds, soldiers and vehicles pass through a balcony.
+
+- **Windows** (`openings.rs`, `Glazing`): bars dividing the pane, a sill, and on old houses a board over it. Each
+  kind has a few ways to divide a window, and a building keeps to one of them.
+- **The roof's edge** (`eaves.rs`, `Outline`): a gutter under each level eave with a downpipe at the corner, two
+  where the eave is long; round a flat roof a low parapet capped with sheet metal.
+- **The roof** (`fittings.rs`): caps along ridges and hips, a slab and flue on the chimney and often a ladder up to it,
+  vents along the ridge of flats, public buildings and halls, lanterns on a barn, and on a big flat roof boxes and
+  fans (on flats the head of the stairs).
+- **The front**: a step at the door; a canopy over the doors of terraces, flats, villas, public buildings and halls;
+  a plain house has a porch, a canopy or neither. A shop has an awning the length of its panes and a sign over it,
+  where the wall is tall enough.
+- **Balconies**, on flats: up every second or third column of windows from the second storey, on one long side
+  or both, each round a window with a door beside it.
+
+Which of these a building has, and the colours of its sheet metal, panels and sign, come from a number worked out
+from its footprint (`seed_of`), so it is the same drawn whole and drawn hurt. A part says how far off it is still
+drawn (`DetailQuad::level`): balconies, roof boxes and chimneys as far as the building is, ladders and
+steps only from close by. On a hurt building the long ones (pipes, caps, gutters, awnings) come in short
+pieces, each with an anchor of its own, so a hole takes only its own stretch.
+
 ## Colours and a style for each building
 
 Every building has a **seed** (`building_seed` in `crates/worldmesh/src/buildings/mod.rs`): a whole
@@ -333,22 +358,30 @@ nothing. A material decides the pattern whatever the colour: a dark red house of
   where both roofs are pitched, so a yard's garage and sheds match its house.
 
 **The shader does the rest** (`wallsLook` in `engine/src/materials/walls.wgsl.ts`). Each patterned
-vertex carries the seed, the foot of the walls and the plinth's height. From the seed the shader draws
+vertex carries the seed, the foot of the walls, the plinth's height and how high the roof's edge is over it. From the seed the shader draws
 the building's own tint, the width of its boards and where they start, how far the shades of its
-boards, bricks or tiles spread, its mortar and bond, and its **age**: an old house has paint gone thin
+boards, bricks or tiles spread, its mortar, and its **age**: an old house has paint gone thin
 and grey in patches, a darker damp foot, moss on a tiled, shingled or felt roof (thicker on north
 slopes) and rust in streaks down a sheet roof. The noise of each is worked out only near enough to
-show.
+show. The boards, bricks and tiles themselves come from a baked picture for each pattern, with their relief
+([RENDERING.md](RENDERING.md)): boards have a batten over each joint, brick its courses, tiles are pantiles
+with their waves down the roof, sheet has standing seams.
 
 **The corner boards are the shader's too.** A wall is cut into many faces by its windows, so
 `WallRuns` (`corners.rs`) gathers a building's upright faces by the plane they lie in and joins those
-that touch into runs. Each vertex of a boarded wall carries how far along its run its two ends are, in
+that touch into runs. Each vertex of a wall carries how far along its run its two ends are, in
 its uv, and the shader draws the board where the nearer end is within 13 cm. An end where the wall only
 bends a little (under about 30°) is no corner. The board's colour is one of the engine's six
 `WALL_TRIMS`, named by its place there in the vertex's custom x, so the shader needs no colour passed
 to it.
 
-A hurt house is drawn with the same style, keeping its seed, plinth, trim and pattern, and its corner
+**Soft shade** lies on a wall where the building itself shuts out the sky, worked out by the shader from
+what its vertices carry: under the edge of the roof, following a gable's slope (`Outline::over` in
+`eaves.rs` finds the edge over a piece of wall, and `parted` cuts the piece where that edge turns), and in
+an inner corner, where another wall stands out in front of this one (`Run::inner`). A flat roof with a
+parapet shades nothing. The foot of a wall is shaded too ([RENDERING.md](RENDERING.md)).
+
+A hurt house is drawn with the same style, keeping its seed, plinth, trim, pattern and shade, and its corner
 boards: its walls' runs are those of the house as it stood whole, so the edge of a hole is no corner.
 
 ## Graveyards
@@ -544,8 +577,8 @@ shader fades a wire with the fog, or a cable up a mountain stands in a cloudy sk
 - **Shelters** without a `building` tag are not imported; taking them in needs them in `osm::wants_*`
   and a `pbf::VERSION` bump. A shelter's bed and fire ring are only drawn, and the ring stands on the
   floor's height, so on a slope it may sink or float.
-- **Looks.** A house's quarter and age are a hash, not the street's real age. No frieze under the eaves,
-  balconies, shutters or drainpipes. A house drawn from its collision triangles (one with no look) has
+- **Looks.** A house's quarter and age are a hash, not the street's real age. No frieze under the eaves
+  or shutters, and nobody can stand on a balcony. A house drawn from its collision triangles (one with no look) has
   no corner boards. Every lamp comes on together as it gets dark and throws no light outside.
 - **Inside.** A storey is one empty room. Bots never go upstairs. On a steep site the ground shows
   through the uphill end of the ground floor.

@@ -51,6 +51,10 @@ export class TextureStore {
   readonly flat: GPUTextureView
   /** A 1×1 black texture: what an unset data map (stones, say) samples. */
   readonly black: GPUTextureView
+  /** Half of everything: a grain that shows nothing. */
+  readonly even: GPUTextureView
+  /** The same as an array of one: walls whose patterns show nothing. */
+  readonly evenLayers: GPUTextureView
   private readonly samplers = new Map<string, GPUSampler>()
   private readonly blitModule: GPUShaderModule
   private readonly blitPipelines = new Map<GPUTextureFormat, GPURenderPipeline>()
@@ -62,6 +66,8 @@ export class TextureStore {
     this.white = this.solid([255, 255, 255, 255], 'rgba8unorm')
     this.flat = this.solid([128, 255, 128, 255], 'rgba8unorm')
     this.black = this.solid([0, 0, 0, 255], 'rgba8unorm')
+    this.even = this.solid([128, 128, 128, 128], 'rgba8unorm')
+    this.evenLayers = this.solid([128, 128, 128, 0], 'rgba8unorm', '2d-array')
     this.blitModule = device.createShaderModule({ label: 'mip blit', code: BLIT_WGSL })
     this.blitSampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
   }
@@ -84,17 +90,18 @@ export class TextureStore {
     const format: GPUTextureFormat = made ? made.format : texture.srgb ? 'rgba8unorm-srgb' : 'rgba8unorm'
     const width = texture.width
     const height = texture.height
+    const layers = texture.layers ?? 1
     const mipLevelCount = made ? made.levels.length : texture.mipmaps ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1
-    if (!slot || slot.texture.width !== width || slot.texture.height !== height || slot.texture.format !== format || slot.texture.mipLevelCount !== mipLevelCount) {
+    if (!slot || slot.texture.width !== width || slot.texture.height !== height || slot.texture.depthOrArrayLayers !== layers || slot.texture.format !== format || slot.texture.mipLevelCount !== mipLevelCount) {
       slot?.texture.destroy()
       const gpu = this.device.createTexture({
         label: `texture ${texture.id}`,
-        size: [width, height],
+        size: [width, height, layers],
         format,
         mipLevelCount,
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (made ? 0 : GPUTextureUsage.RENDER_ATTACHMENT),
       })
-      slot = { texture: gpu, view: gpu.createView(), version: -1, device: this.device }
+      slot = { texture: gpu, view: gpu.createView({ dimension: texture.layers ? '2d-array' : '2d' }), version: -1, device: this.device }
       texture.gpu = slot
       this.live.add(texture)
     }
@@ -103,7 +110,7 @@ export class TextureStore {
       for (const { level, data, bytesPerRow, size } of levelWrites(made)) this.device.queue.writeTexture({ texture: slot.texture, mipLevel: level }, data as Uint8Array<ArrayBuffer>, { bytesPerRow }, size)
     } else if ('data' in source && source.data instanceof Uint8Array) {
       const pixels = source as PixelData
-      this.device.queue.writeTexture({ texture: slot.texture }, pixels.data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, height])
+      this.device.queue.writeTexture({ texture: slot.texture }, pixels.data as Uint8Array<ArrayBuffer>, { bytesPerRow: width * 4, rowsPerImage: height }, [width, height, layers])
     } else {
       this.device.queue.copyExternalImageToTexture({ source: source as GPUCopyExternalImageSource }, { texture: slot.texture }, [width, height])
     }
@@ -159,28 +166,31 @@ export class TextureStore {
       this.blitPipelines.set(texture.format, pipeline)
     }
     const encoder = this.device.createCommandEncoder({ label: 'mips' })
-    for (let level = 1; level < texture.mipLevelCount; level++) {
-      const group = this.device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: texture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 }) },
-          { binding: 1, resource: this.blitSampler },
-        ],
-      })
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view: texture.createView({ baseMipLevel: level, mipLevelCount: 1 }), loadOp: 'clear', storeOp: 'store' }],
-      })
-      pass.setPipeline(pipeline)
-      pass.setBindGroup(0, group)
-      pass.draw(3)
-      pass.end()
+    for (let layer = 0; layer < texture.depthOrArrayLayers; layer++) {
+      const level = (baseMipLevel: number) => texture.createView({ dimension: '2d', baseMipLevel, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 })
+      for (let to = 1; to < texture.mipLevelCount; to++) {
+        const group = this.device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: level(to - 1) },
+            { binding: 1, resource: this.blitSampler },
+          ],
+        })
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [{ view: level(to), loadOp: 'clear', storeOp: 'store' }],
+        })
+        pass.setPipeline(pipeline)
+        pass.setBindGroup(0, group)
+        pass.draw(3)
+        pass.end()
+      }
     }
     this.device.queue.submit([encoder.finish()])
   }
 
-  private solid(rgba: number[], format: GPUTextureFormat): GPUTextureView {
+  private solid(rgba: number[], format: GPUTextureFormat, dimension: GPUTextureViewDimension = '2d'): GPUTextureView {
     const texture = this.device.createTexture({ size: [1, 1], format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
     this.device.queue.writeTexture({ texture }, new Uint8Array(rgba), { bytesPerRow: 4 }, [1, 1])
-    return texture.createView()
+    return texture.createView({ dimension })
   }
 }

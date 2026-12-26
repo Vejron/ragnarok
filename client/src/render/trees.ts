@@ -1331,8 +1331,6 @@ fn surface(given: Surface) -> vec4f {
       }
       surfaceMask = mine;
     }
-    // Where a fading solid really is: its corners were pressed toward the impostor's card.
-    s.world = given.world + s.extra[1].xyz;
   }
   let eye = distance(s.world, frame.cameraPos.xyz) / ${NEAR_FADE.toFixed(1)};
   if (eye < dither && !keep) {
@@ -1439,21 +1437,7 @@ fn displace(world: vec3f, custom: vec4f, color: vec4f) -> vec3f {
     // Swayed first, the bark's pattern above taken where the point stands still, so it stays on the trunk.
     // A leaf is told by its colour, as the fragment tells it.
     let leaf = smoothstep(0.0, 0.03, color.g - max(color.r, color.b));
-    let moved = world + sway(world, foot, height, dot(c1, fromFoot) / (height * height), leaf);
-    // Fading, the solid's pixels lie among the impostor's, which are on a flat card through the tree's
-    // middle: the ink would draw a line at every step between the two. So the solid is pressed toward
-    // that card, each corner slid along its own line of sight (it stays where it is on the screen), to a
-    // twentieth of its depth either side, over the third of a band before the fade starts. Its light is
-    // worked out where it really is.
-    let press = clamp(into / (band / 3.0) + 1.0, 0.0, 1.0);
-    if (press <= 0.0) {
-      return moved;
-    }
-    let sight = moved - frame.cameraPos.xyz;
-    let onCard = dot(middle - frame.cameraPos.xyz, toward) / dot(sight, toward);
-    let pressed = frame.cameraPos.xyz + sight * mix(1.0, onCard, press * 0.95);
-    vertexExtra[1] = vec4f(moved - pressed, 0.0);
-    return pressed;
+    return world + sway(world, foot, height, dot(c1, fromFoot) / (height * height), leaf);
   }
   // The mirror on the water draws every tree as its impostor, whole.
   if (frame.lightCount.z > 0.5) {

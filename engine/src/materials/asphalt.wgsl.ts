@@ -5,7 +5,7 @@
  *
  * The ribbon's vertices carry where they are along the road and across it (`client/src/render/roads.ts`),
  * so the paint and the patches follow the road's own line and run on unbroken across tiles; the
- * mottling, grit and cracks are laid out in world space. Needs MARSH_WGSL before it, for its noise.
+ * mottling, grit and cracks are laid out in world space.
  */
 export const ASPHALT_WGSL = /* wgsl */ `
 // A mended patch's fresher tar, and the sealed seam round it, as shares of the colour.
@@ -59,28 +59,12 @@ fn asphaltDash(along: f32, period: f32, on: f32, aa: f32) -> f32 {
   return smoothstep(0.0, aa, f) * (1.0 - smoothstep(on - aa, on, f));
 }
 
-// \`marshValue\` at \`p\` with its slope, from the same four corners: (value, d/dx, d/dz).
-fn asphaltNoiseSlope(p: vec2f) -> vec3f {
-  let cell = floor(p);
-  let f = p - cell;
-  let u = f * f * (3.0 - 2.0 * f);
-  let du = 6.0 * f * (1.0 - f);
-  let ix = i32(cell.x);
-  let iz = i32(cell.y);
-  let a = marshHash(ix, iz);
-  let b = marshHash(ix + 1, iz);
-  let c = marshHash(ix, iz + 1);
-  let d = marshHash(ix + 1, iz + 1);
-  let k = a - b - c + d;
-  return vec3f(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du.x * (b - a + k * u.y), du.y * (c - a + k * u.x));
-}
-
 // How far \`p\` is from the line a crack follows, metres: where a broad wander with a finer one on it
 // (so the line zigzags as a crack does) crosses a half, its value there over how steeply it changes,
 // so a crack is as thin where the noise is flat as where it is steep.
 fn asphaltCrackDistance(p: vec2f, scale: f32, offset: vec2f) -> f32 {
-  let broad = asphaltNoiseSlope(p * scale + offset);
-  let fine = asphaltNoiseSlope(p * scale * 4.3 + offset.yx);
+  let broad = noiseSlope(p * scale + offset);
+  let fine = noiseSlope(p * scale * 4.3 + offset.yx);
   let v = 0.7 * broad.x + 0.3 * fine.x;
   let slope = (0.7 * broad.yz + 0.3 * 4.3 * fine.yz) * scale;
   return abs(v - 0.5) / max(length(slope), 0.05);
@@ -141,42 +125,45 @@ fn asphaltLook(rgb: vec3f, world: vec2f, inside: f32, along: f32, lateral: f32, 
   let close = 1.0 - smoothstep(0.03, 0.12, pixel);
   let aa = max(pixel * 0.75, 0.004);
   // Broad mottling: older, greyer stretches and darker, newer ones.
-  let broad = 0.6 * marshValue(world * 0.11 + vec2f(17.0, 5.0)) + 0.4 * marshValue(world * 0.37 + vec2f(3.0, 91.0));
+  let broad = 0.6 * noiseValue(world * 0.11 + vec2f(17.0, 5.0)) + 0.4 * noiseValue(world * 0.37 + vec2f(3.0, 91.0));
   var c = rgb * mix(0.86, 1.12, broad);
 
   // A mended patch: a rectangle along the road, in some stretches of it. Most are as wide as a lane or
   // a wheel track and a few metres long; some are a small square where a pothole was filled.
   let stretch = floor(along / ASPHALT_PATCH_STRETCH);
-  let ix = i32(stretch);
-  let has = step(1.0 - ASPHALT_PATCH_SHARE, marshHash(ix + 313, 71));
-  let shape = marshHash(ix + 5, 17);
-  let span = mix(1.2, 6.0, marshHash(ix + 29, 3));
-  let start = stretch * ASPHALT_PATCH_STRETCH + (ASPHALT_PATCH_STRETCH - span) * marshHash(ix + 11, 43);
-  // Across: a wheel track (narrow, at a quarter of the road), a lane, or a small square anywhere.
-  let side = select(-1.0, 1.0, marshHash(ix + 61, 13) > 0.5);
-  var across = vec2f(side * half * 0.5, 0.45);
-  var long = vec2f(start + span * 0.5, span * 0.5);
-  if (shape > 0.7) {
-    across = vec2f(side * half * 0.45, half * 0.45);
-  } else if (shape < 0.25) {
-    let size = mix(0.4, 0.9, marshHash(ix + 7, 91));
-    across = vec2f((marshHash(ix + 47, 23) * 2.0 - 1.0) * (half - 1.0), size);
-    long = vec2f(start + size, size);
+  let ix = i32(stretch) * 2;
+  let is = noiseFour(ix, 71);
+  var mended = 0.0;
+  if (is.x < ASPHALT_PATCH_SHARE) {
+    let more = noiseFour(ix, 17);
+    let shape = is.y;
+    let span = mix(1.2, 6.0, is.z);
+    let start = stretch * ASPHALT_PATCH_STRETCH + (ASPHALT_PATCH_STRETCH - span) * is.w;
+    // Across: a wheel track (narrow, at a quarter of the road), a lane, or a small square anywhere.
+    let side = select(-1.0, 1.0, more.x > 0.5);
+    var across = vec2f(side * half * 0.5, 0.45);
+    var long = vec2f(start + span * 0.5, span * 0.5);
+    if (shape > 0.7) {
+      across = vec2f(side * half * 0.45, half * 0.45);
+    } else if (shape < 0.25) {
+      let size = mix(0.4, 0.9, more.y);
+      across = vec2f((more.z * 2.0 - 1.0) * (half - 1.0), size);
+      long = vec2f(start + size, size);
+    }
+    let d = abs(vec2f(along - long.x, lateral - across.x)) - vec2f(long.y, across.y);
+    // Distance outside the patch, metres (negative inside), its corners a little rounded.
+    let box = length(max(d + 0.08, vec2f(0.0))) + min(max(d.x, d.y) + 0.08, 0.0) - 0.08;
+    mended = 1.0 - smoothstep(-aa, aa, box);
+    c = mix(c, c * ASPHALT_PATCH, mended);
+    c = mix(c, c * ASPHALT_SEAM, asphaltStripe(box, 0.04, aa) * close * 0.6);
   }
-  let d = abs(vec2f(along - long.x, lateral - across.x)) - vec2f(long.y, across.y);
-  // Distance outside the patch, metres (negative inside), its corners a little rounded.
-  let box = length(max(d + 0.08, vec2f(0.0))) + min(max(d.x, d.y) + 0.08, 0.0) - 0.08;
-  let mended = (1.0 - smoothstep(-aa, aa, box)) * has;
-  c = mix(c, c * ASPHALT_PATCH, mended);
-  let seam = asphaltStripe(box, 0.04, aa) * has * close;
-  c = mix(c, c * ASPHALT_SEAM, seam * 0.6);
 
   // Each of the finer details below is worked out only where it can show: most of a road's pixels
   // are far off, uncracked, unpainted asphalt, and the noise is what a pixel costs.
   // Grit: the stones in the mix, pale and dark, only seen close up.
   if (grit > 0.0) {
-    let pale = smoothstep(0.7, 0.78, marshValue(world * 29.0 + vec2f(7.0, 31.0)));
-    let dark = smoothstep(0.68, 0.76, marshValue(world * 53.0 + vec2f(61.0, 2.0)));
+    let pale = smoothstep(0.7, 0.78, noiseValue(world * 29.0 + vec2f(7.0, 31.0)));
+    let dark = smoothstep(0.68, 0.76, noiseValue(world * 53.0 + vec2f(61.0, 2.0)));
     c *= 1.0 + grit * (0.18 * pale - 0.14 * dark);
   }
 
@@ -184,9 +171,9 @@ fn asphaltLook(rgb: vec3f, world: vec2f, inside: f32, along: f32, lateral: f32, 
   // A sealed crack shows farther off than a bare one.
   let seen = 1.0 - smoothstep(0.03, 0.25, pixel);
   if (seen > 0.0 && mended < 1.0) {
-    let cracked = smoothstep(0.62, 0.7, marshValue(world * 0.07 + vec2f(41.0, 113.0)));
+    let cracked = smoothstep(0.62, 0.7, noiseValue(world * 0.07 + vec2f(41.0, 113.0)));
     if (cracked > 0.0) {
-      let sealed = step(0.55, marshValue(world * 0.05 + vec2f(7.0, 3.0)));
+      let sealed = step(0.55, noiseValue(world * 0.05 + vec2f(7.0, 3.0)));
       let fade = mix(close, seen, sealed);
       if (fade > 0.0) {
         let crackAt = asphaltCrackDistance(world, 0.45, vec2f(101.0, 37.0));
@@ -199,8 +186,8 @@ fn asphaltLook(rgb: vec3f, world: vec2f, inside: f32, along: f32, lateral: f32, 
   // The joint down the middle of a painted road, sealed with tar along some stretches of it.
   let jointSeen = 1.0 - smoothstep(0.03, 0.2, pixel);
   if (profile != 0u && jointSeen > 0.0 && abs(lateral) < 0.2) {
-    let joint = lateral + 0.06 * (marshValue(vec2f(along * 0.35, 5.0)) - 0.5);
-    let jointed = smoothstep(0.62, 0.7, marshValue(vec2f(along * 0.015, 61.0)));
+    let joint = lateral + 0.06 * (noiseValue(vec2f(along * 0.35, 5.0)) - 0.5);
+    let jointed = smoothstep(0.62, 0.7, noiseValue(vec2f(along * 0.015, 61.0)));
     c = mix(c, c * ASPHALT_JOINT, asphaltStripe(joint, ASPHALT_TAR_WIDTH, aa) * jointed * (1.0 - mended) * jointSeen);
   }
 
@@ -209,14 +196,14 @@ fn asphaltLook(rgb: vec3f, world: vec2f, inside: f32, along: f32, lateral: f32, 
     let covered = 1.0 - smoothstep(0.15, 0.4, abs(lateral) - inside * half);
     let paint = asphaltPaint(profile, along, lateral, half, aa) * covered;
     if (paint > 0.0) {
-      let worn = mix(0.75, 1.0, marshValue(world * 1.7 + vec2f(29.0, 11.0)));
+      let worn = mix(0.75, 1.0, noiseValue(world * 1.7 + vec2f(29.0, 11.0)));
       c = mix(c, PAINT_WHITE * worn, paint);
     }
   }
 
   // The edge: dusty and crumbling over its last half metre, and broken unevenly into the shoulder.
   let inward = (1.0 - inside) * half;
-  let crumble = marshValue(world * 2.6 + vec2f(23.0, 53.0)) - 0.5;
+  let crumble = noiseValue(world * 2.6 + vec2f(23.0, 53.0)) - 0.5;
   let keep = inward > crumble * 0.25;
   let dusty = 1.0 - smoothstep(0.0, 0.5, inward);
   c = mix(c, c * vec3f(1.12, 1.08, 1.0), dusty * 0.6);

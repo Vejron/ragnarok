@@ -128,8 +128,9 @@ const FRONT_CAR: Spec = Spec {
     ..REAR_CAR
 };
 
-/// Heavy for what it touches (it pushes trees over and slides on its belly), but light and soft beside a tank.
-const BODY: Body = Body { ram: 1.5, crash: 0.6, ..TRACKS };
+/// Heavy for what it touches (it pushes trees over and slides on its belly), but light and soft beside a tank. It is
+/// set down from just over its ride height.
+const BODY: Body = Body { drop_y: BV206_RIDE_HEIGHT + 0.04, ram: 1.5, crash: 0.6, ..TRACKS };
 
 pub(super) const BV206: VehicleDef = VehicleDef {
     kind: KIND_BV206,

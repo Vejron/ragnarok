@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Shell, type Tri } from '@/sim/carve'
 import { fractured, fracturedPacked, hurtBuilding, lookFracture, lookSlice, openingStands, patterned } from '@/render/hurtlook'
 import { pack, type Packable } from '@/render/packing'
-import { Geometry } from '@ragnarok/engine'
+import { Geometry, WALL_KINDS } from '@ragnarok/engine'
 import { openingsOf } from '@/render/windows'
 import { rubbleSoup } from '@/render/shards'
 import { buildingSurfaces, cornered, Surface, surfaceOf } from '@/render/buildingmesh'
@@ -225,9 +225,9 @@ describe('lookFracture', () => {
       walls++
     }
     expect(walls).toBeGreaterThan(0)
-    // A house with none has none hurt either.
+    // A house with none has none hurt either, though its walls still say where they end.
     const bare = lookFracture(look, range, shell, new Set([hole]), new Map(), white, white, patterned(Surface.Upright, Surface.Tiles))
-    expect(bare.uvs.every((u) => u === 0)).toBe(true)
+    expect(bare.custom.every((c, i) => i % 4 !== 0 || c < WALL_KINDS)).toBe(true)
   })
 
   it('keeps the seed, the plinth and the trim the house had whole', () => {
@@ -241,7 +241,7 @@ describe('lookFracture', () => {
       else {
         expect(row[1]).toBeCloseTo(0.25, 6)
         expect(row[2]).toBe(0)
-        expect(row[3]).toBeCloseTo(0.4, 6)
+        expect(row[0]! % 1).toBeCloseTo(0.4, 5)
         patterned_++
       }
     }

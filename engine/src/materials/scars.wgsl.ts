@@ -51,8 +51,7 @@ const SCAR_BLOOD_WIDE = 0.07;
 const SCAR_BLOOD_RUN_EVERY = 0.13;
 const SCAR_BLOOD_RUN_LONG = 2.3;
 
-// A local point's own value noise, 0 to 1: steady on the surface, so soot and chips never shimmer. An
-// integer hash (PCG), cheaper than the usual sine.
+// A number from 0 to 1 for the whole point \`p\`. An integer hash (PCG), cheaper than the usual sine.
 fn scarHash(p: vec3f) -> f32 {
   var v = vec3u(vec3i(p) + vec3i(32768));
   v = v * 1664525u + 1013904223u;
@@ -62,15 +61,6 @@ fn scarHash(p: vec3f) -> f32 {
   v ^= v >> vec3u(16u);
   v.x += v.y * v.z;
   return f32(v.x >> 8u) / 16777216.0;
-}
-
-fn scarNoise(p: vec3f) -> f32 {
-  let i = floor(p);
-  let t = fract(p);
-  let u = t * t * (3.0 - 2.0 * t);
-  let a = mix(mix(scarHash(i), scarHash(i + vec3f(1.0, 0.0, 0.0)), u.x), mix(scarHash(i + vec3f(0.0, 1.0, 0.0)), scarHash(i + vec3f(1.0, 1.0, 0.0)), u.x), u.y);
-  let b = mix(mix(scarHash(i + vec3f(0.0, 0.0, 1.0)), scarHash(i + vec3f(1.0, 0.0, 1.0)), u.x), mix(scarHash(i + vec3f(0.0, 1.0, 1.0)), scarHash(i + vec3f(1.0, 1.0, 1.0)), u.x), u.y);
-  return mix(a, b, u.z);
 }
 
 // How far a vertex at local \`p\` on a mesh with slot \`handle\` (Mesh.scars) is pressed in, as a local
@@ -160,8 +150,8 @@ fn scarLook(handle: u32, p: vec3f, n: vec3f, up: vec3f, now: f32) -> ScarLook {
     }
     if (!noisy) {
       noisy = true;
-      lo = scarNoise(p * 1.7);
-      hi = scarNoise(p * 4.0);
+      lo = noiseSolid(p * 1.7);
+      hi = noiseSolid(p * 4.0);
     }
     let dir = scars[o + 1u].xyz;
     let c = scars[o + 2u];
@@ -299,8 +289,8 @@ fn scarLook(handle: u32, p: vec3f, n: vec3f, up: vec3f, now: f32) -> ScarLook {
     return look;
   }
   if (!noisy) {
-    lo = scarNoise(p * 1.7);
-    hi = scarNoise(p * 4.0);
+    lo = noiseSolid(p * 1.7);
+    hi = noiseSolid(p * 4.0);
   }
   look.soot = max(look.soot, grime * smoothstep(0.35, 0.8, lo) * 0.6);
   look.bare = max(look.bare, grime * step(0.86, hi) * 0.6);

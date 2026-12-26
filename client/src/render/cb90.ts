@@ -5,7 +5,7 @@ import { assetUrl } from '@/assets'
 
 export const CB90_MODEL_URL = assetUrl('models/cb90.glb')
 
-/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+/** Its camo and its gun's slide are its kind's look (`looks.ts`). */
 const LAYOUT: TankLayout = { kind: KIND_CB90, wheelRadius: 1, trackHalf: 0 }
 
 let asset: Node | null = null

@@ -2,6 +2,7 @@ import { Color, Geometry, Group, Mesh, Quaternion, Vector3 } from '@ragnarok/eng
 import { litMaterial } from './lit'
 import { DAMAGE_STAGES } from '@/sim/consts'
 import type { TileData } from '@/world'
+import { WALLS } from './grain'
 import { shellOf, type Shell } from '@/sim/carve'
 import type { Effects } from './effects'
 import { dustCloud, type Particles } from './particles'
@@ -192,7 +193,7 @@ interface Puff {
 
 const pieceMaterial = litMaterial({ vertexColors: true, side: 'double' })
 // Double-sided: through a hole you see the inside of the far wall and the underside of the roof.
-const hurtMaterial = litMaterial({ vertexColors: true, side: 'double', walls: true })
+const hurtMaterial = litMaterial({ vertexColors: true, side: 'double', walls: WALLS })
 
 /** A wall triangle: the three corners and its unit normal (arbitrary side), metres. */
 interface Wall {

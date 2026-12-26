@@ -614,29 +614,29 @@ pub fn wake(pool: &mut Pool, from: [f64; 3], to: [f64; 3], smoke: &Ribbon, owed:
     *owed -= puffs;
 }
 
-/// Flames a second out of each of a Titan's foot thrusters while they fire (`looks::effects::THRUSTER_RATE`,
+/// Flames a second out of each of a Titan's thrusters while they fire (`looks::effects::THRUSTER_RATE`,
 /// two thirds of the browser's), and how high over the ground they still blow its dust out along it,
 /// metres.
 const THRUSTER_RATE: f32 = looks::effects::THRUSTER_RATE.quest;
 const THRUSTER_WASH: f64 = 30.0;
 
-/// A Titan's foot thrusters for the `seconds` just passed, the browser's `thrusterFlame`: a jet of
-/// flame and smoke straight down out of each sole in `soles`, carried on with the Titan's
-/// `velocity`, and near the ground (`ground`, the height under each, metres) dust blown out along
-/// it. `owed` is the Titan's own count of flames not yet made.
-pub fn thrusters(pool: &mut Pool, soles: &[[f64; 3]], ground: &[f64], velocity: [f32; 3], seconds: f32, owed: &mut f32) {
+/// A Titan's thrusters for the `seconds` just passed, the browser's `thrusterFlame`: a jet of flame
+/// and smoke out of each nozzle in `nozzles` (the middle of its mouth, and the way it blows), carried
+/// on with the Titan's `velocity`, and near the ground (`ground`, the height under each, metres) dust
+/// blown out along it. `owed` is the Titan's own count of flames not yet made.
+pub fn thrusters(pool: &mut Pool, nozzles: &[([f64; 3], [f32; 3])], ground: &[f64], velocity: [f32; 3], seconds: f32, owed: &mut f32) {
     *owed += seconds * THRUSTER_RATE * room(pool.alive());
     while *owed >= 1.0 {
         *owed -= 1.0;
-        for (&at, &floor) in soles.iter().zip(ground) {
+        for (&(at, way), &floor) in nozzles.iter().zip(ground) {
             let speed = pool.roll(35.0, 55.0);
-            let from = moved(at, [pool.roll(-2.0, 2.0), 0.0, pool.roll(-2.0, 2.0)]);
-            let out = [velocity[0] + pool.roll(-4.0, 4.0), velocity[1] - speed + pool.roll(-4.0, 4.0), velocity[2] + pool.roll(-4.0, 4.0)];
+            let from = moved(at, [pool.roll(-0.8, 0.8), 0.0, pool.roll(-0.8, 0.8)]);
+            let out = std::array::from_fn(|k| velocity[k] + way[k] * speed + pool.roll(-2.5, 2.5));
             let flame = Particle {
                 position: from,
                 velocity: out,
                 life: pool.roll(0.25, 0.5),
-                size: [pool.roll(4.5, 6.5), 1.2],
+                size: [pool.roll(2.4, 3.4), 1.2],
                 colour: 0xffd9a0,
                 colour_end: 0xff5a14,
                 alpha: 0.9,
@@ -652,7 +652,7 @@ pub fn thrusters(pool: &mut Pool, soles: &[[f64; 3]], ground: &[f64], velocity: 
                     position: from,
                     velocity: out.map(|v| v * 0.6),
                     life: pool.roll(1.0, 1.8),
-                    size: [4.0, pool.roll(10.0, 15.0)],
+                    size: [2.6, pool.roll(8.0, 12.0)],
                     colour: 0x8a8580,
                     colour_end: 0xbdb8b0,
                     alpha: 0.3,

@@ -1,6 +1,7 @@
 import type { Geometry } from './geometry'
 import type { Material } from './material'
 import { Node } from './node'
+import type { MeshParts } from './parts'
 import type { InstanceSkin } from './skin'
 
 /** Geometry drawn with a material at this node's transform. */
@@ -18,8 +19,8 @@ export class Mesh extends Node {
   overlay = false
   /**
    * Held in front of the camera (a map in the hands, a first-person item): drawn at the end of the main
-   * pass over the scene, ignoring its depth, but writing its own, so effects behind it stay behind and
-   * the ink outlines it. Held meshes sort by `renderOrder`, then far to near, and are not shadowed.
+   * pass over the scene, ignoring its depth, but writing its own, so effects behind it stay behind.
+   * Held meshes sort by `renderOrder`, then far to near, and are not shadowed.
    */
   held = false
   /**
@@ -34,6 +35,8 @@ export class Mesh extends Node {
    * dents, scorches and holes it where the slot's scars are. Not for instanced or skinned meshes.
    */
   scars = 0
+  /** Its parts, when it is many things in one geometry, each drawn or not by itself. Not for instanced or skinned meshes. */
+  parts: MeshParts | null = null
   /**
    * @internal its `worldVersion`, and an instanced mesh's `version`, when the far shadows' height map was
    * last drawn with it in reach: a mesh that changed since moves, and is left out of the map.
@@ -54,6 +57,7 @@ export class Mesh extends Node {
     copy.overlay = this.overlay
     copy.held = this.held
     copy.inScope = this.inScope
+    copy.parts = this.parts
     copy.tint.set(this.tint)
     return copy
   }

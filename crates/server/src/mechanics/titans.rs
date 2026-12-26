@@ -17,8 +17,8 @@
 //! - **Its head** turns to where its pilot looks, as far as its neck allows (`Head`). The searchlight
 //!   in its visor is its lamps (`Vehicle::lamp`), which its pilot switches as any driver does.
 //!
-//! Its guns (the autocannon in its right fist and the missile tubes on its shoulder) are mounts, worked
-//! by `Gunnery`; the hand that holds the gun never grips.
+//! Its guns (the rotary cannon beside its right forearm and the missiles over its shoulders) are mounts,
+//! worked by `Gunnery`; the hand beside the gun never grips.
 
 use super::Mechanic;
 use super::life::{Harm, damage_entity};
@@ -117,9 +117,9 @@ fn held_at(fist: [f32; 3]) -> [f32; 3] {
     [fist[0], fist[1] + TITAN_FIST_RADIUS + STAND_CENTRE, fist[2]]
 }
 
-/// Whether hand `hand` of vehicle `vid` holds a gun (`Muzzle::Fist`).
+/// Whether arm `hand` of vehicle `vid` carries a gun (`Muzzle::Fist`).
 fn holds_gun(world: &World, vid: u32, hand: usize) -> bool {
-    world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| vehicle_def(vehicle.kind).mounts.iter().any(|mount| mount.muzzle == Muzzle::Fist { hand }))
+    world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| vehicle_def(vehicle.kind).mounts.iter().any(|mount| matches!(mount.muzzle, Muzzle::Fist { hand: on, .. } if on == hand)))
 }
 
 /// Throws soldier `id` with `velocity`, knocking them down if it is hard enough to.

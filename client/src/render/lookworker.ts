@@ -1,6 +1,8 @@
 import type { ShellFlags } from '@/sim/carve'
-import type { LookSlice, Surfaces } from './hurtlook'
 import type { RGB } from './geom'
+import { type Layers, setGrain, setWalls } from './grain'
+import type { LookSlice, Surfaces } from './hurtlook'
+import type { Pixels } from './terrainmesh'
 
 /*
  * The main thread's side of the look worker (`look.worker.ts`), which redraws hurt buildings with a
@@ -81,7 +83,8 @@ export interface LookBuffers extends PieceBuffers {
 
 export type LookRequest = { kind: 'draw'; id: number; building: string; source: LookSource | null; ask: LookAsk } | { kind: 'heap'; id: number; building: string; source: LookSource | null; ask: HeapAsk }
 
-export type LookReply = ({ kind: 'drawn'; id: number } & LookBuffers) | ({ kind: 'heaped'; id: number } & PieceBuffers) | { kind: 'failed'; id: number; message: string }
+/** What the worker answers, and the ground's grain and the walls' patterns, which it makes unasked as it starts: it has nothing else to do while the world loads. */
+export type LookReply = ({ kind: 'drawn'; id: number } & LookBuffers) | ({ kind: 'heaped'; id: number } & PieceBuffers) | { kind: 'failed'; id: number; message: string } | { kind: 'grain'; turf: Pixels; soil: Pixels } | { kind: 'walls'; pictures: Layers }
 
 interface Waiting {
   resolve: (buffers: LookBuffers | PieceBuffers) => void
@@ -150,6 +153,14 @@ export class LookWorker {
   }
 
   private receive(reply: LookReply) {
+    if (reply.kind === 'grain') {
+      setGrain(reply.turf, reply.soil)
+      return
+    }
+    if (reply.kind === 'walls') {
+      setWalls(reply.pictures)
+      return
+    }
     const waiting = this.pending.get(reply.id)
     this.pending.delete(reply.id)
     if (reply.kind === 'failed') waiting?.reject(new Error(reply.message))

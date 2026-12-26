@@ -876,8 +876,8 @@ impl Mechanic for Vehicles {
             vehicle.lamp = occupied && hp > 0 && (vehicle.lamp ^ (pressed && !vehicle.lamp_held));
             vehicle.lamp_held = pressed;
             // A player at the wheel of a vehicle with a siren switches it; it stays on while a player is
-            // aboard (a police helicopter hovering while its pilot works the door gun), and goes off once
-            // none is, unless it is the emergency services' own, whose calls switch it (`Fleet`).
+            // aboard, whoever is at the wheel, and goes off once none is, unless it is the emergency
+            // services' own, whose calls switch it (`Fleet`).
             if shared::vehicles::has_siren(vehicle.kind) {
                 let pressed = human && driver.is_some_and(|input| input.buttons() & BUTTON_SIREN != 0);
                 if pressed && !vehicle.siren_held {
@@ -1079,6 +1079,10 @@ fn engines(world: &mut World) {
     let mut heard = Vec::new();
     for vid in world.entities.ids::<With<Vehicle>>() {
         if !(world.tick + vid).is_multiple_of(TICK_RATE) {
+            continue;
+        }
+        // An army's ambulance is nobody's to go after.
+        if super::aid::is_ambulance(world, vid) {
             continue;
         }
         let Some(driver) = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0)) else { continue };

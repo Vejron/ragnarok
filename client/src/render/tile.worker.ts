@@ -94,10 +94,10 @@ self.onmessage = async (event: MessageEvent<TileRequest>) => {
       reply({ kind: 'shaded', col: col + dc, row: row + dr, relief: shaded }, [shaded.data.buffer])
     }
   } else if (request.kind === 'buildings') {
-    const { id, tile, salt, undrawn, shell } = request
+    const { id, tile, salt, finest } = request
     try {
       await ready
-      const buffers = buildingBuffers(tile, salt, new Set(undrawn), shell)
+      const buffers = buildingBuffers(tile, salt, finest)
       // The tile keeps its own glass.
       if (buffers) delete buffers.glass
       if (buffers && vertexCountOf(buffers) > 0) pack(buffers)

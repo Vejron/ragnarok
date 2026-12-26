@@ -83,6 +83,12 @@ pub enum Aim {
     /// is from the turret, so a vehicle with one has a `Show::Turret` mount, listed before it. `pitch` at
     /// `slew`, as is its turning.
     Pintle { yaw_limit: f32, pitch: (f32, f32), slew: f32 },
+    /// A pack of launch tubes that lies folded on the vehicle's back, pointing ahead, until its occupant
+    /// holds aim (`BUTTON_ALT`) with the vehicle going no faster than `still`, m/s. It then rises within
+    /// `pitch` at `pitch_slew`, and once `clear` radians up, over what stands ahead of it, swings all the
+    /// way round after their look at `slew`. Let go, or driven off, it swings back ahead and folds. It
+    /// fires only raised.
+    Launcher { slew: f32, pitch: (f32, f32), pitch_slew: f32, clear: f32, still: f32 },
 }
 
 impl Aim {
@@ -146,18 +152,26 @@ pub enum Muzzle {
     /// Several, which take turns: round n leaves the n-th, around.
     Turns(&'static [[f32; 3]]),
     /// Two barrels hung `drop` under a mount at `pivot`, `x` either side, which take turns and turn
-    /// with it: the walker's chin guns.
-    Twin { pivot: [f32; 3], x: f32, drop: f32 },
+    /// with it: the walker's chin guns. The trunnions they elevate on are `ahead` of the pivot and go
+    /// round with it: 0 for a mount that turns and elevates about one point.
+    Twin { pivot: [f32; 3], x: f32, drop: f32, ahead: f32 },
     /// One barrel hung as the right-hand one of a `Twin`: a gun along the forearm of a machine whose
     /// body turns to aim it (the Skua on its legs).
     Arm { pivot: [f32; 3], x: f32, drop: f32 },
     /// One barrel at `at` in the turret's frame, on a turret ring at `ring`: it goes round with the turret.
     Pintle { ring: [f32; 3], at: [f32; 3] },
-    /// A gun held in fist `hand` of a vehicle with arms (`Spec::arms`, 0 the left and 1 the right): its
-    /// rounds leave the fist's middle along the forearm, from the elbow to the fist, as the arm is bent
-    /// at that moment. It is aimed by moving the arm, so its mount is `Aim::Fixed`; and a hand that
+    /// The mouths of a pack of tubes, which take turns: round n leaves the n-th of `cells`, around. The pack
+    /// turns on a ring at `ring` and tips about `hinge`, given from the ring and going round with it; each
+    /// cell is given from the hinge, with the pack down.
+    Pack { ring: [f32; 3], hinge: [f32; 3], cells: &'static [[f32; 3]] },
+    /// The mouths of a rack of tubes in the hull, which empty in order: with n of its rounds gone the next
+    /// leaves the n-th of `cells`, so that the one it leaves is seen empty. They point ahead, `pitch` radians up.
+    Rack { cells: &'static [[f32; 3]], pitch: f32 },
+    /// A gun carried on arm `hand` of a vehicle with arms (`Spec::arms`, 0 the left and 1 the right), `out`
+    /// metres outside its fist: its rounds leave from abreast of the fist's middle the way the forearm points,
+    /// from the elbow to the fist (`titan::gun_line`), as the arm is bent at that moment. It is aimed by moving the arm, so its mount is `Aim::Fixed`; and a hand that
     /// holds a gun never closes on anything.
-    Fist { hand: usize },
+    Fist { hand: usize, out: f32 },
 }
 
 /// What leaves a mount.
@@ -185,11 +199,11 @@ pub enum Fire {
     /// around the mount's heading, each at `speed` m/s on top of the vehicle's velocity and `lift`
     /// radians above level: smoke dischargers.
     Salvo { kind: u8, count: u8, speed: f32, lift: f32, fan: f32, ttl: u32 },
-    /// A guided missile (a drone `kind`, `KIND_MISSILE`) sent up out of a launch tube, its nose `pitch`
-    /// radians up from level towards where the occupant looks, at `speed` m/s. The occupant then flies it
-    /// from its nose as a submarine's officer does, their body staying in their seat, and is back in it
-    /// once it is gone.
-    Guided { kind: u8, speed: f32, pitch: f32 },
+    /// A guided missile (a drone `kind`: `KIND_MISSILE`, `KIND_GMLRS`) sent out of a launch tube at `speed`
+    /// m/s: with a `pitch`, its nose that many radians up from level towards where the occupant looks, and
+    /// with none, along the tube. The occupant then flies it from its nose as a submarine's officer does,
+    /// their body staying in their seat, and is back in it once it is gone.
+    Guided { kind: u8, speed: f32, pitch: Option<f32> },
 }
 
 /// What a mount carries and how it gets more.
@@ -325,12 +339,15 @@ mod tests {
     fn a_gun_in_a_fist_is_held_by_a_vehicle_with_arms_and_a_guided_missile_runs_out() {
         for def in VEHICLES {
             for mount in def.mounts {
-                if let Muzzle::Fist { hand } = mount.muzzle {
+                if let Muzzle::Fist { hand, .. } = mount.muzzle {
                     assert!(def.spec.arms.is_some() && hand < 2, "{}", def.name);
                     assert_eq!(mount.aim, Aim::Fixed, "{}", def.name);
                 }
                 if matches!(mount.fire, Fire::Guided { .. }) {
                     assert!(mount.ammo.is_some(), "{}", def.name);
+                }
+                if let Muzzle::Rack { cells, .. } = mount.muzzle {
+                    assert_eq!(mount.ammo.map(|ammo| usize::from(ammo.full)), Some(cells.len()), "{}: a round to a tube", def.name);
                 }
             }
         }

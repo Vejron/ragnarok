@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { enemyOf, SIDE_COLORS } from '../front'
+import { cssColor } from '../profile'
+import { TEAM_BLUE, TEAM_RED } from '../sim/consts'
 import { ALLY_COLOR, BOT_COLOR, Blips, MAX_SHOTS, OWN_SHOT_RADIUS, SHOT_MS, UNKNOWN_COLOR } from '../blips'
 
 const sides = {
+  battleColorOf: () => null,
   colorOf: (id: number) => `#${id}`,
   isBot: (id: number) => id >= 10,
   // 10 and 11 are on one team; the local player is 1, and 12 is on theirs.
@@ -33,6 +37,18 @@ describe('Blips', () => {
     const view = blips.view(10, 11, 0, 0, [{ id: 12, x: 5, z: 5 }], sides)
     expect(view.map((b) => [b.kind, b.color])).toEqual([['ally', ALLY_COLOR]])
     expect(blips.view(10, 1, 0, 0, [], sides)).toHaveLength(1)
+  })
+
+  it('marks each side of a battle in its own colour, whichever side the player is on', () => {
+    for (const mine of [TEAM_BLUE, TEAM_RED]) {
+      // 1 is the player, 12 on their side, 20 a bot of the enemy's.
+      const teamOf = (id: number) => (id < 20 ? mine : enemyOf(mine))
+      const battle = { ...sides, battleColorOf: (id: number) => cssColor(SIDE_COLORS[teamOf(id)]!), isBot: () => true }
+      const blips = new Blips()
+      blips.fired(20, 50, 0, 0)
+      const view = blips.view(0, 1, 0, 0, [{ id: 12, x: 5, z: 5 }], battle)
+      expect(view.map((b) => [b.kind, b.color])).toEqual([['ally', cssColor(SIDE_COLORS[mine]!)], ['shot', cssColor(SIDE_COLORS[enemyOf(mine)]!)]])
+    }
   })
 
   it('keeps only the latest shots', () => {

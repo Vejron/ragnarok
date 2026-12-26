@@ -1,6 +1,7 @@
 import { CRATERS_WGSL } from './craters.wgsl'
 import { SCARS_WGSL } from './scars.wgsl'
 import { LIGHTS_WGSL } from './lights.wgsl'
+import { NOISE_WGSL } from './noise.wgsl'
 import { SKY_WGSL } from './sky.wgsl'
 
 /**
@@ -27,7 +28,7 @@ struct Frame {
   shadowMatrix: mat4x4f,
   // texel size, blur radius in texels, on (0 or 1), one tap instead of the 3×3 filter (0 or 1).
   shadow: vec4f,
-  // camera near, camera far, seconds since the last frame, how much the ink hatches what is in shadow (0 to 1).
+  // camera near, camera far, seconds since the last frame, unused.
   clip: vec4f,
   // Number of lights listed, unused, whether this is the mirror image's pass (0 or 1), unused.
   lightCount: vec4f,
@@ -103,6 +104,7 @@ const MAT_TANGENT_NORMALS = 262144u;
 const MAT_GLASS = 524288u;
 const MAT_SURFACE = 1048576u;
 const MAT_MAP_CUSTOM = 2097152u;
+const MAT_GRAIN = 4194304u;
 
 // How much of the sun's light falls on a surface by the half-Lambert coordinate \`w\` (N·L × 0.5 + 0.5,
 // 0 facing away, 1 facing it): from 0.38 in deep shade, rising straight to full light.
@@ -171,4 +173,5 @@ ${CRATERS_WGSL}
 ${SCARS_WGSL}
 ${LIGHTS_WGSL}
 ${SKY_WGSL}
+${NOISE_WGSL}
 `

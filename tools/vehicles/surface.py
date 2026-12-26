@@ -12,9 +12,13 @@ go into the `.glb`. Detail is placed by where it is on the vehicle, not by hand 
 place, the facing and the material of every texel are baked first, and each bolt or seam is worked out
 from those. So it runs on across parts and stays sharp whatever the picture's size.
 
+A kind painted one way for good can have a third picture, of its colours (`Bake.coat`, `skin.Coat`), painted
+from the same bake over the same uvs. It goes into the `.glb`, and both clients draw it.
+
 Needs `basisu` on the PATH (`brew install basis_universal`).
 """
 
+import contextlib
 import math
 import os
 import struct
@@ -36,6 +40,11 @@ FLAT = math.radians(30.0)
 AO_REACH = 1.2
 # How wide an edge is rounded off, metres.
 ROUND = 0.014
+# How far off a texel's neighbour is at most, metres: one further off is another piece's.
+GAP = 0.04
+# How far off its plane a point still counts as on a face, metres (`Relief.near`).
+DEEP = 0.03
+# These, and how deep a nook is, are for a car or a tank: `Bake` takes how many times larger the detail on a model is.
 # The room kept round each piece in the picture, as a share of its side.
 MARGIN = 0.0013
 # Marks the faces that show another's place in the picture (`mirror_faces`): they shade the rest and are not baked.
@@ -148,34 +157,36 @@ def fineness(share, down):
     return min(fine, 0.3) if down else fine
 
 
-def unwrap(objects, around, leave_out, apart=lambda middle: False, coarse=lambda middle, normal: 1.0):
+def unwrap(objects, around, leave_out, apart=lambda middle: False, coarse=lambda middle, normal: 1.0, quarters=False):
     """Lays every face of `objects` that can be seen out in one picture, the outside finest (`fineness`).
     `around` gives for each object, by name, the parts it stands among; a face none can see is put at a
     spare point in the corner. Faces in the materials `leave_out` are not laid out. A face on the right that
     mirrors one on the left shows the left's place (`mirror_faces`), unless `apart` says of its middle, in the
     vehicle's frame, that it is to have its own. `coarse` says, of a face's middle and normal there, how much of
-    its fineness to keep: less for what is only seen from afar."""
+    its fineness to keep: less for what is only seen from afar. With `quarters` no piece crosses from one quarter of
+    the picture into another, as the Quest needs of a coloured picture larger than its layers."""
     looks = {obj.name: outlook(obj, around[obj.name], leave_out) for obj in objects}
     mirrors = {obj.name: mirror_faces(obj, apart) for obj in objects}
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
-        for polygon in obj.data.polygons:
-            polygon.select = looks[obj.name].get(polygon.index) is not None and polygon.index not in mirrors[obj.name]
+        pick(obj, [p.index for p in obj.data.polygons if looks[obj.name].get(p.index) is not None and p.index not in mirrors[obj.name]])
     bpy.context.scene.tool_settings.mesh_select_mode = (False, False, True)
     skin.edit(objects)
     bpy.ops.uv.smart_project(angle_limit=FLAT, island_margin=MARGIN, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode="OBJECT")
+    pieces = []
     for obj in objects:
         turned = obj.matrix_world.to_3x3()
-        even(obj, lambda polygon: fineness(looks[obj.name][polygon.index], (turned @ polygon.normal).z < -0.8) * coarse(obj.matrix_world @ polygon.center, turned @ polygon.normal))
-    skin.edit(objects)
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, rotate_method="CARDINAL", scale=True, margin_method="FRACTION", margin=MARGIN, shape_method="CONCAVE")
-    bpy.ops.object.mode_set(mode="OBJECT")
+        laid = even(obj, lambda polygon: fineness(looks[obj.name][polygon.index], (turned @ polygon.normal).z < -0.8) * coarse(obj.matrix_world @ polygon.center, turned @ polygon.normal))
+        pieces += [(size, obj, faces) for size, faces in laid]
+    if quarters:
+        pack_quarters(objects, pieces)
+    else:
+        arrange(objects, MARGIN)
     for obj in objects:
         uv = obj.data.uv_layers.active.data
         for polygon in obj.data.polygons:
-            if not polygon.select:
+            if looks[obj.name].get(polygon.index) is None or polygon.index in mirrors[obj.name]:
                 for k in polygon.loop_indices:
                     uv[k].uv = (0.0005, 0.0005)
         place = lambda k, side: tuple(round(c, 3) + 0.0 for c in (side * obj.data.vertices[k].co.x, *obj.data.vertices[k].co.yz))
@@ -190,13 +201,65 @@ def unwrap(objects, around, leave_out, apart=lambda middle: False, coarse=lambda
     print(f"surface: of {sum(map(len, looks.values()))} faces {shared} are drawn as their mirror image, and {hidden} are never seen")
 
 
+def pick(obj, faces):
+    """Selects those of `obj`'s faces, and nothing else of it: an edge or a corner left selected would bring its faces."""
+    mesh = obj.data
+    for of in (mesh.vertices, mesh.edges, mesh.polygons):
+        of.foreach_set("select", [False] * len(of))
+    for k in faces:
+        mesh.polygons[k].select = True
+
+
+def arrange(objects, margin, shape="CONCAVE"):
+    """Packs the pieces the selected faces of `objects` are laid out in into the picture, by their outlines or, much
+    sooner, by the boxes round them (a `shape` of "AABB")."""
+    # In step with the mesh's, selecting every corner of the layout would select every face with it.
+    bpy.context.scene.tool_settings.use_uv_select_sync = False
+    skin.edit(objects)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=True, rotate_method="CARDINAL", scale=True, margin_method="FRACTION", margin=margin, shape_method=shape)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def pack_quarters(objects, pieces):
+    """Packs `pieces`, each (its size laid out, its object, the numbers of its faces), into the picture's four quarters,
+    about as much in each, all at one scale."""
+    shares = [[] for _ in range(4)]
+    for piece in sorted(pieces, key=lambda piece: piece[0], reverse=True):
+        min(shares, key=lambda share: sum(size for size, *_ in share)).append(piece)
+    scales = []
+    for share in shares:
+        # About the size they will be packed to, which the packing starts from.
+        start = math.sqrt(0.6 / sum(size for size, *_ in share))
+        for obj in objects:
+            uv = obj.data.uv_layers.active.data
+            mine = [k for _, of, faces in share if of is obj for k in faces]
+            pick(obj, mine)
+            for k in mine:
+                for loop in obj.data.polygons[k].loop_indices:
+                    uv[loop].uv = uv[loop].uv * start
+        arrange(objects, 2.0 * MARGIN, shape="AABB")
+        laid = sum(skin.uv_area(obj, obj.data.polygons[k]) for _, obj, faces in share for k in faces)
+        scales.append(math.sqrt(laid / sum(size for size, *_ in share)))
+    # Each was packed to fill the picture: shrunk into its own corner, to the scale of the most crowded.
+    for k, (share, scale) in enumerate(zip(shares, scales)):
+        corner = Vector((0.5 * (k % 2), 0.5 * (k // 2)))
+        for _, obj, faces in share:
+            uv = obj.data.uv_layers.active.data
+            for face in faces:
+                for loop in obj.data.polygons[face].loop_indices:
+                    uv[loop].uv = corner + uv[loop].uv * (0.5 * min(scales) / scale)
+
+
 def even(obj, scale_of):
-    """Brings each piece `obj` is laid out in to the same scale, times the most `scale_of` gives a face of it."""
+    """Brings each piece `obj` is laid out in to the same scale, times the most `scale_of` gives a face of it, and
+    gives each piece's size laid out and the numbers of its faces."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.faces.ensure_lookup_table()
     uv = bm.loops.layers.uv.active
     todo = {f for f in bm.faces if f.select}
+    pieces = []
 
     def together(loop):
         """Whether the faces either side of `loop`'s edge are one piece there."""
@@ -224,11 +287,13 @@ def even(obj, scale_of):
         area = sum(f.calc_area() for f in piece)
         wanted = max(scale_of(obj.data.polygons[f.index]) for f in piece)
         factor = wanted * math.sqrt(area / max(laid, 1e-12)) * 0.05
+        pieces.append((laid * factor**2, [f.index for f in piece]))
         for face in piece:
             for loop in face.loops:
                 loop[uv].uv = loop[uv].uv * factor
     bm.to_mesh(obj.data)
     bm.free()
+    return pieces
 
 
 def twins(source, to):
@@ -277,21 +342,36 @@ def lay_flat(obj):
 
 class Relief:
     """Fine detail as heights over the model's faces, metres, worked out for the texels at `place` (n × 3, in
-    the vehicle's frame) that face along `facing`."""
+    the vehicle's frame) that face along `facing`, each on the object of the number `part`. `size` is how many times
+    larger than a car's the detail is."""
 
-    def __init__(self, place, facing):
-        self.place, self.facing = place, facing
+    def __init__(self, place, facing, part, size=1.0):
+        self.place, self.facing, self.part, self.size = place, facing, part, size
         self.height = np.zeros(len(place), dtype=np.float32)
         # Added to the roughness.
         self.rough = np.zeros(len(place), dtype=np.float32)
+        # How far in under the slat above it a place among louvres is, 0 to 1, and nought elsewhere.
+        self.behind = np.zeros(len(place), dtype=np.float32)
 
-    def near(self, points, normal, reach, deep=0.03):
+    @contextlib.contextmanager
+    def on(self, part):
+        """The relief of the object of the number `part` alone."""
+        found = np.nonzero(self.part == part)[0]
+        own = Relief(self.place[found], self.facing[found], self.part[found], self.size)
+        yield own
+        self.height[found] += own.height
+        self.rough[found] += own.rough
+        self.behind[found] = np.maximum(self.behind[found], own.behind)
+
+    def near(self, points, normal, reach, deep=None):
         """The texels on a face looking along `normal`, within `reach` of the box round `points`."""
+        deep = DEEP * self.size if deep is None else deep
         points = np.array([tuple(p) for p in points], dtype=np.float32)
-        low, high = points.min(axis=0) - reach, points.max(axis=0) + reach
+        n = np.array(tuple(normal), dtype=np.float32)
+        # As thick as it looks for them, for a box round points on a face square to the axes has no thickness.
+        low, high = points.min(axis=0) - reach - np.abs(n) * deep, points.max(axis=0) + reach + np.abs(n) * deep
         inside = np.all((self.place >= low) & (self.place <= high), axis=1)
         found = np.nonzero(inside)[0]
-        n = np.array(tuple(normal), dtype=np.float32)
         found = found[self.facing[found] @ n > 0.94]
         return found[np.abs((self.place[found] - points[0]) @ n) < deep]
 
@@ -362,6 +442,7 @@ class Relief:
         up = np.cross(np.array(tuple(normal), dtype=np.float32), along)
         t = ((self.place[k] - a) @ up / pitch) % 1.0
         self.height[k] -= deep * np.where(t < 0.75, t / 0.75, (1.0 - t) / 0.25) * step(0.0, 0.012, inside)
+        self.behind[k] = np.maximum(self.behind[k], np.where(t < 0.75, 0.05 + 0.95 * step(0.3, 0.6, t), (1.0 - t) / 0.25) * (inside > 0))
 
     def tread(self, low, high, normal, pitch=0.045, up=0.004):
         """A non-slip pattern of raised dashes, every other one turned, over the faces that look along `normal`
@@ -499,10 +580,12 @@ def wheel_relief(r, wheels, depth, bolts=5, size=0.014):
 
 class Bake:
     """What Cycles bakes of a model laid out by `unwrap`. `groups` are (the parts baked, the parts that
-    shade them besides) each, baked apart from the other groups; `rough` is each material's roughness, by its number."""
+    shade them besides) each, baked apart from the other groups; `rough` is each material's roughness, by its number.
+    `size` is how many times larger than a car's the detail on it is."""
 
-    def __init__(self, groups, rough, leave_out, side, samples=64):
+    def __init__(self, groups, rough, leave_out, side, samples=64, size=1.0):
         self.side = side * FINER
+        self.size = size
         self.leave_out = leave_out
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
@@ -516,15 +599,19 @@ class Bake:
             obj.hide_render = True
         self.images = {}
         self.rough_of = rough
+        # The number each baked object is known by (`Relief.on`, `skin.Coat.on`).
+        self.numbers = {}
         made = []
         for parts, shading in groups:
             copies = {obj: self.stand_in(obj) for obj in dict.fromkeys(parts + shading)}
+            for part in parts:
+                copies[part].pass_index = self.numbers[part.name] = len(self.numbers) + 1
             made.append(([copies[o] for o in parts], list(copies.values())))
         wide = [copy for _, copies in made for copy in copies]
         self.each(made, wide, "covered", lambda t, of: 1.0, 1)
         self.each(made, wide, "place", lambda t, of: t.node("ShaderNodeNewGeometry").outputs["Position"], 1)
         self.each(made, wide, "facing", lambda t, of: t.node("ShaderNodeNewGeometry").outputs["True Normal"], 1)
-        self.each(made, wide, "of", lambda t, of: float(of), 1)
+        self.each(made, wide, "of", lambda t, of: t.vec("ADD", (float(of), 0.0, 0.0), t.vec("MULTIPLY", t.node("ShaderNodeObjectInfo").outputs["Object Index"], (0.0, 1.0, 0.0))), 1)
         self.each(made, wide, "open", self.open_to_sky, samples // 4)
         self.each(made, wide, "shading", lambda t, of: t.node("ShaderNodeNewGeometry").outputs["Normal"], 1)
         self.each(made, wide, "bend", self.rounded, samples // 4)
@@ -549,16 +636,14 @@ class Bake:
         bpy.context.scene.collection.objects.link(copy)
         return copy
 
-    @staticmethod
-    def open_to_sky(t, of):
+    def open_to_sky(self, t, of):
         ao = t.node("ShaderNodeAmbientOcclusion", samples=16)
-        ao.inputs["Distance"].default_value = AO_REACH
+        ao.inputs["Distance"].default_value = AO_REACH * self.size
         return ao.outputs["AO"]
 
-    @staticmethod
-    def rounded(t, of):
+    def rounded(self, t, of):
         bevel = t.node("ShaderNodeBevel", samples=16)
-        bevel.inputs["Radius"].default_value = ROUND
+        bevel.inputs["Radius"].default_value = ROUND * self.size
         return bevel.outputs["Normal"]
 
     def each(self, groups, every, name, shade, samples):
@@ -580,9 +665,12 @@ class Bake:
             t.tree.nodes.active = t.node("ShaderNodeTexImage", image=image)
             slots.append(m)
         for copy in every:
-            copy.data.materials.clear()
-            for m in slots:
-                copy.data.materials.append(m)
+            # Slot by slot: clearing them all would put every face in the first.
+            for k, m in enumerate(slots):
+                if k < len(copy.data.materials):
+                    copy.data.materials[k] = m
+                else:
+                    copy.data.materials.append(m)
             copy.hide_render = True
         bpy.context.scene.cycles.samples = samples
         for parts, shading in groups:
@@ -608,8 +696,8 @@ class Bake:
         `quality` (1 to 100). `keep` is a directory to leave the PNGs they are made of in."""
         covered = self.images["covered"][..., 0] > 0.5
         place, facing = self.images["place"], self.images["facing"]
-        of = np.rint(self.images["of"][..., 0]).astype(int)
-        detail = Relief(place[covered], facing[covered])
+        of, part = (np.rint(self.images["of"][..., k]).astype(int) for k in (0, 1))
+        detail = Relief(place[covered], facing[covered], part[covered], self.size)
         relief(detail)
         height = np.zeros(covered.shape, dtype=np.float32)
         height[covered] = detail.height
@@ -621,7 +709,7 @@ class Bake:
         bend = np.where((bend * shading).sum(axis=-1, keepdims=True) > 0.1, bend, shading)
         tilt, axes = [], []
         for axis in (1, 0):
-            rise, run, way = slope(height, place, covered, axis)
+            rise, run, way = slope(height, place, covered, axis, GAP * self.size)
             tilt.append(np.clip(np.where(run > 1e-7, rise / np.maximum(run, 1e-7), 0.0), -1.5, 1.5))
             axes.append(unit(way - shading * (way * shading).sum(axis=-1, keepdims=True)))
         up = np.maximum((bend * shading).sum(axis=-1), 0.2)
@@ -634,7 +722,9 @@ class Bake:
         rough[covered] += detail.rough
         # The foot of a bolt and the bottom of a seam are out of the light too: what lies under the mean height round it.
         sky = np.clip(self.images["open"][..., 0], 0.0, 1.0)
-        sky = sky * np.clip(1.0 - NOOK_SHUT * np.maximum(around(height, covered, NOOK) - height, 0.0), 0.12, 1.0)
+        sunk = np.maximum(around(height, covered, NOOK) - height, 0.0) / self.size
+        sky = sky * np.clip(1.0 - NOOK_SHUT * sunk, 0.12, 1.0)
+        self.sky, self.height, self.behind, self.edge = sky[covered], detail.height, detail.behind, 1.0 - np.clip((bend * shading).sum(axis=-1), 0.0, 1.0)[covered]
         surface = np.stack([sky, np.clip(rough, 0.0, 1.0)], axis=-1)
         filled = {}
         for name, picture, times in (("normal", normal, FINER), ("surface", surface, 2 * FINER)):
@@ -643,7 +733,7 @@ class Bake:
                 # What is all but flat is flat: a plate whose texels waver by one step shows as blocks in the sun's glare.
                 small[np.abs(small) < LEVEL] = 0.0
             filled[name] = spread(small, there, blank=(0.0, 0.0) if name == "normal" else (1.0, 0.7))
-        print(f"surface: {100 * covered.mean():.0f}% of the picture is used, a texel is {1000 * texel(place, covered) * FINER:.1f} mm on the outside")
+        print(f"surface: {100 * covered.mean():.0f}% of the picture is used, a texel is {1000 * texel(place, covered, GAP * self.size) * FINER:.1f} mm on the outside")
         sizes = {}
         for (name, picture), at in zip(filled.items(), quality):
             values = picture * 0.5 + 0.5 if name == "normal" else picture
@@ -654,6 +744,30 @@ class Bake:
             sizes[name] = os.path.getsize(path)
         print("surface:", ", ".join(f"{name} {size / 1000:.0f} KB" for name, size in sizes.items()))
 
+    def coat(self, colours, paint, keep=None):
+        """The model's colours as an image over the same uvs, as large as the normals: each material's own of `colours`
+        (linear RGB, by its number), as `paint(skin.Coat)` leaves them, over what `write` worked out."""
+        covered = self.images["covered"][..., 0] > 0.5
+        of, part = (np.rint(self.images["of"][..., k]).astype(int)[covered] for k in (0, 1))
+        base = np.array(colours, dtype=np.float32)[np.clip(of, 0, len(colours) - 1)]
+        coat = skin.Coat(base, of, part, self.images["place"][covered], self.images["facing"][covered], self.sky, self.height, self.behind, self.edge)
+        paint(coat)
+        picture = np.zeros((*covered.shape, 3), dtype=np.float32)
+        picture[covered] = np.clip(coat.colour, 0.0, 1.0)
+        small, there = shrink(picture, covered, FINER)
+        small = spread(small, there, blank=tuple(small[there].mean(axis=0)), rounds=16)
+        side = small.shape[0]
+        image = bpy.data.images.new("skin", side, side, alpha=False)
+        pixels = np.ones((side, side, 4), dtype=np.float32)
+        # The picture's bytes are sRGB.
+        pixels[..., :3] = np.where(small <= 0.0031308, 12.92 * small, 1.055 * np.maximum(small, 1e-6) ** (1 / 2.4) - 0.055)
+        image.pixels.foreach_set(pixels.ravel())
+        if keep:
+            image.filepath_raw, image.file_format = os.path.join(keep, "skin.png"), "PNG"
+            image.save()
+        image.pack()
+        return image
+
 
 def pack(png, out, quality, normals):
     """`png`'s red and green as an ETC1S KTX2 file with its smaller levels, green in the alpha."""
@@ -663,18 +777,18 @@ def pack(png, out, quality, normals):
         sys.exit(f"basisu failed: {run.stdout}{run.stderr}")
 
 
-def slope(height, place, covered, axis):
+def slope(height, place, covered, axis, gap):
     """How much `height` rises from texel to texel along `axis`, and how far apart they are on the model, metres;
     and the way from one to the other; taken between the texels on either side where both are the same piece, or with the one that is."""
     def shift(a, by):
         return np.roll(a, by, axis=axis)
 
     before, after = shift(covered, 1), shift(covered, -1)
-    # A neighbour more than a few centimetres off is another piece's.
+    # A neighbour further off than `gap` metres is another piece's.
     gap_before = np.linalg.norm(place - shift(place, 1), axis=-1)
     gap_after = np.linalg.norm(shift(place, -1) - place, axis=-1)
-    before &= gap_before < 0.04
-    after &= gap_after < 0.04
+    before &= gap_before < gap
+    after &= gap_after < gap
     rise = np.where(after, shift(height, -1) - height, 0.0) + np.where(before, height - shift(height, 1), 0.0)
     run = np.where(after, gap_after, 0.0) + np.where(before, gap_before, 0.0)
     way = np.where(after[..., None], shift(place, -1) - place, 0.0) + np.where(before[..., None], place - shift(place, 1), 0.0)
@@ -703,9 +817,9 @@ def unit(vectors):
     return vectors / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True), 1e-9)
 
 
-def texel(place, covered):
+def texel(place, covered, gap):
     """How far apart the texels of the finest pieces are, metres."""
-    _, run, _ = slope(np.zeros(covered.shape, dtype=np.float32), place, covered, 1)
+    _, run, _ = slope(np.zeros(covered.shape, dtype=np.float32), place, covered, 1, gap)
     runs = run[covered & (run > 0)] / 2
     return float(np.percentile(runs, 40))
 

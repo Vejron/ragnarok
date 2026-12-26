@@ -44,11 +44,12 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_PBV, "pbv", "Armour", Some("pbv")),
     (KIND_AMV, "amv", "Armour", Some("amv")),
     (KIND_BV206, "bv206", "Armour", Some("bv206")),
+    (KIND_HIMARS, "himars", "Armour", Some("himars")),
     (KIND_MORTAR, "mortar", "Guns", None),
     (KIND_PAK, "pak", "Guns", None),
     (KIND_HELI, "heli", "Aircraft", Some("heli")),
     (KIND_AIR_AMBULANCE, "air_ambulance", "Aircraft", Some("air_ambulance")),
-    (KIND_POLICE_HELI, "police_heli", "Aircraft", Some("police_heli")),
+    (KIND_HUEY, "huey", "Aircraft", Some("huey")),
     (KIND_PLANE, "plane", "Aircraft", Some("plane")),
     (KIND_SPITFIRE, "spitfire", "Aircraft", Some("spitfire")),
     (KIND_SEAPLANE, "seaplane", "Aircraft", Some("seaplane")),
@@ -66,6 +67,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_DRONE, "drone", "Drones & missiles", None),
     (KIND_LOITER, "loiter", "Drones & missiles", None),
     (KIND_MISSILE, "missile", "Drones & missiles", None),
+    (KIND_GMLRS, "gmlrs", "Drones & missiles", None),
 ];
 
 /// The order the archetypes are listed in.
@@ -146,8 +148,8 @@ fn fire(fire: Fire) -> Value {
         Fire::Guided { kind, speed, .. } => {
             let missile = drone_def(kind);
             json!({
-                "type": "guided", "name": "Guided missile", "speed": speed,
-                "rounds": [{ "name": "Guided missile", "blastDamage": missile.damage, "blastRadius": missile.blast_radius, "range": missile.range, "flightS": seconds(missile.energy_ticks) }],
+                "type": "guided", "name": vehicle_def(kind).name, "speed": speed,
+                "rounds": [{ "name": vehicle_def(kind).name, "blastDamage": missile.damage, "blastRadius": missile.blast_radius, "range": missile.range, "flightS": seconds(missile.energy_ticks) }],
             })
         }
     }
@@ -163,6 +165,7 @@ fn aim(aim: Aim) -> Value {
         Aim::Mount { centre, yaw_limit, pitch: p, slew } => json!({ "type": "mount", "centre": degrees(centre), "yawLimit": yaw_limit.map(degrees), "pitch": pitch(p), "slew": degrees(slew) }),
         Aim::Lob { slew, dial, .. } => json!({ "type": "lob", "slew": degrees(slew), "minRange": dial.min, "maxRange": dial.max }),
         Aim::Pintle { yaw_limit, pitch: p, slew } => json!({ "type": "pintle", "yawLimit": degrees(yaw_limit), "pitch": pitch(p), "slew": degrees(slew) }),
+        Aim::Launcher { slew, pitch: p, pitch_slew, .. } => json!({ "type": "launcher", "slew": degrees(slew), "pitch": pitch(p), "pitchSlew": degrees(pitch_slew) }),
     }
 }
 
@@ -246,10 +249,10 @@ fn lift(def: &VehicleDef) -> &'static str {
         Lift::Wing => "Wing",
         Lift::Walker => "Legs",
         Lift::Drone => "Quadcopter",
-        Lift::Loiter => "Delta wing",
+        Lift::Loiter(_) => "Delta wing",
         Lift::Dive => "Submarine",
         Lift::Boat(_) => "Hull (boat)",
-        Lift::Missile => "Missile",
+        Lift::Missile(_) => "Missile",
         Lift::Fighter(_) => "Ion engines",
     }
 }
@@ -266,15 +269,16 @@ fn top_speed(def: &VehicleDef) -> f32 {
     if let Lift::Fighter(fighter) = spec.lift {
         return fighter.top_speed;
     }
+    if let Lift::Loiter(flight) | Lift::Missile(flight) = spec.lift {
+        return flight.speed;
+    }
     match def.kind {
         // A helicopter's top speed comes out of its rotor and drag rather than one number: these are
-        // what `heli.rs`, `air_ambulance.rs` and `police_heli.rs` say they make flat out.
+        // what `heli.rs`, `air_ambulance.rs` and `huey.rs` say they make flat out.
         KIND_HELI => 50.0,
         KIND_AIR_AMBULANCE => 62.0,
-        KIND_POLICE_HELI => 55.0,
+        KIND_HUEY => 55.0,
         KIND_DRONE => shared::vehicles::drone::DRONE_SPEED,
-        KIND_LOITER => shared::vehicles::loiter::LOITER_SPEED,
-        KIND_MISSILE => shared::vehicles::missile::MISSILE_SPEED,
         _ => spec.max_speed,
     }
 }

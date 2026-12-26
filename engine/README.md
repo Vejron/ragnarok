@@ -1,6 +1,6 @@
 # @ragnarok/engine
 
-A small WebGPU-only renderer. It does what a stylised outdoor game needs: lit meshes, sun shadows, fog, skinned glTF models, custom shader materials, GPU particles, short-lived shot effects and ink outlines. It does not try to be general. There is no WebGL fallback, no PBR, no post-processing stack and no scene loader beyond binary glTF.
+A small WebGPU-only renderer. It does what a stylised outdoor game needs: lit meshes, sun shadows, fog, skinned glTF models, custom shader materials, GPU particles and short-lived shot effects. It does not try to be general. There is no WebGL fallback, no PBR, no post-processing stack and no scene loader beyond binary glTF.
 
 It has no runtime dependencies and imports nothing from the game.
 
@@ -42,7 +42,7 @@ The difference comes from how GPU state is organised, not from per-call speed:
 ## Concepts
 
 - **Scene graph:** `Node`, `Mesh`, `InstancedMesh`, `SkinnedMesh`, `PerspectiveCamera` and `Scene`.
-  - The sun, hemisphere light, fog, ink and tone mapping are settings on `Scene`, not nodes.
+  - The sun, hemisphere light, fog and tone mapping are settings on `Scene`, not nodes.
   - `position`, `quaternion` and `scale` mark a node dirty when written, so only moved subtrees are recomputed.
   - An `InstancedMesh` with `levels` (coarser geometries, each with the distance it takes over at) has every instance culled on its own and drawn at the level its own distance picks; `shadowLevel` is the finest its shadow is cast from, a level's `shadow` geometry stands in for it in the shadow pass (for a shape only the material's vertex shader can draw, such as a billboard), and `renderer.detail` scales the distances. A level's `fade` (metres before its `from`, also scaled) lists an instance at both it and the level before while it is in that band, so the material can dither one into the other (`fadingAt` says which two); the material must work out the same share for both, from the same point. A ShaderMaterial's `displace` can read `vertexModel` and `vertexUv`, and write `vertexExtra` (three vec4s the fragment gets interpolated as `Surface.extra`). Without `levels` it is culled and drawn whole.
   - An `InstancedMesh` with a `skin` (`InstanceSkin`) is skinned: each instance follows its own run of the skin's bone matrices (bone × inverse bind, in world space), and its own matrix only places its bounds. Meshes that share a skin are posed once; `skinSlots` says which of the skin's instances each instance follows when a mesh is shown by only some of them. Set the skin's `count` to how many are posed and call `needsUpdate` after writing them.
@@ -51,9 +51,10 @@ The difference comes from how GPU state is organised, not from per-call speed:
   - It is uploaded on first draw.
   - `needsUpdate()` re-sends everything; `needsUpdateRange(first, count)` re-sends only those vertices.
 - **Materials:** `Material` is lit by the sun (a smooth half-Lambert fall-off, `sunShare`, or the ground's deeper one with `terrain`) and the hemisphere, or unlit.
-  - It supports `map`, an object-space `normalMap`, `emissive`, vertex colours, alpha or additive blending, depth bias, double-siding and fog.
+  - It supports `map`, an object-space `normalMap`, `emissive`, vertex colours, alpha or additive blending, depth bias, double-siding and fog; the ground's `grain` and building `walls` are pictures that repeat in world space.
+  - The standard shader is written per family (`materials/families.ts`): a wall's has only what walls need, as a tiled GPU pays for a shader's text in every pixel.
   - `ShaderMaterial` takes a WGSL `surface()` function plus named uniforms and textures. With `coverage`, `surface()` may set `surfaceMask`, the samples of the pixel it covers (`SAMPLES` of them): two surfaces that share a pixel's samples blend as the frame resolves, for a cross-fade or an anti-aliased alpha-tested edge.
-- **Textures:** `Texture` takes a canvas, an image or raw RGBA pixels, in sRGB or linear, and generates its own mipmaps, or two channels with every level made beforehand (`LevelData`), as BC5 blocks where `readsBlocks()` says the GPU has them.
+- **Textures:** `Texture` takes a canvas, an image or raw RGBA pixels, in sRGB or linear, and generates its own mipmaps, or two channels with every level made beforehand (`LevelData`), as BC5 blocks where `readsBlocks()` says the GPU has them. Raw pixels with `layers` are that many pictures in one texture, which a shader reads as an array.
 - **Models:** `parseGlb` / `loadGlb` read binary glTF: meshes, materials (base colour), skins and animations.
 - **Animation:** `Animator` blends clips with hand-set weights and times, or runs them on its own clock.
 - **Effects:** an `Effect` is a node drawn by its own GPU code, after all meshes, with the scene's depth readable.
@@ -86,11 +87,11 @@ node it moved. `Vector3`, `Quaternion` and `Matrix4` are plain values to calcula
 1. **Effect prepare:** compute passes such as particle emission and simulation.
 2. **Shadow pass:** depth only, from the sun, of shadow casters inside the sun's frustum.
 3. **Main pass:** 4× MSAA into `rgba16float`, with reversed depth.
-   - Opaque draws are sorted by pipeline, then textures, then geometry, and merged into instanced batches.
+   - Opaque draws are sorted by whether their shader cuts pixels away (those last), then pipeline, textures and geometry, and merged into instanced batches.
    - Transparent draws follow, sorted far to near.
 4. **Effects pass:** the same targets, with depth bound read-only so effects can sample it.
 5. **Overlay pass:** meshes marked `overlay`, over the effects, with the depth ignored; it resolves the MSAA image.
-6. **Output pass:** ink outlines from depth, then exposure, tone mapping (none or Neutral) and the sRGB encode to the canvas.
+6. **Output pass:** exposure, tone mapping (none or Neutral) and the sRGB encode to the canvas.
 
 ## Working on it
 

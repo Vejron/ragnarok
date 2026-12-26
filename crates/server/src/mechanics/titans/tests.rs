@@ -170,7 +170,7 @@ fn a_titans_arms_hang_unless_its_own_pilot_moves_them_and_when_the_pilot_stops()
     let (pilot, other) = (join(&mut game), join(&mut game));
     let vid = titan(&mut game);
     let rest = TITAN_FIST_REST;
-    let ahead = ClientHands { tag: shared::protocol::C_HANDS, lx: 0, ly: 0, lz: 0, rx: 850, ry: 600, rz: -2400, flags: HANDS_REACH_RIGHT | HANDS_GRIP_RIGHT };
+    let ahead = ClientHands { tag: shared::protocol::C_HANDS, lx: 0, ly: 0, lz: 0, rx: 850, ry: 600, rz: -1800, flags: HANDS_REACH_RIGHT | HANDS_GRIP_RIGHT };
     // Somebody standing about asks for its fists: nothing.
     for _ in 0..60 {
         game.handle(Command::Hands(other, ahead));
@@ -185,9 +185,9 @@ fn a_titans_arms_hang_unless_its_own_pilot_moves_them_and_when_the_pilot_stops()
         game.step();
     }
     let limbs = game.world.physics.limbs(vid).unwrap();
-    assert!(vec3::distance(limbs.fists[1], [8.5, 6.0, -24.0]) < 0.3 && limbs.closed == [false, true], "its pilot's fist goes out: {limbs:?}");
+    assert!(vec3::distance(limbs.fists[1], [8.5, 6.0, -18.0]) < 0.3 && limbs.closed == [false, true], "its pilot's fist goes out: {limbs:?}");
     let shown = game.seen(vid).unwrap().titan.unwrap();
-    assert!((i32::from(shown.rz) + 2400).abs() < 30 && shown.flags & HANDS_GRIP_RIGHT != 0 && shown.flags & HANDS_FULL_RIGHT == 0, "and everyone sees it: {shown:?}");
+    assert!((i32::from(shown.rz) + 1800).abs() < 30 && shown.flags & HANDS_GRIP_RIGHT != 0 && shown.flags & HANDS_FULL_RIGHT == 0, "and everyone sees it: {shown:?}");
     assert!((i32::from(shown.fly) + (TITAN_RIDE_HEIGHT * 100.0) as i32).abs() < 30 && shown.flx < 0 && shown.frx > 0, "with its feet on the ground under it: {shown:?}");
     // The pilot stops sending: the arm comes back to hang.
     for _ in 0..(HANDS_STALE_TICKS + 120) {
@@ -497,14 +497,16 @@ fn gun_up(game: &Game, vid: u32) -> [f32; 3] {
 }
 
 #[test]
-fn a_titans_fist_cannon_fires_along_its_forearm_from_the_muzzle() {
+fn a_titans_cannon_fires_along_its_forearm_from_the_muzzle_beside_it() {
     let (mut game, vid, pilot, mut seq) = piloted();
     for _ in 0..120 {
         let at = gun_up(&game, vid);
         tick(&mut game, vid, pilot, &mut seq, 0, Some(at), false);
     }
     assert!(shells_from(&game, vid).is_empty(), "nothing fires until the trigger is pulled");
-    let (elbow, fist) = game.world.physics.forearm(vid, TITAN_GUN_HAND).unwrap();
+    let (abreast, along) = game.world.physics.arm_gun(vid, TITAN_GUN_HAND, TITAN_GUN_OUT).unwrap();
+    let fist = game.world.physics.limbs(vid).unwrap().fists_world[TITAN_GUN_HAND];
+    assert!(abreast[0] > fist[0] + 2.0 && (vec3::distance(abreast, fist) - TITAN_GUN_OUT).abs() < 0.01, "it is carried outside the right fist: {abreast:?} beside {fist:?}");
     // An input reaches the server's tick after it is sent.
     for _ in 0..2 {
         let at = gun_up(&game, vid);
@@ -514,11 +516,10 @@ fn a_titans_fist_cannon_fires_along_its_forearm_from_the_muzzle() {
     assert_eq!(shells.len(), 1, "one round: {shells:?}");
     let shell = shells[0];
     assert_eq!(shell.kind, PROJECTILE_ROTARY, "its heavy round");
-    let along = vec3::sub(fist, elbow).map(|v| v / vec3::distance(fist, elbow));
     let heading = shell.velocity.map(|v| v / vec3::length(shell.velocity));
     assert!(vec3::dot(heading, along) > 0.99, "along the forearm: {heading:?} against {along:?}");
-    let out = vec3::distance(shell.position, fist);
-    assert!(out > TITAN_GUN_LENGTH - 0.5 && out < TITAN_GUN_LENGTH + 5.0, "from the muzzle, {out} m out of the fist");
+    let out = vec3::distance(shell.position, abreast);
+    assert!(out > TITAN_GUN_LENGTH - 0.5 && out < TITAN_GUN_LENGTH + 5.0, "from the muzzle, {out} m along the gun");
     assert_eq!(game.seen(vid).unwrap().turret.unwrap().shots, 1, "everyone sees it fire");
     assert!((vec3::length(shell.velocity) - TITAN_ROUND_SPEED).abs() < 2.0, "{:?}", shell.velocity);
     // Held, it keeps firing, two and a half rounds a second.
@@ -580,7 +581,7 @@ fn a_titans_shoulder_tube_launches_a_missile_its_pilot_flies_while_it_stands() {
     assert_eq!(game.seen(vid).unwrap().arms.unwrap().bombs, TITAN_TUBES - 1);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let up = pose.local_dir(vec3::sub(game.world.physics.car_pose(missile).unwrap().position, pose.position));
-    assert!(up[0] < -6.0 && up[1] > 11.0, "out of the left shoulder: {up:?}");
+    assert!(up[0] < -5.0 && up[1] > 15.0, "out of the pod over the left shoulder: {up:?}");
     // Flying it, stick forward and the gun's trigger held, the Titan neither walks nor fires.
     let stood = pose.position;
     for _ in 0..90 {
@@ -605,6 +606,32 @@ fn a_titans_shoulder_tube_launches_a_missile_its_pilot_flies_while_it_stands() {
     assert_eq!(game.seen(vid).unwrap().arms.unwrap().bombs, TITAN_TUBES, "loaded again");
 }
 
+#[test]
+fn a_titan_empties_both_its_pods_a_tube_at_a_time_and_then_has_none_to_launch() {
+    let (mut game, vid, pilot, mut seq) = piloted();
+    let missile = |game: &Game| game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_MISSILE).map(|(id, _)| id);
+    for (gone, tube) in TITAN_TUBE_AT.into_iter().enumerate() {
+        drive(&mut game, pilot, &mut seq, BUTTON_CHUTE, 0);
+        drive(&mut game, pilot, &mut seq, BUTTON_CHUTE, 0);
+        let up = missile(&game).unwrap_or_else(|| panic!("missile {gone} goes"));
+        let pose = game.world.physics.car_pose(vid).unwrap();
+        let at = pose.local_dir(vec3::sub(game.world.physics.car_pose(up).unwrap().position, pose.position));
+        assert!((at[0] - tube[0]).abs() < 0.5 && at[1] > tube[1] && at[2] < tube[2], "missile {gone} leaves its own tube, up and ahead: {at:?} from {tube:?}");
+        assert_eq!(usize::from(game.seen(vid).unwrap().arms.unwrap().bombs), TITAN_TUBE_AT.len() - gone - 1);
+        // Flown clear and set off, which puts the pilot back in the Titan for the next.
+        for _ in 0..TITAN_TUBE_COOLDOWN {
+            drive(&mut game, pilot, &mut seq, 0, 0);
+        }
+        drive(&mut game, pilot, &mut seq, BUTTON_FIRE, 0);
+        for _ in 0..3 {
+            drive(&mut game, pilot, &mut seq, 0, 0);
+        }
+        assert_eq!(missile(&game), None, "missile {gone} went off");
+    }
+    drive(&mut game, pilot, &mut seq, BUTTON_CHUTE, 0);
+    drive(&mut game, pilot, &mut seq, BUTTON_CHUTE, 0);
+    assert_eq!(missile(&game), None, "both pods are empty");
+}
 
 /// A game with a house 10 m square and 6 m high from x = 55 to 65 and z = -5 to 5, and its id.
 fn with_house() -> (Game, shared::world::ObjId) {

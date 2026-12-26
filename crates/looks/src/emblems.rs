@@ -2,7 +2,7 @@
 //! (`emblem_blue` and `emblem_red` of `battle.glb`, built by `tools/vehicles/build_battle.py`) laid on a flat
 //! plate of the model, on both sides of it. Every kind an army can have has a row.
 
-use shared::consts::{KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
+use shared::consts::{KIND_AMV, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
 
 /// What of a vehicle an emblem is on, and moves and comes off with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,15 +44,20 @@ const AHEAD: [f32; 3] = [0.0, 0.0, -1.0];
 const RIGHT: [f32; 3] = [1.0, 0.0, 0.0];
 
 /// The emblems of each kind an army can have.
-pub const EMBLEMS: [(u8, &[Emblem]); 7] = [
+pub const EMBLEMS: [(u8, &[Emblem]); 10] = [
     // On the front plate of its skirts.
     (KIND_TANK, &[Emblem { on: On::Hull, at: [1.704, 0.07, -1.62], out: RIGHT, up: UP, size: 0.56 }]),
     (KIND_STRF, &[Emblem { on: On::Hull, at: [1.714, 0.25, 1.05], out: RIGHT, up: UP, size: 0.6 }]),
     // Between the rail along its side and the edge of its roof.
     (KIND_PBV, &[Emblem { on: On::Hull, at: [1.404, 0.4, -0.3], out: RIGHT, up: UP, size: 0.4 }]),
-    (KIND_AMV, &[Emblem { on: On::Hull, at: [1.404, 0.41, 0.0], out: RIGHT, up: UP, size: 0.8 }]),
+    // On one plate of its leaning side, between two joints.
+    (KIND_AMV, &[Emblem { on: On::Hull, at: [1.307, 0.5, 0.045], out: [0.9686, 0.2485, 0.0], up: UP, size: 0.6 }]),
     // On the armour bolted to its rear doors.
     (KIND_RG32, &[Emblem { on: On::Hull, at: [0.866, 0.235, 0.78], out: RIGHT, up: UP, size: 0.36 }]),
+    // On the locker behind its cab.
+    (KIND_HIMARS, &[Emblem { on: On::Hull, at: [1.164, 0.78, -0.875], out: RIGHT, up: UP, size: 0.5 }]),
+    // On the lower half of its cab's back doors.
+    (KIND_BV206, &[Emblem { on: On::Hull, at: [0.916, -0.05, 0.5], out: RIGHT, up: UP, size: 0.42 }]),
     (KIND_PLANE, &[
         Emblem { on: On::Hull, at: [0.414, 0.3, -0.4], out: [0.995, 0.074, 0.06], up: UP, size: 0.4 },
         Emblem { on: On::Wing, at: [1.7, 1.259, -1.2], out: UP, up: AHEAD, size: 0.8 },
@@ -62,6 +67,8 @@ pub const EMBLEMS: [(u8, &[Emblem]); 7] = [
         Emblem { on: On::Hull, at: [0.323, 0.05, 2.801], out: [0.995, 0.053, 0.079], up: UP, size: 0.42 },
         Emblem { on: On::Wing, at: [3.6, -0.234, -0.45], out: [-0.064, 0.996, 0.068], up: AHEAD, size: 0.9 },
     ]),
+    // On the cockpit door, under its window: its boom has the crowns and ARMÉN.
+    (KIND_HUEY, &[Emblem { on: On::Hull, at: [1.167, 0.14, -1.45], out: [0.9924, 0.023, -0.121], up: UP, size: 0.42 }]),
 ];
 
 impl Emblem {
@@ -117,7 +124,9 @@ mod tests {
                 let dot = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f32>();
                 let want = unit([if left { -emblem.out[0] } else { emblem.out[0] }, emblem.out[1], emblem.out[2]]);
                 assert!(dot(out, want) > 0.999, "{kind} {left}: {out:?}");
-                assert!(dot(top, emblem.up) > 0.99, "{kind} {left}: {top:?}");
+                // As upright as a plate that leans lets it be.
+                let lean = dot(want, emblem.up);
+                assert!(dot(top, emblem.up) > 0.99 * (1.0 - lean * lean).sqrt(), "{kind} {left}: {top:?}");
             }
         }
     }

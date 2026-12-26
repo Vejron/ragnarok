@@ -9,6 +9,8 @@
 //! so its triangles are kept in the order of their layers first (`cut_by`, a part's `rank`), and the
 //! engine draws every lower rank before a higher one.
 
+use worldmesh::interleaved;
+
 use crate::arena::Vertex;
 use crate::engine::MeshData;
 
@@ -34,12 +36,6 @@ pub struct Part {
 pub struct Cut {
     pub data: MeshData,
     pub parts: Vec<Part>,
-}
-
-/// The two numbers' bits, taken in turn: cells near each other on the ground are near in this order.
-fn interleaved(x: u32, z: u32) -> u32 {
-    let spread = |v: u32| (0..16).fold(0, |bits, bit| bits | ((v >> bit) & 1) << (2 * bit));
-    spread(x) | spread(z) << 1
 }
 
 /// `data` with its triangles put in the order of the cells their middles lie in, and a part a cell.

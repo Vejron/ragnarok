@@ -1,4 +1,5 @@
-import { MISSILE_HALF_EXTENTS, MISSILE_SPEED } from '@/sim/consts'
+import { GMLRS_SPEED, KIND_GMLRS, MISSILE_SPEED } from '@/sim/consts'
+import { halfExtentsOf } from '@/sim/kinds'
 import { halo } from './particles'
 import type { FxWorld } from './tyres'
 
@@ -30,7 +31,7 @@ function across(up: V): [V, V] {
 }
 
 /**
- * A missile leaving a submarine's launch tube at `mouth`, which points along `up`. From a tube in the
+ * A missile leaving a launch tube at `mouth`, which points along `up`: a submarine's, or one of a HIMARS's. From a tube in the
  * open air: a glare, a column of fire out of the mouth, burning grains thrown up with it, and the
  * motor's smoke rolling out over the deck on every side and climbing after the missile. From a tube
  * under water (`surface` is the water's height over it, metres): the sea over the tube erupts in
@@ -148,20 +149,20 @@ export function tubeSmoke(world: FxWorld, mouth: V, up: V, heat: number, dt: num
  * The exhaust of a guided missile's motor for the `dt` seconds just passed: a jet of fire behind its
  * nozzle and a thick trail of white smoke hanging where it has flown. Both are laid along this
  * frame's travel, so that a fast missile draws a line and not a string of blobs. Slow off the tube,
- * while it still gathers its `MISSILE_SPEED`, it burns hardest: the fire is longer and sheds burning
+ * while it still gathers the speed its `kind` flies at, it burns hardest: the fire is longer and sheds burning
  * grains, and the smoke comes thicker and lasts longer. Returns the unspent fraction of a puff, which
  * the caller carries to the next frame.
  */
-export function missileExhaust(world: FxWorld, position: readonly [number, number, number], velocity: readonly [number, number, number], dt: number, carried: number): number {
+export function missileExhaust(world: FxWorld, kind: number, position: readonly [number, number, number], velocity: readonly [number, number, number], dt: number, carried: number): number {
   const distance = far(world, { x: position[0], y: position[1], z: position[2] })
   if (distance > RANGE) return 0
   const speed = Math.hypot(velocity[0], velocity[1], velocity[2]) || 1
-  const boost = Math.min(1, Math.max(0, 1 - speed / MISSILE_SPEED))
+  const boost = Math.min(1, Math.max(0, 1 - speed / (kind === KIND_GMLRS ? GMLRS_SPEED : MISSILE_SPEED)))
   const back = [-velocity[0] / speed, -velocity[1] / speed, -velocity[2] / speed] as const
   const thin = distance > THIN_RANGE ? 0.5 : 1
   /** A point `along` metres behind the nozzle, `loose` metres off the line at most. */
   const behind = (along: number, loose: number): [number, number, number] => {
-    const reach = MISSILE_HALF_EXTENTS[2] + along
+    const reach = halfExtentsOf(kind)[2] + along
     return [position[0] + back[0] * reach + rand(-loose, loose), position[1] + back[1] * reach + rand(-loose, loose), position[2] + back[2] * reach + rand(-loose, loose)]
   }
 

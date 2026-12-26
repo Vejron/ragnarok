@@ -1,7 +1,6 @@
 /**
  * Rain on the standard shader's surfaces (`Frame.weather.x`): darker where wet, a sheen of the sky at a
- * grazing look, and puddles in the hollows of level ground that mirror it. Needs SKY_WGSL (through
- * COMMON_WGSL) and MARSH_WGSL (its noise) before it.
+ * grazing look, and puddles in the hollows of level ground that mirror it.
  */
 export const WET_WGSL = /* wgsl */ `
 // How wet a surface facing \`n\` at \`world\` is in the rain, 0 to 1: the flat soaks most, and on level
@@ -13,7 +12,7 @@ fn wetness(n: vec3f, world: vec3f) -> vec2f {
   }
   let facing = mix(0.35, 1.0, smoothstep(0.3, 0.9, n.y));
   let level = smoothstep(0.93, 0.99, n.y);
-  let puddle = level * smoothstep(0.63, 0.69, marshValue(world.xz * 0.32)) * smoothstep(0.5, 1.0, wet);
+  let puddle = level * smoothstep(0.63, 0.69, noiseValue(world.xz * 0.32)) * smoothstep(0.5, 1.0, wet);
   return vec2f(wet * facing, puddle);
 }
 

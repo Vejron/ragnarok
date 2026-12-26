@@ -1,6 +1,6 @@
 """
-Builds what flies without a crew aboard: the FPV drone (`drone.glb`), the loitering drone (`loiter.glb`) and
-a submarine's guided missile (`missile.glb`).
+Builds what flies without a crew aboard: the FPV drone (`drone.glb`), the loitering drone (`loiter.glb`),
+a submarine's guided missile (`missile.glb`) and a HIMARS's guided rocket (`gmlrs.glb`).
 
     /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/vehicles/build_drones.py
 
@@ -9,7 +9,7 @@ Nodes the game looks up by name:
   * the drone's `prop_FL`, `prop_FR`, `prop_RL` and `prop_RR`, which it spins while the drone is flown, and
     the loitering drone's pusher `prop`, which both clients spin
   * the material `light`, a lamp each drone wears in its pilot's colour
-The missile's fire out of its nozzle is drawn by the game.
+The fire out of a missile's nozzle is drawn by the game.
 """
 
 import math
@@ -91,3 +91,22 @@ for roll in (0, math.pi / 2):
     missile.box((0.03, 0.55, 0.4), DARK, at=(0, 0, HZ * 0.6), turned=(0, 0, roll))
     missile.box((0.03, 0.3, 0.18), DARK, at=(0, 0, -HZ * 0.35), turned=(0, 0, roll))
 export([missile], os.path.join(MODELS, "missile.glb"))
+
+# --------------------------------------------------------------------------------------------------
+# A HIMARS's guided rocket: a long olive tube with a dark pointed nose, four canards close behind it, a yellow band
+# and four folding fins at the very tail
+# --------------------------------------------------------------------------------------------------
+fresh()
+_, _, HZ = C["GMLRS_HALF_EXTENTS"]
+BODY_R, NOSE = 0.125, 0.55
+MATERIALS[:] = [colour("skin", 0x5F6A4C), colour("band", 0xC9A227), colour("dark", 0x23262A)]
+SKIN, BAND, DARK = range(3)
+rocket = Node("gmlrs")
+rocket.cylinder(BODY_R, BODY_R, 2 * HZ - NOSE - 0.1, 12, SKIN, at=(0, 0, NOSE / 2 - 0.05), shape=along_z(math.pi / 2))
+rocket.cylinder(BODY_R + 0.004, BODY_R + 0.004, 0.08, 12, BAND, at=(0, 0, -HZ + NOSE + 0.75), shape=along_z(math.pi / 2))
+rocket.cylinder(0.012, BODY_R, NOSE, 12, DARK, at=(0, 0, -HZ + NOSE / 2), shape=along_z(-math.pi / 2))
+rocket.cylinder(BODY_R * 0.9, BODY_R * 0.7, 0.1, 10, DARK, at=(0, 0, HZ - 0.05), shape=along_z(math.pi / 2))
+for roll in (0, math.pi / 2):
+    rocket.box((0.02, 0.62, 0.3), DARK, at=(0, 0, HZ - 0.27), turned=(0, 0, roll))
+    rocket.box((0.02, 0.44, 0.1), DARK, at=(0, 0, -HZ + NOSE + 0.12), turned=(0, 0, roll))
+export([rocket], os.path.join(MODELS, "gmlrs.glb"))

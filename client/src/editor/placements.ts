@@ -44,7 +44,7 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 3, name: 'Helicopter', icon: 'H' },
   // Every letter is taken, and a cross says it better. It wants twelve metres clear for its rotor and tail.
   { kind: 37, name: 'Air ambulance', icon: '+' },
-  { kind: 58, name: 'Police helicopter', icon: 'X' },
+  { kind: 58, name: 'Huey', icon: 'X' },
   { kind: 6, name: 'Plane', icon: 'P' },
   // Every letter is taken: the ring its air force wore. It wants twelve metres clear for its wings.
   { kind: 64, name: 'Spitfire', icon: '◉' },
@@ -88,6 +88,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 31, name: 'Bus', icon: 'O' },
   { kind: 32, name: 'Pbv 302', icon: 'A' },
   { kind: 33, name: 'AMV mortar', icon: 'C' },
+  // Every letter is taken: what its rockets do.
+  { kind: 66, name: 'HIMARS', icon: '➹' },
   // The cross on its sides. It is placed by its front car, and wants six metres clear behind that for its rear one.
   { kind: 65, name: 'Bv 206 ambulance', icon: '✚' },
   // Her guns come with her. Only on open water, in summer.

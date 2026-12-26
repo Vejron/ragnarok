@@ -347,6 +347,11 @@ pub const KINDS: &[KindSound] = &[
         chop: Chop { kind: ChopFilter::Bandpass, hz: 900.0 },
         engine: Some(Motor { name: Drive::Flat, synth: ROCKET, idle: 0.0, redline: 6000.0, spin: 0.2, shifts: &[0.0], top: missile::MISSILE_SPEED, level: 0.5, tracks: false }),
     },
+    KindSound {
+        kind: KIND_GMLRS,
+        chop: Chop { kind: ChopFilter::Bandpass, hz: 800.0 },
+        engine: Some(Motor { name: Drive::Flat, synth: ROCKET, idle: 0.0, redline: 6000.0, spin: 0.2, shifts: &[0.0], top: gmlrs::GMLRS_SPEED, level: 0.6, tracks: false }),
+    },
     // A radial turning slower than the triplane's rotary: a deeper drone, and the propeller beats low.
     KindSound {
         kind: KIND_SEAPLANE,
@@ -382,6 +387,12 @@ pub const KINDS: &[KindSound] = &[
         kind: KIND_AMV,
         chop: Chop { kind: ChopFilter::Lowpass, hz: 300.0 },
         engine: Some(Motor { name: Drive::Gears, synth: SynthSpec { whine: 0.2, whine_ratio: 22.0, ..DIESEL_SIX }, idle: 600.0, redline: 2300.0, spin: 1.4, shifts: &[0.0, 0.2, 0.42, 0.68], top: amv::AMV_MAX_SPEED, level: 0.46, tracks: false }),
+    },
+    // A big truck's diesel under the cab.
+    KindSound {
+        kind: KIND_HIMARS,
+        chop: Chop { kind: ChopFilter::Lowpass, hz: 320.0 },
+        engine: Some(Motor { name: Drive::Gears, synth: DIESEL_SIX, idle: 650.0, redline: 2500.0, spin: 1.4, shifts: &[0.0, 0.2, 0.42, 0.68], top: himars::HIMARS_MAX_SPEED, level: 0.46, tracks: false }),
     },
     // No wheels: it carves a wake, and its waterjets throw spray. Its engines are under the after deck.
     KindSound {
@@ -491,7 +502,7 @@ pub const KINDS: &[KindSound] = &[
     // Two long blades: a deeper, slower beat than the gunship's.
     // No wheels: its rotor blows the dust up when it is low.
     KindSound {
-        kind: KIND_POLICE_HELI,
+        kind: KIND_HUEY,
         chop: Chop { kind: ChopFilter::Lowpass, hz: 200.0 },
         engine: Some(Motor { name: Drive::Rotor, synth: TURBOSHAFT, idle: 0.0, redline: 30000.0, spin: 2.4, shifts: &[0.0], top: 55.0, level: 0.5, tracks: false }),
     },

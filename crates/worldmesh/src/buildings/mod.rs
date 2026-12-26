@@ -8,6 +8,7 @@ pub mod corners;
 pub mod details;
 pub mod eaves;
 pub mod facade;
+pub mod fittings;
 pub mod fracture;
 #[cfg(test)]
 mod fracture_bench;
@@ -26,12 +27,13 @@ pub use shared::world::{
 };
 
 use corners::{Run, WallRuns, ends_at};
-use details::{CHAR_RGB, CHIMNEY_RGB, DetailPaint, PLANKS_RGB, STONE_RGB, detail_triangles, details_of};
-use eaves::{EavePart, eave_triangles, eaves_of};
-use facade::{FLOOR_RGB, Facade, INSIDE_RGB, facade_of, inner_of, inside_of};
-use geom::{FastMap, P, Rgb, normal_of};
+use details::{DetailQuad, details_of};
+use eaves::{EavePart, Outline, Over};
+use facade::{Cut, FLOOR_RGB, Facade, INSIDE_RGB, facade_of, floor_of, inner_of, inside_of, lapped, look_poly};
+use fittings::glazing_of;
+use geom::{FastMap, P, Poly, Rgb, normal_of};
 use glass::{Dressing, GlassMesh, glass_mesh};
-use openings::{DOOR_RGB, FRAME_RGB, Opening, Paint, drawn, facing, opening_quads, opening_triangles};
+use openings::{DOOR_RGB, FRAME_RGB, Opening, Paint, drawn, facing, opening_quads};
 
 use crate::{js_hypot2, js_hypot3, js_round};
 
@@ -57,6 +59,15 @@ pub struct LookRange {
     pub footprint: Vec<i32>,
     /// The yards inside it, their corners in centimetres.
     pub yards: Vec<Vec<[i32; 2]>>,
+}
+
+/// How much is fitted to a building besides its windows, doors, chimney and porch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// Nothing more: the headset's.
+    Plain,
+    /// Window bars and sills, gutters, balconies and the rest of `fittings.rs`.
+    Full,
 }
 
 /// What of a building it is drawn from.
@@ -100,9 +111,10 @@ pub struct BuildingMesh {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
     pub colors: Vec<f32>,
-    /// Four numbers a vertex: the pattern, the building's seed, the foot of its walls and its plinth.
+    /// Four numbers a vertex: the pattern with the building's plinth (`patterned`), its seed, the height of the foot
+    /// of its walls, and how far over that the edge of the roof is right above, 0 for none near (`Finish::Full` alone).
     pub custom: Vec<f32>,
-    /// Two numbers a vertex: on a wall with boards over its corners, how far its two ends are.
+    /// Two numbers a vertex: on a wall with corners, how far its two ends are (`corners::ends_at`).
     pub uvs: Vec<f32>,
     pub indices: Vec<u32>,
     /// The sphere round it: middle and radius, metres.
@@ -177,6 +189,17 @@ fn house_kind(kind: u8) -> bool {
 
 /// The most a building's seed can be.
 pub const SEED_MOST: u32 = 65535;
+
+/// A pattern, with its corner boards' colour over it, and the plinth of the building it is on in one number:
+/// the pattern is the whole of it and the plinth, which is well under a metre, the rest.
+pub fn patterned(pattern: u8, style: &Style) -> f64 {
+    f64::from(pattern) + if pattern == PLAIN { 0.0 } else { style.plinth }
+}
+
+/// The pattern and the plinth in `patterned`.
+pub fn pattern_of(patterned: f32) -> (u8, f32) {
+    (patterned.floor() as u8, patterned.fract())
+}
 
 /// Building `index`'s own number, 1 to `SEED_MOST`, the same every time the tile whose salt is `salt` is drawn (`buildingSeed`).
 pub fn building_seed(salt: i32, index: usize) -> u32 {
@@ -543,8 +566,11 @@ struct Soup {
     surface: u8,
     /// The building the next triangles are of.
     style: Style,
-    /// The run of wall the next triangles are part of, on a building with boards over its corners.
+    /// The run of wall the next triangles are part of, where that is known, and the roof's edge over them.
     run: Option<Run>,
+    over: Option<Over>,
+    /// Whether the vertices say which corners are inner ones.
+    marked: bool,
     lo: [f64; 3],
     hi: [f64; 3],
 }
@@ -552,7 +578,7 @@ struct Soup {
 impl Soup {
     fn new() -> Self {
         let style = Style { wall: PLAIN, roof: PLAIN, seed: 0.0, foot: 0.0, plinth: 0.0, corners: 0, frame: FRAME_RGB, door: DOOR_RGB };
-        Self { positions: Vec::new(), normals: Vec::new(), colors: Vec::new(), custom: Vec::new(), uvs: Vec::new(), surface: PLAIN, style, run: None, lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3] }
+        Self { positions: Vec::new(), normals: Vec::new(), colors: Vec::new(), custom: Vec::new(), uvs: Vec::new(), surface: PLAIN, style, run: None, over: None, marked: false, lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3] }
     }
 
     fn vertices(&self) -> usize {
@@ -584,14 +610,14 @@ impl Soup {
             self.uvs.extend([0.0; 6]);
             return;
         }
-        let Style { seed, foot, plinth, corners, .. } = self.style;
-        let run = if corners > 0 { self.run } else { None };
-        let pattern = if run.is_some() { self.surface + WALL_KINDS * corners } else { self.surface };
-        for _ in 0..3 {
-            self.custom.extend([f64::from(pattern), seed, foot, plinth].map(|v| v as f32));
+        let Style { seed, foot, corners, .. } = self.style;
+        let pattern = if self.run.is_some() { self.surface + WALL_KINDS * corners } else { self.surface };
+        for p in [a, b, c] {
+            let eave = self.over.map_or(0.0, |over| over.above(p, foot));
+            self.custom.extend([patterned(pattern, &self.style), seed, foot, eave].map(|v| v as f32));
         }
         for v in 0..3 {
-            let ends = run.map_or([0.0, 0.0], |run| ends_at(&run, f64::from(self.positions[(first + v) * 3]), f64::from(self.positions[(first + v) * 3 + 2])));
+            let ends = self.run.map_or([0.0, 0.0], |run| ends_at(&run, f64::from(self.positions[(first + v) * 3]), f64::from(self.positions[(first + v) * 3 + 2]), self.marked));
             self.uvs.extend(ends.map(|e| e as f32));
         }
     }
@@ -607,21 +633,16 @@ impl Soup {
         }
     }
 
-    /// `count` triangles of `mesh` from `first`, in `rgb`, as a shell draws them: as wound, or each one
-    /// reversed where the building is `turned` inside out (`inside_out`).
-    fn shell(&mut self, mesh: &Mesh, from: u32, count: u32, rgb: Rgb, turned: bool) {
-        let corner = |v: u32| -> P {
-            let v = v as usize * 3;
-            [f64::from(mesh.vertices[v]), f64::from(mesh.vertices[v + 1]), f64::from(mesh.vertices[v + 2])]
-        };
-        for t in from as usize..(from + count) as usize {
-            let [a, b, c] = [0, 1, 2].map(|k| corner(mesh.triangles[t * 3 + k]));
-            if turned {
-                self.triangle(a, c, b, rgb, None);
-            } else {
-                self.triangle(a, b, c, rgb, None);
+    /// `walls`, each piece in the building's pattern and in `rgb`, with where they end and what of the roof is over them.
+    fn walls(&mut self, walls: impl Iterator<Item = Poly>, runs: Option<&WallRuns>, outline: &Outline, rgb: Rgb) {
+        for poly in walls {
+            self.run = runs.and_then(|runs| runs.of(normal_of(&poly), poly[0]));
+            for (part, over) in outline.parted(poly) {
+                self.over = over;
+                self.poly(&part, rgb);
             }
         }
+        (self.run, self.over) = (None, None);
     }
 
     /// The quad `corners` (in order round it) as two triangles in `rgb`.
@@ -717,199 +738,357 @@ fn tile_glass(tile: &BuildingTile, salt: i32, openings: &[Option<Vec<Opening>>])
     glass_mesh(openings, &dressings)
 }
 
-/// The tile's buildings and bridges as one soup, leaving out the buildings in `destroyed`, and the
-/// glass of its windows (`buildingBuffers`). `None` when there is nothing to draw.
-pub fn building_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter: bool) -> Option<BuildingMesh> {
-    let mut painter = Painter { tile, salt, winter, houses: HashMap::new(), feet: HashMap::new() };
-    let n = tile.buildings.len();
-    let gone = |index: usize| destroyed.get(index).copied().unwrap_or(false);
-    let looked = |index: usize| -> Option<&LookRange> { tile.look.and(tile.buildings[index].look.as_ref()) };
-    let all_openings = openings_of(tile);
-    let mut facades: Vec<Option<Facade>> = Vec::with_capacity(n);
-    let mut openings: Vec<Vec<Opening>> = Vec::with_capacity(n);
-    let mut eaves = Vec::with_capacity(n);
-    let mut details = Vec::with_capacity(n);
-    for index in 0..n {
-        let seen = if gone(index) { None } else { looked(index) };
-        let (Some(range), Some(look)) = (seen, tile.look) else {
-            facades.push(None);
-            openings.push(Vec::new());
-            eaves.push(Vec::new());
-            details.push(Vec::new());
-            continue;
+/// The levels of detail a building is drawn at, nearest first: whole, with its rooms and all its trim;
+/// hollow, the same from outside, but with nothing in it and no depth to its windows; and a shell, its
+/// own walls and roof alone. A hollow building's windows are still holes, so whoever stands in one is
+/// seen from as far as from close by.
+pub const LEVELS: usize = 3;
+pub const WHOLE: usize = 0;
+pub const HOLLOW: usize = 1;
+pub const SHELL: usize = 2;
+
+/// Draws a tile's buildings into one soup, each at the level it is asked for at.
+struct Raiser<'a> {
+    painter: Painter<'a>,
+    /// Every looked building's openings (`openings_of`).
+    openings: Vec<Option<Vec<Opening>>>,
+    /// The building whose facade was last worked out, and that: its whole and its hollow share it.
+    facade: Option<(usize, Facade)>,
+    finish: Finish,
+    soup: Soup,
+}
+
+impl<'a> Raiser<'a> {
+    fn new(tile: &'a BuildingTile<'a>, salt: i32, winter: bool, finish: Finish) -> Self {
+        Self { painter: Painter { tile, salt, winter, houses: HashMap::new(), feet: HashMap::new() }, openings: openings_of(tile), facade: None, finish, soup: Soup { marked: finish == Finish::Full, ..Soup::new() } }
+    }
+
+    /// The tile's look and building `index`'s part of it; `None` for a building without.
+    fn look(&self, index: usize) -> Option<(Mesh<'a>, &'a LookRange)> {
+        let tile = self.painter.tile;
+        Some((tile.look?, tile.buildings[index].look.as_ref()?))
+    }
+
+    /// Takes up the paint of building `index`: its walls' and its roof's colours, and its style.
+    fn paint(&mut self, index: usize) -> (Rgb, Rgb, Style) {
+        let (wall, roof) = self.painter.colors(index);
+        let style = self.painter.style(index);
+        self.soup.style = style;
+        (linear(wall), linear(roof), style)
+    }
+
+    /// The faces of building `index` with its windows cut out, leanly.
+    fn facade(&mut self, index: usize, look: &Mesh, range: &LookRange) -> Facade {
+        match self.facade.take() {
+            Some((known, facade)) if known == index => facade,
+            _ => facade_of(look, range, self.openings[index].as_deref().unwrap_or(&[]), inside_of(look, range), Cut::Lean),
+        }
+    }
+
+    /// What is seen of a building from outside but for what is in its openings: its walls with the holes in
+    /// them, its roof and overhang, and of its chimney, porch and the like what is drawn at `level`.
+    fn outside(&mut self, look: &Mesh, range: &LookRange, facade: &Facade, openings: &[Opening], (wall, roof, style): (Rgb, Rgb, Style), level: usize) {
+        let runs = self.runs(&facade.walls, &style);
+        let outline = Outline::of(look, range, self.finish);
+        let soup = &mut self.soup;
+        soup.surface = style.wall;
+        soup.walls(facade.walls.iter().zip(&facade.joins).map(|(poly, &joins)| lapped(poly, joins)), runs.as_ref(), &outline, wall);
+        soup.surface = style.roof;
+        for poly in &facade.roof {
+            soup.poly(poly, roof);
+        }
+        // The overhang: the roof's pattern carries on over the top of it; the boards under and along it are plain.
+        for strip in &outline.strips(Cut::Lean) {
+            for &(corners, part) in &strip.quads {
+                soup.surface = if part == EavePart::Top { style.roof } else { PLAIN };
+                soup.quad(corners, trimmed(part.paint(roof), &style));
+            }
+        }
+        let details = details_of(look, range, openings, &outline, self.finish, Cut::Lean);
+        self.details(&details, level, wall, roof, &style);
+    }
+
+    /// Where the walls of a building of `style` end: for the boards over a boarded house's corners, and for the shade in inner ones.
+    fn runs(&self, walls: &[Poly], style: &Style) -> Option<WallRuns> {
+        (style.corners > 0 || self.finish == Finish::Full).then(|| WallRuns::new(walls))
+    }
+
+    /// Those of `details` that are drawn at `level`.
+    fn details(&mut self, details: &[DetailQuad], level: usize, wall: Rgb, roof: Rgb, style: &Style) {
+        for quad in details.iter().filter(|quad| quad.level >= level) {
+            let (rgb, surface) = quad.paint.on(wall, roof, style);
+            self.soup.surface = surface;
+            self.soup.quad(facing(quad.corners, quad.normal), rgb);
+        }
+        self.soup.surface = PLAIN;
+    }
+
+    /// The frames and doors in `openings`, and with `deep` what of them is seen only from close by.
+    fn frames(&mut self, facade: &Facade, range: &LookRange, openings: &[Opening], deep: bool, wall: Rgb, style: &Style) {
+        let glazing = (self.finish == Finish::Full).then(|| glazing_of(range));
+        let runs = self.runs(&facade.walls, style);
+        let soup = &mut self.soup;
+        opening_quads(openings, deep, glazing.as_ref(), |corners, paint, normal, masonry| {
+            // The wall filled in round an arched head is wall, in its colour and pattern.
+            soup.surface = if masonry { style.wall } else { PLAIN };
+            soup.run = if masonry { runs.as_ref().and_then(|runs| runs.of(normal, corners[0])) } else { None };
+            soup.quad(facing(corners, normal), if masonry { wall } else { trimmed(paint, style) });
+        });
+        soup.run = None;
+        soup.surface = PLAIN;
+    }
+
+    /// The inner faces of building `index`'s walls and roof with no holes in them, dim. Behind a hollow
+    /// house's windows, and in a whole one's shadow: they face the sun where it would leave the house, so
+    /// that what comes in at one window does not go out at another.
+    fn lining(&mut self, look: &Mesh, range: &LookRange, facade: &Facade, wall: Rgb, roof: Rgb) {
+        for t in range.first..range.first + range.walls + range.roof {
+            let poly = look_poly(look, t);
+            let rgb = if t < range.first + range.walls { wall } else { roof };
+            self.soup.poly(&inner_of(&poly, normal_of(&poly), Some(&facade.inset)), rgb.map(|c| c * facade.shade));
+        }
+    }
+
+    /// What of a whole building `index` is in its shadow alone, for the start of it: its lining.
+    fn shade(&mut self, index: usize) {
+        let Some((look, range)) = self.look(index).filter(|(_, range)| range.kind != BUILDING_SHELTER) else { return };
+        let (wall, roof, _) = self.paint(index);
+        let facade = self.facade(index, &look, range);
+        self.lining(&look, range, &facade, wall, roof);
+        self.facade = Some((index, facade));
+    }
+
+    /// Building `index` whole. Gives back how many vertices of it cast its shadow, which come first.
+    fn whole(&mut self, index: usize) -> usize {
+        let Some((look, range)) = self.look(index) else {
+            self.shell(index);
+            return self.soup.vertices();
         };
-        let all = all_openings[index].as_deref().unwrap_or(&[]);
-        let facade = facade_of(&look, range, all, inside_of(&look, range));
-        let drawn = drawn(all, !facade.inside.is_empty());
-        eaves.push(eaves_of(&look, range));
-        details.push(details_of(&look, range, &drawn));
-        openings.push(drawn);
-        facades.push(Some(facade));
-    }
-    let glass = tile_glass(tile, salt, &all_openings);
-    let fan = |polys: &[Vec<P>]| polys.iter().map(|p| p.len().saturating_sub(2)).sum::<usize>();
-    let mut count = 0;
-    for (index, building) in tile.buildings.iter().enumerate() {
-        if gone(index) {
-            continue;
+        let paint = self.paint(index);
+        let (wall, roof, style) = paint;
+        let facade = self.facade(index, &look, range);
+        let openings = drawn(self.openings[index].as_deref().unwrap_or(&[]), !facade.inside.is_empty());
+        let first = self.soup.vertices();
+        self.outside(&look, range, &facade, &openings, paint, WHOLE);
+        // Its floors and stairs, seen from either side: a floor is the ceiling of the storey under it. The sides
+        // turned up cast too, or the sun would come in at a window and out at one across the house.
+        let mut under = Vec::with_capacity(facade.inside.len());
+        for piece in &facade.inside {
+            let rgb = INSIDE_RGB.get(piece.kind as usize).copied().unwrap_or(FLOOR_RGB);
+            let turned = [piece.poly[2], piece.poly[1], piece.poly[0]];
+            let (up, down) = if normal_of(&piece.poly)[1] >= 0.0 { (piece.poly, turned) } else { (turned, piece.poly) };
+            self.soup.poly(&up, rgb);
+            under.push((down, rgb));
         }
-        match (&facades[index], looked(index)) {
-            (Some(facade), Some(_)) => count += (if building.kind == BUILDING_BRIDGE { 1 } else { 2 }) * (fan(&facade.walls) + fan(&facade.roof)) + fan(&facade.floor) + fan(&facade.rims) + 2 * facade.inside.len() + opening_triangles(&openings[index]) + eave_triangles(&eaves[index]) + detail_triangles(&details[index]),
-            _ => count += (building.walls + building.roof) as usize,
+        for poly in &facade.floor {
+            self.soup.poly(poly, FLOOR_RGB);
         }
-    }
-    count += tile.bridges.iter().map(|b| b.steel as usize).sum::<usize>();
-    if count == 0 {
-        return glass.map(|glass| BuildingMesh { ranges: vec![0; n * 2], glass: Some(glass), ..Default::default() });
-    }
-    let mut soup = Soup::new();
-    let mut ranges = vec![0u32; n * 2];
-    for (index, building) in tile.buildings.iter().enumerate() {
-        if gone(index) {
-            continue;
+        let casting = self.soup.vertices() - first;
+        for (poly, rgb) in &under {
+            self.soup.poly(poly, *rgb);
         }
-        let first = soup.vertices();
-        let (wall_hex, roof_hex) = painter.colors(index);
-        let (wall, roof) = (linear(wall_hex), linear(roof_hex));
-        let style = painter.style(index);
-        soup.style = style;
-        if let (Some(facade), Some(_)) = (&facades[index], looked(index)) {
-            let dim = |c: Rgb| c.map(|v| v * facade.shade);
-            soup.surface = style.wall;
-            // A boarded house's walls say where they end, for the boards over its corners.
-            let runs = (style.corners > 0).then(|| WallRuns::new(&facade.walls));
-            for poly in &facade.walls {
-                soup.run = runs.as_ref().and_then(|runs| runs.of(normal_of(poly), poly[0]));
-                soup.poly(poly, wall);
+        let dim = |c: Rgb| c.map(|v| v * facade.shade);
+        // A shelter's boards where they end along its open side.
+        for poly in &facade.rims {
+            self.soup.poly(poly, wall);
+        }
+        // The room inside: the walls' and roof's inner faces, dim, and the floor.
+        if range.kind != BUILDING_BRIDGE {
+            for (poly, &joins) in facade.walls.iter().zip(&facade.joins) {
+                self.soup.poly(&lapped(&inner_of(poly, normal_of(poly), Some(&facade.inset)), joins), dim(wall));
             }
-            soup.run = None;
-            soup.surface = style.roof;
             for poly in &facade.roof {
-                soup.poly(poly, roof);
+                self.soup.poly(&inner_of(poly, normal_of(poly), Some(&facade.inset)), dim(roof));
             }
-            // A shelter's boards where they end along its open side.
-            soup.surface = PLAIN;
-            for poly in &facade.rims {
-                soup.poly(poly, wall);
-            }
-            // The room inside: the walls' and roof's inner faces, dim, and the floor.
-            if building.kind != BUILDING_BRIDGE {
-                for poly in &facade.walls {
-                    soup.poly(&inner_of(poly, normal_of(poly), Some(&facade.inset)), dim(wall));
-                }
-                for poly in &facade.roof {
-                    soup.poly(&inner_of(poly, normal_of(poly), Some(&facade.inset)), dim(roof));
-                }
-            }
-            for poly in &facade.floor {
-                soup.poly(poly, FLOOR_RGB);
-            }
-            // Its rooms, seen from either side: a floor is the ceiling of the storey under it.
-            for piece in &facade.inside {
-                let rgb = INSIDE_RGB.get(piece.kind as usize).copied().unwrap_or(FLOOR_RGB);
-                soup.poly(&piece.poly, rgb);
-                soup.poly(&[piece.poly[2], piece.poly[1], piece.poly[0]], rgb);
-            }
-            // The overhang: the roof's pattern carries on over the top of it; the boards under and along it are plain.
-            for strip in &eaves[index] {
-                for &(corners, part) in &strip.quads {
-                    soup.surface = if part == EavePart::Top { style.roof } else { PLAIN };
-                    let paint = match part {
-                        EavePart::Top => Paint::Rgb(roof),
-                        EavePart::Soffit => Paint::Soffit,
-                        _ => Paint::Frame,
-                    };
-                    soup.quad(corners, trimmed(paint, &style));
-                }
-            }
-            soup.surface = PLAIN;
-            opening_quads(&openings[index], |corners, paint, normal, masonry| {
-                // The wall filled in round an arched head is wall, in its colour and pattern.
-                soup.surface = if masonry { style.wall } else { PLAIN };
-                soup.run = if masonry { runs.as_ref().and_then(|runs| runs.of(normal, corners[0])) } else { None };
-                soup.quad(facing(corners, normal), if masonry { wall } else { trimmed(paint, &style) });
-            });
-            soup.run = None;
-            for quad in &details[index] {
-                let (paint, surface) = match quad.paint {
-                    DetailPaint::Chimney => (Paint::Rgb(CHIMNEY_RGB), BRICK),
-                    DetailPaint::Roof => (Paint::Rgb(roof), style.roof),
-                    DetailPaint::Planks => (Paint::Rgb(PLANKS_RGB), PLANKS),
-                    DetailPaint::Stone => (Paint::Rgb(STONE_RGB), PLAIN),
-                    DetailPaint::Char => (Paint::Rgb(CHAR_RGB), PLAIN),
-                    DetailPaint::Trim => (Paint::Frame, PLAIN),
-                };
-                soup.surface = surface;
-                soup.quad(facing(quad.corners, quad.normal), trimmed(paint, &style));
-            }
-            soup.surface = PLAIN;
-        } else {
-            soup.surface = style.wall;
-            soup.collision(&tile.collision, building.first, building.walls, wall);
-            soup.surface = style.roof;
-            soup.collision(&tile.collision, building.first + building.walls, building.roof, roof);
-            soup.surface = PLAIN;
         }
+        self.frames(&facade, range, &openings, true, wall, &style);
+        self.facade = Some((index, facade));
+        casting
+    }
+
+    /// Building `index` hollow.
+    fn hollow(&mut self, index: usize) {
+        let Some((look, range)) = self.look(index) else { return self.shell(index) };
+        let paint = self.paint(index);
+        let (wall, roof, style) = paint;
+        let facade = self.facade(index, &look, range);
+        let openings = drawn(self.openings[index].as_deref().unwrap_or(&[]), !facade.inside.is_empty());
+        self.outside(&look, range, &facade, &openings, paint, HOLLOW);
+        for poly in &facade.rims {
+            self.soup.poly(poly, wall);
+        }
+        self.lining(&look, range, &facade, wall, roof);
+        // The ground floor, which is seen in at an open door: a house with rooms has it among them.
+        let walls = || (range.first..range.first + range.walls).map(|t| look_poly(&look, t)).collect::<Vec<_>>();
+        let floor = if facade.inside.is_empty() { &facade.floor } else { &floor_of(&walls(), false) };
+        for poly in floor {
+            self.soup.poly(poly, FLOOR_RGB);
+        }
+        self.frames(&facade, range, &openings, false, wall, &style);
+        self.facade = Some((index, facade));
+    }
+
+    /// Building `index` as a shell: its own walls and roof in its colours and patterns, or its collision
+    /// triangles where it has no look. Its glass still shows on the flat wall, since the panes stand out from it.
+    fn shell(&mut self, index: usize) {
+        let (wall, roof, style) = self.paint(index);
+        let tile = self.painter.tile;
+        let building = &tile.buildings[index];
+        let (mesh, first, walls, roofs) = match self.look(index) {
+            Some((look, range)) => (look, range.first, range.walls, range.roof),
+            None => (tile.collision, building.first, building.walls, building.roof),
+        };
+        // As wound in the world file, or each one reversed where the building is wound inside out.
+        let turned = inside_out(&mesh, first, walls + roofs);
+        let faces = |from: u32, count: u32| (from..from + count).map(move |t| if turned { look_poly(&mesh, t) } else { look_poly(&mesh, t).into_iter().rev().collect() });
+        let outline = self.look(index).filter(|(_, range)| range.kind != BUILDING_BRIDGE).map(|(look, range)| Outline::of(&look, range, self.finish)).unwrap_or_default();
+        let sides: Vec<Poly> = faces(first, walls).collect();
+        let runs = self.runs(&sides, &style);
+        self.soup.surface = style.wall;
+        self.soup.walls(sides.into_iter(), runs.as_ref(), &outline, wall);
+        self.soup.surface = style.roof;
+        for poly in faces(first + walls, roofs) {
+            self.soup.poly(&poly, roof);
+        }
+        self.soup.surface = PLAIN;
+        // What of its parts is big enough to be seen from there: its chimney, its balconies, the boxes on its roof.
+        if let Some((look, range)) = self.look(index) {
+            let details = details_of(&look, range, self.openings[index].as_deref().unwrap_or(&[]), &outline, self.finish, Cut::Lean);
+            self.details(&details, SHELL, wall, roof, &style);
+        }
+    }
+
+    /// The bridges' steel pylons and cables: their concrete is in sections drawn as buildings.
+    fn steel(&mut self) {
+        let tile = self.painter.tile;
+        self.soup.surface = PLAIN;
+        for bridge in tile.bridges {
+            self.soup.collision(&tile.collision, bridge.first, bridge.steel, linear(BRIDGE_STEEL_COLOR));
+        }
+    }
+}
+
+/// The tile's buildings and bridges whole and plainly finished, as one soup, leaving out the buildings in
+/// `destroyed`, and the glass of its windows. `None` when there is nothing to draw.
+pub fn building_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter: bool) -> Option<BuildingMesh> {
+    let mut raiser = Raiser::new(tile, salt, winter, Finish::Plain);
+    let mut ranges = vec![0u32; tile.buildings.len() * 2];
+    for index in 0..tile.buildings.len() {
+        if destroyed.get(index).copied().unwrap_or(false) {
+            continue;
+        }
+        let first = raiser.soup.vertices();
+        raiser.whole(index);
         ranges[index * 2] = first as u32;
-        ranges[index * 2 + 1] = (soup.vertices() - first) as u32;
+        ranges[index * 2 + 1] = (raiser.soup.vertices() - first) as u32;
     }
-    // Bridges' steel pylons and cables: their concrete is in sections drawn as buildings.
-    let steel = linear(BRIDGE_STEEL_COLOR);
-    soup.surface = PLAIN;
-    for bridge in tile.bridges {
-        soup.collision(&tile.collision, bridge.first, bridge.steel, steel);
+    raiser.steel();
+    let glass = tile_glass(tile, salt, &raiser.openings);
+    if raiser.soup.vertices() == 0 {
+        return glass.map(|glass| BuildingMesh { ranges, glass: Some(glass), ..Default::default() });
     }
-    let mut mesh = soup.into_mesh(&mut ranges);
+    let mut mesh = raiser.soup.into_mesh(&mut ranges);
     mesh.ranges = ranges;
     mesh.glass = glass;
     Some(mesh)
 }
 
-/// The tile's buildings and bridges as shells, leaving out the buildings in `destroyed`: each one's
-/// own walls and roof in its colours and patterns, and nothing else. No windows are cut, and there are no
-/// frames, eaves, chimneys or rooms, so a town has a fraction of the triangles. This is what a building is
-/// drawn as from afar, where fog hides the rest. Its glass is the same as near, and still shows on the
-/// flat wall, since the panes stand out from it. `ranges` are as `building_mesh` makes them. `None` when
-/// there is nothing to draw.
-pub fn shell_mesh(tile: &BuildingTile, salt: i32, destroyed: &[bool], winter: bool) -> Option<BuildingMesh> {
-    let mut painter = Painter { tile, salt, winter, houses: HashMap::new(), feet: HashMap::new() };
-    let gone = |index: usize| destroyed.get(index).copied().unwrap_or(false);
-    let mut soup = Soup::new();
-    let mut ranges = vec![0u32; tile.buildings.len() * 2];
-    for (index, building) in tile.buildings.iter().enumerate() {
-        if gone(index) {
-            continue;
-        }
-        let (mesh, first, walls, roof) = match (tile.look.as_ref(), building.look.as_ref()) {
-            (Some(look), Some(range)) => (look, range.first, range.walls, range.roof),
-            _ => (&tile.collision, building.first, building.walls, building.roof),
-        };
-        let start = soup.vertices();
-        let (wall_hex, roof_hex) = painter.colors(index);
-        let style = painter.style(index);
-        soup.style = style;
-        let turned = inside_out(mesh, first, walls + roof);
-        soup.surface = style.wall;
-        soup.shell(mesh, first, walls, linear(wall_hex), turned);
-        soup.surface = style.roof;
-        soup.shell(mesh, first + walls, roof, linear(roof_hex), turned);
-        ranges[index * 2] = start as u32;
-        ranges[index * 2 + 1] = (soup.vertices() - start) as u32;
-    }
-    soup.surface = PLAIN;
-    let steel = linear(BRIDGE_STEEL_COLOR);
-    for bridge in tile.bridges {
-        soup.collision(&tile.collision, bridge.first, bridge.steel, steel);
-    }
-    let glass = tile_glass(tile, salt, &openings_of(tile));
-    if soup.vertices() == 0 {
-        return glass.map(|glass| BuildingMesh { ranges, glass: Some(glass), ..Default::default() });
-    }
-    let mut mesh = soup.into_mesh(&mut ranges);
-    mesh.ranges = ranges;
-    mesh.glass = glass;
-    Some(mesh)
+/// The number of a part that is no building of the tile's: its bridges' steel.
+pub const NO_BUILDING: u32 = u32::MAX;
+
+/// One building in a tile's mesh, or its bridges' steel, drawn on its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    /// Its index in the tile, or `NO_BUILDING`.
+    pub building: u32,
+    /// The box round it, metres.
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+    /// For each level from the finest made: where its indices start among the mesh's and how many they
+    /// are, then the same of what casts its shadow.
+    pub runs: Vec<[u32; 4]>,
 }
+
+/// The tile's buildings and bridges, every one of them standing and fully finished, at each level of detail from `finest` to
+/// `SHELL`, as one mesh with its glass and a part for each building: what draws it picks each one's
+/// level by how far off it is, and leaves out the ones that are out of view or have fallen. The indices
+/// lie level by level, and within a level in the parts' order, where neighbours on the ground are near
+/// each other: parts that follow on from each other can be one draw. `None` when there is nothing to draw.
+pub fn levelled_mesh(tile: &BuildingTile, salt: i32, winter: bool, finest: usize) -> Option<(BuildingMesh, Vec<Part>)> {
+    let mut raiser = Raiser::new(tile, salt, winter, Finish::Full);
+    // The buildings in the order of a curve that keeps near ones near.
+    let middle = |b: &Building| {
+        let n = b.footprint.len().max(1) as f64;
+        b.footprint.iter().fold([0.0, 0.0], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n])
+    };
+    let low = tile.buildings.iter().map(middle).fold([f64::INFINITY; 2], |low, m| [low[0].min(m[0]), low[1].min(m[1])]);
+    let mut order: Vec<usize> = (0..tile.buildings.len()).collect();
+    order.sort_by_cached_key(|&index| {
+        let m = middle(&tile.buildings[index]);
+        let cell = |k: usize| ((m[k] - low[k]) / NEIGHBOURS).max(0.0) as u32;
+        (crate::interleaved(cell(0), cell(1)), index)
+    });
+    // One with no look, and a bridge's concrete, is the same however near: its shell stands for every level.
+    let plain = |index: usize| tile.buildings[index].kind == BUILDING_BRIDGE || tile.look.is_none() || tile.buildings[index].look.is_none();
+    let steel = !tile.bridges.is_empty();
+    let count = order.len() + usize::from(steel);
+    let mut runs = vec![[[0u32; 4]; LEVELS]; count];
+    // What is welded, each on its own: a building at one level.
+    let mut ranges: Vec<u32> = Vec::new();
+    let mut boxes = vec![([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]); count];
+    for level in finest.min(SHELL)..LEVELS {
+        for at in 0..count {
+            let first = raiser.soup.vertices();
+            // Of what is made, how much at the start is in its shadow alone, and how much after that is in both.
+            let (mut shade, mut casting) = (0, 0);
+            match order.get(at) {
+                Some(&index) if level < SHELL && plain(index) => continue,
+                Some(&index) if level == WHOLE => {
+                    raiser.shade(index);
+                    shade = raiser.soup.vertices() - first;
+                    casting = raiser.whole(index);
+                }
+                Some(&index) if level == HOLLOW => raiser.hollow(index),
+                Some(&index) => raiser.shell(index),
+                None if level == SHELL => raiser.steel(),
+                None => continue,
+            }
+            let made = raiser.soup.vertices() - first;
+            ranges.extend([first as u32, made as u32]);
+            runs[at][level] = [first + shade, made - shade, first, if casting > 0 { shade + casting } else { 0 }].map(|v| v as u32);
+            for p in raiser.soup.positions[first * 3..].chunks_exact(3) {
+                for k in 0..3 {
+                    boxes[at].0[k] = boxes[at].0[k].min(f64::from(p[k]));
+                    boxes[at].1[k] = boxes[at].1[k].max(f64::from(p[k]));
+                }
+            }
+        }
+    }
+    let glass = tile_glass(tile, salt, &raiser.openings);
+    if raiser.soup.vertices() == 0 {
+        return glass.map(|glass| (BuildingMesh { glass: Some(glass), ..Default::default() }, Vec::new()));
+    }
+    let parts = (0..count)
+        .map(|at| {
+            let shell = runs[at][SHELL];
+            let runs = (finest.min(SHELL)..LEVELS)
+                .map(|level| {
+                    let run = if runs[at][level][1] > 0 { runs[at][level] } else { shell };
+                    // From where its rooms are lost its shell casts for it: the sun is not seen through its windows.
+                    let cast = if run[3] > 0 { [run[2], run[3]] } else { [shell[0], shell[1]] };
+                    [run[0], run[1], cast[0], cast[1]]
+                })
+                .collect();
+            Part { building: order.get(at).map_or(NO_BUILDING, |&index| index as u32), low: boxes[at].0.map(|v| v as f32), high: boxes[at].1.map(|v| v as f32), runs }
+        })
+        .collect();
+    let mut mesh = raiser.soup.into_mesh(&mut ranges);
+    mesh.glass = glass;
+    Some((mesh, parts))
+}
+
+/// The side of the squares the buildings are put in order by, metres.
+const NEIGHBOURS: f64 = 32.0;
 
 /// Whether the `count` triangles of `mesh` from `first`, a building's walls and roof, are wound to
 /// face into it: the volume they enclose over the lowest point of them is less than none. The world

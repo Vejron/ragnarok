@@ -16,9 +16,11 @@ export type Rig =
   /**
    * Behind a mounted gun along its line, its travel kept in the hull's frame: `yawLimit` either side of
    * `centre` (radians from the nose, + left; the nose when left out), as `Aim::Mount` has it.
-   * `inside` is where its gunner looks from in first person, in the hull frame (`Eye::inside`).
+   * `inside` is where its gunner looks from in first person, in the hull frame (`Eye::inside`), and `eye` how far
+   * behind and above the gun they look from in third, metres, a tank gunner's when left out, `level` for one
+   * that keeps its height as they look up (`Scene.aimFrom`).
    */
-  | { name: 'gun'; hull: readonly [yawLimit: number, pitchMin: number, pitchMax: number, centre?: number]; inside?: readonly [number, number, number] }
+  | { name: 'gun'; hull: readonly [yawLimit: number, pitchMin: number, pitchMax: number, centre?: number]; inside?: readonly [number, number, number]; eye?: readonly [back: number, up: number, level?: boolean] }
   /** Behind a gun on a turret's roof, its travel kept within `limit` either side of the turret. */
   | { name: 'pintle'; limit: number; pitch: readonly [number, number] }
   /** Through a drone's camera, flown from afar within `link` metres; a loitering drone also has one under its belly. */

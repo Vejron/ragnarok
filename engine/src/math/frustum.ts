@@ -1,7 +1,7 @@
 import type { Mat4 } from './mat4'
 
 /**
- * The six planes of a view-projection, for culling bounding spheres. Planes are stored as
+ * The six planes of a view-projection, for culling bounding spheres and boxes. Planes are stored as
  * (nx, ny, nz, d) with normals pointing inward, so a point is inside when n·p + d >= 0 for all six.
  */
 export class Frustum {
@@ -31,6 +31,16 @@ export class Frustum {
     const p = this.planes
     for (let i = 0; i < 24; i += 4) {
       if (p[i]! * x + p[i + 1]! * y + p[i + 2]! * z + p[i + 3]! < -radius) return false
+    }
+    return true
+  }
+
+  /** Whether any of the box from `(x0, y0, z0)` to `(x1, y1, z1)` may be inside: its corner furthest along each plane's normal is. */
+  intersectsBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+    const p = this.planes
+    for (let i = 0; i < 24; i += 4) {
+      const a = p[i]!, b = p[i + 1]!, c = p[i + 2]!
+      if (a * (a > 0 ? x1 : x0) + b * (b > 0 ? y1 : y0) + c * (c > 0 ? z1 : z0) + p[i + 3]! < 0) return false
     }
     return true
   }

@@ -7,7 +7,7 @@ export const STRV_MODEL_URL = assetUrl('models/strvs.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_strvs.py). */
 const WHEEL_RADIUS = 0.4
-/** Its camo, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+/** Its camo and its gun's slide are its kind's look (`looks.ts`). */
 const LAYOUT: TankLayout = { kind: KIND_STRV, wheelRadius: WHEEL_RADIUS, trackHalf: STRV_TRACK_HALF }
 
 let asset: Node | null = null

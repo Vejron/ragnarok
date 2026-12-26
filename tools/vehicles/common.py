@@ -592,6 +592,55 @@ class Shell:
         bpy.data.objects.remove(self.obj)
 
 
+def sheet(sheets, wall, outline, out, mat):
+    """Adds to `sheets` a flat face `out` metres off `wall` (a `Wall`), seen from outside alone, `outline` its corners on it."""
+    normal = wall.facing(*outline[0])
+    corners = [wall.spot(*p) + normal * out for p in outline]
+    if (corners[1] - corners[0]).cross(corners[2] - corners[1]).dot(normal) < 0:
+        corners.reverse()
+    sheets.append((corners, mat))
+
+
+def disc(u, h, radius, sides=8):
+    """A round outline."""
+    return [(u + radius * math.cos(2 * math.pi * (k + 0.5) / sides), h + radius * math.sin(2 * math.pi * (k + 0.5) / sides)) for k in range(sides)]
+
+
+def ring(x, y, radius, h, sides):
+    """A level circle of `sides` corners round (x, y), by their heights above the ground."""
+    return [(x + radius * math.sin(a), y + radius * math.cos(a), h) for a in (2 * math.pi * (k + 0.5) / sides for k in range(sides))]
+
+
+def between(a, b, t):
+    return tuple(p + (q - p) * t for p, q in zip(a, b))
+
+
+def finish(part, sheets, origin=(0.0, 0.0, 0.0)):
+    """Builds `part`, whose origin is at `origin` in the hull's frame, with its flat `sheets`."""
+    obj = part.build()
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for corners, mat in sheets:
+        bm.faces.new([bm.verts.new(c - Vector(origin)) for c in corners]).material_index = mat
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def tidy(shell, near=0.012):
+    """Draws together the corners of `shell` that its joins left within `near` metres of each other, and takes out the
+    slivers between them."""
+    bm = bmesh.new()
+    bm.from_mesh(shell.obj.data)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts, edges=bm.edges, delimit={"MATERIAL"})
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=near)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=0.002)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(1.5), verts=bm.verts, edges=bm.edges, delimit={"MATERIAL"})
+    bm.to_mesh(shell.obj.data)
+    bm.free()
+    return shell
+
+
 class Part:
     """A mesh under construction: primitives are added in the part's own frame, each with a material."""
 

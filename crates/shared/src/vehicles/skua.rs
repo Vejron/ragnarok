@@ -441,7 +441,7 @@ const fn missiles(tubes: &'static [[f32; 3]], needs: &'static [Need]) -> MountDe
         seat: 0,
         aim: Aim::Fixed,
         muzzle: Muzzle::Turns(tubes),
-        fire: Fire::Guided { kind: KIND_MISSILE, speed: SUB_LAUNCH_SPEED, pitch: MISSILE_LAUNCH_PITCH },
+        fire: Fire::Guided { kind: KIND_MISSILE, speed: SUB_LAUNCH_SPEED, pitch: Some(MISSILE_LAUNCH_PITCH) },
         trigger: BUTTON_CHUTE,
         cooldown: SKUA_MISSILE_COOLDOWN,
         spread: 0.0,

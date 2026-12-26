@@ -94,6 +94,7 @@ fn weapon_name(weapon: u8) -> &'static str {
         WEAPON_LASER => "laser",
         WEAPON_CLAW => "claws",
         WEAPON_MISSILE => "missile",
+        WEAPON_GMLRS => "HIMARS rocket",
         WEAPON_TITAN => "titan",
         WEAPON_TEAR => "torn apart",
         WEAPON_ROTARY => "rotary cannon",

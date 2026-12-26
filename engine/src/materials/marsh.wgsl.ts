@@ -11,29 +11,9 @@ const MARSH_MOSS = vec3f(0.3, 0.42, 0.1);
 const MARSH_PEAT = vec3f(0.075, 0.05, 0.026);
 const MARSH_WATER = vec3f(0.016, 0.014, 0.008);
 
-fn marshHash(ix: i32, iz: i32) -> f32 {
-  var h = (bitcast<u32>(ix) * 0x8da6b343u) ^ (bitcast<u32>(iz) * 0xd8163841u);
-  h = (h ^ (h >> 13u)) * 0x5bd1e995u;
-  h = h ^ (h >> 15u);
-  return f32(h >> 8u) / 16777216.0;
-}
-
-fn marshValue(p: vec2f) -> f32 {
-  let cell = floor(p);
-  let f = p - cell;
-  let u = f * f * (3.0 - 2.0 * f);
-  let ix = i32(cell.x);
-  let iz = i32(cell.y);
-  let a = marshHash(ix, iz);
-  let b = marshHash(ix + 1, iz);
-  let c = marshHash(ix, iz + 1);
-  let d = marshHash(ix + 1, iz + 1);
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
 // The marsh's lie at world (x, z), 0 to 1: pools in the lows, tussocks on the highs.
 fn marshField(p: vec2f) -> f32 {
-  return 0.65 * marshValue(p * 0.6) + 0.35 * marshValue(p * 1.8 + vec2f(17.0, 31.0));
+  return 0.65 * noiseValue(p * 0.6) + 0.35 * noiseValue(p * 1.8 + vec2f(17.0, 31.0));
 }
 
 // The level under which the field is open water, for ground this wet (0 to 1).

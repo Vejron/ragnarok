@@ -29,11 +29,10 @@ const CRATER_FADE = ${CRATER_FADE.toFixed(1)};
 struct CraterMark {
   // The ground's height gradient the craters add (dh/dx, dh/dz).
   slope: vec2f,
-  // Bare earth, char, thrown-out soil and the ink line on the rim, 0 to 1 each.
+  // Bare earth, char and thrown-out soil, 0 to 1 each.
   earth: f32,
   char: f32,
   soil: f32,
-  ink: f32,
   // How much of the sun reaches past the craters' rims (1 all of it), and of the sky into their bowls.
   sun: f32,
   sky: f32,
@@ -206,7 +205,7 @@ fn craterGrass(root: vec2f) -> vec3f {
 // The marks at ground point \`xz\`, where a pixel spans \`pixel\` metres. Every crater listed in the
 // point's cell counts: slopes add (as their dents do), each mark takes the strongest.
 fn craterMarks(xz: vec2f, pixel: f32, slope: f32) -> CraterMark {
-  var m = CraterMark(vec2f(0.0), 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0);
+  var m = CraterMark(vec2f(0.0), 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0);
   let base = craterBucket(vec2i(floor(xz / CRATER_CELL))) * CRATER_SLOTS;
   let count = min(craterGrid[base], CRATER_SLOTS - 1u);
   for (var k = 0u; k < count; k++) {
@@ -270,13 +269,6 @@ fn craterMarks(xz: vec2f, pixel: f32, slope: f32) -> CraterMark {
     let far = min(mix(1.15, 1.45, k.vary.z) * (1.0 + 0.3 * dot(dir, k.lean)), 1.5);
     let ring = smoothstep(0.8, 0.97, t) * (1.0 - smoothstep(far - 0.25, far, t + ragged)) * dug;
     m.soil = max(m.soil, max(ring, splash.y * 1.6 * (1.0 - k.burnt)) * fade);
-    // A line about a pixel and a half wide on the rim, broken in places as an inked stroke is, and gone
-    // where the crater is too small on screen to carry it.
-    let line = 1.0 - smoothstep(0.75 * pixel, 1.5 * pixel, abs(d - r * (1.0 + ragged * 0.2)));
-    if (line > 0.0) {
-      let stroke = smoothstep(0.3, 0.55, craterNoise(dir * 5.0 + seed));
-      m.ink = max(m.ink, line * stroke * smoothstep(4.0, 10.0, r / pixel) * dug * fade);
-    }
   }
   return m;
 }

@@ -12,7 +12,6 @@ export function dialMax(seat: HudStats['seat']): number {
     case 'fighter':
       return 300
     case 'pilot':
-    case 'policePilot':
       return 240
     case 'airPilot':
       return 280
@@ -20,7 +19,7 @@ export function dialMax(seat: HudStats['seat']): number {
     case 'loiter':
       return 160
     case 'missile':
-      return 280
+      return 400
     case 'captain':
       return 40
     case 'coxswain':

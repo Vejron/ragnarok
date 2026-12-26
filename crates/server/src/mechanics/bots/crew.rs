@@ -37,6 +37,11 @@ const BATTLE_SIGHT_ON_FOOT: f32 = 120.0;
 const CROUCHED: f32 = 0.7;
 const LYING: f32 = 0.45;
 const STILL: f32 = 0.8;
+/// From a helicopter over them they are seen this many times further off.
+const FROM_ABOVE: f32 = 2.0;
+/// A cannon opens fire on a helicopter no further off than this in a battle, metres: one circles low over the same ground for minutes,
+/// and would not last with every cannon at the front on it.
+const HELICOPTERS_FROM: f32 = 100.0;
 /// Someone it is firing at already it loses this many times further off than that.
 const KNOWN: f32 = 1.5;
 /// In a battle a gunner takes a vehicle before anyone on foot further off than this, metres, and stays with
@@ -133,9 +138,10 @@ enum Mark {
 }
 
 /// The rhythm of a gun, a `slow` one or not, at `mark`. A tank could fire faster, but nobody on
-/// foot would live through it.
-fn rhythm(slow: bool, mark: Mark) -> Rhythm {
+/// foot would live through it. A door gunner `aloft` keeps up long bursts at whoever is on foot, most of which go by them.
+fn rhythm(slow: bool, aloft: bool, mark: Mark) -> Rhythm {
     match (slow, mark) {
+        (false, Mark::OnFoot) if aloft => Rhythm { rounds: [10, 16], pause: [1.5, 2.5] },
         (true, Mark::OnFoot) => Rhythm { rounds: [1, 1], pause: [6.0, 8.0] },
         (true, Mark::Persons) => Rhythm { rounds: [1, 1], pause: [5.0, 7.0] },
         (true, Mark::Bots) => Rhythm { rounds: [1, 1], pause: [3.0, 4.0] },
@@ -156,6 +162,33 @@ struct Gun {
     nearest: f32,
     /// How far down and up the barrel goes, radians.
     pitch: (f32, f32),
+    /// The middle of its arc, radians from the nose (+ left), and how far it swings to either side of that: a door gun does not go all the way round.
+    arc: Option<(f32, f32)>,
+}
+
+/// Where a gunner looks from and what for.
+struct Lookout<'a> {
+    eye: [f32; 3],
+    pose: &'a CarPose,
+    /// How far, metres.
+    sight: f32,
+    /// Whether the gun is a tank's, and its arc, as a [`Gun`]'s.
+    slow: bool,
+    arc: Option<(f32, f32)>,
+    /// Whether it is in the air, over whoever is on the ground.
+    aloft: bool,
+    /// How far off it fires at a helicopter, metres.
+    helicopters: f32,
+}
+
+impl Lookout<'_> {
+    /// Whether the gun can be brought round to `mark`.
+    fn reaches(&self, mark: [f32; 3]) -> bool {
+        self.arc.is_none_or(|(middle, swings)| {
+            let local = self.pose.local_dir(vec3::sub(mark, self.eye));
+            wrap_angle((-local[0]).atan2(-local[2]) - middle).abs() < swings
+        })
+    }
 }
 
 fn gun_def(kind: u8) -> Option<&'static MountDef> {
@@ -184,7 +217,11 @@ impl Gun {
             Turning::Turret { pitch, .. } | Turning::Mount { pitch, .. } | Turning::Bore { pitch, .. } | Turning::Pintle { pitch, .. } => pitch,
             _ => return None,
         };
-        Some(Gun { def, speed, gravity, reach, nearest, pitch })
+        let arc = match def.aim {
+            Turning::Mount { centre, yaw_limit, .. } => yaw_limit.map(|limit| (centre, limit)),
+            _ => None,
+        };
+        Some(Gun { def, speed, gravity, reach, nearest, pitch, arc })
     }
 
     /// The elevation, radians, that puts a round from `from` on `to`; out of reach, the 45° that goes furthest.
@@ -318,6 +355,9 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
     let Some(pose) = world.physics.car_pose(vid) else { return idle };
     let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return idle };
     if index == DRIVER {
+        if let Some(rotor) = vehicle_def(kind).spec.rotor.as_ref().filter(|_| bot.march) {
+            return super::rotor::fly(world, bot, vid, rotor, &pose, idle);
+        }
         if bot.march && vehicle_def(kind).body.flies {
             return super::pilot::fly(world, id, bot, vid, &pose, idle);
         }
@@ -331,7 +371,8 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
     }
     match Gun::of(kind) {
         Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, dt, idle),
-        _ => idle,
+        // Who only rides along looks ahead, and keeps their own gun inside.
+        _ => InputFrame { yaw: to_mrad(pose.yaw()), ..idle },
     }
 }
 
@@ -463,12 +504,12 @@ pub(super) fn enough_on(world: &World, id: u32, target: u32) -> bool {
 /// Someone, or a vehicle, a gunner has found, and where to lay the gun on them.
 type Found = (u32, [f32; 3]);
 
-/// The nearest living enemy the gunner can see from `eye`, all round and out to `sight` metres: on
+/// The nearest living enemy the gunner can see from where they look out, as far round as the gun goes: on
 /// foot, or in a vehicle (but not its own). With where to lay the gun on them. In a battle vehicles come
-/// first, and `current`, whom it is firing at, before others about as near. A person's vehicle that is not
+/// first, unless they are shut and the gunner is in a helicopter, whose gun does nothing to those, and `current`, whom it is firing at, before others about as near. A person's vehicle that is not
 /// `noticed` is not taken: the nearest of those comes second, for the gunner to take in.
-#[allow(clippy::too_many_arguments)]
-fn spot_from_turret(world: &World, id: u32, vid: u32, eye: [f32; 3], sight: f32, slow: bool, current: Option<u32>, noticed: Option<u32>) -> (Option<Found>, Option<Found>) {
+fn spot_from_turret(world: &World, id: u32, vid: u32, from: &Lookout, current: Option<u32>, noticed: Option<u32>) -> (Option<Found>, Option<Found>) {
+    let &Lookout { eye, sight, slow, aloft, .. } = from;
     let battle = world.battle.is_some();
     let mut best: Option<(u32, [f32; 3], f32)> = None;
     let mut unnoticed: Option<(u32, [f32; 3], f32)> = None;
@@ -487,11 +528,16 @@ fn spot_from_turret(world: &World, id: u32, vid: u32, eye: [f32; 3], sight: f32,
         let Some(at) = position_of(world, other) else { continue };
         let mark = if riding.is_some() { at } else { [at[0], at[1] + CHEST, at[2]] };
         let distance = vec3::distance(mark, eye);
-        if distance > sight || (battle && riding.is_none() && distance > BATTLE_SIGHT_ON_FOOT * (shows(player) * if current == Some(other) { KNOWN } else { 1.0 }).min(1.0)) {
+        if distance > from.helicopters && riding.and_then(|ridden| world.entities.get::<Vehicle>(ridden)).is_some_and(|vehicle| vehicle_def(vehicle.kind).spec.rotor.is_some()) {
+            continue;
+        }
+        let on_foot = BATTLE_SIGHT_ON_FOOT * if aloft { FROM_ABOVE } else { 1.0 };
+        if distance > sight || !from.reaches(mark) || (battle && riding.is_none() && distance > on_foot * (shows(player) * if current == Some(other) { KNOWN } else { 1.0 }).min(1.0)) {
             continue;
         }
         // How far off it counts as, for which of them it takes.
-        let counts = if battle { distance * if current == Some(other) { STAYS_WITH } else { 1.0 } + if riding.is_none() && distance > ON_FOOT_CLOSE { sight } else { 0.0 } } else { distance };
+        let last = if aloft { armoured(world, other) } else { riding.is_none() };
+        let counts = if battle { distance * if current == Some(other) { STAYS_WITH } else { 1.0 } + if last && distance > ON_FOOT_CLOSE { sight } else { 0.0 } } else { distance };
         let persons = riding.filter(|&ridden| favour::favoured(world, ridden));
         let found = if persons.is_some() && persons != noticed { &mut unnoticed } else { &mut best };
         if found.is_some_and(|(.., nearest)| counts >= nearest) {
@@ -541,9 +587,9 @@ fn take_notice(world: &World, bot: &mut Bot, taken: Option<u32>, unnoticed: Opti
 }
 
 /// Whether bot `id` fires on `other`, who is `player`: anyone living who is on another side, but for those
-/// who are nobody's enemy or have given in.
+/// bots leave alone.
 pub(super) fn enemy_of(world: &World, id: u32, other: u32, player: &Player) -> bool {
-    other != id && world.entities.alive(other) && !same_team(world, id, other) && !player.surrendered && !super::super::is_noncombatant(world, other)
+    other != id && world.entities.alive(other) && !same_team(world, id, other) && !left_alone(world, other, player)
 }
 
 /// Whether nothing stands between `from` and `to` but `own` (the tank looking) and `target` (the
@@ -596,6 +642,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
     let turret_on = vehicle.damage[DAMAGE_TURRET] != TURRET_GONE;
     let battle = world.battle.is_some();
     let slow = weapon.def.cooldown > SLOW_GUN;
+    let aloft = vehicle_def(vehicle.kind).spec.rotor.is_some();
     let persons = battle && bot.sight.vehicle.is_some_and(|ridden| favour::favoured(world, ridden));
 
     // A hit on the tank, or a fight heard, sends it after where that came from.
@@ -610,7 +657,9 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
     }
 
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
-        let (seen, unnoticed) = spot_from_turret(world, id, vid, eye, sight, slow, bot.sight.target.filter(|_| bot.sight.sees), noticed(bot));
+        let helicopters = if world.battle.is_some() && matches!(weapon.def.fire, Fire::Shell { .. }) { HELICOPTERS_FROM } else { sight };
+        let from = Lookout { eye, pose, sight, slow, arc: weapon.arc, aloft, helicopters };
+        let (seen, unnoticed) = spot_from_turret(world, id, vid, &from, bot.sight.target.filter(|_| bot.sight.sees), noticed(bot));
         if battle {
             let ridden = seen.and_then(|(other, _)| world.entities.get::<Player>(other)?.seat).filter(|seat| !seat.remote).map(|seat| seat.vehicle);
             take_notice(world, bot, ridden.filter(|&ridden| favour::favoured(world, ridden)), unnoticed, eye, pose.yaw() + turret.yaw);
@@ -727,7 +776,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
             buttons |= BUTTON_FIRE;
             if battle {
                 let mark = if bot.sight.vehicle.is_none() { Mark::OnFoot } else if persons { Mark::Persons } else { Mark::Bots };
-                let Rhythm { rounds, pause } = rhythm(slow, mark);
+                let Rhythm { rounds, pause } = rhythm(slow, aloft, mark);
                 if bot.aim.burst == 0 {
                     bot.aim.burst = rounds[0] + (world.rng.next_f64() * f64::from(rounds[1] - rounds[0] + 1)) as u32;
                 }

@@ -757,7 +757,7 @@ mod tests {
         let mut driver = Driver::default();
         driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), Some(0), &[]);
         // The right fist is asked out ahead of its shoulder, closed.
-        let asked = [Hand::default(), Hand { target: Some([8.5, 6.0, -25.0]), closed: true }];
+        let asked = [Hand::default(), Hand { target: Some([10.0, 6.0, -20.0]), closed: true }];
         let idle = |seq: u32| InputFrame { seq, ..Default::default() };
         let fist = |physics: &Physics| physics.limbs(9).unwrap().fists[1];
         let mut was = fist(&client.physics);

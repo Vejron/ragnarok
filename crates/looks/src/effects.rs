@@ -18,7 +18,7 @@ pub const CROWD_SHARES: [f32; 2] = [0.65, 0.4];
 
 /// How many puffs a second a thruster at full blast breathes out. The Quest's is two thirds of the
 /// browser's, for its GPU.
-pub const THRUSTER_RATE: ByClient<f32> = ByClient { browser: 70.0, quest: 46.0 };
+pub const THRUSTER_RATE: ByClient<f32> = ByClient { browser: 45.0, quest: 30.0 };
 
 /// The share of what is asked for that a client whose crowd is `crowd` adds when `alive` particles are
 /// alive.

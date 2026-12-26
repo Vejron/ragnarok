@@ -470,7 +470,8 @@ replicated! {
     set 14 arms
     /// A plane's pilot weapons and engine, as drawn and shown on the crew's gauges: the forward guns'
     /// rounds modulo 256 (the left gun fires the even ones), the heat of both sets of guns (they jam at
-    /// 255), the bombs on the rack, and `ARMS_*` flags. A hen sends its clutch of eggs as `bombs`.
+    /// 255), the bombs on the rack, and `ARMS_*` flags. A hen sends its clutch of eggs as `bombs`,
+    /// and a launcher what is left in its pack.
     Arms { shots: u8, heat: u8 as byte, rear_heat: u8 as byte, bombs: u8, flags: u8 }
 
     set 15 struck

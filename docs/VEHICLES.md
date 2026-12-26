@@ -355,7 +355,7 @@ it (`Eye`). Arming a vehicle is a row of data; [VEHICLE-KINDS.md](VEHICLE-KINDS.
 
 ## Helicopter flight
 
-The gunship, the police helicopter and the air ambulance fly one semi-realistic model with their own tunings:
+The gunship, the Huey and the air ambulance fly one semi-realistic model with their own tunings:
 a collective, a cyclic, pedals and a rotor with its own speed, with ground effect, translational lift,
 transverse flow, flapback, tail rotor drift, vortex ring state, retreating blade stall and autorotation, in
 the wind. Its help is a real stability augmentation's: it damps rates and holds no attitude, except that the
@@ -460,7 +460,7 @@ asks).
   BATTERY and SIGNAL, and SIGNAL LOST at the end. Tile streaming follows the drone.
 - **Tuning.** Flight is the `DRONE_*` and `LOITER_*` constants in `consts.rs`, gameplay those in `items.rs`.
 
-The guided missile flies the same `glide` with `MISSILE_GLIDE` ([VEHICLE-KINDS.md](VEHICLE-KINDS.md)).
+The guided missile and the HIMARS's rocket fly the same `glide`, each with its own `Glide` ([VEHICLE-KINDS.md](VEHICLE-KINDS.md)).
 **Not done:** no held model; drones count against `MAX_VEHICLES`; the fuse looks only for soldiers; buildings
 do not block the link.
 
@@ -647,8 +647,8 @@ dark (`nightAt`), 15 % by day, out while a car's front lamps are smashed (`LIGHT
 A model's bolts, seams, ribs and rounded edges, how open to the sky each point of it is and how rough can be
 baked into two pictures beside its `.glb`, `<kind>.normal.ktx2` and `<kind>.surface.ktx2`, by
 `tools/vehicles/surface.py`. The browser draws by them ([RENDERING.md](RENDERING.md#look-toy-shading)); the Bv 206,
-the Strf 90, the Pbv 302, the Strv 104 and the RG-32 have them. Their builders are the examples (`build_bv206.py`,
-`build_strf.py`, `build_pbv.py`, `build_tank.py` and `build_rg32.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
+the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey and the Titan have them. Their builders are the examples (`build_bv206.py`,
+`build_strf.py`, `build_pbv.py`, `build_tank.py`, `build_strv122.py`, `build_rg32.py`, `build_amv.py`, `build_himars.py`, `build_huey.py` and `build_titan.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
 
 - What is seen from its edge or casts a shadow is a solid; the rest is in the pictures. They have no colour, so
   what is of another colour on a flat wall (the rubber round a door, a grille, a red cross) is a flat face just off
@@ -666,6 +666,13 @@ the Strf 90, the Pbv 302, the Strv 104 and the RG-32 have them. Their builders a
 - `Bake` takes the parts in groups that shade each other. What moves against the rest, as a rear car does, is a
   group of its own. A turret is one too, and its gun another; the hull is shaded by a plain disc in the turret's
   place, left out of the file, so that the shade under it is right whichever way it points.
+- **Its colours too.** A kind painted one way for good can have a third picture, of its colours (`Bake.coat`), over the
+  same uvs and inside the `.glb`: both clients draw it. A `skin.Coat` paints it from what the bake found (where each
+  texel is, what faces the sky, where an edge is): other colours, markings and lettering (`mark`), then wear. The
+  Titan and the Huey have one. The Quest cuts a picture of 2048 into four, so `unwrap(quarters=True)` keeps every piece within
+  one quarter of it.
+- **Larger than a car.** The sizes above are a car's. `Bake`'s `size` is how many times larger the detail is on a
+  bigger model, and scales the rounding of its edges, its shade and its nooks with it.
 - It needs `basisu` on the PATH (`brew install basis_universal`). `--plain` leaves the bake out for a quick look
   at the shape, and `--keep <dir>` keeps the pictures as PNGs.
 - The model's class makes a `plainSurface`, gives it to `parseTankAsset` (a car's is `surface` in its row of `KINDS` in
@@ -674,7 +681,7 @@ the Strf 90, the Pbv 302, the Strv 104 and the RG-32 have them. Their builders a
 
 Two pictures of 1024 and 512 texels come to about 250 KB. Camouflage lies beside them:
 the paint's uvs are the baked surface's, so its place on the camo is in the geometry's custom attribute (`boxCustom`
-in `render/camo.ts`, `Material.mapCustom`). The Strv 104 has both; the Strf 90 and the Pbv 302 have a plain coat
+in `render/camo.ts`, `Material.mapCustom`). The Strv 104, the Strv 122 and the Strf 90 have both; the Pbv 302 and the AMV have a plain coat
 (`KindLook::plainly`). All of them are drawn clean, with no weathering (`KindLook::clean`), which would hide the detail.
 
 ## Damage

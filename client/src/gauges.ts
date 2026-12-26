@@ -53,8 +53,8 @@ export function pilotSights(camera: { project(point: Vector3): unknown }, plane:
 }
 
 /**
- * Where on the screen a Titan's fist gun points, as fractions of its width and height: what the line of
- * its forearm, out of the muzzle, meets (`castRay`), or the end of a gun's aim. The fist lags the mouse,
+ * Where on the screen the gun beside a Titan's forearm points, as fractions of its width and height: what
+ * its line, out of the muzzle, meets (`castRay`), or the end of a gun's aim. The fist lags the mouse,
  * so this is where a round would go now, not where the reticle is. Null when it is off the screen.
  */
 export function titanSight(camera: { project(point: Vector3): unknown }, titan: TitanModel, castRay: (origin: [number, number, number], direction: [number, number, number], max: number) => number | null): [number, number] | null {

@@ -95,8 +95,8 @@ fn pulls_up(world: &World, vid: u32, pose: &CarPose) -> Option<f32> {
     (low || blocked).then_some(CLIMB_STEEPEST)
 }
 
-/// The pitch, radians, that takes the plane over or under another aircraft it is about to meet.
-fn gives_way(world: &World, vid: u32, pose: &CarPose) -> Option<f32> {
+/// The pitch, radians, that takes an aircraft over or under another aircraft it is about to meet.
+pub(super) fn gives_way(world: &World, vid: u32, pose: &CarPose) -> Option<f32> {
     let mut soonest: Option<(f32, f32)> = None;
     for (other, vehicle) in world.entities.all::<Vehicle>() {
         if other == vid || !vehicle_def(vehicle.kind).body.flies {

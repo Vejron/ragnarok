@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 136
+export const PROTOCOL_VERSION = 137
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -256,10 +256,10 @@ export const KIND_STRV122 = 56
 export const KIND_SCANNER = 57
 
 /**
- * The police helicopter: a Huey in police white and blue, with a pilot and a door gunner on a heavy
- * machine gun in the right-hand door, a searchlight, and beacons and a siren the pilot switches.
+ * The Huey: an army transport helicopter with a pilot, a door gunner on a heavy machine gun in the
+ * right-hand door, four more seats and a searchlight.
  */
-export const KIND_POLICE_HELI = 58
+export const KIND_HUEY = 58
 
 /**
  * The Ion: a one-seat space fighter, a ball cockpit hung between two big flat wing panels, that
@@ -298,6 +298,12 @@ export const KIND_SPITFIRE = 64
  * the ambulance of the emergency services (`KIND_AMBULANCE`).
  */
 export const KIND_BV206 = 65
+
+/** The HIMARS: a six-wheeled truck that stands still to raise a pack of six guided rockets off its back. */
+export const KIND_HIMARS = 66
+
+/** The HIMARS's guided rocket, flown from its nose by the gunner who fired it, as `KIND_MISSILE` is. */
+export const KIND_GMLRS = 67
 
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
@@ -2397,7 +2403,7 @@ export const AMBULANCE_SEAT_HEADS = [[-0.45, 0.87, -1.25], [0.45, 0.87, -1.25], 
  * front left beside the engine, the mortar operator (seat 1) under the turret, and one rider (seat 2)
  * in the back, all sealed in; they get out by the rear door. It floats, and two water jets at the
  * back push it slowly across open water. Same body axes as a car, and true to size:
- * 7.7 m long, 2.8 m wide and 2.3 m to the hull roof, 3 m to the turret's top.
+ * 7.7 m long, 2.8 m wide and 2.3 m to the hull roof, 3.1 m to the turret's top.
  */
 export const AMV_SEATS = 3
 
@@ -2413,8 +2419,11 @@ export const AMV_WHEEL_RADIUS = 0.6
 /** How far each wheel is from the middle, metres. */
 export const AMV_TRACK_HALF = 1.12
 
-/** Z of the four axles, front first, metres: two pairs, 1.5 m apart within a pair. */
-export const AMV_AXLES_Z = [-2.35, -0.85, 0.85, 2.35] as const
+/**
+ * Z of the four axles, front first, metres: two pairs, 1.5 m apart within a pair, set a little back
+ * under the long nose.
+ */
+export const AMV_AXLES_Z = [-2.18, -0.72, 1.0, 2.48] as const
 export const AMV_HARD_POINT_Y = -0.3
 export const AMV_SUSPENSION_REST = 0.5
 
@@ -2432,7 +2441,7 @@ export const AMV_MAX_SPEED = 25.0
 
 /**
  * How deep its hull floats, metres: 24 tonnes on its 2.8 × 7.7 m footprint, so the roof is 0.65 m clear
- * of the water and the turret's top 1.35 m.
+ * of the water and the turret's top 1.5 m.
  */
 export const AMV_DRAFT = 1.2
 
@@ -2445,22 +2454,25 @@ export const AMV_SWIM_THRUST = 2.0
 export const AMV_SWIM_TURN = 0.35
 
 /**
- * The turret's solid: a low drum on the hull roof behind the middle, 2.2 m across, its top 3 m off the
+ * The turret's solid: a drum on the hull roof behind the middle, 2.6 m across, its top 3.1 m off the
  * ground, metres. It is part of the hull: it does not come off.
  */
-export const AMV_TURRET_RING = [0.0, 1.275, 0.9] as const
-export const AMV_TURRET_RADIUS = 1.1
-export const AMV_TURRET_HALF_HEIGHT = 0.35
+export const AMV_TURRET_RING = [0.0, 1.34, 1.3] as const
+export const AMV_TURRET_RADIUS = 1.3
+export const AMV_TURRET_HALF_HEIGHT = 0.42
+
+/** What the turret turns about, in the hull frame: the middle of its ring, at the height of the tubes. */
+export const AMV_GUN_PIVOT = [0.0, 1.23, 1.3] as const
+
+/** How far ahead of that the trunnions the tubes elevate on are, in the turret's face, metres. */
+export const AMV_TRUNNION_AHEAD = 1.1
 
 /**
- * Where the tubes turn and elevate, in the hull frame: on the turret's trunnions, a little ahead of
- * the ring's middle.
+ * How far the two tubes are either side of the middle, metres, and how far their muzzles are from the
+ * trunnions.
  */
-export const AMV_GUN_PIVOT = [0.0, 1.45, 0.7] as const
-
-/** How far apart the two tubes are either side of the middle, metres, and how long they are. */
-export const AMV_TUBE_X = 0.3
-export const AMV_BARREL_LENGTH = 3.0
+export const AMV_TUBE_X = 0.145
+export const AMV_BARREL_LENGTH = 2.13
 
 /**
  * The range dial, metres: the longest lob is 300 m (`GRAVITY` and the muzzle speed at 45 degrees),
@@ -3016,6 +3028,72 @@ export const ESCORT_MAX_SPEED = 35.0
 export const ESCORT_SEAT_HEADS = [[-0.38, 0.73, -0.05], [0.38, 0.73, -0.05], [-0.4, 0.71, 0.75], [0.4, 0.71, 0.75], [0.0, 0.71, 0.75]] as const
 
 /**
+ * The HIMARS's guided rocket (`KIND_GMLRS`): a slim rocket 4 m long with folding tail fins, which leaves
+ * one of the launcher's tubes along it and is flown from its nose by the gunner who fired it, as the
+ * submarine's missile is (`KIND_MISSILE`), whose flight it shares (`Glide`): faster, further and with a
+ * bigger warhead, but slower to turn.
+ */
+export const GMLRS_SEATS = 1
+export const GMLRS_HALF_EXTENTS = [0.17, 0.17, 1.97] as const
+
+/**
+ * What its motor drives it at along its nose, m/s, how quickly it closes any gap to that, per second, and
+ * the hardest it is pushed and sped up, m/s². With the drag that is 300 km/h.
+ */
+export const GMLRS_SPEED = 83.75
+export const GMLRS_GRIP = 4.0
+export const GMLRS_MAX_ACCEL = 140.0
+export const GMLRS_SPEED_UP = 45.0
+
+/** The speed from which its fins turn it at their full rates, m/s: straight out of the tube they hardly bite. */
+export const GMLRS_FIN_SPEED = 65.0
+
+/** The most it turns about its own axes, rad/s, and how quickly its angular velocity follows, per second. */
+export const GMLRS_PITCH_RATE = 1.4
+export const GMLRS_ROLL_RATE = 5.0
+export const GMLRS_YAW_RATE = 1.0
+export const GMLRS_RESPONSE = 8.0
+export const GMLRS_MAX_BANK = 1.2
+
+/** How steeply its flier may ask it to climb or dive, radians. */
+export const GMLRS_MAX_PITCH = 1.4
+
+/** Climbing fades out over the last 20 m below this height, and above it it is pushed down. */
+export const GMLRS_CEILING = 500.0
+
+/** Air drag on the body, which is all that slows one whose motor has burnt out. */
+export const GMLRS_DAMPING = 0.02
+
+/** How fast it leaves its tube, m/s. */
+export const GMLRS_LAUNCH_SPEED = 35.0
+
+/**
+ * How long its motor burns, ticks, a little more than it takes to fly as far from its flier's body as it can be
+ * flown, metres.
+ */
+export const GMLRS_ENERGY_TICKS = 33 * TICK_RATE
+export const GMLRS_RANGE = 2500.0
+
+/** Its warhead: the biggest that anyone fires. */
+export const GMLRS_BLAST_RADIUS = 13.0
+export const GMLRS_DAMAGE = 350.0
+export const GMLRS_KNOCK = 28.0
+export const GMLRS_CRATER = [9.0, 0.9] as const
+
+/** Shot down, its warhead only partly goes off. */
+export const GMLRS_POP_RADIUS = 4.0
+export const GMLRS_POP_DAMAGE = 50.0
+export const GMLRS_POP_CRATER = [3.0, 0.3] as const
+
+/**
+ * A contact that takes this much speed (m/s) out of it sets it off, as does coming this close to a
+ * soldier (metres); out of fuel or its link lost, it falls this many ticks at most before it goes off.
+ */
+export const GMLRS_IMPACT_DV = 3.0
+export const GMLRS_PROXIMITY = 1.5
+export const GMLRS_FALL_TICKS = 4 * TICK_RATE
+
+/**
  * The golf cart (`KIND_GOLF_CART`): two seats side by side under a canopy roof, small wheels and an
  * electric motor. Light and slow, it potters between the holes at the speed of a brisk cycle ride,
  * with a bag rack on the back.
@@ -3220,6 +3298,176 @@ export const HEN_EGG_SMASH_SPEED = 16.0
 export const HEN_EGG_BLAST_RADIUS = 6.0
 export const HEN_EGG_DAMAGE = 110.0
 export const HEN_EGG_KNOCK = 16.0
+
+/**
+ * The HIMARS (`KIND_HIMARS`): a six-wheeled truck with a pack of six guided rockets (`KIND_GMLRS`) on its
+ * back. The driver (seat 0) and the gunner (seat 1) sit side by side in an armoured cab. It fires only
+ * standing still: while the gunner holds aim there the pack rises about its hinge at the back, then swings
+ * round on its ring to where they look, and it folds down again when they let go or the truck drives off
+ * (`Aim::Launcher`). Each rocket is flown from its nose by the gunner who fired it, one at a time, and once
+ * one has gone the crew loads the whole pack again.
+ * True to size, off its tyres: 8 m long, 2.4 m wide and 2.9 m to the cab's roof.
+ */
+export const HIMARS_SEATS = 2
+
+/** Half the box of its chassis, metres: from 0.65 m off the ground to the deck. */
+export const HIMARS_HALF_EXTENTS = [1.15, 0.4, 3.85] as const
+export const HIMARS_WHEEL_RADIUS = 0.58
+
+/** How far each wheel is from the middle, metres. */
+export const HIMARS_TRACK_HALF = 1.0
+
+/** Z of the three axles, front first, metres: the front one under the cab and a pair under the pack. */
+export const HIMARS_AXLES_Z = [-2.48, 1.35, 2.77] as const
+export const HIMARS_HARD_POINT_Y = -0.034
+export const HIMARS_SUSPENSION_REST = 0.5
+
+/** Where the chassis' centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
+export const HIMARS_RIDE_HEIGHT = 1.05
+export const HIMARS_MAX_STEER = 0.55
+
+/** Top speed on the flat, m/s (85 km/h). */
+export const HIMARS_MAX_SPEED = 23.6
+
+/** The seat that lays the pack and fires it. */
+export const HIMARS_GUNNER_SEAT = 1
+
+/**
+ * The ring the pack turns on, in the hull frame, over the rear axles; and its hinge from there with the pack
+ * ahead, metres: behind the ring, so its front rises.
+ */
+export const HIMARS_RING = [0.0, 0.43, 2.4] as const
+export const HIMARS_HINGE = [0.0, 0.0, 1.35] as const
+
+/**
+ * The mouths of its six tubes from the hinge, with the pack down, metres, in the order they fire: the top
+ * row left to right, then the bottom.
+ */
+export const HIMARS_CELLS = [[-0.35, 0.715, -3.865], [0.0, 0.715, -3.865], [0.35, 0.715, -3.865], [-0.35, 0.375, -3.865], [0.0, 0.375, -3.865], [0.35, 0.375, -3.865]] as const
+
+/** How far behind its mouth a tube's open back end is, where a rocket's blast comes out, metres. */
+export const HIMARS_TUBE_LENGTH = 4.21
+
+/**
+ * Its elevation while raised, radians: no lower than sends a rocket clear over the cab, and no higher than
+ * keeps its tail off the frame.
+ */
+export const HIMARS_PITCH_MIN = 0.26
+export const HIMARS_PITCH_MAX = 0.9
+
+/** Raised this far, radians, it is clear of the boxes behind the cab and may swing. */
+export const HIMARS_PITCH_CLEAR = 0.17
+
+/** How fast it swings round and how fast it rises and falls, rad/s. */
+export const HIMARS_SLEW = 0.9
+export const HIMARS_PITCH_SLEW = 0.3
+
+/** The fastest it may be moving with its pack raised, m/s: standing still, give or take a rock on its springs. */
+export const HIMARS_STILL = 0.5
+
+/** Rockets in a full pack, ticks between two of them, and ticks after the last one fired before the pack is full again. */
+export const HIMARS_ROCKETS = 6
+export const HIMARS_COOLDOWN_TICKS = TICK_RATE
+export const HIMARS_RELOAD_TICKS = 45 * TICK_RATE
+
+/** Where the gunner's camera sits behind and above the pack, metres. */
+export const HIMARS_AIM_BACK = 9.5
+export const HIMARS_AIM_UP = 3.2
+
+/** The driver on the left and the gunner on the right. */
+export const HIMARS_SEAT_HEADS = [[-0.5, 1.3, -2.75], [0.5, 1.3, -2.75]] as const
+
+/**
+ * The Huey (`KIND_HUEY`): an army utility helicopter after the UH-1D, in the Swedish army's olive green,
+ * with skids, a long tail boom and a big two-blade rotor. It carries six: the pilot (seat 0) front right;
+ * the door gunner (seat 1) in the open right-hand door behind a heavy machine gun on a post, which swings
+ * round that side of the helicopter (`HUEY_GUN_*`); one beside the pilot (seat 2); and three on the bench
+ * across the back of the cabin. It flies as the gunship does (`Lift::Rotor`), heavier and slower, with a
+ * searchlight under the nose. Same body axes as the car.
+ */
+export const HUEY_SEATS = 6
+
+/** Half the box round the cabin and cockpit, from the skids' soles up to the doors' heads, metres. */
+export const HUEY_HALF_EXTENTS = [1.25, 1.15, 2.7] as const
+
+/**
+ * Half the cabin's roof over that box and its middle in the hull frame, then the engine and gearbox
+ * housing's on top of it (the doghouse), metres.
+ */
+export const HUEY_ROOF_HALF = [1.05, 0.16, 1.6] as const
+export const HUEY_ROOF_CENTRE = [0.0, 1.31, 0.1] as const
+export const HUEY_HOUSING_HALF = [0.55, 0.36, 1.65] as const
+export const HUEY_HOUSING_CENTRE = [0.0, 1.49, 1.75] as const
+
+/**
+ * Half the body where it draws in behind the cabin and its middle, then the tail boom's and the fin's at
+ * its end, metres: the tail reaches nearly seven metres past the cabin's box.
+ */
+export const HUEY_WAIST_HALF = [0.6, 0.6, 0.5] as const
+export const HUEY_WAIST_CENTRE = [0.0, 0.5, 3.15] as const
+export const HUEY_BOOM_HALF = [0.28, 0.36, 2.75] as const
+export const HUEY_BOOM_CENTRE = [0.0, 0.77, 6.4] as const
+export const HUEY_FIN_HALF = [0.12, 0.7, 0.65] as const
+export const HUEY_FIN_CENTRE = [0.0, 1.8, 9.0] as const
+
+/**
+ * The main rotor's hub in the hull frame and its radius, metres: a long two-blade rotor, wider than
+ * any other helicopter's.
+ */
+export const HUEY_ROTOR_HUB = [0.0, 2.97, 0.9] as const
+export const HUEY_ROTOR_RADIUS = 7.3
+
+/** The tail rotor's hub, on the left of the fin's top, and its radius, metres. */
+export const HUEY_TAIL_HUB = [-0.3, 2.5, 9.56] as const
+export const HUEY_TAIL_RADIUS = 1.3
+
+/**
+ * Half the tail rotor where a round meets it, metres, and what it takes before it is shot away: as
+ * the gunship's (`HELI_TAIL_ROTOR_HP`).
+ */
+export const HUEY_TAIL_HALF = [0.25, 1.0, 1.0] as const
+
+/** The searchlight under the nose, in the hull frame, metres. */
+export const HUEY_LAMP = [0.0, -0.62, -1.95] as const
+
+/**
+ * The lever that hovers it out of ground effect, measured by
+ * `the_hueys_hover_lever_holds_it_out_of_ground_effect`.
+ */
+export const HUEY_HOVER_LEVER = 0.588
+
+/**
+ * The door gun: the tank roof gun's 12.7 mm machine gun on a post in the right-hand door. The seat that
+ * works it, where it turns in the hull frame and how far the muzzle is from there, metres.
+ */
+export const HUEY_GUN_SEAT = 1
+export const HUEY_GUN_PIVOT = [1.15, 0.3, 0.7] as const
+export const HUEY_GUN_LENGTH = 1.1
+
+/**
+ * The gunner's head from the post with the gun pointing at the nose: sitting behind it, so that with
+ * the gun out of the door they are inboard of it, facing out.
+ */
+export const HUEY_GUN_HEAD = [0.0, 0.4, 0.65] as const
+
+/**
+ * The middle of the gun's arc, radians from the nose (+ left): straight out of the right-hand door.
+ * It swings `HUEY_GUN_YAW_LIMIT` either side of that, nearly to the nose and nearly to the tail,
+ * and from `HUEY_GUN_PITCH_MIN` (steeply down, to shoot from a hover) to
+ * `HUEY_GUN_PITCH_MAX`, at `HUEY_GUN_SLEW` rad/s.
+ */
+export const HUEY_GUN_YAW_CENTRE = -1.57
+export const HUEY_GUN_YAW_LIMIT = 1.3
+export const HUEY_GUN_PITCH_MIN = -1.0
+export const HUEY_GUN_PITCH_MAX = 0.35
+export const HUEY_GUN_SLEW = 2.5
+
+/**
+ * The pilot front right, the door gunner with the gun at the nose (`HUEY_GUN_PIVOT` plus `HUEY_GUN_HEAD`;
+ * in play the gunner swings round with the gun), whoever sits beside the pilot, and the three on the bench,
+ * which stands to the left to leave the gunner room (`SEAT_HEADS` in build_huey.py).
+ */
+export const HUEY_SEAT_HEADS = [[0.52, 0.78, -1.3], [1.15, 0.7, 1.35], [-0.52, 0.78, -1.3], [-0.92, 0.64, 1.42], [-0.4, 0.64, 1.42], [0.12, 0.64, 1.42]] as const
 
 /**
  * The Ion (`KIND_ION`): a one-seat space fighter. Its pilot sits in a ball cockpit, looking out through
@@ -3938,93 +4186,6 @@ export const POLICE_CAR_MAX_SPEED = 41.5
 
 /** The driver on the left, then the passengers, front to back. */
 export const POLICE_CAR_SEAT_HEADS = [[-0.38, 0.67, 0.0], [0.38, 0.67, 0.0], [-0.4, 0.65, 0.88], [0.4, 0.65, 0.88], [0.0, 0.65, 0.88]] as const
-
-/**
- * The police helicopter (`KIND_POLICE_HELI`): a utility helicopter after the UH-1 "Huey", in police
- * white and blue, with skids, a long tail boom and a big two-blade rotor. The pilot (seat 0) sits front
- * right; the door gunner (seat 1) sits in the open right-hand door behind a heavy machine gun on a post,
- * which swings round that side of the helicopter (`POLICE_HELI_GUN_*`). It flies as the gunship does
- * (`Lift::Rotor`), heavier and slower. A searchlight under the nose, and blue beacons with a siren the
- * pilot switches (`BUTTON_SIREN`). Same body axes as the car.
- */
-export const POLICE_HELI_SEATS = 2
-
-/** Half the box round the cabin and cockpit, from the skids' soles to the cabin roof, metres. */
-export const POLICE_HELI_HALF_EXTENTS = [1.25, 1.15, 2.7] as const
-
-/**
- * Half the engine and gearbox housing on the cabin roof (the doghouse), and its middle in the hull
- * frame, metres.
- */
-export const POLICE_HELI_HOUSING_HALF = [0.6, 0.35, 1.5] as const
-export const POLICE_HELI_HOUSING_CENTRE = [0.0, 1.5, 0.9] as const
-
-/**
- * Half the tail boom and its middle, then half the fin at its end and its middle, metres: the tail
- * reaches over six metres past the cabin's box.
- */
-export const POLICE_HELI_BOOM_HALF = [0.3, 0.35, 2.9] as const
-export const POLICE_HELI_BOOM_CENTRE = [0.0, 0.8, 5.6] as const
-export const POLICE_HELI_FIN_HALF = [0.15, 0.9, 0.6] as const
-export const POLICE_HELI_FIN_CENTRE = [0.0, 1.7, 8.9] as const
-
-/**
- * The main rotor's hub in the hull frame and its radius, metres: a long two-blade rotor, wider than
- * any other helicopter's.
- */
-export const POLICE_HELI_ROTOR_HUB = [0.0, 2.6, -0.1] as const
-export const POLICE_HELI_ROTOR_RADIUS = 7.3
-
-/** The tail rotor's hub, on the left of the fin, and its radius, metres. */
-export const POLICE_HELI_TAIL_HUB = [-0.3, 2.0, 9.0] as const
-export const POLICE_HELI_TAIL_RADIUS = 1.3
-
-/**
- * Half the tail rotor where a round meets it, metres, and what it takes before it is shot away: as
- * the gunship's (`HELI_TAIL_ROTOR_HP`).
- */
-export const POLICE_HELI_TAIL_HALF = [0.25, 1.0, 1.0] as const
-
-/** The searchlight under the nose, in the hull frame, metres. */
-export const POLICE_HELI_LAMP = [0.0, -0.75, -2.4] as const
-
-/**
- * The lever that hovers it out of ground effect, measured by
- * `the_police_helicopters_hover_lever_holds_it_out_of_ground_effect`.
- */
-export const POLICE_HELI_HOVER_LEVER = 0.588
-
-/**
- * The door gun: the tank roof gun's 12.7 mm machine gun on a post in the right-hand door. The seat that
- * works it, where it turns in the hull frame and how far the muzzle is from there, metres.
- */
-export const POLICE_HELI_GUN_SEAT = 1
-export const POLICE_HELI_GUN_PIVOT = [1.2, 0.3, 0.1] as const
-export const POLICE_HELI_GUN_LENGTH = 1.1
-
-/**
- * The gunner's head from the post with the gun pointing at the nose: sitting behind it, so that with
- * the gun out of the door they are inboard of it, facing out.
- */
-export const POLICE_HELI_GUN_HEAD = [0.0, 0.4, 0.65] as const
-
-/**
- * The middle of the gun's arc, radians from the nose (+ left): straight out of the right-hand door.
- * It swings `POLICE_HELI_GUN_YAW_LIMIT` either side of that, nearly to the nose and nearly to the tail,
- * and from `POLICE_HELI_GUN_PITCH_MIN` (steeply down, to shoot from a hover) to
- * `POLICE_HELI_GUN_PITCH_MAX`, at `POLICE_HELI_GUN_SLEW` rad/s.
- */
-export const POLICE_HELI_GUN_YAW_CENTRE = -1.57
-export const POLICE_HELI_GUN_YAW_LIMIT = 1.3
-export const POLICE_HELI_GUN_PITCH_MIN = -1.0
-export const POLICE_HELI_GUN_PITCH_MAX = 0.35
-export const POLICE_HELI_GUN_SLEW = 2.5
-
-/**
- * The pilot front right, then the door gunner with the gun at the nose (`POLICE_HELI_GUN_PIVOT` plus
- * `POLICE_HELI_GUN_HEAD`); in play the gunner swings round with the gun.
- */
-export const POLICE_HELI_SEAT_HEADS = [[0.45, 0.65, -1.5], [1.2, 0.7, 0.75]] as const
 
 /**
  * The police van (`KIND_POLICE_VAN`): a Volkswagen Transporter T3 in police white with a blue
@@ -4987,19 +5148,19 @@ export const STRV_BARREL_MAX = 0.3
 /**
  * The Strv 122 (`KIND_STRV122`): the Swedish Leopard 2 with a wedge of add-on armour on its turret,
  * the heaviest tank in the game. A driver (seat 0) in the hull front, a gunner (seat 1) who aims the
- * turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on a 7.62 mm
- * machine gun on the loader's hatch. Its size and shape are the real tank's. Same body axes as the car.
+ * turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on
+ * the Strv 104's heavy machine gun on the loader's hatch. Its size and shape are the real tank's. Same body axes as the car.
  */
 export const STRV122_SEATS = 3
 
 /**
- * Half the hull's bounding box, metres: 7.72 m long, 3.94 m wide over the add-on armour on the front of
+ * Half the hull's bounding box, metres: 7.72 m long, 3.64 m wide over the thick armour on the front of
  * its skirts and 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
  */
-export const STRV122_HALF_EXTENTS = [1.97, 0.675, 3.86] as const
+export const STRV122_HALF_EXTENTS = [1.82, 0.675, 3.86] as const
 
-/** Road wheel radius, metres: the real wheels are 0.79 m across. */
-export const STRV122_WHEEL_RADIUS = 0.4
+/** Road wheel radius, metres: the real wheels are 0.72 m across. */
+export const STRV122_WHEEL_RADIUS = 0.36
 
 /** How far each track runs from the middle, metres. */
 export const STRV122_TRACK_HALF = 1.38
@@ -5010,7 +5171,7 @@ export const STRV122_AXLES_Z = [-2.7, 0.0, 2.7] as const
 /** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const STRV122_RIDE_HEIGHT = 1.18
 export const STRV122_HARD_POINT_Y = -0.3
-export const STRV122_SUSPENSION_REST = 0.54
+export const STRV122_SUSPENSION_REST = 0.58
 
 /** Top speed on the flat, m/s (about 61 km/h): quicker than the Strv 104 for its far more powerful engine. */
 export const STRV122_MAX_SPEED = 17.0
@@ -5025,10 +5186,10 @@ export const STRV122_TURN_RATE = 1.0
 export const STRV122_TURRET_PIVOT = [0.0, 0.81, -0.3] as const
 
 /**
- * How far the muzzle is from the ring, metres: the 120 mm gun reaches 1.9 m past the nose, which makes
- * the tank 9.6 m long with the gun forward.
+ * How far the muzzle is from the ring, metres: the 120 mm gun reaches 2.3 m past the nose, which makes
+ * the tank 10 m long with the gun forward.
  */
-export const STRV122_BARREL_LENGTH = 5.45
+export const STRV122_BARREL_LENGTH = 5.85
 
 /**
  * The turret is solid: a cylinder over the ring, its base the hull's roof and its top 2.72 m off the
@@ -5057,32 +5218,34 @@ export const STRV122_TURRET_HP = 110
 export const STRV122_MG_SEAT = 2
 
 /**
- * Where the roof gun turns, from the turret ring in the turret's frame: on the ring of the loader's
- * hatch on the left of the roof, at its outer edge.
+ * Where the roof gun turns, from the turret ring in the turret's frame: on the front of the ring of the
+ * loader's hatch, on the left of the roof.
  */
-export const STRV122_MG_AT = [-0.95, 0.94, 0.365] as const
+export const STRV122_MG_AT = [-0.6, 1.01, 0.26] as const
 
 /**
- * The commander's head from the ring, with the turret ahead: out of the loader's hatch, beside the gun,
+ * The commander's head from the ring, with the turret ahead: out of the loader's hatch, behind the gun,
  * and clear over the turret's solid.
  */
-export const STRV122_MG_HEAD = [-0.58, 1.34, 0.52] as const
-export const STRV122_MG_LENGTH = 0.68
+export const STRV122_MG_HEAD = [-0.6, 1.29, 0.78] as const
+
+/** The Strv 104's gun (`TANK_MG_LENGTH`), and its numbers. */
+export const STRV122_MG_LENGTH = 1.33
 
 /** How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is up). */
 export const STRV122_MG_YAW_LIMIT = 1.57
-export const STRV122_MG_PITCH_MIN = -0.2
+export const STRV122_MG_PITCH_MIN = -0.25
 export const STRV122_MG_PITCH_MAX = 0.9
 export const STRV122_MG_SLEW = 2.5
-export const STRV122_MG_COOLDOWN_TICKS = 5
-export const STRV122_MG_SPREAD = 0.01
+export const STRV122_MG_COOLDOWN_TICKS = 6
+export const STRV122_MG_SPREAD = 0.012
 export const STRV122_MG_RANGE = 300.0
-export const STRV122_MG_DAMAGE = 12
-export const STRV122_MG_PLANE_DAMAGE = 6
-export const STRV122_MG_VEHICLE_DAMAGE = 3
+export const STRV122_MG_DAMAGE = 16
+export const STRV122_MG_PLANE_DAMAGE = 8
+export const STRV122_MG_VEHICLE_DAMAGE = 4
 
 /** Heat a round puts in the barrel, of 255: about six seconds of holding the trigger jams it. */
-export const STRV122_MG_HEAT = 10.0
+export const STRV122_MG_HEAT = 10.5
 
 /**
  * The submarine (`KIND_SUBMARINE`): a small diesel-electric boat of about 22 m, with a sail (its conning
@@ -5249,10 +5412,10 @@ export const TANK_MG_HEAT = 10.5
  * The Titan (`KIND_TITAN`): a giant robot about fifty metres high, one pilot sealed in its head. Its
  * body is a single box, its torso, held up by two spring legs that are ray casts to the ground and
  * kept upright by a torque, exactly as a walker's is (its `Gait`). Its pilot moves its two fists
- * (`TITAN_ARMS`): they hit what they meet and hold what they close on. The right one holds a
- * three-barrel rotary cannon that fires heavy rounds along the forearm, and in the top of its left shoulder block are four vertical tubes
- * that send up the submarine's guided missile (`KIND_MISSILE`), which the pilot then flies. Its feet are solid
- * and crush what they come down on. Rounds are not shot at the box but at the model's own shape: its
+ * (`TITAN_ARMS`): they hit what they meet and hold what they close on. Beside the right forearm it carries
+ * a six-barrel rotary cannon that fires heavy rounds the way the forearm points, and over each shoulder is
+ * a pod of six tubes that send out the submarine's guided missile (`KIND_MISSILE`), which the pilot then
+ * flies. Its feet are solid and crush what they come down on. Rounds are not shot at the box but at the model's own shape: its
  * torso's `Role::Hit` solids, and its arms and legs bent as the client draws them (`bend`).
  */
 export const TITAN_SEATS = 1
@@ -5264,12 +5427,12 @@ export const TITAN_HALF_EXTENTS = [6.0, 8.0, 4.0] as const
  * Distance of each foot from the middle of the hull, sideways, metres, and how long a leg is from the
  * bottom of the torso to the ground when it stands.
  */
-export const TITAN_FOOT_HALF = 5.0
+export const TITAN_FOOT_HALF = 7.0
 export const TITAN_LEG_LENGTH = 26.0
 
 /** How much shorter its legs are when it crouches, metres, and how far it leans forward then, as a tilt. */
-export const TITAN_CROUCH = 16.0
-export const TITAN_CROUCH_LEAN = 0.3
+export const TITAN_CROUCH = 19.0
+export const TITAN_CROUCH_LEAN = 0.35
 
 /** How fast it stands up from a crouch, m/s. */
 export const TITAN_RISE = 7.0
@@ -5291,10 +5454,10 @@ export const TITAN_LEG_SPRING = 12.0
 export const TITAN_RIDE_HEIGHT = 33.2
 
 /** Where the right shoulder is in the hull frame; the left is its mirror in X. */
-export const TITAN_SHOULDER = [8.5, 6.0, 0.0] as const
+export const TITAN_SHOULDER = [10.0, 8.4, 0.5] as const
 
 /** The furthest and the nearest a fist's middle can be from its shoulder, metres, and a fist's radius. */
-export const TITAN_REACH = 30.0
+export const TITAN_REACH = 23.0
 export const TITAN_MIN_REACH = 6.0
 export const TITAN_FIST_RADIUS = 2.5
 
@@ -5303,7 +5466,7 @@ export const TITAN_FIST_SPEED = 45.0
 export const TITAN_FIST_ACCEL = 140.0
 
 /** Where the right fist hangs when nobody asks anything of it, in the hull frame. */
-export const TITAN_FIST_REST = [10.5, -21.0, -3.0] as const
+export const TITAN_FIST_REST = [12.2, -13.2, -1.5] as const
 
 /** The heaviest vehicle a closed fist picks up, kilograms: a tank, but not a submarine. */
 export const TITAN_LIFT_MASS = 60000.0
@@ -5353,47 +5516,56 @@ export const TITAN_STEP_TIME = 1.3
 export const TITAN_SHIFT_TIME = 0.35
 export const TITAN_STEP_LIFT = 4.5
 
-/** Half extents of each thigh, a solid on the hull that hangs from the hip, metres. */
-export const TITAN_THIGH_HALF = [2.0, 3.5, 2.4] as const
+/** Half extents of each thigh, a solid that hangs from the bottom of the hull, metres. */
+export const TITAN_THIGH_HALF = [2.0, 2.0, 2.4] as const
+
+/**
+ * Where the right leg is jointed to the hull as it is drawn, in the hull frame; the left is its mirror in
+ * X. The feet stand further out than the hips, so its legs are spread.
+ */
+export const TITAN_HIP = [4.0, -4.6, -1.5] as const
 
 /**
  * The bones of its limbs as the model is built (`UPPER`, `FORE`, `THIGH`, `SHIN` and `PAD` in
  * `tools/vehicles/build_titan.py`): shoulder to elbow, elbow to the fist's middle, hip to knee and knee
  * to ankle, metres, and how far the ankle is above the sole.
  */
-export const TITAN_UPPER_ARM_LENGTH = 15.0
-export const TITAN_FOREARM_LENGTH = 15.0
-export const TITAN_THIGH_LENGTH = 13.5
-export const TITAN_SHIN_LENGTH = 13.5
-export const TITAN_ANKLE_HEIGHT = 1.5
+export const TITAN_UPPER_ARM_LENGTH = 11.5
+export const TITAN_FOREARM_LENGTH = 11.5
+export const TITAN_THIGH_LENGTH = 12.0
+export const TITAN_SHIN_LENGTH = 14.2
+export const TITAN_ANKLE_HEIGHT = 4.0
 
 /** Which way the right elbow bends, in the hull frame: out, down and back. The left mirrors it in X. */
 export const TITAN_ELBOW_POLE = [0.7, -0.5, 0.6] as const
 
-/** Which way the knees bend, in the hull frame: forward, a little down. */
-export const TITAN_KNEE_POLE = [0.0, -0.15, -1.0] as const
+/**
+ * Which way the right knee bends, in the hull frame: forward, a little down and out, so that the thighs
+ * stay clear of each other in a crouch. The left mirrors it in X.
+ */
+export const TITAN_KNEE_POLE = [0.4, -0.15, -1.0] as const
 
 /**
  * How thick each bone is to a round, as the radius of a capsule along it, metres: the upper arm, the
  * forearm, the thigh and the shin with their plates.
  */
 export const TITAN_UPPER_ARM_RADIUS = 2.1
-export const TITAN_FOREARM_RADIUS = 2.5
-export const TITAN_THIGH_RADIUS = 2.6
-export const TITAN_SHIN_RADIUS = 2.7
+export const TITAN_FOREARM_RADIUS = 2.4
+export const TITAN_THIGH_RADIUS = 3.0
+export const TITAN_SHIN_RADIUS = 3.0
 
 /**
  * Where it is boarded from and where its pilot is set down, in the hull frame: on the ground between
  * its feet, and ahead of them.
  */
 export const TITAN_BOARD = [0.0, -32.2, 0.0] as const
-export const TITAN_EXIT = [0.0, -32.2, -10.0] as const
+export const TITAN_EXIT = [0.0, -32.2, -14.0] as const
 
 /** The pilot's eye, in the hull frame: at the visor, just clear of the head's own plates. */
-export const TITAN_EYE = [0.0, 12.0, -3.2] as const
+export const TITAN_EYE = [0.0, 13.4, -6.0] as const
 
 /** The neck its head turns on, in the hull frame: the middle of the collar's top. */
-export const TITAN_HEAD_PIVOT = [0.0, 9.4, 0.0] as const
+export const TITAN_HEAD_PIVOT = [0.0, 10.9, -2.0] as const
 
 /**
  * How far its head turns to follow its pilot's look, radians: to either side of the way the hull
@@ -5440,9 +5612,10 @@ export const TITAN_PUNCH_RECOIL = 0.25
 
 /**
  * One that lands on its guard (an arm or a fist) swings that arm away at this share of its speed, and
- * gives the Titan behind it this share of the shove and of the damage a clean one would.
+ * gives the Titan behind it this share of the shove and of the damage a clean one would. Swung any
+ * further, the arm is out of the way of a fist that is still being thrown, which goes on past it.
  */
-export const TITAN_BLOCK_KNOCK = 1.0
+export const TITAN_BLOCK_KNOCK = 0.85
 export const TITAN_BLOCK_SHARE = 0.15
 
 /** An open hand meeting another Titan only pushes it, with this share of a closed fist's shove. */
@@ -5451,18 +5624,22 @@ export const TITAN_PUSH_SHARE = 0.2
 /** A soldier thrown from a fist keeps this share of the fist's speed. */
 export const TITAN_THROW_SHARE = 1.0
 
-/** The fist that holds the rotary cannon: the right (0 is the left). */
+/** The arm that carries the rotary cannon: the right (0 is the left). */
 export const TITAN_GUN_HAND = 1
 
-/** How far the gun's muzzles are ahead of the fist's middle along the forearm, metres. */
+/**
+ * How far the gun's own line is outside the forearm's, which it runs beside, metres, and how far its
+ * muzzles are ahead of the fist's middle along it.
+ */
+export const TITAN_GUN_OUT = 3.9
 export const TITAN_GUN_LENGTH = 8.0
 
 /**
- * Its barrels, which turn a third of a turn round the forearm's line between rounds, and how far each
+ * Its barrels, which turn a sixth of a turn round the gun's line between rounds, and how far each
  * is from that line, metres. Its rounds leave on the line itself.
  */
-export const TITAN_GUN_BARRELS = 3
-export const TITAN_GUN_BARREL_OFFSET = 0.75
+export const TITAN_GUN_BARRELS = 6
+export const TITAN_GUN_BARREL_OFFSET = 1.05
 
 /** Ticks between rounds: two and a half a second. */
 export const TITAN_GUN_COOLDOWN = 24
@@ -5490,11 +5667,12 @@ export const TITAN_ROUND_CRATER = [3.0, 0.3] as const
 export const TITAN_ROUND_HIT_KNOCK = 0.35
 
 /**
- * The missile tubes: how many, and where each one's mouth is, in the hull frame. They are hatches set
- * in the top of the left shoulder block (`TUBES` in `tools/vehicles/build_titan.py`).
+ * The missile tubes: how many, where each one's mouth is, in the hull frame, in the order they empty, and
+ * how far up from level they point, radians. They are in the faces of the pods over its shoulders, six in
+ * each, which take turns from the top (`TUBES` in `tools/vehicles/build_titan.py`).
  */
-export const TITAN_TUBES = 4
-export const TITAN_TUBE_AT = [[-9.6, 11.3, -1.0], [-7.6, 11.3, -1.0], [-9.6, 11.3, 1.0], [-7.6, 11.3, 1.0]] as const
+export const TITAN_TUBES = 12
+export const TITAN_TUBE_PITCH = 0.32
 
 /** Ticks to load one more tube: as long as a submarine's tube takes. */
 export const TITAN_TUBE_RELOAD = 20 * TICK_RATE

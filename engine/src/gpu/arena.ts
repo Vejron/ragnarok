@@ -101,13 +101,9 @@ export class GeometryArena {
       const ranges = geometry.dirtyRanges
       for (let i = 0; i < ranges.length; i += 2) this.writeVertices(geometry, slot, ranges[i]!, ranges[i + 1]!)
       ranges.length = 0
-      const collapsed = geometry.collapsedRanges
-      for (let i = 0; i < collapsed.length; i += 2) this.collapse(slot, collapsed[i]!, collapsed[i + 1]!)
-      collapsed.length = 0
       return slot
     }
     geometry.dirtyRanges.length = 0
-    geometry.collapsedRanges.length = 0
     if (geometry.disposed) {
       if (slot) this.release(slot)
       geometry.gpu = undefined
@@ -264,15 +260,6 @@ export class GeometryArena {
 
   private makeStaging(bytes: number) {
     return this.device.createBuffer({ label: 'arena staging', size: bytes, usage: GPUBufferUsage.MAP_WRITE | GPUBufferUsage.COPY_SRC, mappedAtCreation: true })
-  }
-
-  /** Puts vertices `first` to `first + count - 1` on one point (`Geometry.collapseRange`). */
-  private collapse(slot: GeometrySlot, first: number, count: number) {
-    first = Math.max(0, first)
-    count = Math.min(count, slot.vertexCount - first)
-    if (count <= 0) return
-    const bytes = count * VERTEX_STRIDE
-    this.send(this.vertexBuffer, (slot.baseVertex + first) * VERTEX_STRIDE, this.stage(bytes), bytes)
   }
 
   /** Interleaves (or, packed already, copies) and uploads vertices `first` to `first + count - 1`. */

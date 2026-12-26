@@ -1,45 +1,51 @@
-import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { parseModel, unlitMaterial } from './models'
+import { Group, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { parsePaintedModel, unlitMaterial } from './models'
+import { loadSurface, plainSurface } from './baked'
 import { MATTE, litMaterial } from './lit'
 import { THRUST_LIFT } from '@/net/codec'
-import { TITAN_EYE, TITAN_GUN_HAND, TITAN_HEAD_PIVOT, KIND_TITAN } from '@/sim/consts'
+import { TITAN_EYE, TITAN_HEAD_PIVOT, TITAN_TUBES } from '@/sim/consts'
 import { SCHEMA } from '@/net/components.generated'
-import type { Titan } from '@/entities/units'
+import type { Arms, Titan, Turret } from '@/entities/units'
 import { initSync, TitanFrames, type Others } from '@/sim/wasm/sim'
 import { clamp } from '@/math'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
-import { pairsOf, pick } from './looks'
-import { PART, FISTS, ELBOWS, SOLES, CLOSED, FEET_DOWN, LANDED, BARRELS, LAMP, LEN as FRAME_LEN } from '@/sim/layout/titan.generated'
+import { PART, FISTS, GUN, NOZZLES, NOZZLE_COUNT, SOLES, CLOSED, FEET_DOWN, LANDED, BARRELS, LAMP, LEN as FRAME_LEN } from '@/sim/layout/titan.generated'
 
 export const TITAN_MODEL_URL = assetUrl('models/titan.glb')
 let asset: Node | null = null
 
+/** What its surface is baked into: plain until it has loaded. */
+export const TITAN_SURFACE = plainSurface()
+/** The materials that shine by themselves: the light in its chest, its visor and the insides of its thrusters. */
+const UNLIT = new Set(['lamp', 'visor', 'ember'])
+
 /**
  * Parses `titan.glb` (built by `tools/vehicles/build_titan.py`) for every `TitanModel` to share. Its
- * materials become flat lit ones to match the rest of the scene (`lamp` and `visor` ones are unlit); `paint` and `trim` are
- * replaced per Titan. Its parts are not merged: each limb is placed by itself.
+ * `armour` is painted from the model's picture, matt, over its baked surface (`UNLIT` is the rest). Its
+ * parts are not merged: each limb is placed by itself.
  */
 export async function parseTitanModel(data: ArrayBuffer) {
-  asset = parseModel(data, (source) => (source.name === 'lamp' || source.name === 'visor' ? unlitMaterial(source) : null))
+  asset = await parsePaintedModel(data, (source) => (UNLIT.has(source.name) ? unlitMaterial(source) : litMaterial({ color: source.color, name: source.name, map: source.map, ...MATTE })), { surface: TITAN_SURFACE })
 }
 
 export async function loadTitanModel(url = TITAN_MODEL_URL) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
   await parseTitanModel(await response.arrayBuffer())
+  void loadSurface('titan', TITAN_SURFACE)
 }
 
 /**
  * Where each thing a frame says starts in `TitanFrames`' numbers (`crates/sim-wasm/src/titan.rs`, as
  * `PARTS`, `FISTS` and the rest there): every part, seven numbers each (where it is and how it is turned
- * in the hull's frame), the torso, the head and then each side's in the order `SIDE_PARTS` has them; then each fist and elbow, each sole from the
- * hull's middle along the world's axes, which hands are closed, which feet came down, the landing speed
+ * in the hull's frame), the torso, the head and then each side's in the order `SIDE_PARTS` has them; then each fist, the gun's line,
+ * the thrusters' nozzles, each sole from the hull's middle along the world's axes, which hands are closed, which feet came down, the landing speed
  * (NaN for none), the barrels' turn, the head's yaw and pitch, and the searchlight's place and way. A test
  * there holds each of these, and the gaze's modes below, to the Rust's.
  */
 /** The parts of each side in the order the frame has them after the torso and the head (`client_core::titan::Part`). */
-const SIDE_PARTS = ['upper', 'fore', 'fist', 'thigh', 'shin', 'foot'] as const
+const SIDE_PARTS = ['shoulder', 'upper', 'fore', 'fist', 'thigh', 'shin', 'foot'] as const
 /** A frame's gaze: none, slewed as the server turns the head, or there at once. */
 const GAZE_SLEW = 1
 const GAZE_SNAP = 2
@@ -73,8 +79,8 @@ export function headEye(head: readonly [number, number], ahead = 0): Vector3 {
 
 /** How far ahead of `TITAN_EYE` the cockpit's eye is looking level, metres: out of the visor. */
 const COCKPIT_AHEAD = 0.7
-/** How much further ahead it goes looking straight down, metres: past the chest plates, which then stay below and behind it. */
-const COCKPIT_LEAN = 3.0
+/** How much further ahead it goes looking straight down, metres: past the chest, which then stays below and behind it. */
+const COCKPIT_LEAN = 3.6
 
 /**
  * Where the cockpit view's eye is in the hull's frame for a pilot looking `pitch` radians up (+) or down
@@ -96,8 +102,8 @@ export function cockpitEye(head: readonly [number, number], pitch: number): Vect
  */
 export class TitanModel implements VehicleModel {
   readonly root = new Group()
-  private readonly paint: Material
-  private readonly trim: Material
+  /** The armour over each shoulder, and the arms. */
+  private readonly shoulder: Node[]
   private readonly upper: Node[]
   private readonly fore: Node[]
   private readonly fist: Node[]
@@ -118,12 +124,16 @@ export class TitanModel implements VehicleModel {
   private readonly lamp = [new Vector3(), new Vector3(0, 0, -1)] as const
   /** Each fist's middle in the hull frame, as drawn. */
   private readonly fists = [new Vector3(), new Vector3()]
-  /** The elbow of the arm that holds the gun (`TITAN_GUN_HAND`), in the hull frame, as drawn. */
-  private readonly gunElbow = new Vector3(0, -1, 0)
+  /** The gun's line in the hull frame, as drawn: the point on it abreast of its fist, and the way it points. */
+  private readonly gun = [new Vector3(), new Vector3(0, 0, -1)] as const
+  /** Its thrusters' nozzles in the hull frame, as drawn, on its back and behind its calves: the middle of each one's mouth, and the way its flame goes. */
+  private readonly nozzles = Array.from({ length: NOZZLE_COUNT }, () => [new Vector3(), new Vector3(0, -1, 0)] as const)
   /** Each sole from the middle of the hull along the world's axes, as drawn. */
   private readonly soleOffsets = [new Vector3(), new Vector3()]
-  /** The rotary cannon's three barrels (`barrels_R`). */
-  private readonly barrels: Node | null
+  /** The rotary cannon's barrels (`barrels_R`). */
+  private readonly barrels: Node
+  /** The missiles in its pods, in the order they are fired. */
+  private readonly missiles: Node[]
   /** When the frame before was drawn, ms. */
   private stamp = 0
   private slammed: { at: [number, number, number]; speed: number } | null = null
@@ -133,15 +143,8 @@ export class TitanModel implements VehicleModel {
     if (!asset) throw new Error('loadTitanModel() must finish before Titans are created')
     const model = asset.clone()
     this.root.add(model)
-    const [armour, under] = pick(pairsOf(KIND_TITAN), id)
-    this.paint = litMaterial({ color: armour, ...MATTE })
-    this.trim = litMaterial({ color: under })
-    model.traverse((node) => {
-      if (!(node instanceof Mesh)) return
-      if (node.material.name === 'paint') node.material = this.paint
-      else if (node.material.name === 'trim') node.material = this.trim
-    })
     const pair = (name: string) => ['L', 'R'].map((label) => model.getObjectByName(`${name}_${label}`)!)
+    this.shoulder = pair('shoulder')
     this.upper = pair('upper')
     this.fore = pair('fore')
     this.fist = pair('fist')
@@ -150,7 +153,8 @@ export class TitanModel implements VehicleModel {
     const parts = SIDE_PARTS.map(pair)
     this.sides = [0, 1].map((side) => parts.map((nodes) => nodes[side]!))
     this.head = model.getObjectByName('head')!
-    this.barrels = model.getObjectByName('barrels_R') ?? null
+    this.barrels = model.getObjectByName('barrels_R')!
+    this.missiles = Array.from({ length: TITAN_TUBES }, (_, tube) => model.getObjectByName(`missile_${tube + 1}`)!)
   }
 
   /**
@@ -160,9 +164,10 @@ export class TitanModel implements VehicleModel {
   recoil(node: Node, way: Vector3, strength: number) {
     for (let at: Node | null = node; at && at !== this.root; at = at.parent) {
       for (let index = 0; index < 2; index++) {
-        if (at !== this.upper[index] && at !== this.fore[index] && at !== this.fist[index]) continue
+        const high = at === this.shoulder[index] || at === this.upper[index]
+        if (!high && at !== this.fore[index] && at !== this.fist[index]) continue
         // A blow on the forearm or the fist swings it further than one by the shoulder.
-        this.frames.knock(index, at === this.upper[index], way.x, way.y, way.z, strength)
+        this.frames.knock(index, high, way.x, way.y, way.z, strength)
         return
       }
     }
@@ -205,19 +210,16 @@ export class TitanModel implements VehicleModel {
   }
 
   /**
-   * The gun in its fist, as drawn: the fist's middle in the world, where its rounds leave from, and the
-   * way the forearm points from the elbow, which they go.
+   * The gun beside its forearm, as drawn: the point on its line abreast of the fist, in the world, and the way it
+   * points. Its rounds leave `TITAN_GUN_LENGTH` further along it.
    */
   barrel(): { origin: Vector3; direction: Vector3 } {
     this.root.updateWorldMatrix(true, false)
     const world = new Matrix4().fromArray(this.root.matrixWorld)
-    const fist = this.fists[TITAN_GUN_HAND]!
-    const origin = fist.clone().applyMatrix4(world)
-    const direction = fist.clone().sub(this.gunElbow).normalize().applyQuaternion(this.root.quaternion)
-    return { origin, direction }
+    return { origin: this.gun[0].clone().applyMatrix4(world), direction: this.gun[1].clone().transformDirection(world) }
   }
 
-  /** `rounds` left the gun since the frame before: each kicks the gun fist back along its forearm and turns its barrels on to the next, at most four of them (`client_core::mounted::MOST_ROUNDS`). */
+  /** `rounds` left the gun since the frame before: each kicks the gun arm's fist back along the gun's line and turns its barrels on to the next, at most four of them (`client_core::mounted::MOST_ROUNDS`). */
   kick(rounds = 1) {
     this.frames.kick(rounds)
   }
@@ -241,10 +243,11 @@ export class TitanModel implements VehicleModel {
     return this.soleOffsets.map((sole) => sole.clone().add(this.root.position))
   }
 
-  /** The thrusters firing for `flags` (`THRUST_*`), where it was last placed: one under each foot, blowing down. */
+  /** The thrusters firing for `flags` (`THRUST_*`), where it was last placed: the mouths of the two on its back and the two behind its calves, and the ways they blow. */
   jets(flags: number): { at: Vector3; direction: Vector3 }[] {
     if (!(flags & THRUST_LIFT)) return []
-    return this.soleOffsets.map((sole) => ({ at: sole.clone().add(this.root.position), direction: new Vector3(0, -1, 0) }))
+    const { position, quaternion } = this.root
+    return this.nozzles.map(([mouth, way]) => ({ at: mouth.clone().applyQuaternion(quaternion).add(position), direction: way.clone().applyQuaternion(quaternion) }))
   }
 
   /** The numbers the last frame wrote, read where they are in the module's memory. */
@@ -254,8 +257,8 @@ export class TitanModel implements VehicleModel {
     return this.values
   }
 
-  /** Places the Titan and bends its limbs to where they are. `steer`, `seats` and the rest are unused. */
-  update(position: readonly [number, number, number], rotation: readonly [number, number, number, number]) {
+  /** Places the Titan, bends its limbs to where they are and shows the missiles it has left of `arms`. `steer`, `seats` and `turret` are unused. */
+  update(position: readonly [number, number, number], rotation: readonly [number, number, number, number], _steer = 0, _seats: readonly number[] = [], _turret: Turret | null = null, arms: Arms | null = null) {
     const [x, y, z] = position
     const [qx, qy, qz, qw] = rotation
     this.root.position.set(x, y, z)
@@ -293,22 +296,26 @@ export class TitanModel implements VehicleModel {
         this.steps.push({ at: [x + sole.x, y + sole.y, z + sole.z], weight: 1 })
       }
     }
-    this.gunElbow.set(v[ELBOWS + TITAN_GUN_HAND * 3]!, v[ELBOWS + TITAN_GUN_HAND * 3 + 1]!, v[ELBOWS + TITAN_GUN_HAND * 3 + 2]!)
+    const line = ([from, way]: readonly [Vector3, Vector3], at: number) => {
+      from.set(v[at]!, v[at + 1]!, v[at + 2]!)
+      way.set(v[at + 3]!, v[at + 4]!, v[at + 5]!)
+    }
+    line(this.gun, GUN)
+    this.nozzles.forEach((nozzle, index) => line(nozzle, NOZZLES + index * 6))
+    const fired = arms ? TITAN_TUBES - arms.bombs : 0
+    this.missiles.forEach((missile, tube) => (missile.visible = tube >= fired))
     // Out of the air onto its feet: how hard it landed, between them.
     const landed = v[LANDED]!
     if (!Number.isNaN(landed)) {
       const [left, right] = this.soleOffsets
       this.slammed = { at: [x + (left!.x + right!.x) / 2, y + (left!.y + right!.y) / 2, z + (left!.z + right!.z) / 2], speed: landed }
     }
-    // The barrels come round about the forearm's line (the fist's Y).
-    if (this.barrels) this.barrels.rotation.y = v[BARRELS]!
-    this.lamp[0].set(v[LAMP]!, v[LAMP + 1]!, v[LAMP + 2]!)
-    this.lamp[1].set(v[LAMP + 3]!, v[LAMP + 4]!, v[LAMP + 5]!)
+    // The barrels come round about the gun's line (their own Y).
+    this.barrels.rotation.y = v[BARRELS]!
+    line(this.lamp, LAMP)
   }
 
   dispose() {
-    this.paint.dispose()
-    this.trim.dispose()
     this.frames.free()
     this.root.removeFromParent()
   }

@@ -69,24 +69,6 @@ export class Fog {
 
 export type ToneMapping = 'none' | 'neutral'
 
-/** Dark outlines wherever depth jumps: every silhouette gets an ink line that darkens what it crosses. */
-export class Ink {
-  /** What the line keeps of the colour under it at full strength. */
-  darken = 0.3
-  /** How much of the line shows, 0 to 1. */
-  strength = 0.6
-  /** How far depth may bend between neighbours, as a share of the depth, before it counts as an edge. */
-  threshold = 0.05
-  /** Line width in CSS pixels. */
-  width = 1.2
-  /** How far off the lines have faded to nothing, metres; they begin to at about a third of it. */
-  fade = 400
-  /** How much the line wavers like a pen's, swelling, thinning and now and then running dry: 0 is an even line, 1 the most. */
-  waver = 1
-  /** How much what is in shadow, or turned from the sun, is shaded with a pen's hatching strokes, 0 (none) to 1. */
-  hatch = 0
-}
-
 /**
  * Shafts of light from the sun (or the moon) through gaps in whatever stands against the sky: trees,
  * buildings, cloud edges. A radial blur toward the light at a quarter of the screen's size. Needs `Scene.sky`.
@@ -151,7 +133,6 @@ export class Scene extends Node {
   fog: Fog | null = null
   /** The sky drawn behind the world, which also colours the fog (see `Sky`); null for the flat `background`. */
   sky: Sky | null = null
-  ink: Ink | null = null
   /** How far light well past white burns white in the output pass, 0 to 1: the hearts of flashes, tracers and fire. */
   whiteHot = 1
   shafts: Shafts | null = null

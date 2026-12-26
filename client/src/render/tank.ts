@@ -1,13 +1,12 @@
-import { Group, Mesh, sphereGeometry, type Geometry, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
+import { Group, Mesh, type Geometry, type Material, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
 import { parseModel, surfaced, type Surface } from './models'
 import { loadSurface, plainSurface } from './baked'
 import { MATTE, litMaterial } from './lit'
 import { boxCustom, boxUvs, camoTexture } from './camo'
 import { markCreases, weatherVehicle } from './creases'
 import { RunningGear } from './runninggear'
-import { CAR_SEATS, KIND_TANK, TANK_MG_SEAT, TANK_TRACK_HALF } from '@/sim/consts'
+import { KIND_TANK, TANK_TRACK_HALF } from '@/sim/consts'
 import type { Pintle, Turret } from '@/entities/units'
-import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { camoOf, coatsOf, lookOf, pick, slideBack, slideOf } from './looks'
@@ -18,9 +17,8 @@ export const TANK_MODEL_URL = assetUrl('models/tank.glb')
 const WHEEL_RADIUS = 0.38
 
 /**
- * What differs between the tanks this model draws: their kind, whose look (`looks.ts`) gives its paint, its
- * gun's slide and where each seat's head shows, how the tracks turn the wheels, and what its surface is baked
- * into, for one that has one.
+ * What differs between the tanks this model draws: their kind, whose look (`looks.ts`) gives its paint and its
+ * gun's slide, how the tracks turn the wheels, and what its surface is baked into, for one that has one.
  */
 export interface TankLayout {
   kind: number
@@ -63,7 +61,7 @@ export async function parseTankAsset(data: ArrayBuffer, convert?: (source: Mater
 }
 
 /** Gives every painted part of `model` its place on the camo by `box` (`boxUvs`, or `boxCustom` beside a baked surface). */
-function boxPaint(model: Node, box: (geometry: Geometry) => Geometry) {
+export function boxPaint(model: Node, box: (geometry: Geometry) => Geometry) {
   const boxed = new Map<Geometry, Geometry>()
   model.traverse((node) => {
     if (!(node instanceof Mesh) || node.material.name !== 'paint') return
@@ -83,8 +81,8 @@ export async function loadTankModel(url = TANK_MODEL_URL) {
 /**
  * A Strv 104 (a Centurion): a hull on two track runs with eight wheels each, and a turret that swings
  * on the hull with a barrel that nods, and a heavy machine gun that turns and nods on its roof. The
- * driver's head shows in a hatch, the gunner's in the turret's cupola; the machine gunner is a soldier
- * in the roof hatch (`Riders`). Its wheels and tracks roll with its movement (`RunningGear`).
+ * driver and the gunner are shut in and not drawn; the machine gunner is a soldier in the roof hatch
+ * (`Riders`). Its wheels and tracks roll with its movement (`RunningGear`).
  */
 export class TankModel implements VehicleModel {
   readonly root = new Group()
@@ -96,7 +94,6 @@ export class TankModel implements VehicleModel {
   private readonly roofMount: Node | null
   private readonly roofGun: Node | null
   private readonly gear: RunningGear
-  private readonly heads: Mesh[] = []
   private readonly paint: Material
   /** This tank's own copies of the model's other lit materials, weathered as it is. */
   private readonly worn: Material[]
@@ -125,37 +122,18 @@ export class TankModel implements VehicleModel {
     this.roofMount = model.getObjectByName('mg') ?? null
     this.roofGun = model.getObjectByName('mg_gun') ?? null
     this.gear = new RunningGear(model, look.tracks, layout.wheelRadius, layout.trackHalf)
-
-    const headGeometry = sphereGeometry(0.2, 12, 10)
-    for (let seat = 0; seat < CAR_SEATS; seat++) {
-      const head = new Mesh(headGeometry, litMaterial({ color: 0xffffff }))
-      head.userData.head = true
-      head.visible = false
-      head.castShadow = true
-      this.heads.push(head)
-      if (seat === 0 && look.driverHead) {
-        head.position.set(...look.driverHead)
-        this.root.add(head)
-      } else if (seat === TANK_MG_SEAT) {
-        // Drawn as the soldier they are, since they can be shot.
-        continue
-      } else if (seat === 1 && this.turret && look.gunnerHead) {
-        head.position.set(...look.gunnerHead)
-        this.turret.add(head)
-      }
-    }
   }
 
   /**
-   * Places the tank and animates it. `turret` is the gun's angles in the hull frame; `seats` the
-   * occupant ids, 0 for empty (seat 0 drives, seat 1 works the gun). `steer` is unused: a tank
-   * turns by the difference between its tracks, which is read off the movement.
+   * Places the tank and animates it. `turret` is the gun's angles in the hull frame. `steer`
+   * is unused: a tank turns by the difference between its tracks, which is read off the movement. So
+   * are `seats`: nobody shut in is seen.
    */
   update(
     position: readonly [number, number, number],
     rotation: readonly [number, number, number, number],
     _steer: number,
-    seats: readonly number[],
+    _seats: readonly number[],
     turret?: Turret | null,
   ) {
     this.root.position.set(...position)
@@ -167,15 +145,6 @@ export class TankModel implements VehicleModel {
     this.gun.rotation.x = turret?.pitch ?? 0
     // The barrel slides back and eases home over a third of a second.
     this.gun.position.z = this.gunRest + slideBack(slideOf(this.layout.kind), (performance.now() - this.firedAt) / 1000)
-    this.heads.forEach((head, seat) => {
-      if (!head.parent) return
-      const occupant = seats[seat] ?? 0
-      head.visible = occupant !== 0
-      if (occupant !== 0) {
-        head.material.color.setHex(colorFor(occupant))
-        head.material.needsUpdate()
-      }
-    })
   }
 
   /** Draws its wheels for an eye `metres` off (`RunningGear.setDistance`). */
@@ -217,10 +186,6 @@ export class TankModel implements VehicleModel {
     if (!this.turret?.visible) return null
     this.root.updateMatrixWorld(true)
     const copy = this.turret.clone()
-    // The gunner's head stays with the crew who died with it.
-    copy.traverse((node) => {
-      if (node.userData.head) node.visible = false
-    })
     copy.setFromMatrix(this.turret.matrixWorld)
     return copy
   }
@@ -243,8 +208,6 @@ export class TankModel implements VehicleModel {
     this.paint.dispose()
     for (const material of this.worn) material.dispose()
     this.gear.dispose()
-    for (const head of this.heads) head.material.dispose()
-    this.heads[0]?.geometry.dispose()
     this.root.removeFromParent()
   }
 }

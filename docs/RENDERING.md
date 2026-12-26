@@ -30,7 +30,7 @@ game.frame()
         ├─ effects pass     that target laid over where the smoke is, then particles, ribbons + flashes,
         │                   depth read-only, then the overlay (the gunsight), over everything
         │                   (left out while every effect is `idle` and there is no overlay)
-        └─ output pass      ink from depth, white-hot, tone mapping, sRGB → canvas,
+        └─ output pass      white-hot, tone mapping, sRGB → canvas,
                             then the HUD's flat sprites in the same pass
 ```
 
@@ -119,10 +119,16 @@ The style is flat and bright, not physically based.
 - **Building surfaces.** Walls and roofs carry a pattern drawn in the shader (`MAT_WALLS`,
   `engine/src/materials/walls.wgsl.ts`), picked per building in `buildingSurfaces` (`buildingmesh.ts`) and
   passed as each vertex's custom x: boards, brick, render or stone on walls; tiles, slate, shingles, sheet
-  or felt on roofs. It is laid out in world space along each face, with no uvs, and every line evens out to
-  its average tone as it nears a pixel, so nothing shimmers far off. Custom y, z and w carry the building's
-  seed, the foot of its walls and its plinth's height, from which each building gets its own tint, plinth
-  and age, and a boarded house's corner boards come from its uv (`WALL_TRIMS`), all with no vertex added.
+  or felt on roofs. Each is a repeating picture, a layer of one texture (`WALLS` in `render/grain.ts`), of how
+  the surface tips, how light it is and where its mortar is, so boards, brick and tiles take the sun as
+  relief, and their gaps are dark. The look worker makes them while the world loads
+  (`crates/worldmesh/src/surfaces/walls.rs`); until then walls are plain. A picture is laid out in world space
+  along each face, with no uvs, and evens out to its average tone far off, so nothing shimmers. The shader gives
+  every board, brick and tile a shade of its own over it, so the repeat does not show, and sheet, tiles and
+  paint a little shine (`LAYINGS`). Custom x's fraction is the building's
+  plinth, metres, and y, z and w carry its seed, the foot of its walls and how far over that the roof's edge
+  is, from which each building gets its own tint, plinth and age. The uv is how far the wall's two ends are,
+  for a boarded house's corner boards (`WALL_TRIMS`) and the shade in inner corners.
   The pattern stays on a hurt building's standing walls (`lookFracture`), not on what moves. Window glass
   has `glow`: each vertex's custom x scales the material's `emissive`, so some panes are lit after dark.
   [BUILDINGS.md](BUILDINGS.md) has the styles.
@@ -146,7 +152,7 @@ The style is flat and bright, not physically based.
   hard spot, whole however clear the pane. A cracked or holed part mirrors nothing, and a lit window's
   lamp shows under the mirror. The Quest draws glass alike (`glazed` in `shaders/frame.slang`).
 - **Weathered vehicles** (`Material.weathering`, `MAT_WEATHERED`, `engine/src/materials/weathered.wgsl.ts`).
-  The military kinds (the Strv S, the Strv 122, the CB 90 and the AMV) wear the field: paint
+  The military kinds (the Strv S and the CB 90) wear the field: paint
   chipped to primer and to steel in stretches along their outward edges, the steel rusting, grime and rust
   streaked down upright faces, dirt and shut-out light in inward creases, rust pooled where a crease looks
   up, and dust on what faces up. It needs no texture or uvs. `markCreases`
@@ -158,14 +164,13 @@ The style is flat and bright, not physically based.
   its coarse rings would fall on every other triangle beside it, a sawtooth.
   An edge where a face looks down counts as inward, so a part's seam on the hull gathers dirt instead of
   wearing bright. How worn a kind is is a `looks::weathering` row on its `KindLook`; `weatherOf` picks each
-  vehicle's wear and seed from its id, and `weatherVehicle` gives it its own weathered materials. A piece
-  `CarWear` cuts off keeps its creases. Bands thinner than a few pixels fade out as
-  they recede, so nothing shimmers far off. The scars are drawn over it.
+  vehicle's wear and seed from its id, and `weatherVehicle` gives it its own weathered materials. Bands
+  thinner than a few pixels fade out as they recede, so nothing shimmers far off. The scars are drawn over it.
 - **Baked surfaces** (`Material.surface`, `MAT_SURFACE`; `render/baked.ts`). A model can carry its fine shape
   and how it takes the light in two pictures beside its `.glb`, both of two channels and neither with any
   colour, so paint and scars go on as before: the normal's x and y, and how open to the sky each point
   is (ambient occlusion) with how rough it is. A kind with one is drawn clean: it is not weathered as well.
-  The Bv 206, the Strf 90, the Pbv 302, the Strv 104 and the RG-32 have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
+  The Bv 206, the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey and the Titan have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
   says how they are made).
   - *Openness* dims the hemisphere light and the sky's share of the rim, and by `SURFACE_SHUT` the sun a
     little too, so that it reads on a sunny day.
@@ -173,7 +178,7 @@ The style is flat and bright, not physically based.
     along it. The spot fades out softly, as satin paint's does. It is the toy look's highlight, not a physical one.
   - *The relief* is drawn steeper than it is (`SURFACE_RELIEF`), as the sun's fall-off is soft.
   - *Its slot* is the one the ground's stones use, so a lit material reads no more textures than before.
-  - *Camouflage* under it (the Strv 104's) is the material's `map`, sampled at the geometry's custom x and y
+  - *Camouflage* under it (the Strv 104's, the Strv 122's and the Strf 90's) is the material's `map`, sampled at the geometry's custom x and y
     (`Material.mapCustom`, `MAT_MAP_CUSTOM`), as the uvs are the surface's.
   - *The files* are KTX2 (ETC1S). `loadSurface` has a worker unpack them (`basis.worker.ts`) to BC5, or to
     plain texels on a GPU without it (`readsBlocks`), every level of detail made beforehand (`LevelData`).
@@ -205,7 +210,8 @@ The style is flat and bright, not physically based.
   `FOOT_SHADE` (0.45) at the wall, fading out over `FOOT_SHADE_REACH` (2.8 m), painted into the cover
   texture (`paintOcclusion` in `terrainmesh.ts`) house by house, so a narrow gap between two houses is
   darker than either side of one. Lone trees darken the ground under their crowns (`TREE_SHADE`, 0.2).
-  The wall darkens toward its foot too (`WALL_FOOT_SHADE`, 0.3, over 1.6 m, in `wallsLook`). It is what
+  The wall darkens toward its foot too (`WALL_FOOT_SHADE`, 0.3, over 1.6 m, in `wallsLook`), under its eaves
+  (`WALL_EAVE_SHADE`, 0.38, over 1.1 m) and into an inner corner (`WALL_INNER_SHADE`, 0.3, over 1.3 m). It is what
   ambient occlusion would give, at no cost to the frame. A house blown away leaves the darkened ground.
 - **Baked terrain tone.** `shade.ts` works out a brightness multiplier for the terrain: hillshade from a
   lower light than the sun, darker on steep ground and in hollows, brighter on rises. It is kept in the
@@ -346,9 +352,7 @@ solid's is. The impostors' tests use the spruce's plain cones (`plainShape`), wh
 
 **The change is a cross-fade** over the 20 m before it (`TREE_FADE`, the engine's `DetailLevel.fade`): the
 impostor takes a share of each pixel's samples that grows with distance and the solid the rest; with one
-sample a pixel (quality low) the dither gives each pixel to one or the other. Over the third of a band
-before the fade a solid is pressed toward the impostor's flat card along each corner's line of sight, or
-the ink would see a step at every dithered pixel.
+sample a pixel (quality low) the dither gives each pixel to one or the other.
 
 The shadow pass does not run the vertex shader, so an impostor casts its shadow from a solid
 (`DetailLevel.shadow`): a few-sided one (a 20-triangle crown) out to 160 m and a crude one (a
@@ -435,8 +439,6 @@ full-resolution additive pool and stay sharp.
   live particles can touch (`bound` in the simulation, four atomics), and `Effect.bounds` copies it into
   `HalfResolution.bounds` with no read-back. The depth fill and the blend over the image cover that
   rectangle and no more. An effect that cannot say makes it the whole screen.
-- **Ink under smoke.** Smoke writes no depth, so the output pass reads the half-resolution target's
-  coverage where it is about to draw a line and fades the line by it.
 
 Tone mapping applies to the whole HDR image, effects included, so a tracer's or the gunsight's colour
 is rolled off a little by the soft palette's Neutral tone map: a pure yellow comes out about 12% dimmer.
@@ -621,15 +623,10 @@ of it is 45 m or more from the player and under the fog at 400 to 600 m.
 ## Soft-lighting options
 
 The look options are in `render/look.ts` (`Look`, listed for the settings by `LOOK_OPTIONS`): soft light,
-contact shadows, far shadows, ink, pen hatching, sun rays, the water's reflection, grass, scorch marks,
-adaptive resolution and the network numbers. The settings (`Settings.vue`) and the panel in `App.vue`
-show them; `Game.setLook` applies them and `saveLook` keeps them in `localStorage` (`ragnarok.look`). The
+contact shadows, far shadows, sun rays, the water's reflection, grass, scorch marks, adaptive resolution
+and the network numbers. The settings (`Settings.vue`) and the panel in `App.vue` show them; `Game.setLook` applies them and `saveLook` keeps them in `localStorage` (`ragnarok.look`). The
 defaults are in `defaultLook`: far shadows, sun rays and the reflection start off on coarse-pointer
-(touch) devices, and hatching is off.
-
-The saved choice carries a version (`LOOK_VERSION`). When a default changes for existing players, bump
-it and list the flag in `RESET_ON_BUMP`: older saves then drop that flag, so players who never chose it
-get the new default. Ink is listed.
+(touch) devices.
 
 None of the options touches the simulation, so they can change at any time without affecting
 prediction or the server.
@@ -661,39 +658,6 @@ tilted to the slope from four height samples, sized from the vehicle's chassis (
 0.6 m for a character, turned to the vehicle's yaw, and shrunk with height above the ground, gone by
 24 m. It only knows the terrain, so someone on a roof gets their blob on the ground beneath, hidden. The
 shadow map is too coarse to ground small objects; the blob darkens the spot right under them.
-
-### Ink outlines (`ink`)
-
-Part of the engine's output pass (`engine/src/passes/output.wgsl.ts`): it reads the scene's depth while
-the frame is converted for the screen and draws a dark line wherever the picture's depth bends sharply:
-a silhouette, or an edge where one thing sits in front of another. Each pixel's view depth is compared
-with its four neighbours `width` CSS pixels (1.2) away; the test is the second difference, `l + r − 2c`
-and `d + u − 2c`, relative to the pixel's own depth, against a threshold of 0.05. A smooth surface, even
-a long slope seen at a low angle, changes its rate but does not bend, so it stays clear. The line darkens
-what it is drawn over (to 30% of its brightness, blended at 60%), so it keeps the hue of what it outlines.
-
-- **Only silhouettes and depth jumps are outlined.** Creases with no depth change are not.
-- **Overlays and effects have no depth**, so they get no ink and do not break an outline.
-- **It fades with distance.** It is up to 1.3 times as strong close by, easing to its plain strength by
-  12 m, begins to fade at 0.3 of `Ink.fade` (400 m) and is gone by it, so far woods are not a tangle.
-- **It wavers** (`Ink.waver`, 0 to 1). Within full strength's reach the line strays up to about two pixels
-  either side of its edge, swells along 0.4 of its way and now and then runs dry. The pen's hand is noise
-  over the directions of the view, so a line keeps its shape as the camera turns.
-- `Ink` (`darken`, `strength`, `threshold`, `width`, `fade`, `waver`, `hatch`) is a plain object on the
-  scene; `Scene.setLook` sets it to `null` when the option is off, which skips the work in the shader.
-
-The waver stays cheap: the taps are first taken as far out as the pen reaches, and a pixel with no edge
-there (nearly all) is done; the noise is two reads of a 64×64 texture (`penNoise`), not arithmetic; and
-every tap distance is the ink's own plus a multiple of two pixels, or a tree dithered away near the camera
-shows an edge at every pixel.
-
-### Pen hatching (`hatch`)
-
-What a shadow falls on, and more lightly what is turned from the sun, is shaded with slanting strokes in
-the standard shader (`hatch` in `standard.wgsl.ts`): each wavers, has its own weight and breaks where the
-pen lifted. The strokes lie on the face's own plane and stay about 7 pixels apart, every other one fading
-as the surface recedes. It covers what the standard shader draws (walls, roads, vehicles, bare ground),
-not grass or trees, which have their own lighting. It costs about 0.15 ms where it is on.
 
 ### Far shadows (`far`) and sun rays (`rays`)
 
@@ -739,14 +703,46 @@ are pooled, so a frame makes no new meshes.
   `carwear.ts` swaps for broken ones; the nodes stay, so the parts the game moves by name still move.
 - **Fewer triangles far off.** Pixels set the frame on Apple's GPUs, but not on every GPU the game is
   played on, so what the fog half hides past 150 m is drawn from less:
-  - A tile's buildings past 200 m (`SHELL_RANGE`, 20 m of hysteresis) are shells (`shell_mesh` in
-    `crates/worldmesh/src/buildings`): walls and roof in their colours and patterns, without window cuts,
-    reveals, frames, eaves, chimneys or rooms, about 30 triangles a house against about 1,600. The glass
-    stands 5 cm out from the wall, so it still shows. The tile worker makes the other mesh when a tile
-    crosses the line (`WorldView.reshell`).
+  - Each building is drawn at the level its own distance picks (`BUILDING_LEVELS_FROM`), below.
   - The terrain has a coarser level past 380 m, and roads and rails are draped every 4 m past 150 m
     (`RIBBON_STEPS`).
   - Rocks and trees have their levels, above.
+- **A tile's buildings are one mesh in parts** (`MeshParts` in the engine, `levelled_mesh` in
+  `crates/worldmesh/src/buildings`). Each building is a part with a box of its own: it is culled by itself
+  in the view, the shadow map, the mirror and the scope, and left out by a flag once it has fallen or is
+  drawn as shards (`showBuildings`). Neighbours seen at one level are one draw. A building has three levels:
+
+  | Level | From | What it is | A block of flats | A villa |
+  |---|---|---|---|---|
+  | Whole | 0 m | With its rooms, reveals, sills and doors | 5,900 triangles | 1,070 |
+  | Hollow | 80 m | The same from outside, with nothing in it | 2,850 | 520 |
+  | Shell | 200 m | Its walls and roof in their colours and patterns, its balconies, chimney and roof boxes; its glass stands 5 cm out, so it still shows | 350 | 52 |
+
+  A hollow building's windows are still holes, so somebody standing in one is seen from as far as before.
+  A scope has the levels further off, by as much as it magnifies (`Renderer.nakedFov`). A tile holds the
+  levels it may need for how far off it is (`BUILDING_TILE_RANGES`), and the tile worker makes it again
+  when that changes (`WorldView.relevel`).
+- **A house's shadow is not the house.** From close by its walls cast with their holes in them, with the
+  roof, eaves and floors, so the sun falls into its rooms, and with the inner faces of its walls uncut,
+  so it does not come out at the other side. Trim, reveals and frames cast nothing. Further off the shell casts.
+- **A standing wall is cut leanly** (`Cut::Lean` in `facade.rs`): bands between the rows of windows and a piece
+  between each two windows, which reach 2 mm over each other so that no pixel falls between them. A wall
+  that is shot to pieces is cut along every line of every window instead (`Cut::Grid`), as the pieces need its edges.
+- **A shader for each kind of surface** (`families.ts`): vehicles and people, walls, the ground, roads,
+  worn paths and glass each have the standard shader with only the code they may need. A tiled GPU pays in every pixel for
+  the registers and texture reads in a shader's text, whether or not a flag skips them. Within a family the
+  material's flags choose. A material that mixes them is drawn by the one with everything (`any`), which
+  costs a third more: give a new `MAT_*` flag a part in `PART` and a family.
+- **Patterns read their noise from a map** (`noise.wgsl.ts`: `noiseValue`, `noiseSolid` in space,
+  `noiseSlope`, `noiseFour`): asphalt, paths, walls, roofs, rock, marsh, wear and scars. One filtered read of a
+  small texture of random numbers gives what is otherwise four hashes and their blend, or eight in space. It
+  repeats every 256 cells, which no pattern shows, as each mixes several scales. What only has a few numbers to
+  a cell (a brick's shade, a stone) hashes them (`noiseHash`). Trunks and boulders work their noise out: they are
+  too few pixels to matter.
+- **What covers whole pixels is drawn before what cuts them away** (`DrawItem.cuts`): among the opaque
+  draws, ground, walls and trunks go first and shaders that `discard` or write a sample mask (leaves,
+  impostors) after them, with their depth pre-pass, so a leaf behind a house is never shaded. Within
+  each half they are sorted by pipeline, textures and geometry.
 - **Opaque draws nearest first** (`Renderer.nearFirst`), in bands of 64 m and by state within a band, for
   GPUs that are not tiled and so shade every hidden layer drawn before the one in front. On Apple's GPU it
   changes nothing, so it is off there.
@@ -796,8 +792,7 @@ touch controls and invisible tap targets over the drawn hotbar.
   the minimap) are a `CanvasSprite`, redrawn only when what they show changes.
 - **The held phone** (`render/heldphone.ts`, M and T, [GAME-MODES.md](GAME-MODES.md)) is not HUD but scene:
   a phone in two gloved hands in view space, made of meshes with `held = true`. Those are drawn at the end
-  of the main pass ignoring the scene's depth but writing their own, so a wall never cuts them and the ink
-  outlines the phone. It is built at life size and drawn 2.6 times as large and as far off, beyond the
+  of the main pass ignoring the scene's depth but writing their own, so a wall never cuts them. It is built at life size and drawn 2.6 times as large and as far off, beyond the
   near plane. Its screen is a 540 × 1080 canvas texture the phone's apps draw on (`client/src/phone/`),
   redrawn when something changes or 8 times a second.
 

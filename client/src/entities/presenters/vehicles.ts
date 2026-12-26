@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { Node, PointLights } from '@ragnarok/engine'
-import { ARMS_CUT, DAMAGE_WHEELS, KIND_MISSILE, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
+import { ARMS_CUT, DAMAGE_WHEELS, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
@@ -11,6 +11,8 @@ import { RotorModel } from '@/render/rotor'
 import { VehicleFx, slamDust, type FxWorld } from '@/render/tyres'
 import { kindView } from '@/kinds'
 import { missileLaunch, tubeSmoke } from '@/render/launch'
+import { HimarsModel, TUBE_SMOKES as HIMARS_TUBE_SMOKES } from '@/render/himars'
+import { isMissile } from '@/sim/kinds'
 import { splash } from '@/render/splash'
 import { SubmarineModel, TUBE_SMOKES, type SubView } from '@/render/submarine'
 import { TankModel } from '@/render/tank'
@@ -273,6 +275,26 @@ export class Vehicles implements Presenter<Frame> {
     })
   }
 
+  /**
+   * A HIMARS's tubes as they fire: the fire and smoke out of the mouth and back out of the tube's other end, its
+   * light and its roar, and the smoke the tube goes on giving off afterwards.
+   */
+  private rockets(model: HimarsModel, dt: number) {
+    const fx = this.world.fx()
+    for (const cell of model.takeLaunches()) {
+      const { mouth, back, direction } = model.tube(cell)
+      missileLaunch(fx, mouth, direction, null)
+      missileLaunch(fx, back, { x: -direction.x, y: -direction.y, z: -direction.z }, null)
+      this.world.lights.flash(mouth.x, mouth.y, mouth.z, { color: 0xffa040, intensity: 7, radius: 34, life: 0.5 })
+      this.world.sounds.blast([mouth.x, mouth.y, mouth.z], 'small')
+    }
+    if (!model.smoking) return
+    const { mouth, direction } = model.tube(model.smoking.cell)
+    tubeSmoke(fx, mouth, direction, model.smoking.left / HIMARS_TUBE_SMOKES, dt)
+    model.smoking.left -= dt
+    if (model.smoking.left <= 0) model.smoking = null
+  }
+
   /** What the pilot's dials read in vehicle `id` of `kind` drawn `at`, its throttle at `throttle`. */
   private cockpitView(id: number, kind: number, at: readonly [number, number, number], throttle: number, lift: number) {
     const v = this.motion.get(id)?.velocity
@@ -307,8 +329,8 @@ export class Vehicles implements Presenter<Frame> {
       this.models.set(id, model)
       this.world.root.add(model.root)
       // A guided missile is a vehicle of its own, born at its launch: a Titan's shoulder tubes send no
-      // shot, so it is heard leaving when it first appears (a submarine's tube also blasts, `launches`).
-      if (kind === KIND_MISSILE) this.world.sounds.launch([entity.place!.x, entity.place!.y, entity.place!.z], 'rocket')
+      // shot, so it is heard leaving when it first appears (a submarine's tube and a HIMARS's also blast, `launches`, `rockets`).
+      if (isMissile(kind)) this.world.sounds.launch([entity.place!.x, entity.place!.y, entity.place!.z], 'rocket')
     }
     const driven = this.world.driven()
     const mine = driven !== null && driven.id === id ? driven : null
@@ -382,8 +404,9 @@ export class Vehicles implements Presenter<Frame> {
       model.setSub(entity.sub ?? null, frame.dt, this.subView())
       this.launches(model, frame.dt)
     }
+    if (model instanceof HimarsModel) this.rockets(model, frame.dt)
     // A missile's motor lights what it flies over while it burns.
-    if (kind === KIND_MISSILE && (seats[0] ?? 0) !== 0) this.world.lights.hold(x, y, z, { color: 0xff9a40, intensity: 3.5, radius: 22 })
+    if (isMissile(kind) && (seats[0] ?? 0) !== 0) this.world.lights.hold(x, y, z, { color: 0xff9a40, intensity: 3.5, radius: 22 })
     if (model instanceof WalkerModel || model instanceof HenModel) {
       for (const step of model.takeSteps()) {
         this.world.sounds.footstep(step.at, step.weight)

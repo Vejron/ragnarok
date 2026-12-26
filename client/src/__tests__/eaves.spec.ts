@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Shell, type Tri } from '@/sim/carve'
 import { lookChunk, lookFracture } from '@/render/hurtlook'
-import { buildingBuffers, Surface } from '@/render/buildingmesh'
+import { buildingBuffers, Surface, surfaceOf } from '@/render/buildingmesh'
 import { ROOF_GABLE } from '@/world'
 import type { CollisionMesh } from '@/world'
 
@@ -53,14 +53,14 @@ describe('a tile\'s buildings with eaves', () => {
       collision: { vertices: new Float32Array(), triangles: new Uint32Array() },
       look,
     }
-    const buffers = buildingBuffers(tile, 0, new Set())!
+    const buffers = buildingBuffers(tile, 0)!
     // Every vertex outside the walls' box (above the frames) is the overhang: tiles on top, plain elsewhere.
     let top = 0
     let plain = 0
     for (let v = 0; v < buffers.positions.length / 3; v++) {
       const [x, y, z] = [buffers.positions[v * 3]!, buffers.positions[v * 3 + 1]!, buffers.positions[v * 3 + 2]!]
       if ((x >= -1e-6 && x <= 6 + 1e-6 && z >= -1e-6 && z <= 4 + 1e-6) || y < 2.6) continue
-      const kind = buffers.custom[v * 4]!
+      const kind = surfaceOf(buffers.custom[v * 4]!)
       if (kind === Surface.Tiles) top++
       else {
         expect(kind).toBe(Surface.Plain)

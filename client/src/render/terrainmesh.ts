@@ -321,26 +321,35 @@ export const TERRAIN_LOD_RANGES = [150, 300, 380] as const
 const LOD_HYSTERESIS = 20
 
 /**
- * Distance from the viewer to a tile's nearest edge past which its buildings are drawn as shells, metres:
- * each one's own walls and roof with no windows cut, frames, eaves or rooms (`shell_mesh` in
- * `crates/worldmesh/src/buildings`). Well inside the fog, where a window's reveal is a pixel or two.
+ * How far from the eye a building's levels of detail take over, metres: whole, with its rooms, up to the
+ * second; hollow up to the third; and past that a shell (`crates/worldmesh/src/buildings`). The last is well
+ * inside the fog, where a window is a few pixels. A scope has them further off, by as much as it magnifies.
  */
-export const SHELL_RANGE = 200
+export const BUILDING_LEVELS_FROM = [0, 80, 200] as const
 
-/** Whether a tile `distance` metres away draws its buildings as shells, `current` being whether it does now. */
-export function shelled(distance: number, current?: boolean): boolean {
-  const far = distance > SHELL_RANGE
-  if (current === undefined || far === current) return far
-  return Math.abs(distance - SHELL_RANGE) > LOD_HYSTERESIS ? far : current
+/**
+ * Distances from the viewer to a tile's nearest edge past which its buildings are no longer made whole, and
+ * no longer hollow, metres: beyond where each level gives way by more than the hysteresis, so that a building's
+ * finest level is there before it is near enough to be drawn at it.
+ */
+export const BUILDING_TILE_RANGES = [120, 240] as const
+
+/** The finest level a tile's buildings are made at, `distance` metres away, `current` being the one they are at now. */
+export function finestLevel(distance: number, current?: number): number {
+  return levelPast(BUILDING_TILE_RANGES, distance, current)
 }
 
 /** The level of detail (into `TERRAIN_LOD_ERRORS`) for a tile `distance` metres away, at `current` now. */
 export function terrainLevel(distance: number, current?: number): number {
+  return levelPast(TERRAIN_LOD_RANGES, distance, current)
+}
+
+/** How many of `ranges` lie nearer than `distance`, or still `current` while it is within the hysteresis of the one between the two. */
+function levelPast(ranges: readonly number[], distance: number, current?: number): number {
   let level = 0
-  while (level < TERRAIN_LOD_RANGES.length && distance > TERRAIN_LOD_RANGES[level]!) level++
+  while (level < ranges.length && distance > ranges[level]!) level++
   if (current === undefined || level === current) return level
-  const range = TERRAIN_LOD_RANGES[Math.min(level, current)]!
-  return Math.abs(distance - range) > LOD_HYSTERESIS ? level : current
+  return Math.abs(distance - ranges[Math.min(level, current)]!) > LOD_HYSTERESIS ? level : current
 }
 
 export interface TerrainBuffers {

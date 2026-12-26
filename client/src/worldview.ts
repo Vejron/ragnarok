@@ -4,12 +4,11 @@ import type { Effects } from './render/effects'
 import { FallingTrees, type TreeFx, type TreeNoise } from './render/falling'
 import { BuildingDamage } from './render/damage'
 import { ConstructView } from './render/construct'
-import { disposeTile, rebuildBuildings, rebuildLines, remeshTerrain, replaceRibbons, reshellBuildings, restitchTerrain, shadeTerrain, shellsOf, tileGroup } from './render/world'
+import { disposeTile, finestOf, rebuildLines, relevelBuildings, remeshTerrain, replaceRibbons, restitchTerrain, shadeTerrain, showBuildings, tileGroup } from './render/world'
 import { ribbonsOf, ribbonStep } from './render/groundmesh'
 import { TileWorker } from './render/tileworker'
 import { prepareTile, tileParts, type PreparedTile, type TileInput } from './render/tileprep'
-import { buildingBuffers } from './render/buildingmesh'
-import { reliefPixels, shelled, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, type Pixels } from './render/terrainmesh'
+import { finestLevel, reliefPixels, terrainBuffers, terrainLevel, TERRAIN_LOD_ERRORS, type Pixels } from './render/terrainmesh'
 import { winter } from './render/season'
 import { buildWater, disposeWater } from './render/water'
 import { Glazing } from './render/glazing'
@@ -57,7 +56,6 @@ function centimetres(heights: Float32Array): Int32Array {
   return inCentimetres
 }
 
-const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>) => a.size === b.size && [...a].every((x) => b.has(x))
 
 /** How far under what the file has a crater can take the ground, whole centimetres. */
 const CRATER_CAP = Math.round(CRATER_MAX_DEPTH * 100)
@@ -188,8 +186,8 @@ export class WorldView {
   private readonly levels = new Map<number, number>()
   /** Tiles whose terrain the worker is meshing at another level now. */
   private readonly remeshing = new Set<number>()
-  /** Tiles whose buildings the worker is making again, as shells or whole, now. */
-  private readonly reshelling = new Set<number>()
+  /** Tiles whose buildings the worker is making again, at other levels of detail, now. */
+  private readonly relevelling = new Set<number>()
   /** The ground of the tiles dug before this player joined, as the server sent it (`Dug`), by tile: laid on tiles as they stream in. */
   private readonly dugTiles = new Map<number, Int32Array>()
   /** The craters dug since this player joined, in order: replayed onto tiles that stream in later, after their `Dug`. */
@@ -224,11 +222,7 @@ export class WorldView {
   constructor(private readonly scene: Scene, debris: Debris = new Debris()) {
     this.glazing = new Glazing(debris)
     // A building hit whole is drawn whole by its tile until its first look is back from the worker.
-    this.damage.onShown = (key) => {
-      const group = this.groups.get(key)
-      const loaded = this.loaded.get(key)
-      if (group && loaded) rebuildBuildings(group, loaded.tile, loaded.salt, this.undrawnBuildings(key))
-    }
+    this.damage.onShown = (key) => this.showStanding(key)
   }
 
   /** Told when a felled tree cracks and lands, to be heard. */
@@ -302,7 +296,7 @@ export class WorldView {
     if (!builder || (this.detailAt && Math.hypot(x - this.detailAt[0], z - this.detailAt[1]) < 8)) return
     this.detailAt = [x, z]
     for (const [key, group] of this.groups) {
-      this.reshell(key, group, builder)
+      this.relevel(key, group, builder)
       const current = this.levels.get(key)
       if (current === undefined || this.remeshing.has(key)) continue
       const level = terrainLevel(this.tileDistance(key), current)
@@ -328,37 +322,37 @@ export class WorldView {
     }
   }
 
-  /**
-   * Tile `key`'s buildings are drawn as shells past `SHELL_RANGE` and whole nearer: when it has crossed
-   * the line, the worker makes them again the other way. Their glass stays as it is.
-   */
-  private reshell(key: number, group: Group, builder: TileWorker) {
+  /** Makes tile `key`'s buildings again when it has come near enough to need them finer (`finestLevel`), or gone far enough not to. */
+  private relevel(key: number, group: Group, builder: TileWorker) {
     const loaded = this.loaded.get(key)
-    if (!loaded || this.reshelling.has(key)) return
-    const now = shellsOf(group)
-    const shell = shelled(this.tileDistance(key), now)
-    if (shell === now) return
-    this.reshelling.add(key)
-    const undrawn = [...this.undrawnBuildings(key)]
+    if (!loaded || this.relevelling.has(key)) return
+    const now = finestOf(group)
+    const finest = finestLevel(this.tileDistance(key), now)
+    if (finest === now) return
+    this.relevelling.add(key)
     const { tile, salt } = loaded
     // Only what the buildings are drawn from: the tile's cells and the rest stay here.
     const buildings = tile.buildings.map(({ first, walls, roof, roofKind, kind, footprint, paint, clad, look }) => ({ first, walls, roof, roofKind, kind, footprint, paint, clad, look, cells: null }))
     builder
-      .buildings({ buildings, bridges: tile.bridges, collision: tile.collision, ...(tile.look ? { look: tile.look } : {}) }, salt, undrawn, shell)
+      .buildings({ buildings, bridges: tile.bridges, collision: tile.collision, ...(tile.look ? { look: tile.look } : {}) }, salt, finest)
       .then(
         (buffers) => {
           if (this.groups.get(key) !== group) return
-          reshellBuildings(group, buffers, new Set(undrawn), shell)
-          // More of them may have fallen or been hit meanwhile.
-          const left = this.undrawnBuildings(key)
-          if (!sameSet(new Set(undrawn), left)) rebuildBuildings(group, tile, salt, left)
+          relevelBuildings(group, buffers, finest)
+          this.showStanding(key)
         },
         () => {},
       )
       .finally(() => {
-        this.reshelling.delete(key)
+        this.relevelling.delete(key)
         this.detailAt = null
       })
+  }
+
+  /** Has tile `key` draw its buildings that stand whole, and no others. */
+  private showStanding(key: number) {
+    const group = this.groups.get(key)
+    if (group) showBuildings(group, this.undrawnBuildings(key))
   }
 
   /** Horizontal distance from the viewer to tile `key`'s nearest edge, metres. */
@@ -531,15 +525,14 @@ export class WorldView {
 
   /**
    * What `prepareTile` makes tile `ref` from: `parts` of `tile` (all of it on the main thread, so its
-   * buildings' cells are the ones the client keeps), its terrain at level `level`, and without the
-   * buildings that are down or in shards now.
+   * buildings' cells are the ones the client keeps), and its terrain at level `level`.
    */
   private tileInput(ref: TileRef, tile: TileData, parts: TileInput['tile'], level: number): TileInput {
     const world = this.world
     const ground = this.groundFor(ref, tile)
     const place = world ? { x0: -world.halfExtent + ref.col * world.tileSize, z0: -world.halfExtent + ref.row * world.tileSize, size: world.tileSize } : undefined
     const key = tileKey(ref.col, ref.row)
-    return { tile: parts, ground, salt: tileSalt(ref), level, shell: shelled(this.tileDistance(key)), undrawn: [...this.undrawnBuildings(key)], ...(place ? { place } : {}) }
+    return { tile: parts, ground, salt: tileSalt(ref), level, finest: finestLevel(this.tileDistance(key)), ...(place ? { place } : {}) }
   }
 
   /**
@@ -741,15 +734,10 @@ export class WorldView {
     const fromWorker = this.prepared.get(key)
     this.prepared.delete(key)
     const prepared = fromWorker ?? prepareTile(this.tileInput(ref, tile, tile, 0), this.terrain ?? undefined)
-    // Buildings hurt and drawn by `damage` as shards are not drawn with the tile. More of them may
-    // have been hit while the worker prepared it.
-    const undrawn = this.undrawnBuildings(key)
-    if (!sameSet(new Set(prepared.undrawn), undrawn)) {
-      prepared.buildings = buildingBuffers(tile, salt, undrawn, prepared.shell)
-      prepared.undrawn = [...undrawn]
-    }
     t = lap('attach.prepare', t)
     const group = tileGroup(tile, ground, prepared)
+    // Buildings hurt and drawn by `damage` as shards are not drawn with the tile.
+    showBuildings(group, this.undrawnBuildings(key))
     this.scene.add(group)
     t = lap('attach.tileGroup', t)
     const water = ground && prepared.draped ? buildWater(tile, ground, this.terrain ?? undefined, prepared.draped.water) : null
@@ -977,10 +965,7 @@ export class WorldView {
       const dirty = this.reshape.get(key) ?? new Set<number>()
       dirty.add(b.index)
       this.reshape.set(key, dirty)
-      if (!first) continue
-      const group = this.groups.get(key)
-      const loaded = this.loaded.get(key)
-      if (group && loaded) rebuildBuildings(group, loaded.tile, loaded.salt, this.undrawnBuildings(key))
+      if (first) this.showStanding(key)
     }
   }
 
@@ -1006,10 +991,7 @@ export class WorldView {
       this.glazing.holed(key, b.index, this.damage.carved(key).get(b.index) ?? new Set(), true)
       this.gateView.holed(key, b.index, this.damage.carved(key).get(b.index) ?? new Set())
       this.deckTracks.holed(key, b.index, this.damage.carved(key).get(b.index) ?? new Set())
-      if (!first) continue
-      const group = this.groups.get(key)
-      const loaded = this.loaded.get(key)
-      if (group && loaded) rebuildBuildings(group, loaded.tile, loaded.salt, this.undrawnBuildings(key))
+      if (first) this.showStanding(key)
     }
   }
 
@@ -1093,8 +1075,7 @@ export class WorldView {
     if (!best) return
     const { index, cell } = best as { index: number; cell: number }
     if (!this.damage.dent(key, index, cell, damage)) return
-    const group = this.groups.get(key)
-    if (group) rebuildBuildings(group, tile, loaded.salt, this.undrawnBuildings(key))
+    this.showStanding(key)
   }
 
   /** A round from anyone ended at `(x, y, z)`: if that is a window, its glass breaks, for everyone the same, and true: the wall took nothing. */

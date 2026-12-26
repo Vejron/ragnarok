@@ -304,7 +304,7 @@ export class VehicleFx {
     // A missile's motor trails fire and smoke while it burns, seen from further off than anything else's.
     if (this.fx.exhaust === 'rocket') {
       const v = this.velocity
-      this.rocketOwed = powered ? missileExhaust(world, [here.x, here.y, here.z], [v.x, v.y, v.z], dt, this.rocketOwed) : 0
+      this.rocketOwed = powered ? missileExhaust(world, this.kind, [here.x, here.y, here.z], [v.x, v.y, v.z], dt, this.rocketOwed) : 0
       return
     }
     if (distance > MARK_RANGE) {
@@ -790,19 +790,19 @@ export function scrapeSparks(world: FxWorld, at: Vector3, velocity: Vector3) {
 const THRUSTER_WASH = 30
 
 /**
- * The thrusters in a Titan's feet for one frame: a column of flame out of each sole, the smoke it
- * turns to, and the dust it blows out along the ground when the foot is near it.
+ * A Titan's thrusters for one frame: a jet of flame out of each nozzle's mouth, the smoke it turns to,
+ * and the dust it blows out along the ground when it is near it.
  */
 export function thrusterFlame(world: FxWorld, jets: readonly { at: Vector3; direction: Vector3 }[], velocity: Vector3, dt: number) {
   const count = Math.max(1, Math.round(THRUSTER_RATE * dt))
   for (const { at, direction } of jets) {
     for (let i = 0; i < count; i++) {
       const speed = rand(35, 55)
-      const spread = () => rand(-4, 4)
-      const from: [number, number, number] = [at.x + rand(-2, 2), at.y, at.z + rand(-2, 2)]
+      const spread = () => rand(-2.5, 2.5)
+      const from: [number, number, number] = [at.x + rand(-0.8, 0.8), at.y, at.z + rand(-0.8, 0.8)]
       const out: [number, number, number] = [velocity.x + direction.x * speed + spread(), velocity.y + direction.y * speed + spread(), velocity.z + direction.z * speed + spread()]
-      world.glow.spawn({ position: from, velocity: out, life: rand(0.25, 0.5), size: [rand(4.5, 6.5), 1.2], color: 0xffd9a0, colorEnd: 0xff5a14, alpha: 0.9, drag: 1.5, shape: 'puff' })
-      if (i % 2 === 0) world.smoke.spawn({ position: from, velocity: [out[0] * 0.6, out[1] * 0.6, out[2] * 0.6], life: rand(1, 1.8), size: [4, rand(10, 15)], color: 0x8a8580, colorEnd: 0xbdb8b0, alpha: 0.3, drag: 2.5, gravity: -1, shape: 'puff' })
+      world.glow.spawn({ position: from, velocity: out, life: rand(0.25, 0.5), size: [rand(2.4, 3.4), 1.2], color: 0xffd9a0, colorEnd: 0xff5a14, alpha: 0.9, drag: 1.5, shape: 'puff' })
+      if (i % 2 === 0) world.smoke.spawn({ position: from, velocity: [out[0] * 0.6, out[1] * 0.6, out[2] * 0.6], life: rand(1, 1.8), size: [2.6, rand(8, 12)], color: 0x8a8580, colorEnd: 0xbdb8b0, alpha: 0.3, drag: 2.5, gravity: -1, shape: 'puff' })
     }
     // Near the ground the blast runs out along it.
     const ground = world.groundAt(at.x, at.z)

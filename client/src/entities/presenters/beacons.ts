@@ -1,4 +1,4 @@
-import { FLAG_SIREN, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN } from '@/net/codec'
+import { FLAG_SIREN, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_VAN } from '@/net/codec'
 import type { Flasher } from '@/render/lightbar'
 import { dayPhase, nightAt } from '@/render/daynight'
 import { TICK_RATE } from '@/sim/consts'
@@ -21,7 +21,7 @@ const LIFT = 0.15
 export const BEACON_SIDE_MS = 250
 
 /** The kinds with a light bar and a siren: `has_siren` in `shared/src/vehicles.rs`. */
-const KINDS = new Set([KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN, KIND_POLICE_HELI])
+const KINDS = new Set([KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN])
 
 const flashes = (model: unknown): model is Flasher => typeof model === 'object' && model !== null && 'flash' in model && 'hasBeacons' in model
 

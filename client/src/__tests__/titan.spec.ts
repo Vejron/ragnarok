@@ -7,13 +7,14 @@ import { titanHeadTurn } from '@/sim/wasm/sim'
 import { SceneFeed } from './snapshots'
 import { seatView } from '@/seats'
 import { HANDS_GRIP_RIGHT, KIND_TITAN, THRUST_AIR, THRUST_LIFT } from '@/net/codec'
-import { TITAN_EYE, TITAN_FIST_REST, TITAN_FOREARM_LENGTH, TITAN_GUN_BARRELS, TITAN_HEAD_DOWN, TITAN_HEAD_TURN, TITAN_UPPER_ARM_LENGTH, TITAN_RIDE_HEIGHT, TITAN_SHOULDER, TITAN_STEP_LIFT } from '@/sim/consts'
-import type { Titan } from '@/entities/units'
+import { TITAN_ANKLE_HEIGHT, TITAN_EYE, TITAN_FIST_REST, TITAN_FOOT_HALF, TITAN_FOREARM_LENGTH, TITAN_GUN_BARRELS, TITAN_GUN_OUT, TITAN_HEAD_DOWN, TITAN_HEAD_PIVOT, TITAN_HEAD_TURN, TITAN_UPPER_ARM_LENGTH, TITAN_RIDE_HEIGHT, TITAN_SHOULDER, TITAN_STEP_LIFT, TITAN_TUBES } from '@/sim/consts'
+import type { Arms, Titan } from '@/entities/units'
+import { triangleCount } from './helpers'
 
 const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 const STANDING: [number, number, number] = [100, TITAN_RIDE_HEIGHT, -40]
 /** Its limbs as the server sends them at rest: the fists hanging, the feet on the ground under the hips. */
-const AT_REST: Titan = { lx: -TITAN_FIST_REST[0], ly: TITAN_FIST_REST[1], lz: TITAN_FIST_REST[2], rx: TITAN_FIST_REST[0], ry: TITAN_FIST_REST[1], rz: TITAN_FIST_REST[2], flx: -5, fly: -TITAN_RIDE_HEIGHT, flz: 0, frx: 5, fry: -TITAN_RIDE_HEIGHT, frz: 0, flags: 0, step: 0, weight: 0.5, head_yaw: 0, head_pitch: 0 }
+const AT_REST: Titan = { lx: -TITAN_FIST_REST[0], ly: TITAN_FIST_REST[1], lz: TITAN_FIST_REST[2], rx: TITAN_FIST_REST[0], ry: TITAN_FIST_REST[1], rz: TITAN_FIST_REST[2], flx: -TITAN_FOOT_HALF, fly: -TITAN_RIDE_HEIGHT, flz: 0, frx: TITAN_FOOT_HALF, fry: -TITAN_RIDE_HEIGHT, frz: 0, flags: 0, step: 0, weight: 0.5, head_yaw: 0, head_pitch: 0 }
 /** A `titan` component's `step` with both feet off the ground (`Step::Airborne` on the server). */
 const STEP_AIRBORNE = 203
 /** Gives `titan` the limbs `limbs` says, as a snapshot drawn by itself has them. */
@@ -66,7 +67,7 @@ describe('TitanModel', () => {
     // The eye is at the visor when the head is straight, and swings round the neck with it.
     expect(headEye([0, 0]).distanceTo(new Vector3(...TITAN_EYE))).toBeLessThan(1e-6)
     const eye = headEye([Math.PI / 2, 0])
-    expect(eye.distanceTo(new Vector3(TITAN_EYE[2], TITAN_EYE[1], 0))).toBeLessThan(1e-6)
+    expect(eye.distanceTo(new Vector3(TITAN_EYE[2] - TITAN_HEAD_PIVOT[2], TITAN_EYE[1], TITAN_HEAD_PIVOT[2]))).toBeLessThan(1e-6)
     // With no word from the pilot the next frame, it is the server's again.
     titan.update(STANDING, rotation)
     expect(visor(titan).distanceTo(new Vector3(0, 0, -1).applyQuaternion(turn))).toBeLessThan(1e-3)
@@ -79,15 +80,15 @@ describe('TitanModel', () => {
     expect(level.y).toBeCloseTo(TITAN_EYE[1], 6)
     expect(level.z).toBeLessThan(TITAN_EYE[2])
     expect(level.z).toBeGreaterThan(TITAN_EYE[2] - 1)
-    // Looking all the way down, it stays at the visor's height and leans out ahead of the chest plates
-    // (their front is 5.3 m ahead of the hull's middle, their top 7.8 m up), rather than sinking behind them.
+    // Looking all the way down, it stays at the visor's height and leans out ahead of the chest (its
+    // front is 9.7 m ahead of the hull's middle, 8 m below the eye), rather than sinking behind it.
     const down = cockpitEye([0, -TITAN_HEAD_DOWN], -1.45)
     expect(down.y).toBeCloseTo(TITAN_EYE[1], 6)
-    expect(down.z).toBeLessThan(-6)
-    // Turned to the side, it still rides round the neck, over the shoulder blocks (their top 11.2 m up).
+    expect(down.z).toBeLessThan(-9.7)
+    // Turned to the side, it still rides round the neck, over the armour of its shoulder.
     const side = cockpitEye([TITAN_HEAD_TURN, -TITAN_HEAD_DOWN], -1.45)
     expect(side.x).toBeLessThan(-4)
-    expect(side.y).toBeGreaterThan(11.2)
+    expect(side.y).toBeCloseTo(TITAN_EYE[1], 6)
     // The head is not drawn for the pilot looking out of it, and is again once they are not.
     const titan = new TitanModel(0)
     titan.lookTo([0, -1], true, true)
@@ -141,15 +142,15 @@ describe('TitanModel', () => {
     titan.update(STANDING, IDENTITY)
     // The ankle is over the sole, and the knee is bent forward of the line from hip to ankle.
     const ankle = where(titan, 'foot_L')
-    expect(ankle.x).toBeCloseTo(STANDING[0] - 5, 3)
-    expect(ankle.y).toBeCloseTo(1.5, 3)
+    expect(ankle.x).toBeCloseTo(STANDING[0] - TITAN_FOOT_HALF, 3)
+    expect(ankle.y).toBeCloseTo(TITAN_ANKLE_HEIGHT, 3)
     expect(where(titan, 'shin_L').z).toBeLessThan(STANDING[2] - 1)
     expect(titan.takeSteps()).toEqual([])
     // The left foot swings ahead, lifted in the middle of its step; the right stays where it is.
     told(titan, { ...AT_REST, flz: -4, step: 1 + 50 })
     titan.update(STANDING, IDENTITY)
-    expect(where(titan, 'foot_L').y).toBeGreaterThan(1.5 + 0.9 * TITAN_STEP_LIFT)
-    expect(where(titan, 'foot_R').y).toBeCloseTo(1.5, 3)
+    expect(where(titan, 'foot_L').y).toBeGreaterThan(TITAN_ANKLE_HEIGHT + 0.9 * TITAN_STEP_LIFT)
+    expect(where(titan, 'foot_R').y).toBeCloseTo(TITAN_ANKLE_HEIGHT, 3)
     expect(titan.takeSteps()).toEqual([])
     // It comes down: that is a footfall, where it stands.
     told(titan, { ...AT_REST, flz: -8, step: 202 })
@@ -157,11 +158,11 @@ describe('TitanModel', () => {
     const steps = titan.takeSteps()
     expect(steps).toHaveLength(1)
     expect(steps[0]!.at[2]).toBeCloseTo(STANDING[2] - 8, 3)
-    expect(where(titan, 'foot_L').y).toBeCloseTo(1.5, 3)
+    expect(where(titan, 'foot_L').y).toBeCloseTo(TITAN_ANKLE_HEIGHT, 3)
     titan.dispose()
   })
 
-  it('burns under both feet while its thrusters fire, and reports a hard landing once', () => {
+  it('burns at its back and behind its calves while its thrusters fire, and reports a hard landing once', () => {
     const titan = new TitanModel(0)
     let clock = 1000
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
@@ -172,12 +173,18 @@ describe('TitanModel', () => {
     expect(titan.jets(0)).toEqual([])
     expect(titan.jets(THRUST_AIR)).toEqual([])
     const jets = titan.jets(THRUST_AIR | THRUST_LIFT)
-    expect(jets).toHaveLength(2)
-    // One under each foot's sole, blowing down.
-    expect(jets[0]!.at.x).toBeCloseTo(STANDING[0] - 5, 3)
-    expect(jets[1]!.at.x).toBeCloseTo(STANDING[0] + 5, 3)
-    expect(jets[0]!.at.y).toBeCloseTo(STANDING[1] + 60 - hanging, 3)
-    expect(jets[0]!.direction.y).toBe(-1)
+    // The pair on its back and the pair behind its calves, left and right alike, blowing down and back.
+    expect(jets).toHaveLength(4)
+    for (const [left, right] of [[jets[0]!, jets[1]!], [jets[2]!, jets[3]!]] as const) {
+      expect(left.at.x).toBeLessThan(STANDING[0])
+      expect(right.at.x + left.at.x).toBeCloseTo(2 * STANDING[0], 3)
+      expect(left.at.z).toBeGreaterThan(STANDING[2])
+      for (const { direction } of [left, right]) {
+        expect(direction.y).toBeLessThan(0)
+        expect(direction.z).toBeGreaterThan(0)
+      }
+    }
+    expect(jets[2]!.at.y).toBeLessThan(jets[0]!.at.y - 10)
     // It comes down at 30 m/s and its feet meet the ground.
     for (let frame = 1; frame <= 4; frame++) {
       clock += 100
@@ -211,6 +218,37 @@ describe('TitanModel', () => {
     feed.sampleAll(11)
     titan.update(STANDING, IDENTITY)
     expect(titan.fistWorld(1).distanceTo(new Vector3(STANDING[0] + TITAN_FIST_REST[0], STANDING[1] + TITAN_FIST_REST[1], STANDING[2] + TITAN_FIST_REST[2]))).toBeLessThan(1e-3)
+    titan.dispose()
+  })
+
+  it('carries its gun outside its right forearm, level with the fist', () => {
+    const titan = new TitanModel(0)
+    told(titan, { ...AT_REST, rx: 8.5, ry: 2, rz: -20 })
+    titan.update(STANDING, IDENTITY)
+    const { origin, direction } = titan.barrel()
+    const out = origin.clone().sub(titan.fistWorld(1))
+    expect(out.length()).toBeCloseTo(TITAN_GUN_OUT, 3)
+    expect(out.x).toBeGreaterThan(2)
+    expect(out.dot(direction)).toBeCloseTo(0, 3)
+    // The barrels turn about that line: their own middle is on it.
+    const middle = where(titan, 'barrels_R').sub(origin)
+    expect(middle.clone().addScaledVector(direction, -middle.dot(direction)).length()).toBeLessThan(0.02)
+    titan.dispose()
+  })
+
+  it('shows the missiles it has left in its pods', () => {
+    const titan = new TitanModel(0)
+    const shown = () => Array.from({ length: TITAN_TUBES }, (_, tube) => titan.root.getObjectByName(`missile_${tube + 1}`)!.visible)
+    titan.update(STANDING, IDENTITY)
+    expect(shown().every(Boolean), 'all of them before the server has said').toBe(true)
+    titan.update(STANDING, IDENTITY, 0, [], null, { bombs: TITAN_TUBES - 5 } as Arms)
+    expect(shown()).toEqual(Array.from({ length: TITAN_TUBES }, (_, tube) => tube >= 5))
+    titan.dispose()
+  })
+
+  it('is drawn with at most 25,000 triangles', () => {
+    const titan = new TitanModel(0)
+    expect(triangleCount(titan.root)).toBeLessThanOrEqual(25_000)
     titan.dispose()
   })
 

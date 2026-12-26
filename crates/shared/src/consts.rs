@@ -47,13 +47,15 @@ pub use crate::vehicles::escort::*;
 pub use crate::vehicles::police_car::*;
 pub use crate::vehicles::ambulance::*;
 pub use crate::vehicles::police_van::*;
-pub use crate::vehicles::police_heli::*;
+pub use crate::vehicles::huey::*;
 pub use crate::vehicles::ion::*;
 pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
+pub use crate::vehicles::himars::*;
+pub use crate::vehicles::gmlrs::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 136;
+pub const PROTOCOL_VERSION: u8 = 137;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -201,9 +203,9 @@ pub const KIND_STRV122: u8 = 56;
 /// The Sentinel: a long, low black coupé with a red scanner sweeping across its nose and the cold-gas
 /// thrusters: boost, hop and hover. Two seats.
 pub const KIND_SCANNER: u8 = 57;
-/// The police helicopter: a Huey in police white and blue, with a pilot and a door gunner on a heavy
-/// machine gun in the right-hand door, a searchlight, and beacons and a siren the pilot switches.
-pub const KIND_POLICE_HELI: u8 = 58;
+/// The Huey: an army transport helicopter with a pilot, a door gunner on a heavy machine gun in the
+/// right-hand door, four more seats and a searchlight.
+pub const KIND_HUEY: u8 = 58;
 /// The Ion: a one-seat space fighter, a ball cockpit hung between two big flat wing panels, that
 /// hovers, strafes and flies its nose to where its pilot looks, firing green blaster bolts.
 pub const KIND_ION: u8 = 59;
@@ -224,6 +226,10 @@ pub const KIND_SPITFIRE: u8 = 64;
 /// The Bv 206: a tracked carrier of two cars that bends at the joint between them, here a military ambulance. Not
 /// the ambulance of the emergency services (`KIND_AMBULANCE`).
 pub const KIND_BV206: u8 = 65;
+/// The HIMARS: a six-wheeled truck that stands still to raise a pack of six guided rockets off its back.
+pub const KIND_HIMARS: u8 = 66;
+/// The HIMARS's guided rocket, flown from its nose by the gunner who fired it, as `KIND_MISSILE` is.
+pub const KIND_GMLRS: u8 = 67;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 

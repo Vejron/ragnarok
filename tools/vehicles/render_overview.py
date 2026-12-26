@@ -124,6 +124,8 @@ def render(slug, model, kind):
 
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
+    # As the clients draw them: a cabin's lining lies on its skin, facing in.
+    scene.display.shading.show_backface_culling = True
     # A model painted by a picture (the gunship's) is shown in it, as the clients draw it.
     scene.display.shading.color_type = "TEXTURE" if any(image.size[0] > 0 for image in bpy.data.images) else "MATERIAL"
     scene.display.shading.show_cavity = True

@@ -20,7 +20,7 @@ use worldmesh::buildings::glass::{self as glazing, GLASS_RGBA, PANE_VERTICES};
 use worldmesh::buildings::openings::Opening;
 use worldmesh::buildings::facade::inside_of;
 use worldmesh::buildings::fracture::{Cells, Hurt, hurt};
-use worldmesh::buildings::{Bridge, Building, BuildingTile, LookRange, Mesh, building_mesh, building_styles, inside_out, linear};
+use worldmesh::buildings::{Bridge, Building, BuildingTile, Finish, LookRange, Mesh, building_mesh, building_styles, inside_out, linear, pattern_of};
 use worldmesh::ground::Cover;
 use worldmesh::ground::surface::{self as made_of, SURFACE_CELL, SurfaceTile, TileSurface};
 use worldmesh::lines;
@@ -453,17 +453,18 @@ pub const UNDER_FOOT: f32 = 10.0;
 pub const PLINTH_STEP: f32 = 0.02;
 
 /// A vertex of a building's wall or roof with what its pattern is drawn from (`wall_fs`): `custom`
-/// is the pattern (with its corner boards' colour over it), the building's seed as a share of
-/// 65535, the height of the foot of its walls and of its plinth over that, metres, and `ends` how
+/// is the pattern (with its corner boards' colour over it) and the plinth (`pattern_of`), the building's
+/// seed as a share of 65535 and the height of the foot of its walls, metres, and `ends` how
 /// far along the wall its two ends are, metres (`BuildingMesh::custom` and `uvs`). The pattern goes
 /// in the normal's spare byte, the plinth in the colour's (steps of `PLINTH_STEP`), and in the
 /// four numbers more the seed, how far over the foot the vertex is and the two ends, centimetres.
 fn walled(position: [f32; 3], normal: [i8; 4], c: &[f32], custom: &[f32], ends: &[f32]) -> Vertex {
     let centimetres = |metres: f32| (metres * 100.0).round().clamp(0.0, 65535.0) as u16;
+    let (pattern, plinth) = pattern_of(custom[0]);
     Vertex {
         position,
-        normal: [normal[0], normal[1], normal[2], custom[0].round().clamp(0.0, 127.0) as i8],
-        colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (custom[3] / PLINTH_STEP).round().clamp(0.0, 255.0) as u8],
+        normal: [normal[0], normal[1], normal[2], pattern.min(127) as i8],
+        colour: [packed_channel(c[0]), packed_channel(c[1]), packed_channel(c[2]), (plinth / PLINTH_STEP).round().clamp(0.0, 255.0) as u8],
         extra: [(custom[1] * 65535.0).round().clamp(0.0, 65535.0) as u16, centimetres(position[1] - custom[2] + UNDER_FOOT), centimetres(ends[0]), centimetres(ends[1])],
     }
 }
@@ -650,7 +651,7 @@ impl Houses {
         shell.furnish(&collided);
         let flags = |flags: &[bool]| flags.iter().map(|&flag| u8::from(flag)).collect();
         let cells = Cells { origin: shell.origin, dims: shell.dims, solid: flags(shell.solid_flags()), roof: flags(shell.roof_flags()) };
-        Some((hurt(&look, range, inside, cells), shell))
+        Some((hurt(&look, range, inside, cells, Finish::Plain), shell))
     }
 
     /// The rubble of building `index`'s cells in `removed` heaped round its foot on `ground`, about
@@ -2546,13 +2547,13 @@ mod tests {
     fn a_buildings_vertex_carries_its_pattern_seed_plinth_and_how_far_it_is_over_the_foot_and_from_the_walls_ends() {
         // Upright boards (1) with white corner boards (16 times 1), seed 4660 of 65535, the foot
         // of the walls at 41.4 m and a plinth of 0.5 m; the vertex 2.5 m over the foot.
-        let v = walled([3.0, 43.9, -2.0], [0, 0, 127, 0], &[1.0, 0.5, 0.0], &[17.0, 4660.0 / 65535.0, 41.4, 0.5], &[0.0, 7.25]);
+        let v = walled([3.0, 43.9, -2.0], [0, 0, 127, 0], &[1.0, 0.5, 0.0], &[17.5, 4660.0 / 65535.0, 41.4, 0.0], &[0.0, 7.25]);
         assert_eq!((v.position, &v.normal[..3]), ([3.0, 43.9, -2.0], &[0i8, 0, 127][..]));
         assert_eq!(v.normal[3], 17, "the pattern and its corner boards");
         assert_eq!(v.colour[3], 25, "the plinth in steps of 2 cm");
         assert_eq!(v.extra, [4660, 1250, 0, 725], "the seed, then centimetres: over the foot with 10 m more, and to each end");
         // One under the foot still says how far, and a plain face says nothing.
-        assert_eq!(walled([0.0, 40.4, 0.0], [0; 4], &[0.0; 3], &[17.0, 0.0, 41.4, 0.5], &[0.0, 0.0]).extra[1], 900);
+        assert_eq!(walled([0.0, 40.4, 0.0], [0; 4], &[0.0; 3], &[17.5, 0.0, 41.4, 0.0], &[0.0, 0.0]).extra[1], 900);
         let plain = walled([0.0, 5.0, 0.0], [0; 4], &[0.0; 3], &[0.0; 4], &[0.0; 2]);
         assert_eq!((plain.normal[3], plain.colour[3], plain.extra[0]), (0, 0, 0));
     }

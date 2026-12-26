@@ -42,6 +42,7 @@ function aimText(a) {
     case 'fixed': return 'Fixed forward'
     case 'converge': return `Fixed forward, crossing at ${a.at} m`
     case 'turret': return `Turret, 360° at ${num(a.slew)}°/s; ${pitch}`
+    case 'launcher': return `360° at ${num(a.slew)}°/s, only standing still; ${pitch}`
     case 'bore': return `Hull-laid; ${pitch}`
     case 'mount': return `${a.yawLimit == null ? '360°' : `±${num(a.yawLimit)}°${a.centre ? ` about ${num(a.centre)}°` : ''}`}; ${pitch}`
     case 'pintle': return `±${num(a.yawLimit)}° of turret; ${pitch}`

@@ -125,7 +125,7 @@ export class AimMarks {
       p.ring(x, y, 13, 4.5, 0x000000, 0.45, 40)
       p.ring(x, y, 13, 3, loading ? 0xffbe78 : 0xffffff, loading ? 0.9 : 0.95, loading ? 20 : 40, loading)
     }
-    // Where a Titan's fist gun points: a cross open in the middle, apart from the reticle, which is where the fists go.
+    // Where the gun beside a Titan's forearm points: a cross open in the middle, apart from the reticle, which is where the fists go.
     if (s.seat === 'titan' && s.nose) {
       const [x, y] = [s.nose[0] * p.width, s.nose[1] * p.height]
       p.rect(x - 9, y - 1.5, 18, 3, 0x000000, 0.4)

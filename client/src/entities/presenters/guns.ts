@@ -8,7 +8,7 @@ import { MortarModel } from '@/render/mortar'
 import { PakModel } from '@/render/pak'
 import { PbvModel } from '@/render/pbv'
 import { PlaneModel } from '@/render/plane'
-import { PoliceHeliModel } from '@/render/policeheli'
+import { HueyModel } from '@/render/huey'
 import { SkuaModel } from '@/render/skua'
 import { StrfModel } from '@/render/strf'
 import { Strv122Model } from '@/render/strv122'
@@ -18,7 +18,7 @@ import { Rg32Model } from '@/render/rg32'
 import { TitanModel } from '@/render/titan'
 import { TuppModel } from '@/render/tupp'
 import { WalkerModel } from '@/render/walker'
-import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, PLANE_GUN_RANGE, SKUA_ARM_LENGTH, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, RG32_MG_LENGTH, RG32_MG_RANGE, RG32_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
+import { AMV_BARREL_LENGTH, CB90_CANNON_LENGTH, CB90_CANNON_RANGE, CB90_MG_LENGTH, CB90_MG_RANGE, ION_GUN_RANGE, MORTAR_BARREL_LENGTH, PAK_BARREL_LENGTH, PBV_BARREL_LENGTH, PBV_CANNON_RANGE, PLANE_GUN_RANGE, SKUA_ARM_LENGTH, STRF_BARREL_LENGTH, STRV122_BARREL_LENGTH, STRV122_MG_LENGTH, STRV122_MG_RANGE, HUEY_GUN_LENGTH, HUEY_GUN_SEAT, STRV_BARREL_LENGTH, TANK_BARREL_LENGTH, TANK_MG_LENGTH, TANK_MG_RANGE, RG32_MG_LENGTH, RG32_MG_RANGE, RG32_MG_SEAT, TITAN_GUN_LENGTH, WALKER_GUN_LENGTH } from '@/sim/consts'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { VehicleWorld, Vehicles } from './vehicles'
@@ -93,7 +93,7 @@ export class Turrets implements Presenter<Frame> {
     if (!fired) return
     if (model instanceof PlaneModel) this.ring(id, model, fired)
     else if (model instanceof Rg32Model) this.machineGun(id, model, RG32_MG_LENGTH, RG32_MG_RANGE, RG32_MG_SEAT, fired, placed.seats, frame)
-    else if (model instanceof PoliceHeliModel) this.machineGun(id, model, POLICE_HELI_GUN_LENGTH, TANK_MG_RANGE, POLICE_HELI_GUN_SEAT, fired, placed.seats, frame)
+    else if (model instanceof HueyModel) this.machineGun(id, model, HUEY_GUN_LENGTH, TANK_MG_RANGE, HUEY_GUN_SEAT, fired, placed.seats, frame)
   }
 
   remove(id: number) {
@@ -162,11 +162,11 @@ export class Turrets implements Presenter<Frame> {
   }
 
   /**
-   * Vehicle `id`'s gun, an RG-32's machine gun or the police helicopter's door gun, `length` from its pivot to its muzzle,
+   * Vehicle `id`'s gun, an RG-32's machine gun or the Huey's door gun, `length` from its pivot to its muzzle,
    * worked from seat `gunner`: each new round a bullet out to what it meets, as far as `range`, with a
    * flash and the rattle.
    */
-  private machineGun(id: number, gun: Rg32Model | PoliceHeliModel, length: number, range: number, gunner: number, fired: number, seats: readonly number[], frame: Frame) {
+  private machineGun(id: number, gun: Rg32Model | HueyModel, length: number, range: number, gunner: number, fired: number, seats: readonly number[], frame: Frame) {
     const rounds = Math.min(MAX_ROUNDS, fired)
     const { origin, direction } = gun.barrel()
     const muzzle = origin.addScaledVector(direction, length)

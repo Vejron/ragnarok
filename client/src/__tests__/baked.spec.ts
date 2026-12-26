@@ -1,14 +1,19 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { Mesh, Vector3, type Geometry, type LevelData } from '@ragnarok/engine'
+import { Mesh, Vector3, type Geometry, type LevelData, type Node } from '@ragnarok/engine'
 import { openBasis } from '@/render/basis'
+import { AmvModel } from '@/render/amv'
 import { BV206_SURFACE, Bv206Model, parseBv206Model } from '@/render/bv206'
-import { parseCarModel, RG32_SURFACE } from '@/render/car'
+import { AMV_SURFACE, HIMARS_SURFACE, parseCarModel, RG32_SURFACE } from '@/render/car'
+import { HimarsModel } from '@/render/himars'
+import { HUEY_SURFACE, HueyModel, parseHueyModel } from '@/render/huey'
 import { PBV_SURFACE, PbvModel, parsePbvModel } from '@/render/pbv'
 import { Rg32Model } from '@/render/rg32'
 import { STRF_SURFACE, StrfModel, parseStrfModel } from '@/render/strf'
+import { STRV122_SURFACE, Strv122Model, parseStrv122Model } from '@/render/strv122'
 import { TANK_SURFACE, TankModel, parseTankModel } from '@/render/tank'
+import { parseTitanModel, TITAN_SURFACE, TitanModel } from '@/render/titan'
 
 const read = (path: string) => new Uint8Array(readFileSync(resolve(process.cwd(), path)))
 
@@ -36,7 +41,12 @@ const BAKED = [
   { file: 'strf', surface: STRF_SURFACE, model: () => new StrfModel(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'pbv', surface: PBV_SURFACE, model: () => new PbvModel(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'tank', surface: TANK_SURFACE, model: () => new TankModel(1), hull: 'hull', wheel: 'wheel_L_1' },
+  { file: 'strv122', surface: STRV122_SURFACE, model: () => new Strv122Model(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'rg32', surface: RG32_SURFACE, model: () => new Rg32Model(1), hull: 'body', wheel: 'wheel_FL' },
+  { file: 'amv', surface: AMV_SURFACE, model: () => new AmvModel(1), hull: 'body', wheel: 'wheel_FL' },
+  { file: 'himars', surface: HIMARS_SURFACE, model: () => new HimarsModel(1), hull: 'body', wheel: 'wheel_FL' },
+  { file: 'titan', surface: TITAN_SURFACE, model: () => new TitanModel(1), hull: 'torso', wheel: 'foot_L' },
+  { file: 'huey', surface: HUEY_SURFACE, model: () => new HueyModel(), hull: 'hull', wheel: 'rotor' },
 ]
 
 beforeAll(async () => {
@@ -45,7 +55,12 @@ beforeAll(async () => {
   await parseStrfModel(read('public/models/strf.glb').buffer)
   await parsePbvModel(read('public/models/pbv.glb').buffer)
   await parseTankModel(read('public/models/tank.glb').buffer)
+  await parseStrv122Model(read('public/models/strv122.glb').buffer)
   parseCarModel('rg32', read('public/models/rg32.glb').buffer)
+  parseCarModel('amv', read('public/models/amv.glb').buffer)
+  parseCarModel('himars', read('public/models/himars.glb').buffer)
+  await parseTitanModel(read('public/models/titan.glb').buffer)
+  await parseHueyModel(read('public/models/huey.glb').buffer)
 })
 
 /** A geometry's triangles, by their corners' numbers. */
@@ -77,11 +92,13 @@ describe.each(BAKED)('the baked surface of $file', ({ file, surface, model: make
     }
   })
 
-  it('is drawn on every solid part but the tracks, whose uvs count their links, glass, lamps and the heads of its crew', () => {
+  it('is drawn on every solid part but the tracks, whose uvs count their links, glass, lamps and a pilot\'s cockpit', () => {
     const model = make()
+    const cockpit = new Set<Node>()
+    model.root.getObjectByName('cockpit')?.traverse((node) => void cockpit.add(node))
     model.root.traverse((node) => {
       if (!(node instanceof Mesh)) return
-      const bare = node.material.name === 'glass' || !node.material.lit || /track_[LR]$/.test(node.name) || node.userData.head === true
+      const bare = cockpit.has(node) || node.material.name === 'glass' || !node.material.lit || /track_[LR]$/.test(node.name)
       expect(node.material.surface, node.name).toBe(bare ? null : surface.surface)
       if (!bare) expect(node.material.normalMap).toBe(surface.normal)
     })
@@ -95,8 +112,8 @@ describe.each(BAKED)('the baked surface of $file', ({ file, surface, model: make
   it('leans out over the edges it rounds off, along and down the picture alike, so its relief is lit from the right side', () => {
     const normals = unpack(read(`public/models/${file}.normal.ktx2`), false)
     const model = make()
-    // The painted body.
-    const body = model.root.getObjectByName(hull)!.children.find((node): node is Mesh => node instanceof Mesh && !node.material.vertexColors && node.material.name !== 'glass')!
+    // The painted body: the largest of its pieces.
+    const body = model.root.getObjectByName(hull)!.children.filter((node): node is Mesh => node instanceof Mesh && node.material.normalMap !== null && node.material.name !== 'glass').sort((a, b) => b.geometry.positions.length - a.geometry.positions.length)[0]!
     const { positions, uvs } = body.geometry
     const at = (i: number) => new Vector3(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!)
     const uv = (i: number) => new Vector3(uvs![i * 2]!, uvs![i * 2 + 1]!, 0)

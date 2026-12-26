@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { WALL_TRIMS } from '@ragnarok/engine'
-import { Surface, buildingBuffers, buildingColors, buildingSurfaces, cornered, surfaceOf, type Surface as Pattern } from '@/render/buildingmesh'
+import { WALL_KINDS, WALL_TRIMS } from '@ragnarok/engine'
+import { HOLLOW, Surface, type BuildingBuffers, buildingBuffers, buildingColors, buildingSurfaces, cornered, surfaceOf, type Surface as Pattern } from '@/render/buildingmesh'
 import { BUILDING_BARN, BUILDING_PLAIN, CLAD_BRICK, CLAD_WOOD, ROOF_GABLE } from '@/world'
 
 /** A closed box 10 × 10 m, 6 m tall, from `x0` with its foot at `y0`, wound inwards as the importer winds it. */
@@ -25,6 +25,18 @@ function street() {
 /** A row of `count` houses with nothing mapped of them and no look. */
 function row(count: number, kind = BUILDING_PLAIN) {
   return { buildings: Array.from({ length: count }, (_, i) => ({ first: 0, walls: 0, roof: 0, roofKind: ROOF_GABLE, kind, cells: null, paint: [null, null] as [number | null, number | null], clad: [0, 0] as [number, number], look: null, footprint: [[i * 100, 0], [i * 100 + 8, 0], [i * 100 + 8, 8], [i * 100, 8]] as [number, number][] })) }
+}
+
+/** Which building each vertex of `buffers` is part of, and at which level of detail, by the triangles that use it. */
+function ownersOf({ parts, indices }: BuildingBuffers): Map<number, { building: number; level: number }> {
+  const owners = new Map<number, { building: number; level: number }>()
+  const { buildings, runs, finest } = parts!
+  const levels = runs.length / buildings.length / 4
+  for (let at = 0; at < runs.length; at += 4) {
+    const owner = { building: buildings[Math.floor(at / 4 / levels)]!, level: finest + ((at / 4) % levels) }
+    for (const v of indices.subarray(runs[at]!, runs[at]! + runs[at + 1]!)) owners.set(v, owner)
+  }
+  return owners
 }
 
 describe('a building\'s own style', () => {
@@ -59,7 +71,7 @@ describe('a building\'s own style', () => {
 
   it('writes a house\'s seed, the foot of its walls and its plinth on its patterned faces, and adds no vertex for them', () => {
     const tile = street()
-    const buffers = buildingBuffers(tile, 3, new Set())!
+    const buffers = buildingBuffers(tile, 3, HOLLOW)!
     const styles = [0, 1].map((index) => buildingSurfaces(tile, index, 3))
     expect(styles[0]!.foot).toBe(0)
     expect(styles[1]!.foot).toBe(2)
@@ -69,22 +81,23 @@ describe('a building\'s own style', () => {
       expect(style.seed).toBeGreaterThan(0)
     }
     expect(styles[0]!.seed).not.toBe(styles[1]!.seed)
-    const { custom, ranges } = buffers
+    const { custom } = buffers
+    const owners = ownersOf(buffers)
     // Bit for bit, as vertices are shared (`weld`).
     const bits = (floats: Float32Array) => new Uint32Array(floats.buffer, floats.byteOffset, floats.length)
     const [positions, normals, colors] = [bits(buffers.positions), bits(buffers.normals), bits(buffers.colors)]
     const alike = new Set<string>()
     for (let v = 0; v < custom.length / 4; v++) {
-      const building = v < ranges![2]! ? 0 : 1
-      const [surface, seed, foot, plinth] = [custom[v * 4]!, custom[v * 4 + 1]!, custom[v * 4 + 2]!, custom[v * 4 + 3]!]
+      const { building, level } = owners.get(v)!
+      const [surface, seed, foot, plinth] = [custom[v * 4]!, custom[v * 4 + 1]!, custom[v * 4 + 2]!, custom[v * 4]! % 1]
       if (surface === 0) expect([seed, foot, plinth]).toEqual([0, 0, 0])
       else {
         expect(seed).toBeCloseTo(styles[building]!.seed, 6)
         expect(foot).toBe(styles[building]!.foot)
-        expect(plinth).toBeCloseTo(styles[building]!.plinth, 6)
+        expect(plinth).toBeCloseTo(styles[building]!.plinth, 5)
       }
       // Without the seed, foot and plinth no two vertices of a building are alike: they split none.
-      alike.add([building, positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2], colors[v * 3], colors[v * 3 + 1], colors[v * 3 + 2], surface].join())
+      alike.add([building, level, positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2], normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2], colors[v * 3], colors[v * 3 + 1], colors[v * 3 + 2], surface].join())
     }
     expect(alike.size).toBe(custom.length / 4)
   })
@@ -99,19 +112,21 @@ describe('a building\'s own style', () => {
     // The shader paints the board from the engine's list: the colour there is the frames'.
     expect([...WALL_TRIMS[0]!]).toEqual([0.86, 0.84, 0.78])
     expect([...WALL_TRIMS[wooden!.corners - 1]!]).toEqual([...wooden!.frame])
-    const buffers = buildingBuffers(tile, 3, new Set())!
-    const { custom, uvs, positions, ranges } = buffers
+    const buffers = buildingBuffers(tile, 3, HOLLOW)!
+    const { custom, uvs, positions } = buffers
+    const owners = ownersOf(buffers)
     expect(uvs.length).toBe((positions.length / 3) * 2)
     let [boarded, atCorner] = [0, 0]
     for (let v = 0; v < custom.length / 4; v++) {
       const ends = [uvs[v * 2]!, uvs[v * 2 + 1]!]
       const wall = surfaceOf(custom[v * 4]!) === Surface.Upright || surfaceOf(custom[v * 4]!) === Surface.Lap
       // Ignore the faces round the windows' reveals and the like: only the outer walls, which stand on the box's sides.
-      if (v >= ranges![2]! || !wall) {
+      if (owners.get(v)!.building !== 0) continue
+      if (!wall) {
         expect(ends).toEqual([0, 0])
         continue
       }
-      expect(custom[v * 4]).toBe(cornered(wooden!.wall as Pattern, wooden!.corners))
+      expect(Math.floor(custom[v * 4]!)).toBe(cornered(wooden!.wall as Pattern, wooden!.corners))
       // Each wall of the box is 10 m long: a vertex is as far from one end as it is short of the other.
       expect(ends[0]! + ends[1]!).toBeCloseTo(10, 4)
       boarded++
@@ -123,10 +138,10 @@ describe('a building\'s own style', () => {
     }
     expect(boarded).toBeGreaterThan(0)
     expect(atCorner).toBeGreaterThan(0)
-    // The same house with no boards over its corners has as many vertices: a wall's ends split none.
+    // The same house with no boards over its corners has as many vertices, and none in the boards' colour.
     tile.buildings[0]!.clad = [CLAD_BRICK, 0]
-    const plain = buildingBuffers(tile, 3, new Set())!
+    const plain = buildingBuffers(tile, 3, HOLLOW)!
     expect(plain.positions.length).toBe(positions.length)
-    expect(plain.uvs.every((u) => u === 0)).toBe(true)
+    expect(plain.custom.every((c, i) => i % 4 !== 0 || c < WALL_KINDS)).toBe(true)
   })
 })

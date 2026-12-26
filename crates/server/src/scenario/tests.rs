@@ -415,7 +415,7 @@ fn a_battle_is_read_once_and_goes_with_no_traffic_and_no_army_too_big() {
     assert_eq!((battle.points[0].name.as_str(), battle.left), ("Middle", 20 * 60 * shared::consts::TICK_RATE));
     assert_eq!(battle.names, ["Blue", "Red"]);
     assert!(battle.bases[0].at[0] < -100.0 && battle.bases[1].at[0] > 100.0);
-    assert_eq!((sides.platoons, sides.infantry, sides.drones), (vec![vec![shared::consts::KIND_TANK, shared::consts::KIND_STRF]], 5, 2));
+    assert_eq!((sides.platoons, sides.infantry, sides.drones, sides.ambulances), (vec![vec![shared::consts::KIND_TANK, shared::consts::KIND_STRF]], 5, 2, 1));
     assert!(scenario.take_battle().is_none());
     assert!(read(&file(r#", "traffic": { "per_km": 2 }"#, 5), &map).is_err());
     assert!(read(&file("", 500), &map).is_err());

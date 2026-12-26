@@ -87,6 +87,7 @@ const MODELS: &[Named] = &[
     armoured(KIND_PBV, "pbv"),
     armoured(KIND_AMV, "amv"),
     armoured(KIND_CB90, "cb90"),
+    armoured(KIND_HIMARS, "himars"),
     painted(KIND_AIR_AMBULANCE, "air_ambulance"),
     painted(KIND_EPA, "epa"),
     painted(KIND_SAAB_900, "saab_900"),
@@ -105,7 +106,7 @@ const MODELS: &[Named] = &[
     armoured(KIND_STRV122, "strv122"),
     armoured(KIND_BV206, "bv206"),
     painted(KIND_SCANNER, "scanner"),
-    painted(KIND_POLICE_HELI, "police_heli"),
+    armoured(KIND_HUEY, "huey"),
     painted(KIND_ION, "ion"),
     painted(KIND_ANVIL, "anvil"),
     // One file for both its forms: it is drawn folding from one to the other.
@@ -115,6 +116,7 @@ const MODELS: &[Named] = &[
     thing(KIND_DRONE, "drone"),
     thing(KIND_LOITER, "loiter"),
     thing(KIND_MISSILE, "missile"),
+    thing(KIND_GMLRS, "gmlrs"),
     armoured(KIND_MORTAR, "mortar"),
     armoured(KIND_PAK, "pak"),
     armoured(KIND_SUBMARINE, "submarine"),
@@ -208,6 +210,11 @@ const ROOF_GUN: &str = "mg_gun";
 /// The node of a model holding its pilot's cockpit (`tools/vehicles/common.py`, `cockpit`), drawn only
 /// from the pilot's seat, and the nodes under it that move.
 const COCKPIT: &str = "cockpit";
+/// The nodes of a rocket launcher's rams, their cylinders on the turret and their rods on the gun, and what
+/// the names of the lids over its tubes start with, before the number each fires at, from 1.
+const RAM: &str = "ram";
+const ROD: &str = "rod";
+const LID: &str = "cell_";
 const STICK: &str = "stick";
 const THROTTLE: &str = "throttle";
 const LIFT: &str = "lift_lever";
@@ -255,6 +262,17 @@ pub struct Roof {
     pub gun: Moved,
     /// Whether it sits on the turret and goes round with it, or on the hull.
     pub on_turret: bool,
+}
+
+/// What moves on a rocket launcher's pack (a HIMARS's) as the pack is raised and fired.
+#[derive(Clone)]
+pub struct Launcher {
+    /// The rams that lift the pack: their cylinders, about their feet on the turret, and their rods,
+    /// about their eyes on the gun.
+    pub ram: Moved,
+    pub rod: Moved,
+    /// The lid over each tube, in the order they fire: it goes with its rocket.
+    pub lids: Vec<ShapeId>,
 }
 
 /// How a part spins on its vehicle.
@@ -453,6 +471,8 @@ pub struct Parts {
     /// Its turret without the gun, which turns about +y, and its gun, which nods about +x.
     pub turret: Option<Moved>,
     pub gun: Option<Moved>,
+    /// What moves on its pack, for a rocket launcher.
+    pub launcher: Option<Launcher>,
     /// Its legs, left and right, for a kind whose wheels fold away in flight (`looks::gear`).
     pub legs: Option<[Leg; 2]>,
     /// Its roof gun, if it has one.
@@ -527,7 +547,7 @@ pub fn seen_through(kind: u8) -> f32 {
         KIND_JEEP | KIND_SNOWMOBILE | KIND_GOLF_CART | KIND_SNOWRACER | KIND_AMV => return 0.0,
         KIND_HELI | KIND_PLANE | KIND_SPITFIRE | KIND_SKUA | KIND_SKUA_ROBOT => 0.45,
         KIND_AIR_AMBULANCE => 0.3,
-        KIND_POLICE_HELI | KIND_BV206 => 0.35,
+        KIND_HUEY | KIND_BV206 => 0.35,
         _ if shared::vehicles::vehicle_def(kind).car_wheels => 0.4,
         _ => return 0.0,
     };
@@ -660,14 +680,22 @@ pub struct Folding {
 #[derive(Clone, Copy)]
 pub struct Giant {
     pub head: Moved,
+    /// The armour over each shoulder.
+    pub shoulder: [Moved; 2],
     pub upper: [Moved; 2],
     pub fore: [Moved; 2],
     /// Each fist without its fingers, the right with the gun it holds, and its fingers open and
     /// closed, which go where the fist does.
     pub fist: [Moved; 2],
-    /// The gun's three barrels, which turn on the right fist about the forearm's line (the fist's
-    /// own +y through its pivot).
+    /// The gun's barrels, which turn about its line: the right fist's own +y through their pivot,
+    /// which is `beside` the fist's.
     pub barrels: Moved,
+    pub beside: [f32; 3],
+    /// The missiles in its pods that are left, by how many are gone, each lot one shape in the torso's
+    /// frame.
+    pub missiles: [ShapeId; TITAN_TUBES as usize],
+    /// What shines by itself on it (`LIT`), each with the part it is on.
+    pub lit: [(Part, Moved); 5],
     pub open: [Moved; 2],
     pub closed: [Moved; 2],
     pub thigh: [Moved; 2],
@@ -681,6 +709,7 @@ impl Giant {
         Some(match part {
             Part::Torso => return None,
             Part::Head => self.head,
+            Part::Shoulder(side) => self.shoulder[side],
             Part::Upper(side) => self.upper[side],
             Part::Fore(side) => self.fore[side],
             Part::Fist(side) => self.fist[side],
@@ -689,6 +718,15 @@ impl Giant {
             Part::Foot(side) => self.foot[side],
         })
     }
+}
+
+/// The materials of a Titan that shine by themselves, as the browser's `UNLIT`: the light in its chest, its
+/// visor and the insides of its thrusters.
+const LIT: [&str; 3] = ["lamp", "visor", "ember"];
+
+/// Which of a Titan's tubes, from 0 in the order they fire, the missile called `name` is in.
+fn missile(name: &str) -> Option<usize> {
+    name.strip_prefix("missile_")?.parse::<usize>().ok()?.checked_sub(1)
 }
 
 /// The file `kind`'s model is in, without `.glb`.
@@ -738,7 +776,7 @@ impl Models {
                     // Its glass, the canopy, a shape of its own on the node it is part of, to be seen through.
                     let panes = rig.nodes.iter().map(|node| model.part(|path| path.first() == Some(&node.name.as_str()), |material| material == GLASS).ok().map(|pane| engine.add_shape(&pane)).transpose()).collect::<Result<Vec<_>>>()?;
                     let loose = (0..rig.nodes.len()).map(|index| folded(engine, &model, &rig, index)).collect::<Result<Vec<_>>>()?;
-                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, legs: None, roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, launcher: None, legs: None, roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name)) || path.contains(&FAR_WHEELS) || path.contains(&REAR);
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
@@ -771,8 +809,18 @@ impl Models {
                     let mesh = model.part(keep, |material| material != GLASS)?;
                     Ok(Some((Moved { shape: engine.add_shape(&mesh)?, pivot }, crate::hull::Surface::of(&mesh))))
                 };
-                let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.contains(&ROOF_MOUNT) && !path.iter().any(|name| spins(name).is_some()))?;
-                let gun = moved(GUN, &|path| path.contains(&GUN))?;
+                let turret = moved(TURRET, &|path| path.contains(&TURRET) && !path.contains(&GUN) && !path.contains(&ROOF_MOUNT) && !path.contains(&RAM) && !path.iter().any(|name| spins(name).is_some()))?;
+                let gun = moved(GUN, &|path| path.contains(&GUN) && !path.contains(&ROD) && !path.iter().any(|name| name.starts_with(LID)))?;
+                let launcher = match (moved(RAM, &|path| path.contains(&RAM))?, moved(ROD, &|path| path.contains(&ROD))?) {
+                    (Some((ram, _)), Some((rod, _))) => {
+                        let mut lids = Vec::new();
+                        for lid in (1..).map(|number| format!("{LID}{number}")).take_while(|lid| model.origin(lid).is_some()) {
+                            lids.extend(moved(&lid, &|path| path.contains(&lid.as_str()))?.map(|(lid, _)| lid.shape));
+                        }
+                        Some(Launcher { ram, rod, lids })
+                    }
+                    _ => None,
+                };
                 let on_rear = |path: &[&str]| path.contains(&REAR) && !path.iter().any(|name| spins(name).is_some() || *name == REAR_FAR_WHEELS);
                 let rear = moved(REAR, &|path| on_rear(path) && crate::wear::door_at(path).is_none())?;
                 let roof = match (moved(ROOF_MOUNT, &|path| path.contains(&ROOF_MOUNT) && !path.contains(&ROOF_GUN))?, moved(ROOF_GUN, &|path| path.contains(&ROOF_GUN))?) {
@@ -835,34 +883,54 @@ impl Models {
                 };
                 let steering = steering_of(&model)?;
                 if named.kind != KIND_TITAN {
-                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, legs, roof, giant: None, fold: None, spinners, far_wheels, rear, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes, centre: named.centre, vent, turret, gun, launcher, legs, roof, giant: None, fold: None, spinners, far_wheels, rear, loose: pieces, whole_turret, cockpit, steering, speedo, surfaces, wear, headlight, paint: paint_of(named.kind), gloss: named.gloss });
                 }
                 // A Titan's nodes are named in `tools/vehicles/build_titan.py`: its torso, its head
                 // and each bone of its limbs, with the fingers and the gun under the fists.
                 let barrels = Moved {
                     shape: engine.add_shape(&model.part(|path| path == ["fist_R", "barrels_R"], |_| true)?)?,
-                    pivot: model.origin("fist_R").context("no node fist_R")?,
+                    pivot: model.origin("barrels_R").context("no node barrels_R")?,
                 };
+                let fist = model.origin("fist_R").context("no node fist_R")?;
+                let beside = std::array::from_fn(|k| barrels.pivot[k] - fist[k]);
+                let left = |gone: usize| model.part(|path| missile(path[0]).is_some_and(|tube| tube >= gone), |_| true);
+                let missiles = (0..usize::from(TITAN_TUBES)).map(|gone| engine.add_shape(&left(gone)?)).collect::<Result<Vec<_>>>()?;
+                // What shines by itself on the node `on`, which is the part `of` or hangs under it.
+                let mut shining = |of: &str, on: &str| -> Result<Moved> {
+                    let pivot = model.origin(of).with_context(|| format!("no node {of}"))?;
+                    Ok(Moved { shape: engine.add_shape(&model.part(|path| path[path.len() - 1] == on, |material| LIT.contains(&material))?)?, pivot })
+                };
+                let lit = [
+                    (Part::Torso, shining("torso", "torso")?),
+                    (Part::Head, shining("head", "head")?),
+                    (Part::Shin(0), shining("shin_L", "shin_L")?),
+                    (Part::Shin(1), shining("shin_R", "shin_R")?),
+                    (Part::Fist(TITAN_GUN_HAND), shining("fist_R", "gun_R")?),
+                ];
                 let mut node = |name: &str, with: &[&str]| -> Result<Moved> {
                     let pivot = model.origin(name).with_context(|| format!("no node {name}"))?;
                     let keep = |path: &[&str]| path[0] == name && (path.len() == 1 || with.contains(&path[path.len() - 1]));
-                    Ok(Moved { shape: engine.add_shape(&model.part(keep, |_| true)?)?, pivot })
+                    Ok(Moved { shape: engine.add_shape(&model.part(keep, |material| !LIT.contains(&material))?)?, pivot })
                 };
                 let mut pair = |name: &str, with: &[&str]| -> Result<[Moved; 2]> { Ok([node(&format!("{name}_L"), with)?, node(&format!("{name}_R"), with)?]) };
                 let giant = Giant {
+                    shoulder: pair("shoulder", &[])?,
                     upper: pair("upper", &[])?,
                     fore: pair("fore", &[])?,
                     fist: pair("fist", &["gun_R"])?,
                     barrels,
+                    beside,
+                    missiles: missiles.try_into().expect("one lot for each tube"),
                     thigh: pair("thigh", &[])?,
                     shin: pair("shin", &[])?,
                     foot: pair("foot", &[])?,
                     head: node("head", &[])?,
                     open: [node("fist_L", &["open_L"])?, node("fist_R", &["open_R"])?],
                     closed: [node("fist_L", &["closed_L"])?, node("fist_R", &["closed_R"])?],
+                    lit,
                 };
-                let torso = engine.add_shape(&model.part(|path| path == ["torso"], |_| true)?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, legs: None, roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
+                let torso = engine.add_shape(&model.part(|path| path == ["torso"], |material| !LIT.contains(&material))?)?;
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, launcher: None, legs: None, roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -1103,9 +1171,9 @@ mod tests {
 
     #[test]
     fn the_cockpits_have_their_controls_where_the_hands_reach_for_them() {
-        use shared::consts::{KIND_AIR_AMBULANCE, KIND_HELI, KIND_PLANE, KIND_POLICE_HELI, KIND_SEAPLANE};
+        use shared::consts::{KIND_AIR_AMBULANCE, KIND_HELI, KIND_PLANE, KIND_HUEY, KIND_SEAPLANE};
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
-        let kinds = [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", KIND_PLANE), ("seaplane", KIND_SEAPLANE), ("spitfire", KIND_SPITFIRE), ("heli", KIND_HELI), ("police_heli", KIND_POLICE_HELI), ("air_ambulance", KIND_AIR_AMBULANCE)];
+        let kinds = [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", KIND_PLANE), ("seaplane", KIND_SEAPLANE), ("spitfire", KIND_SPITFIRE), ("heli", KIND_HELI), ("huey", KIND_HUEY), ("air_ambulance", KIND_AIR_AMBULANCE)];
         for (file, kind) in kinds {
             let bytes = std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
             let model = Model::read(&bytes).unwrap();
@@ -1231,7 +1299,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, legs: None, roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, launcher: None, legs: None, roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];
@@ -1303,22 +1371,33 @@ mod tests {
         let model = Model::read(&bytes).unwrap();
         for (node, at) in [
             ("upper_R", TITAN_SHOULDER),
-            ("thigh_R", [TITAN_FOOT_HALF, -TITAN_HALF_EXTENTS[1], 0.0]),
+            ("shoulder_R", TITAN_SHOULDER),
+            ("thigh_R", TITAN_HIP),
             ("head", TITAN_HEAD_PIVOT),
             // At rest the arm hangs straight down from the shoulder.
-            ("fore_L", [-TITAN_SHOULDER[0], TITAN_SHOULDER[1] - TITAN_UPPER_ARM_LENGTH, 0.0]),
-            ("fist_L", [-TITAN_SHOULDER[0], TITAN_SHOULDER[1] - TITAN_UPPER_ARM_LENGTH - TITAN_FOREARM_LENGTH, 0.0]),
+            ("fore_L", [-TITAN_SHOULDER[0], TITAN_SHOULDER[1] - TITAN_UPPER_ARM_LENGTH, TITAN_SHOULDER[2]]),
+            ("fist_L", [-TITAN_SHOULDER[0], TITAN_SHOULDER[1] - TITAN_UPPER_ARM_LENGTH - TITAN_FOREARM_LENGTH, TITAN_SHOULDER[2]]),
+            // The gun's line is beside its fist, and the first and the last missile lie in their tubes.
+            ("barrels_R", [TITAN_SHOULDER[0] + TITAN_GUN_OUT, TITAN_SHOULDER[1] - TITAN_UPPER_ARM_LENGTH - TITAN_FOREARM_LENGTH, TITAN_SHOULDER[2]]),
+            ("missile_1", TITAN_TUBE_AT[0]),
+            ("missile_12", TITAN_TUBE_AT[11]),
         ] {
             let origin = model.origin(node).unwrap_or_else(|| panic!("no {node}"));
             assert!(origin.iter().zip(&at).all(|(a, b)| (a - b).abs() < 1e-3), "{node} at {origin:?}");
         }
-        for name in ["torso", "head", "upper_L", "fore_R", "fist_L", "thigh_L", "shin_R", "foot_L", "open_L", "closed_R", "gun_R", "barrels_R"] {
+        assert_eq!((missile("missile_1"), missile("missile_12"), missile("torso")), (Some(0), Some(TITAN_TUBES as usize - 1), None));
+        for name in ["torso", "head", "shoulder_L", "upper_L", "fore_R", "fist_L", "thigh_L", "shin_R", "foot_L", "open_L", "closed_R", "gun_R", "barrels_R"] {
             model.part(|path| path[path.len() - 1] == name, |_| true).unwrap_or_else(|error| panic!("{name}: {error:#}"));
         }
-        // The barrels hang from the right fist, which is no other node's, and turn about its pivot.
+        // What shines by itself is on the parts it is taken from.
+        for name in ["torso", "head", "shin_L", "shin_R", "gun_R"] {
+            let lit = model.part(|path| path[path.len() - 1] == name, |material| LIT.contains(&material));
+            assert!(lit.is_ok_and(|lit| !lit.indices.is_empty()), "nothing shines on {name}");
+        }
+        // The barrels hang from the right fist, which is no other node's, and turn about their own pivot.
         let barrels = model.part(|path| path == ["fist_R", "barrels_R"], |_| true).expect("the barrels");
-        let pivot = model.origin("fist_R").unwrap();
+        let pivot = model.origin("barrels_R").unwrap();
         let off = barrels.vertices.iter().map(|vertex| (vertex.position[0] - pivot[0]).hypot(vertex.position[2] - pivot[2])).fold(0.0, f32::max);
-        assert!(off < 1.5, "round the forearm's line: {off}");
+        assert!(off < 1.7, "round the gun's line: {off}");
     }
 }

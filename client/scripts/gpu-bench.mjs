@@ -11,10 +11,14 @@
 //                                     [--at 'name=x,z,yaw,pitch,above']
 //                                     [--breakdown] [--parts a,b] [--extra 'name=<js>'] [--shoot]
 //                                     [--rounds 5] [--frames 60] [--scale 2] [--label <name>]
-//                                     [--quality high]
+//                                     [--quality high] [--against <url>]
 //
 // `--at` adds a view of your own: standing `above` metres over the ground (or a river's bed) at x, z,
 // looking along `yaw` and `pitch`, at midday. It is timed with the named views, or alone with `--views name`.
+//
+// `--against` loads another build of the client from its own server beside this one, in a Chrome of its
+// own (a window behind another is not drawn), and times it in turn with this one, as `against`: how a
+// change is measured before and after.
 //
 // With no `--url` it starts Vite on port 5287 and loads `worlds/<--world>/`, or the world the editor
 // activated (`worlds/active.json`). `--breakdown` also times the frame with each costly part turned off. Each view's
@@ -38,6 +42,8 @@ const scale = Number(option('scale', 2))
 const label = option('label', 'run')
 const port = 5287
 let url = option('url', null)
+const against = option('against', null)
+const world = option('world', null)
 mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -55,6 +61,16 @@ const VIEWS = {
   ground: { phase: 0.5, yaw: 0, pitch: -1.2, place: null },
   // The spawn at night with the headlamp on: the lights, beams, stars.
   night: { phase: 0.02, yaw: 0.3, pitch: 0.0, place: null, lamp: true },
+  // Umeå's own places. A street of houses, the nearest a few metres off.
+  street: { phase: 0.5, yaw: 2.53, pitch: 0.0, place: [-770.3, -2698.7, 1], world: 'umea' },
+  // Blocks of flats along both sides of a road.
+  centre: { phase: 0.5, yaw: 0.21, pitch: 0.08, place: [220.8, -973.4, 1], world: 'umea' },
+  // Open grass out to 150 m and more.
+  meadow: { phase: 0.5, yaw: 2.36, pitch: -0.05, place: [1388, -3612, 1], world: 'umea' },
+  // Standing on a painted road, looking down along it.
+  road: { phase: 0.5, yaw: -1.67, pitch: -0.4, place: [-1014, -3172.8, 1], world: 'umea' },
+  // Boulders close by, and birch and pine trunks.
+  rocks: { phase: 0.5, yaw: 0, pitch: -0.2, place: [-1477.4, -999.5, 1], world: 'umea' },
 }
 
 for (const [i, a] of args.entries()) {
@@ -69,11 +85,12 @@ const PARTS = [
   ['shadows', `(() => { const s = e.sun.shadow; s.enabled = false; return () => { s.enabled = true } })()`],
   ['reflection', `(() => { const p = r.reflectionPlane; r.reflectionPlane = null; return () => { r.reflectionPlane = p } })()`],
   ['sky', `(() => { const k = e.sky; e.sky = null; return () => { e.sky = k } })()`],
-  ['ink', `(() => { const i = e.ink; e.ink = null; return () => { e.ink = i } })()`],
   ['shafts+flare', `(() => { const a = e.shafts, b = e.flare; e.shafts = null; e.flare = null; return () => { e.shafts = a; e.flare = b } })()`],
   ['effects', `(() => { const hid = []; const walk = (n) => { if (n.prepare && n.draw && n.visible) { n.visible = false; hid.push(n) } n.children.forEach(walk) }; walk(e); return () => hid.forEach((n) => { n.visible = true }) })()`],
   ['trees', `(() => { const hid = []; const walk = (n) => { if (n.levels && n.visible) { n.visible = false; hid.push(n) } n.children.forEach(walk) }; walk(e); return () => hid.forEach((n) => { n.visible = true }) })()`],
   ['grass', `(() => { const hid = []; const walk = (n) => { if (n.visible && /grass/i.test(n.name ?? '')) { n.visible = false; hid.push(n) } n.children.forEach(walk) }; walk(e); return () => hid.forEach((n) => { n.visible = true }) })()`],
+  ['buildings', `(() => { const hid = []; const walk = (n) => { if (n.visible && (n.userData.merged || n.userData.glass)) { n.visible = false; hid.push(n) } n.children.forEach(walk) }; walk(e); return () => hid.forEach((n) => { n.visible = true }) })()`],
+  ['terrain', `(() => { const hid = []; const walk = (n) => { if (n.visible && n.userData.ground) { n.visible = false; hid.push(n) } n.children.forEach(walk) }; walk(e); return () => hid.forEach((n) => { n.visible = true }) })()`],
   ['crops', `(() => { const hid = []; const walk = (n) => { if (n.visible && /crops/i.test(n.name ?? '')) { n.visible = false; hid.push(n) } n.children.forEach(walk) }; walk(e); return () => hid.forEach((n) => { n.visible = true }) })()`],
 ]
 
@@ -306,7 +323,6 @@ if (!url) {
   let up = false
   try { up = (await fetch(url)).ok } catch {}
   if (!up) {
-    const world = option('world', null)
     const env = world ? { ...process.env, VITE_WORLD_BASE: `/worlds/${world}/` } : process.env
     vite = spawn('npx', ['vite', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { cwd: client, stdio: 'ignore', env })
     for (let i = 0; i < 100 && !up; i++) {
@@ -317,74 +333,34 @@ if (!url) {
   }
 }
 
-const profile = join(out, 'profile')
-const debugPort = 9334
 // On Windows Chrome's WebGPU runs over D3D12, its default; on a Mac over Metal.
 const windows = process.platform === 'win32'
 const chromePath = windows ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const chrome = spawn(chromePath, [
-  '--headless=new', '--enable-unsafe-webgpu', ...(windows ? [] : ['--use-angle=metal']), `--remote-debugging-port=${debugPort}`,
-  `--user-data-dir=${profile}`, '--window-size=1512,982', `--force-device-scale-factor=${scale}`,
-  '--no-first-run', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', 'about:blank',
-], { stdio: 'ignore' })
-const stop = () => { chrome.kill(); vite?.kill() }
+const chromes = []
+const stop = () => { for (const chrome of chromes) chrome.kill(); vite?.kill() }
 process.on('exit', stop)
 
-let ws
-for (let i = 0; i < 50 && !ws; i++) {
-  await sleep(200)
-  try {
-    const list = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()
-    const page = list.find((t) => t.type === 'page')
-    if (page) ws = new WebSocket(page.webSocketDebuggerUrl)
-  } catch {}
-}
-if (!ws) throw new Error('Chrome did not start')
-await new Promise((r) => ws.addEventListener('open', r))
-let id = 0
-const pending = new Map()
-const errors = []
-ws.addEventListener('message', (event) => {
-  const msg = JSON.parse(event.data)
-  if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
-  if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
-    errors.push(msg.params.args.map((a) => a.value ?? a.description ?? '').join(' '))
+/** Starts Chrome with a profile and a DevTools port of its own, and returns its page's address. */
+async function startChrome(profile, debugPort) {
+  chromes.push(spawn(chromePath, [
+    '--headless=new', '--enable-unsafe-webgpu', ...(windows ? [] : ['--use-angle=metal']), `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${join(out, profile)}`, '--window-size=1512,982', `--force-device-scale-factor=${scale}`,
+    '--no-first-run', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', 'about:blank',
+  ], { stdio: 'ignore' }))
+  for (let i = 0; i < 50; i++) {
+    await sleep(200)
+    try {
+      const page = (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).find((t) => t.type === 'page')
+      if (page) return page.webSocketDebuggerUrl
+    } catch {}
   }
-  if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text)
-})
-// Every call gives up after two minutes rather than hang the run on a reply lost to a navigation.
-const send = (method, params = {}) => new Promise((r) => {
-  const i = ++id
-  const timer = setTimeout(() => { pending.delete(i); console.log(`no reply to ${method}`); r({}) }, 120000)
-  pending.set(i, (msg) => { clearTimeout(timer); r(msg) })
-  ws.send(JSON.stringify({ id: i, method, params }))
-})
-const evaluate = async (expression, timeout = 0) => {
-  const asked = send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-  // A reply can be lost when the page navigates under it: polls give up and ask again.
-  const reply = await (timeout ? Promise.race([asked, sleep(timeout).then(() => ({}))]) : asked)
-  if (reply.result?.exceptionDetails) throw new Error(reply.result.exceptionDetails.exception?.description ?? reply.result.exceptionDetails.text)
-  return reply.result?.result?.value
+  throw new Error('Chrome did not start')
 }
-await send('Runtime.enable')
-await send('Page.enable')
-send('Page.navigate', { url })
-await sleep(3000)
-await evaluate(`localStorage.setItem('ragnarok.quality', '${option('quality', 'high')}'); 1`, 5000)
-send('Page.navigate', { url })
-await sleep(1000)
-let ready = false
-for (let i = 0; i < 160 && !ready; i++) {
-  await sleep(500)
-  ready = await evaluate('!!(window.__game?.scene?.renderer && window.__game.scene.renderer.stats.drawCalls > 50)', 3000)
-}
-if (!ready) throw new Error(`The game did not start: ${errors.slice(0, 5).join(' | ')}`)
-await sleep(3000)
-await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '* { visibility: hidden !important; backdrop-filter: none !important; } canvas { visibility: visible !important; }'; document.head.appendChild(s); return 1 })()`)
 
 // ---- In the page ----
 
-await evaluate(`(() => {
+/** `window.__bench`: goes to a view, stops and starts the game's loop, and times frames. */
+const IN_PAGE = `(() => {
   const g = window.__game
   const sleep = (ms) => new Promise((f) => setTimeout(f, ms))
   // The predictor's state is a new object every tick: it is read afresh, not kept.
@@ -408,7 +384,7 @@ await evaluate(`(() => {
       } else if (Array.isArray(v.place)) {
         place(v.place[0], v.place[1], v.place[2])
         // The tiles there must come in before the ground's height is known: placed again once they have.
-        await sleep(4000)
+        await g.tiles.prime(v.place[0], v.place[1])
         place(v.place[0], v.place[1], v.place[2])
       } else if (v.place === 'shore') {
         const wet = (x, z) => { const w = g.fxWorld.waterAt?.(x, z); return typeof w === 'number' && w > g.terrain.heightAt(x, z) + 0.3 }
@@ -450,8 +426,17 @@ await evaluate(`(() => {
       }
       g.input.yaw = yaw
       g.input.pitch = v.pitch
-      // Let the tiles round the new place load and the eye adapt.
-      await sleep(5000)
+      // Let the tiles round the new place load, and what grows and stands on them be laid out: until what
+      // is drawn has kept to within a hundredth for a second and a half with no tile's ground or buildings
+      // still being made again for how far off they now are, or ten seconds have gone.
+      await g.tiles.prime(state.position[0], state.position[2])
+      const making = () => g.view.relevelling.size + g.view.remeshing.size
+      for (let i = 0, steady = 0, last = 0; i < 20 && steady < 3; i++) {
+        await sleep(500)
+        const now = g.scene.renderer.stats.triangles
+        steady = Math.abs(now - last) < last * 0.01 && making() === 0 ? steady + 1 : 0
+        last = now
+      }
       return 'ok'
     },
     pause() {
@@ -490,13 +475,78 @@ await evaluate(`(() => {
     },
   }
   return 1
-})()`)
+})()`
+
+/** A DevTools connection: `send` asks and waits, `on` hears events. */
+async function connect(address) {
+  const ws = new WebSocket(address)
+  await new Promise((r) => ws.addEventListener('open', r))
+  let id = 0
+  const pending = new Map(), heard = []
+  ws.addEventListener('message', (event) => {
+    const msg = JSON.parse(event.data)
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
+    else for (const f of heard) f(msg)
+  })
+  // Every call gives up after two minutes rather than hang the run on a reply lost to a navigation.
+  const send = (method, params = {}) => new Promise((r) => {
+    const i = ++id
+    const timer = setTimeout(() => { pending.delete(i); console.log(`no reply to ${method}`); r({}) }, 120000)
+    pending.set(i, (msg) => { clearTimeout(timer); r(msg) })
+    ws.send(JSON.stringify({ id: i, method, params }))
+  })
+  return { send, on: (f) => heard.push(f), close: () => ws.close() }
+}
+
+const errors = []
+
+/** Opens the game at `url` in a Chrome of its own and waits until it draws. */
+async function openGame(url, profile, debugPort) {
+  const tab = await connect(await startChrome(profile, debugPort))
+  tab.on((msg) => {
+    if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+      errors.push(msg.params.args.map((a) => a.value ?? a.description ?? '').join(' '))
+    }
+    if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text)
+  })
+  const evaluate = async (expression, timeout = 0) => {
+    const asked = tab.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    // A reply can be lost when the page navigates under it: polls give up and ask again.
+    const reply = await (timeout ? Promise.race([asked, sleep(timeout).then(() => ({}))]) : asked)
+    if (reply.result?.exceptionDetails) throw new Error(reply.result.exceptionDetails.exception?.description ?? reply.result.exceptionDetails.text)
+    return reply.result?.result?.value
+  }
+  await tab.send('Runtime.enable')
+  await tab.send('Page.enable')
+  tab.send('Page.navigate', { url })
+  await sleep(3000)
+  await evaluate(`localStorage.setItem('ragnarok.quality', '${option('quality', 'high')}'); 1`, 5000)
+  tab.send('Page.navigate', { url })
+  await sleep(1000)
+  let ready = false
+  for (let i = 0; i < 80 && !ready; i++) {
+    await sleep(500)
+    ready = await evaluate('!!(window.__game?.scene?.renderer && window.__game.scene.renderer.stats.drawCalls > 50)', 3000)
+  }
+  if (!ready) {
+    const shown = await evaluate('document.visibilityState + ": " + document.body.innerText.slice(0, 200)', 3000)
+    throw new Error(`The game at ${url} did not start (${shown}): ${errors.slice(0, 5).join(' | ')}`)
+  }
+  await sleep(3000)
+  await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '* { visibility: hidden !important; backdrop-filter: none !important; } canvas { visibility: visible !important; }'; document.head.appendChild(s); return 1 })()`)
+  await evaluate(IN_PAGE)
+  return { evaluate, close: tab.close }
+}
+
+const [game, other] = await Promise.all([openGame(url, 'profile', 9334), against ? openGame(against, 'profile-against', 9335) : null])
+const games = other ? [game, other] : [game]
+const evaluate = game.evaluate
 
 /**
  * Saves the canvas as `<file>.png`: drawn and read back in one task, so the picture is the frame just
  * drawn (the page's own screenshot waits on the compositor, which a heavy world can stall).
  */
-async function shoot(file) {
+async function shoot(file, evaluate = game.evaluate) {
   // Fetched a piece at a time: Node's WebSocket drops the connection on a message of more than about 4 MB,
   // which a Retina-sized picture is, and every call after it would then wait out its two minutes.
   const length = await evaluate(`(() => { const s = window.__game.scene; s.render(); window.__shot = s.canvas.toDataURL('image/png').split(',')[1]; return window.__shot.length })()`, 30000)
@@ -511,7 +561,7 @@ async function shoot(file) {
 const SHOT_PIECE = 1 << 20
 
 const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1]
-const views = (option('views', null)?.split(',') ?? Object.keys(VIEWS)).filter((v) => VIEWS[v])
+const views = (option('views', null)?.split(',') ?? Object.keys(VIEWS)).filter((v) => VIEWS[v] && (!VIEWS[v].world || VIEWS[v].world === world))
 // `--parts a,b` limits the breakdown to those (or names one of `WAYS`); `--extra name=<js returning an undo>` adds one of your own.
 const only = option('parts', null)?.split(',')
 const extra = args.flatMap((a, i) => (a === '--extra' ? [args[i + 1].split(/=(.*)/s).slice(0, 2)] : []))
@@ -519,15 +569,18 @@ const variants = [['full', null], ...(flag('breakdown') || only ? PARTS.filter((
 const results = {}
 for (const name of views) {
   if (flag('verbose')) console.log(`${name}: placing`)
-  const placed = await evaluate(`window.__bench.view(${JSON.stringify(VIEWS[name])})`)
+  const [placed] = await Promise.all(games.map((g) => g.evaluate(`window.__bench.view(${JSON.stringify(VIEWS[name])})`)))
   if (flag('verbose')) console.log(`${name}: ${placed}`)
   if (placed !== 'ok') {
     console.log(`${name}: ${placed}`)
     continue
   }
-  if (!flag('no-shots')) await shoot(`${label}-${name}`)
-  const size = await evaluate('window.__bench.pause()')
-  const times = Object.fromEntries(variants.map(([v]) => [v, []]))
+  if (!flag('no-shots')) {
+    await shoot(`${label}-${name}`)
+    if (other) await shoot(`${label}-${name}-against`, other.evaluate)
+  }
+  const [size] = await Promise.all(games.map((g) => g.evaluate('window.__bench.pause()')))
+  const times = Object.fromEntries([...variants.map(([v]) => v), ...(other ? ['against'] : [])].map((v) => [v, []]))
   for (let round = 0; round < rounds; round++) {
     for (const [variant, off] of variants) {
       const ms = await evaluate(`(async () => {
@@ -538,6 +591,7 @@ for (const name of views) {
       times[variant].push(ms)
       if (flag('verbose')) console.log(`  ${variant} ${ms?.toFixed?.(2)}`)
     }
+    if (other) times.against.push(await other.evaluate(`window.__bench.time(${frames})`))
   }
   const stats = await evaluate('window.__bench.stats()')
   // `--shoot`: a screenshot of each variant too, to see what it changes, and what it draws.
@@ -550,14 +604,15 @@ for (const name of views) {
       await evaluate('(() => { window.__undo?.(); return 1 })()')
     }
   }
-  await evaluate('window.__bench.resume()')
+  const statsAgainst = other ? await other.evaluate('window.__bench.stats()') : undefined
+  await Promise.all(games.map((g) => g.evaluate('window.__bench.resume()')))
   const full = median(times.full)
-  results[name] = { size, stats, drawn, ms: Object.fromEntries(Object.entries(times).map(([v, t]) => [v, +median(t).toFixed(3)])) }
-  const parts = Object.entries(results[name].ms).filter(([v]) => v !== 'full').map(([v, ms]) => `${v} −${(full - ms).toFixed(2)}`)
-  console.log(`${name.padEnd(7)} ${size}  ${full.toFixed(2)} ms  (${stats.draws} draws, ${(stats.triangles / 1e6).toFixed(2)} M tris)${parts.length ? `\n        ${parts.join('  ')}` : ''}`)
+  results[name] = { size, stats, statsAgainst, drawn, ms: Object.fromEntries(Object.entries(times).map(([v, t]) => [v, +median(t).toFixed(3)])) }
+  const parts = Object.entries(results[name].ms).filter(([v]) => v !== 'full' && v !== 'against').map(([v, ms]) => `${v} −${(full - ms).toFixed(2)}`)
+  console.log(`${name.padEnd(7)} ${size}  ${full.toFixed(2)} ms  (${stats.draws} draws, ${(stats.triangles / 1e6).toFixed(2)} M tris)${other ? `, against ${median(times.against).toFixed(2)} ms (${statsAgainst.draws} draws, ${(statsAgainst.triangles / 1e6).toFixed(2)} M tris)` : ''}${parts.length ? `\n        ${parts.join('  ')}` : ''}`)
 }
 writeFileSync(join(out, `${label}.json`), JSON.stringify({ label, rounds, frames, scale, results, errors: errors.slice(0, 20) }, null, 2))
 if (errors.length) console.log(`console errors:\n  ${errors.slice(0, 8).join('\n  ')}`)
-ws.close()
+for (const g of games) g.close()
 stop()
 process.exit(0)

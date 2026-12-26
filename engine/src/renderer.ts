@@ -11,6 +11,8 @@ import { MaterialResources, type CustomProgram } from './gpu/resources'
 import { TextureStore, type TextureSlot } from './gpu/textures'
 import { GpuTimer } from './gpu/timer'
 import { SHADOW_WGSL } from './materials/shadow.wgsl'
+import { FAMILY_NAMES, familyHas, familyOf, type Family } from './materials/families'
+import { NOISE_CELLS, noisePixels } from './materials/noise.wgsl'
 import { standardWgsl } from './materials/standard.wgsl'
 import { Frustum } from './math/frustum'
 import * as mat4 from './math/mat4'
@@ -26,11 +28,12 @@ import { HudLayer, HudPass } from './hud/layer'
 import { PanelLayer, PanelPass } from './passes/panels'
 import { BOUNDS_SLOTS, HalfResolution } from './passes/halfres'
 import { LIGHT_CELL, LightGrid } from './scene/lightgrid'
-import { outputWgsl } from './passes/output.wgsl'
+import { OUTPUT_WGSL } from './passes/output.wgsl'
 import type { PerspectiveCamera } from './scene/camera'
 import { ShaderMaterial, type Material } from './scene/material'
 import { FADE_MARGIN, InstancedMesh, Mesh, levelAt } from './scene/mesh'
 import type { Node } from './scene/node'
+import { MAX_PART_LEVELS, Stretches, type MeshParts } from './scene/parts'
 import { Craters } from './scene/craters'
 import { Scars } from './scene/scars'
 import type { Scene } from './scene/scene'
@@ -83,8 +86,6 @@ const HORIZON_STEP = 0.002
 const CLOUD_SUNLIGHT = 0.12
 /** The sun's angular radius as drawn (`SUN_RADIUS` in sky.wgsl), radians: how wide the flare's visibility taps spread. */
 const SUN_RADIUS = 0.0095
-/** The side of the square of random numbers the ink's pen reads, texels. */
-const PEN_NOISE = 64
 /** How much the moon's shafts count against the sun's, at full moonlight. */
 const MOON_SHAFTS = 0.3
 const HDR_FORMAT: GPUTextureFormat = 'rgba16float'
@@ -104,7 +105,7 @@ const REFLECT_MIN_SIZE = 0.01
 
 /**
  * Copies sample 0 of the multisampled scene depth into a single-sample depth texture, so what reads the
- * depth after the main pass (effects, ink, shafts, beams, the flare) reads a quarter of the memory, and
+ * depth after the main pass (effects, shafts, beams, the flare) reads a quarter of the memory, and
  * the effects can draw at one sample a pixel onto the resolved image.
  */
 const DEPTH_COPY_WGSL = /* wgsl */ `
@@ -145,7 +146,7 @@ export class RenderStats {
   shadowDraws = 0
   /** CPU time inside `render`, ms. */
   cpuMs = 0
-  /** Bytes of geometry uploaded this frame: new meshes, changed vertices, collapsed ranges. */
+  /** Bytes of geometry uploaded this frame: new meshes and changed vertices. */
   uploadBytes = 0
   /** Bytes of skinning matrices sent this frame, and in how many writes. */
   boneBytes = 0
@@ -167,6 +168,9 @@ export class RenderStats {
 interface DrawItem {
   mesh: Mesh
   slot: GeometrySlot
+  /** Which of the arena's indices to draw: all of the slot's, or a stretch of them. */
+  firstIndex: number
+  indexCount: number
   /** First object record and how many (instances). */
   record: number
   count: number
@@ -174,6 +178,8 @@ interface DrawItem {
   /** The material's resource bind group (textures, or a ShaderMaterial's uniforms). */
   group: number
   order: number
+  /** 1 if its shader cuts pixels away (`pipelineCuts`), 0 if every pixel of its triangles is drawn. */
+  cuts: number
   depth: number
   /**
    * Which of the mesh's instances to draw, when not all of them: `count` indices from `listFirst` in
@@ -198,15 +204,25 @@ interface PickedPipeline {
   depthWrite: boolean
   depthBias: number
   depthBiasSlope: number
-  /** A standard material that discards along its edges (worn paths, asphalt). */
-  edges: boolean
+  /** Which of the standard shaders draws it; null for a ShaderMaterial. */
+  family: Family | null
 }
+
+/** Where the lanes of each pass start among the `Stretches` a mesh's parts are gathered in: a lane a level, but one for the far shadows' heights. */
+const PARTS_MAIN = 0
+const PARTS_SHADOW = PARTS_MAIN + MAX_PART_LEVELS
+const PARTS_HEIGHTS = PARTS_SHADOW + MAX_PART_LEVELS
+const PARTS_MIRROR = PARTS_HEIGHTS + 1
+const PARTS_SCOPE = PARTS_MIRROR + MAX_PART_LEVELS
+const PARTS_LANES = PARTS_SCOPE + MAX_PART_LEVELS
 
 /** A run of consecutive draw-list entries drawn with one call. */
 interface Batch {
   pipeline: number
   group: number
   slot: GeometrySlot
+  firstIndex: number
+  indexCount: number
   first: number
   count: number
 }
@@ -266,7 +282,7 @@ export class Renderer {
   private readonly lightVisible = (x: number, y: number, z: number, radius: number) =>
     this.frustum.intersectsSphere(x, y, z, radius) || (this.reflectionOn && this.reflectionFrustum.intersectsSphere(x, y, z, radius)) ||
     (this.scopeOn && this.scopeFrustum.intersectsSphere(x, y, z, radius))
-  private readonly outputData = new Float32Array(40)
+  private readonly outputData = new Float32Array(16)
   private readonly beams: LampBeams
   private beamsDrawn = false
   private readonly cameraAt: [number, number, number] = [0, 0, 0]
@@ -304,16 +320,19 @@ export class Renderer {
   private frameNumber = 0
   private readonly sceneLayout: GPUBindGroupLayout
   private readonly lightingLayout: GPUBindGroupLayout
+  private readonly noise: GPUTextureView
   private readonly mainLayout: GPUPipelineLayout
   private readonly shadowLayout: GPUPipelineLayout
-  /** The standard shader's modules, by what they may discard: bit 0 the mirror image's clip, bit 1 a road's edges. */
-  private readonly standardModules: (GPUShaderModule | undefined)[] = []
+  /** The standard shader's modules by family, and those that clip the mirror image at the water apart. */
+  private readonly standardModules = new Map<string, GPUShaderModule>()
   private readonly shadowModule: GPUShaderModule
   private readonly textures: TextureStore
   private readonly resources: MaterialResources
   private readonly pipelines: GPURenderPipeline[] = []
   /** Per pipeline: 'standard', a ShaderMaterial's ('custom', whose group 1 is the material's own), or one that also takes the lighting group at 2 ('shadowed'). */
   private readonly pipelineKind: ('standard' | 'custom' | 'shadowed')[] = []
+  /** Per pipeline: whether its shader discards pixels or picks its own samples, so that a tiled GPU cannot tell beforehand what it covers. */
+  private readonly pipelineCuts: boolean[] = []
   private readonly pipelineKeys = new Map<string, number>()
   /**
    * Each material's pipelines (its own, its depth pre-pass and its draw after that), with what of the
@@ -326,16 +345,11 @@ export class Renderer {
   private readonly outputPipeline: GPURenderPipeline
   private readonly outputUniform: GPUBuffer
   private readonly linearSampler: GPUSampler
-  /** Random numbers for the ink's wavering line (`penNoise` in the output pass), and the sampler that repeats them. */
-  private readonly penNoise: GPUTexture
-  private readonly penSampler: GPUSampler
   private readonly comparisonSampler: GPUSampler
   private sceneGroup: GPUBindGroup | null = null
   private sceneGroupKey = ''
   private lightingGroup: GPUBindGroup | null = null
   private outputGroup: GPUBindGroup | null = null
-  /** Whether the half-resolution effects (smoke) were drawn this frame, so that their target holds this frame's coverage. */
-  private smokeDrawn = false
   private colorTarget: GPUTexture | null = null
   private depthTarget: GPUTexture | null = null
   /**
@@ -388,6 +402,8 @@ export class Renderer {
   private readonly opaque: DrawItem[] = []
   /** Depth-only draws of materials with `depthPrepass`, first in the main pass. */
   private readonly prepass: DrawItem[] = []
+  /** Opaque draws that wait until the solid ones are in: those with a depth pre-pass, and those of a `renderOrder` over 0. */
+  private readonly later: DrawItem[] = []
   private readonly transparent: DrawItem[] = []
   private readonly overlay: DrawItem[] = []
   /** Held meshes: the end of the main pass, over the scene but writing depth (`Mesh.held`). */
@@ -429,11 +445,18 @@ export class Renderer {
    * `SCOPE_SIZE` pixels square, drawn from `scopeView`'s camera only while that is set, before the
    * main pass. It holds the world (the meshes of the `world` layer that are `inScope`), the sky, and
    * the effects that draw at full resolution (rounds in flight, sparks, flashes); not the smoke drawn
-   * at half resolution, the lamps' beams, the sun's shafts or the ink. Levels of detail are the
+   * at half resolution, the lamps' beams or the sun's shafts. Levels of detail are the
    * screen's: each instance is drawn at the level its distance from the screen's camera picks.
    */
   readonly scopePicture = new Texture({ data: new Uint8Array(4), width: 1, height: 1 }, { srgb: false, wrap: 'clamp', mipmaps: false })
   scopeView: ScopeView | null = null
+  /**
+   * The field of view the distances of a mesh's parts (`MeshParts.from`) are meant for, degrees: through a
+   * narrower one everything is seen larger, and they are as much further off.
+   */
+  nakedFov = 65
+  private zoom = 1
+  private scopeZoom = 1
   private scopeOn = false
   private scopeTarget: { color: GPUTexture | null; depth: GPUTexture; depthView: GPUTextureView; sceneDepth: GPUTexture; sceneDepthView: GPUTextureView; resolve: GPUTexture; copyGroup: GPUBindGroup | null } | null = null
   private readonly scopeFrame = new Float32Array(FRAME_FLOATS)
@@ -537,8 +560,13 @@ export class Renderer {
         { binding: 13, visibility: this.vertexScars ? GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT : GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
         // The cloud field the sky pass works out from the cloud map: the clouds as they are this moment.
         { binding: 14, visibility: fragment, texture: { sampleType: 'float' } },
+        // The random numbers behind the surfaces' patterns (noise.wgsl).
+        { binding: 15, visibility: fragment, texture: { sampleType: 'float' } },
       ],
     })
+    const noise = device.createTexture({ label: 'noise', size: [NOISE_CELLS, NOISE_CELLS], format: 'rg8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
+    device.queue.writeTexture({ texture: noise }, noisePixels(), { bytesPerRow: NOISE_CELLS * 2 }, [NOISE_CELLS, NOISE_CELLS])
+    this.noise = noise.createView()
     this.sky = new SkyPass(device, this.sceneLayout, this.sampleCount, HDR_FORMAT, DEPTH_FORMAT)
     this.skyPanorama.gpu = { texture: this.sky.panorama, view: this.sky.panorama.createView(), version: this.skyPanorama.version, device } satisfies TextureSlot
     this.lightingLayout = device.createBindGroupLayout({
@@ -551,7 +579,8 @@ export class Renderer {
     })
     this.mainLayout = device.createPipelineLayout({ bindGroupLayouts: [this.sceneLayout, this.lightingLayout, this.resources.texturesLayout] })
     this.shadowLayout = device.createPipelineLayout({ bindGroupLayouts: [this.sceneLayout] })
-    this.standardFor(false, false)
+    // Parsed while the world loads; what mixes the families is rare enough to wait for.
+    for (const family of FAMILY_NAMES) if (family !== 'any') this.standardFor(family, false)
     this.shadowModule = device.createShaderModule({ label: 'shadow', code: SHADOW_WGSL })
     const shadowPipelines = (entryPoint: string) => (['back', 'none'] as GPUCullMode[]).map((cullMode) =>
       device.createRenderPipeline({
@@ -585,7 +614,7 @@ export class Renderer {
         depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' },
       })
     }
-    const outputModule = device.createShaderModule({ label: 'output', code: outputWgsl(false) })
+    const outputModule = device.createShaderModule({ label: 'output', code: OUTPUT_WGSL })
     this.outputPipeline = device.createRenderPipeline({
       label: 'output',
       layout: 'auto',
@@ -595,12 +624,6 @@ export class Renderer {
     })
     this.halfResolution = new HalfResolution(device, HDR_FORMAT, DEPTH_FORMAT)
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
-    this.penNoise = device.createTexture({ label: 'pen noise', size: [PEN_NOISE, PEN_NOISE], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
-    const random = new Uint8Array(PEN_NOISE * PEN_NOISE * 4)
-    // The same numbers every run, so a picture can be compared with an earlier one.
-    for (let i = 0, seed = 0x9e3779b9; i < random.length; i++) random[i] = (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24
-    device.queue.writeTexture({ texture: this.penNoise }, random, { bytesPerRow: PEN_NOISE * 4 }, [PEN_NOISE, PEN_NOISE])
-    this.penSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' })
     this.outputUniform = device.createBuffer({ size: this.outputData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.shafts = new LightShafts(device, false)
     this.adaptation = new EyeAdaptation(device)
@@ -653,24 +676,23 @@ export class Renderer {
     this.adaptation.resize(this.hdrTarget)
     this.flare.resize(this.sceneDepth)
     this.beams.resize(w, h, this.sceneDepth)
-    // The output pass reads the half-resolution effects' coverage, so their target is there from the start.
     this.halfResolution.release()
-    this.halfResolution.ensure(w, h)
     this.outputGroup = this.device.createBindGroup({
       layout: this.outputPipeline.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.outputUniform } },
         { binding: 1, resource: this.hdrTarget.createView() },
-        { binding: 2, resource: this.sceneDepth.createView() },
-        { binding: 3, resource: this.linearSampler },
-        { binding: 4, resource: this.shafts.view! },
-        { binding: 5, resource: { buffer: this.adaptation.state } },
-        { binding: 6, resource: this.beams.view! },
-        { binding: 7, resource: this.halfResolution.view! },
-        { binding: 8, resource: this.penNoise.createView() },
-        { binding: 9, resource: this.penSampler },
+        { binding: 2, resource: this.linearSampler },
+        { binding: 3, resource: this.shafts.view! },
+        { binding: 4, resource: { buffer: this.adaptation.state } },
+        { binding: 5, resource: this.beams.view! },
       ],
     })
+  }
+
+  /** How many times larger than by the naked eye `camera` sees. */
+  private zoomOf(camera: PerspectiveCamera): number {
+    return Math.max(1, Math.tan((this.nakedFov * Math.PI) / 360) / Math.tan((camera.fov * Math.PI) / 360))
   }
 
   render(scene: Scene, camera: PerspectiveCamera) {
@@ -688,6 +710,8 @@ export class Renderer {
     this.setupShadow(scene)
     this.setupReflection(camera)
     this.setupScope()
+    this.zoom = this.zoomOf(camera)
+    this.scopeZoom = this.scopeOn ? this.zoomOf(this.scopeView!.camera) : 1
 
     this.poolUsed = 0
     this.batchesUsed = 0
@@ -697,6 +721,7 @@ export class Renderer {
     this.scopedTransparent.length = 0
     this.opaque.length = 0
     this.prepass.length = 0
+    this.later.length = 0
     this.transparent.length = 0
     this.overlay.length = 0
     this.held.length = 0
@@ -708,6 +733,7 @@ export class Renderer {
     this.effects.sort((a, b) => a.renderOrder - b.renderOrder)
     this.opaque.sort(this.nearFirst ? byNearBandThenState : byStateThenGeometry)
     this.prepass.sort(this.nearFirst ? byNearBandThenState : byStateThenGeometry)
+    this.later.sort(this.nearFirst ? byNearBandThenState : byStateThenGeometry)
     this.transparent.sort(byOrderThenFarToNear)
     this.overlay.sort(byOrderThenFarToNear)
     this.held.sort(byOrderThenFarToNear)
@@ -723,8 +749,11 @@ export class Renderer {
     this.scopeBatches.length = 0
     this.shadowBatches.length = 0
     this.heightBatches.length = 0
-    this.writeBatches(this.prepass, this.mainBatches, true)
+    // Solid surfaces first, so that the leaves behind a house or a ridge fail the depth test before they
+    // are cut out and shaded: a fifth of a frame in a street with a wood behind it.
     this.writeBatches(this.opaque, this.mainBatches, true)
+    this.writeBatches(this.prepass, this.mainBatches, true)
+    this.writeBatches(this.later, this.mainBatches, true)
     this.translucentFrom = this.mainBatches.length
     this.writeBatches(this.transparent, this.mainBatches, false)
     this.writeBatches(this.held, this.mainBatches, false)
@@ -758,7 +787,7 @@ export class Renderer {
     this.flipbook.bake(encoder)
     const effects = this.effectContext(camera)
     for (const effect of this.effects) effect.prepare(effects, encoder)
-    const inverted = (scene.sky || scene.beams || scene.ink) && mat4.invert(this.inverseViewProj, camera.viewProjection) !== null
+    const inverted = (scene.sky || scene.beams) && mat4.invert(this.inverseViewProj, camera.viewProjection) !== null
     if (scene.sky) {
       this.sky.update(encoder, scene.sky)
       this.sky.setView(camera)
@@ -771,7 +800,6 @@ export class Renderer {
     if (this.scopeOn) this.scopePasses(encoder, scene, effects)
     this.mainPass(encoder, scene)
     if (this.depthCopyPipeline) this.depthCopyPass(encoder)
-    this.smokeDrawn = false
     // An effect with nothing alive draws nothing, and a pass with nothing to draw is left out: the
     // effects pass would reload and store the whole image for it.
     let half = false
@@ -782,7 +810,6 @@ export class Renderer {
       else full = true
     }
     if (half || full) {
-      this.smokeDrawn = half
       if (half) this.halfResolutionPass(encoder, effects)
       this.effectsPass(encoder, effects, half, scene)
     }
@@ -895,6 +922,7 @@ export class Renderer {
     if (mesh instanceof InstancedMesh && mesh.levels) {
       return this.considerLevels(mesh, mesh.levels, slot, record, layer, inView, inShadow, inHeights, inReflection, inScope, Math.max(0, Math.sqrt(distance2) - radius), distance2)
     }
+    if (mesh.parts) return this.considerParts(mesh, mesh.parts, slot, record, layer, inView, inShadow, inHeights, inReflection, inScope, distance2)
     const count = mesh instanceof InstancedMesh ? mesh.count : 1
     if (inView || inReflection || inScope) {
       const group = material instanceof ShaderMaterial ? this.resources.custom(material) : this.resources.standard(material)
@@ -912,6 +940,72 @@ export class Renderer {
     if (inHeights && (mesh instanceof InstancedMesh || radius >= FAR_CASTER_MIN_RADIUS)) {
       this.heightCasters.push(this.item(mesh, slot, record, count, material.side === 'front' ? 0 : 1, 0))
     }
+  }
+
+  /** Queues a mesh's parts (`Mesh.parts`), each in the passes it is in and at the level its own distance picks. */
+  private considerParts(mesh: Mesh, parts: MeshParts, slot: GeometrySlot, record: number, layer: Layer, inView: boolean, inShadow: boolean, inHeights: boolean, inReflection: boolean, inScope: boolean, distance2: number) {
+    const material = mesh.material
+    const seen = inView || inReflection || inScope
+    const to = this.partsTo
+    to.mesh = mesh
+    to.slot = slot
+    to.record = record
+    to.layer = layer
+    to.group = !seen ? 0 : material instanceof ShaderMaterial ? this.resources.custom(material) : this.resources.standard(material)
+    to.pipeline = seen ? this.pipelineFor(material, layer) : 0
+    to.mirrored = inReflection ? this.pipelineFor(material, layer, 3) : 0
+    to.depth = distance2
+    const m = mesh.matrixWorld
+    const ox = m[12]!, oy = m[13]!, oz = m[14]!
+    const x = this.camX - ox, y = this.camY - oy, z = this.camZ - oz
+    const culled = mesh.frustumCulled
+    const { boxes, runs, hidden } = parts
+    const stretches = this.stretches
+    const levels = parts.from.length
+    for (let part = 0; part < parts.count; part++) {
+      if (hidden[part]) continue
+      const b = part * 6
+      const x0 = boxes[b]! + ox, y0 = boxes[b + 1]! + oy, z0 = boxes[b + 2]! + oz
+      const x1 = boxes[b + 3]! + ox, y1 = boxes[b + 4]! + oy, z1 = boxes[b + 5]! + oz
+      const away2 = parts.distance2(part, x, y, z)
+      const level = parts.levelAt(away2, this.zoom)
+      const run = (part * levels + level) * 4
+      if (inView && (!culled || this.frustum.intersectsBox(x0, y0, z0, x1, y1, z1))) stretches.add(PARTS_MAIN + level, runs[run]!, runs[run + 1]!)
+      if (inShadow && (!culled || this.shadowFrustum.intersectsBox(x0, y0, z0, x1, y1, z1))) stretches.add(PARTS_SHADOW + level, runs[run + 2]!, runs[run + 3]!)
+      if (inHeights && (!culled || this.heightFrustum.intersectsBox(x0, y0, z0, x1, y1, z1))) {
+        // The map is kept while the eye moves about under it, so it has everything as from afar.
+        const far = (part * levels + levels - 1) * 4
+        stretches.add(PARTS_HEIGHTS, runs[far + 2]!, runs[far + 3]!)
+      }
+      if (inReflection && (!culled || this.reflectionFrustum.intersectsBox(x0, y0, z0, x1, y1, z1))) stretches.add(PARTS_MIRROR + level, runs[run]!, runs[run + 1]!)
+      if (inScope && (!culled || this.scopeFrustum.intersectsBox(x0, y0, z0, x1, y1, z1))) {
+        const closer = parts.levelAt(away2, this.scopeZoom)
+        const at = (part * levels + closer) * 4
+        stretches.add(PARTS_SCOPE + closer, runs[at]!, runs[at + 1]!)
+      }
+    }
+    stretches.end()
+  }
+
+  /** What `considerParts` is queueing, for `queuePart`. */
+  private readonly partsTo = { mesh: null as unknown as Mesh, slot: null as unknown as GeometrySlot, record: 0, layer: 'world' as Layer, group: 0, pipeline: 0, mirrored: 0, depth: 0 }
+  /** A lane for each level in each pass, so that parts side by side at one level are one draw. */
+  private readonly stretches = new Stretches(PARTS_LANES, (lane, first, count) => this.queuePart(lane, first, count))
+
+  private queuePart(lane: number, first: number, count: number) {
+    const to = this.partsTo
+    const material = to.mesh.material
+    const casts = lane >= PARTS_SHADOW && lane < PARTS_MIRROR
+    const pipeline = casts ? (material.side === 'front' ? 0 : 1) : lane >= PARTS_MIRROR && lane < PARTS_SCOPE ? to.mirrored : to.pipeline
+    const item = this.item(to.mesh, to.slot, to.record, 1, pipeline, casts ? 0 : to.group)
+    item.firstIndex = to.slot.firstIndex + first
+    item.indexCount = count
+    item.depth = to.depth
+    if (lane < PARTS_SHADOW) this.place(item, material, to.layer)
+    else if (lane < PARTS_HEIGHTS) this.casters.push(item)
+    else if (lane < PARTS_MIRROR) this.heightCasters.push(item)
+    else if (lane < PARTS_SCOPE) this.reflected.push(item)
+    else this.placeScoped(item, material, to.depth)
   }
 
   /**
@@ -1064,7 +1158,7 @@ export class Renderer {
 
   /**
    * Lists a draw in the view under its layer. A material with a depth pre-pass is listed twice: depth only
-   * with the pre-pass, and shaded where its depth is equal with the rest of the opaque draws.
+   * with the pre-pass, once everything solid is drawn, and shaded where its depth is equal after that.
    */
   private place(item: DrawItem, material: Material, layer: Layer) {
     if (layer === 'overlay') return this.overlay.push(item)
@@ -1072,13 +1166,18 @@ export class Renderer {
     if (material.transparent) return this.transparent.push(item)
     if (material instanceof ShaderMaterial && material.depthPrepass && layer === 'world') {
       const pre = this.item(item.mesh, item.slot, item.record, item.count, this.pipelineFor(material, layer, 1), item.group)
+      pre.firstIndex = item.firstIndex
+      pre.indexCount = item.indexCount
       pre.depth = item.depth
       pre.list = item.list
       pre.listFirst = item.listFirst
       this.prepass.push(pre)
       item.pipeline = this.pipelineFor(material, layer, 2)
+      return this.later.push(item)
     }
-    this.opaque.push(item)
+    item.cuts = this.pipelineCuts[item.pipeline] ? 1 : 0
+    if (item.order > 0) this.later.push(item)
+    else this.opaque.push(item)
   }
 
   /** Lists a draw in a scope's picture: with the opaque ones, or far to near with the translucent. */
@@ -1102,17 +1201,20 @@ export class Renderer {
   private item(mesh: Mesh, slot: GeometrySlot, record: number, count: number, pipeline: number, group: number): DrawItem {
     let item = this.pool[this.poolUsed]
     if (!item) {
-      item = { mesh, slot, record, count, pipeline, group, order: 0, depth: 0, list: null, listFirst: 0 }
+      item = { mesh, slot, firstIndex: 0, indexCount: 0, record, count, pipeline, group, order: 0, cuts: 0, depth: 0, list: null, listFirst: 0 }
       this.pool.push(item)
     }
     this.poolUsed++
     item.mesh = mesh
     item.slot = slot
+    item.firstIndex = slot.firstIndex
+    item.indexCount = slot.indexCount
     item.record = record
     item.count = count
     item.pipeline = pipeline
     item.group = group
     item.order = mesh.renderOrder
+    item.cuts = 0
     item.depth = 0
     item.list = null
     item.listFirst = 0
@@ -1141,15 +1243,17 @@ export class Renderer {
       }
       this.drawCount += count
       const last = batches[batches.length - 1]
-      if (merge && last && last.pipeline === item.pipeline && last.group === item.group && last.slot === item.slot && last.first + last.count === first) {
+      if (merge && last && last.pipeline === item.pipeline && last.group === item.group && last.slot === item.slot && last.firstIndex === item.firstIndex && last.indexCount === item.indexCount && last.first + last.count === first) {
         last.count += count
       } else {
         let batch = this.batchPool[this.batchesUsed]
-        if (!batch) this.batchPool.push((batch = { pipeline: 0, group: 0, slot: item.slot, first: 0, count: 0 }))
+        if (!batch) this.batchPool.push((batch = { pipeline: 0, group: 0, slot: item.slot, firstIndex: 0, indexCount: 0, first: 0, count: 0 }))
         this.batchesUsed++
         batch.pipeline = item.pipeline
         batch.group = item.group
         batch.slot = item.slot
+        batch.firstIndex = item.firstIndex
+        batch.indexCount = item.indexCount
         batch.first = first
         batch.count = count
         batches.push(batch)
@@ -1169,43 +1273,46 @@ export class Renderer {
     const cached = picked[prepass]
     if (cached && cached.version === material.version && cached.layer === layer) return cached.pipeline
     const program = material instanceof ShaderMaterial ? this.resources.program(material) : null
-    // A road's ribbon is the one standard surface that discards (its ragged edge): a pipeline of its own.
-    const edges = program === null && (material.worn || material.asphalt)
+    const family = program === null ? familyOf(material) : null
     // A material whose uniforms move every frame has a new version every frame, but the same pipeline
     // while none of this changed: found by comparing, with no key built.
     if (
       cached && cached.layer === layer && cached.program === program && cached.blend === material.blend && cached.side === material.side &&
       cached.depthTest === material.depthTest && cached.depthWrite === material.depthWrite && cached.depthBias === material.depthBias && cached.depthBiasSlope === material.depthBiasSlope &&
-      cached.edges === edges
+      cached.family === family
     ) {
       cached.version = material.version
       return cached.pipeline
     }
     // An overlay ignores depth: it neither tests nor writes, which also lets it draw against a read-only depth.
-    // A held mesh does not test either, but writes: what comes after is behind it, and the ink outlines it.
+    // A held mesh does not test either, but writes: what comes after is behind it.
     const state = layer !== 'world'
       ? `${material.blend}|${material.side}|${layer}`
       : `${material.blend}|${material.side}|${material.depthTest}|${material.depthWrite}|${material.depthBias}|${material.depthBiasSlope}`
-    const key = program ? `${program.shader.key}|${state}|${prepass}` : `${state}|${edges ? 'edges' : ''}|${prepass}`
+    const key = program ? `${program.shader.key}|${state}|${prepass}` : `${family}|${state}|${prepass}`
     let pipeline = this.pipelineKeys.get(key)
     if (pipeline === undefined) {
       pipeline = this.pipelines.length
       const layout = program
         ? this.device.createPipelineLayout({ bindGroupLayouts: (material as ShaderMaterial).shadows ? [this.sceneLayout, program.groupLayout, this.lightingLayout] : [this.sceneLayout, program.groupLayout] })
         : this.mainLayout
-      const module = program ? (prepass === 3 ? this.resources.mirrorModule(program) : program.module) : this.standardFor(prepass === 3, edges)
+      const module = program ? (prepass === 3 ? this.resources.mirrorModule(program) : program.module) : this.standardFor(family!, prepass === 3)
       this.pipelines.push(this.makePipeline(material, layer, program ? 'shader material' : state, module, layout, prepass))
       this.pipelineKind.push(program === null ? 'standard' : (material as ShaderMaterial).shadows ? 'shadowed' : 'custom')
+      const own = material instanceof ShaderMaterial ? material : null
+      this.pipelineCuts.push(own ? own.coverage || own.wgsl.includes('discard') : familyHas(family!, 'worn') || familyHas(family!, 'asphalt'))
       this.pipelineKeys.set(key, pipeline)
     }
-    picked[prepass] = { version: material.version, layer, pipeline, program, blend: material.blend, side: material.side, depthTest: material.depthTest, depthWrite: material.depthWrite, depthBias: material.depthBias, depthBiasSlope: material.depthBiasSlope, edges }
+    picked[prepass] = { version: material.version, layer, pipeline, program, blend: material.blend, side: material.side, depthTest: material.depthTest, depthWrite: material.depthWrite, depthBias: material.depthBias, depthBiasSlope: material.depthBiasSlope, family }
     return pipeline
   }
 
-  /** The standard shader with only the discards a draw needs (`standardWgsl`). */
-  private standardFor(reflect: boolean, edges: boolean): GPUShaderModule {
-    const i = (reflect ? 1 : 0) | (edges ? 2 : 0)
-    return (this.standardModules[i] ??= this.device.createShaderModule({ label: 'standard', code: standardWgsl(this.vertexScars, reflect, edges) }))
+  /** The standard shader for `family`, clipped at the water for the mirror image or not. */
+  private standardFor(family: Family, reflect: boolean): GPUShaderModule {
+    const key = `standard ${family}${reflect ? ' mirrored' : ''}`
+    let module = this.standardModules.get(key)
+    if (!module) this.standardModules.set(key, (module = this.device.createShaderModule({ label: key, code: standardWgsl(family, this.vertexScars, reflect) })))
+    return module
   }
 
   private makePipeline(m: Material, layer: Layer, label: string, module: GPUShaderModule, layout: GPUPipelineLayout, variant: PipelineVariant = 0): GPURenderPipeline {
@@ -1389,7 +1496,6 @@ export class Renderer {
     f[83] = shadow.taps === 1 ? 1 : 0
     f[84] = camera.near
     f[85] = camera.far
-    f[87] = scene.ink?.hatch ?? 0
     f.set(this.heightMatrix, 128)
     f[144] = this.heightsAt[0]!
     f[145] = this.heightsAt[1]!
@@ -1533,6 +1639,7 @@ export class Renderer {
         { binding: 12, resource: this.sky.cloudSampler },
         { binding: 13, resource: { buffer: this.scars.list } },
         { binding: 14, resource: this.sky.cloudFieldView },
+        { binding: 15, resource: this.noise },
       ],
     })
   }
@@ -1582,11 +1689,11 @@ export class Renderer {
         pass.setPipeline(pipelines[batch.pipeline]!)
         current = batch.pipeline
       }
-      pass.drawIndexed(batch.slot.indexCount, batch.count, batch.slot.firstIndex, batch.slot.baseVertex, batch.first)
+      pass.drawIndexed(batch.indexCount, batch.count, batch.firstIndex, batch.slot.baseVertex, batch.first)
       this.stats.drawCalls++
       this.stats.shadowDraws++
-      this.stats.triangles += (batch.slot.indexCount / 3) * batch.count
-      this.stats.shadowTriangles += (batch.slot.indexCount / 3) * batch.count
+      this.stats.triangles += (batch.indexCount / 3) * batch.count
+      this.stats.shadowTriangles += (batch.indexCount / 3) * batch.count
     }
     pass.end()
   }
@@ -1857,9 +1964,9 @@ export class Renderer {
           group2 = batch.group
         }
       }
-      pass.drawIndexed(batch.slot.indexCount, batch.count, batch.slot.firstIndex, batch.slot.baseVertex, batch.first)
+      pass.drawIndexed(batch.indexCount, batch.count, batch.firstIndex, batch.slot.baseVertex, batch.first)
       this.stats.drawCalls++
-      this.stats.triangles += (batch.slot.indexCount / 3) * batch.count
+      this.stats.triangles += (batch.indexCount / 3) * batch.count
     }
   }
 
@@ -1968,62 +2075,25 @@ export class Renderer {
     return shaft.strength > 0 || light.strength > 0
   }
 
-  /**
-   * Writes the way the picture's pixels look out into the world into `out` from `at`, as three rows of
-   * four: the ray through its top left corner, and what is added to that across its width and down
-   * its height. They come from the frame's inverse view-projection, so any lens gives the right ones.
-   */
-  private viewRays(out: Float32Array, at: number) {
-    const m = this.inverseViewProj
-    // A corner's ray: from its point on the near plane (depth 1, reversed) to the same point half way into the depth range.
-    const ray = (x: number, y: number, into: number) => {
-      for (let i = 0; i < 3; i++) {
-        const near = (m[i]! * x + m[4 + i]! * y + m[8 + i]! + m[12 + i]!) / (m[3]! * x + m[7]! * y + m[11]! + m[15]!)
-        const deep = (m[i]! * x + m[4 + i]! * y + m[8 + i]! * 0.5 + m[12 + i]!) / (m[3]! * x + m[7]! * y + m[11]! * 0.5 + m[15]!)
-        out[into + i] = deep - near
-      }
-    }
-    ray(-1, 1, at)
-    ray(1, 1, at + 4)
-    ray(-1, -1, at + 8)
-    for (let i = 0; i < 3; i++) {
-      out[at + 4 + i]! -= out[at + i]!
-      out[at + 8 + i]! -= out[at + i]!
-    }
-  }
-
   private outputPass(encoder: GPUCommandEncoder, scene: Scene, camera: PerspectiveCamera, screen: GPUTextureView, light: boolean) {
     const o = this.outputData
-    const ink = scene.ink
     o[0] = scene.toneMapping === 'neutral' ? 1 : 0
     o[1] = scene.exposure
-    o[2] = ink ? 1 : 0
-    o[3] = ink ? ink.width * this.pixelRatio : 1
-    o[4] = ink?.darken ?? 0
-    o[5] = ink?.strength ?? 0
-    o[6] = ink?.threshold ?? 0
-    o[7] = ink?.fade ?? 0
-    o[8] = camera.near
-    o[9] = camera.far
-    // 10 and 11 are the padding after the two.
-    o[12] = scene.whiteHot
-    o[13] = light && scene.shafts ? 1 : 0
+    o[2] = scene.whiteHot
+    o[3] = light && scene.shafts ? 1 : 0
     const grade = scene.grade
-    o[14] = grade?.vignette ?? 0
-    o[15] = grade?.purkinje ?? 0
-    o[16] = grade?.shadows.r ?? 1
-    o[17] = grade?.shadows.g ?? 1
-    o[18] = grade?.shadows.b ?? 1
-    o[19] = grade?.saturation ?? 1
-    o[20] = grade?.highlights.r ?? 1
-    o[21] = grade?.highlights.g ?? 1
-    o[22] = grade?.highlights.b ?? 1
-    o[23] = scene.adaptation ? 1 : 0
-    o[24] = this.beamsDrawn ? 1 : 0
-    o[25] = this.sharpen
-    o[26] = this.smokeDrawn ? 1 : 0
-    o[27] = ink?.waver ?? 0
-    if (ink && ink.waver > 0) this.viewRays(o, 28)
+    o[4] = grade?.shadows.r ?? 1
+    o[5] = grade?.shadows.g ?? 1
+    o[6] = grade?.shadows.b ?? 1
+    o[7] = grade?.saturation ?? 1
+    o[8] = grade?.highlights.r ?? 1
+    o[9] = grade?.highlights.g ?? 1
+    o[10] = grade?.highlights.b ?? 1
+    o[11] = scene.adaptation ? 1 : 0
+    o[12] = grade?.vignette ?? 0
+    o[13] = grade?.purkinje ?? 0
+    o[14] = this.beamsDrawn ? 1 : 0
+    o[15] = this.sharpen
     this.device.queue.writeBuffer(this.outputUniform, 0, o)
     const pass = encoder.beginRenderPass({
       label: 'output',
@@ -2089,11 +2159,12 @@ const NEAR_BAND = 64
 
 /** Nearest band first (`depth` is the distance to the mesh's middle, squared), then as `byStateThenGeometry`. */
 function byNearBandThenState(a: DrawItem, b: DrawItem) {
-  return a.order - b.order || Math.floor(Math.sqrt(a.depth) / NEAR_BAND) - Math.floor(Math.sqrt(b.depth) / NEAR_BAND) || a.pipeline - b.pipeline || a.group - b.group || a.slot.firstIndex - b.slot.firstIndex
+  return a.order - b.order || Math.floor(Math.sqrt(a.depth) / NEAR_BAND) - Math.floor(Math.sqrt(b.depth) / NEAR_BAND) || a.cuts - b.cuts || a.pipeline - b.pipeline || a.group - b.group || a.firstIndex - b.firstIndex
 }
 
+/** By what is drawn over what, then what is solid before what is cut out, then so that draws alike lie together. */
 function byStateThenGeometry(a: DrawItem, b: DrawItem) {
-  return a.order - b.order || a.pipeline - b.pipeline || a.group - b.group || a.slot.firstIndex - b.slot.firstIndex
+  return a.order - b.order || a.cuts - b.cuts || a.pipeline - b.pipeline || a.group - b.group || a.firstIndex - b.firstIndex
 }
 
 function byOrderThenFarToNear(a: DrawItem, b: DrawItem) {

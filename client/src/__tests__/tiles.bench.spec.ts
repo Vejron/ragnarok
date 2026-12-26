@@ -11,7 +11,7 @@ import { ClientSim } from '@/sim/wasm/sim'
 import { groundOf, Terrain, type TileGround } from '@/sim/terrain'
 import { rasterSurface } from '@/sim/surface'
 import { buildingBuffers } from '@/render/buildingmesh'
-import { buildTile, rebuildBuildings } from '@/render/world'
+import { buildTile, showBuildings } from '@/render/world'
 import { packPrepared, prepareTile } from '@/render/tileprep'
 import { grassMask } from '@/render/grass'
 import { ribbonsOf, waterBuffers } from '@/render/groundmesh'
@@ -65,15 +65,15 @@ it.skipIf(!process.env.BENCH || !existsSync(resolve(root, 'world.msgpack')))('wh
       })
       ;(stages['ClientSim one building'] ??= []).push(stages['ClientSim buildings (all of a tile)']!.slice(-1)[0]! / Math.max(1, built))
     }
-    time('buildings', () => buildingBuffers(tile, 0, new Set()))
+    time('buildings', () => buildingBuffers(tile, 0))
     if (tile.buildings.length > 0) {
       const group = buildTile(tile, 0)
-      time('one building falls', () => rebuildBuildings(group, tile, 0, new Set([tile.buildings.length >> 1])))
+      time('one building falls', () => showBuildings(group, new Set([tile.buildings.length >> 1])))
     }
     const x0 = -world.halfExtent + col * world.tileSize
     const z0 = -world.halfExtent + row * world.tileSize
     // All of the above but the colliders, as the tile worker does it.
-    const prepared = time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, shell: false, undrawn: [], place: { x0, z0, size: world.tileSize } }, terrain))
+    const prepared = time('prepareTile (worker)', () => prepareTile({ tile, ground, salt: 0, level: 0, finest: 0, place: { x0, z0, size: world.tileSize } }, terrain))
     // What the worker does next: packs the big meshes in the renderer's layout.
     time('packPrepared (worker)', () => packPrepared(prepared))
     time('surface raster', () => rasterSurface(tile, x0, z0, world.tileSize, ground))

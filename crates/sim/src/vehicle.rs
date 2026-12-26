@@ -33,7 +33,7 @@ mod rear;
 mod spec;
 mod water;
 
-use flight::{LOITER_GLIDE, MISSILE_GLIDE, assist, boost, flap, fly, fly_drone, fly_fighter, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
+use flight::{assist, boost, flap, fly, fly_drone, fly_fighter, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
 use boat::boat;
 use dive::dive;
 use floats::float;
@@ -1285,7 +1285,7 @@ impl Physics {
         if car.rails {
             return;
         }
-        if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_) | Lift::Dive | Lift::Boat(_)) {
+        if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_) | Lift::Dive | Lift::Boat(_)) {
             car.flight = controls;
             return;
         }
@@ -1514,11 +1514,11 @@ impl Physics {
         let floors: std::collections::HashMap<u32, f32> = self
             .cars
             .iter()
-            .filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_) | Lift::Wing) || car.tank.is_some())
+            .filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_) | Lift::Wing) || car.tank.is_some())
             .filter_map(|(&id, car)| Some((id, self.terrain_below(self.bodies.get(car.body)?.translation()))))
             .collect();
         let floor = |id: &u32| floors.get(id).copied().unwrap_or(0.0);
-        for (id, car) in self.cars.iter_mut().filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter | Lift::Missile | Lift::Fighter(_))) {
+        for (id, car) in self.cars.iter_mut().filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_))) {
             if let Some(body) = self.bodies.get_mut(car.body) {
                 // Forces persist from step to step until reset.
                 body.reset_forces(false);
@@ -1551,10 +1551,8 @@ impl Physics {
                     fly_fighter(body, fighter, car.flight, car.condition.lift, throttle, stand, floor(id), dt);
                 } else if car.spec.lift == Lift::Drone {
                     fly_drone(body, car.flight, floor(id), dt);
-                } else if car.spec.lift == Lift::Loiter {
-                    glide(body, LOITER_GLIDE, car.flight, floor(id), dt);
-                } else if car.spec.lift == Lift::Missile {
-                    glide(body, MISSILE_GLIDE, car.flight, floor(id), dt);
+                } else if let Lift::Loiter(flight) | Lift::Missile(flight) = car.spec.lift {
+                    glide(body, flight, car.flight, floor(id), dt);
                 }
             }
         }
@@ -1841,8 +1839,8 @@ impl Physics {
         let mut filter = QueryFilter::default().groups(super::past_fences());
         // The hulls whose own colliders rays pass through, for their hit shapes to be met instead.
         let shot_at_hits: Vec<RigidBodyHandle> = self.cars.values().filter(|car| car.shot_at_hits()).map(|car| car.body).collect();
-        // A vehicle's own fists and feet are bodies of their own: a round from the gun in its fist leaves
-        // through them.
+        // A vehicle's own fists and feet are bodies of their own: a round from the gun beside its fist
+        // may leave through them.
         let limbs = self.cars.get(&ignore).and_then(|car| car.limbs.as_ref());
         // The rear car of the vehicle left out is left out with it.
         let rear = self.cars.get(&ignore).map(|car| car.rear.as_ref().map(|rear| rear.body)).unwrap_or_else(|| self.obstacles.get(&ignore)?.rear.map(|(_, body)| body));

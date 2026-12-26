@@ -51,8 +51,8 @@ Conventions (as build_tank.py)
   * Only what is seen from its edge or casts a shadow is a solid. A change of colour on a flat wall (a grille,
     a pane, a lamp, a shovel) is a `sheet` just off it, with nothing behind; and hinges, bolts, louvres, seams,
     lids and the sleeve's ribs are in the baked surface alone (`detail`).
-  * Materials: `paint` is given its colour per vehicle at runtime; `dark` (tracks, tyres, glass, grilles, the
-    sleeve), `metal` (barrel, fittings), `steel` (lamps), `wheel` (the running gear), `red` (the lamps and
+  * Materials: `paint` is given its camouflage per vehicle at runtime, the gun's barrel too; `dark` (tracks, tyres, glass, grilles, the
+    sleeve), `metal` (flash cone, fittings), `steel` (lamps), `wheel` (the running gear), `red` (the lamps and
     reflectors) and `wood` (the shovels' shafts) keep their colours.
 """
 
@@ -128,11 +128,13 @@ scene = bpy.context.scene
 
 
 MATERIALS[:] = [
-    material("paint", (0.238, 0.246, 0.195)),
+    # What the Quest paints it, which has no camouflage: its four colours' mean.
+    material("paint", (0.127, 0.13, 0.09)),
     material("dark", (0.05, 0.05, 0.048)),
-    material("metal", (0.19, 0.197, 0.16)),
+    material("metal", (0.1, 0.1, 0.09)),
     material("steel", (0.6, 0.6, 0.56)),
-    material("wheel", (0.18, 0.187, 0.142)),
+    # The running gear is plain olive, never camouflaged.
+    material("wheel", (0.13, 0.135, 0.09)),
     material("red", (0.55, 0.05, 0.02)),
     material("wood", (0.3, 0.15, 0.06)),
 ]
@@ -488,7 +490,8 @@ gun.cylinder(T(-0.41, 1.36, 0.96), 0.028, 0.12, DARK, axis="Y", segments=6)
 MUZZLE = TURRET_PIVOT.y + BARREL_LENGTH
 SLEEVE = (1.56, 1.92, 0.1)  # from, to, and its radius
 gun.loft([bore(SLEEVE[0], SLEEVE[2]), bore(SLEEVE[1], SLEEVE[2])], DARK, segments=12, smooth=True)
-gun.loft([bore(1.9, 0.058), bore(3.13, 0.056), bore(3.15, 0.046), bore(3.31, 0.04), bore(MUZZLE, 0.085)], METAL, segments=10, smooth=True)
+gun.loft([bore(1.9, 0.058), bore(3.13, 0.056), bore(3.15, 0.046), bore(3.31, 0.04)], PAINT, segments=10, smooth=True)
+gun.loft([bore(3.3, 0.038), bore(MUZZLE, 0.085)], METAL, segments=10, smooth=True)
 gun.cylinder(T(TURRET_PIVOT.x, MUZZLE + 0.001, BORE_Z), 0.07, 0.004, DARK, axis="Y", segments=10)
 gun_obj = gun.build()
 
@@ -504,7 +507,7 @@ for o in (hull_obj, turret_obj, gun_obj):
 # Its surface
 # --------------------------------------------------------------------------------------------------
 # How rough each material is, 0 a mirror and 1 chalk, in their order: satin paint, rubber and grilles, the bare
-# barrel and fittings, polished lamps, the running gear's paint, reflectors and varnished wood.
+# flash cone and fittings, polished lamps, the running gear's paint, reflectors and varnished wood.
 ROUGHNESS = [0.46, 0.75, 0.42, 0.2, 0.5, 0.3, 0.55]
 
 

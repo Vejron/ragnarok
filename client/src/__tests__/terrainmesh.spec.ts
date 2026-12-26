@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { Terrain, type TileGround } from '@/sim/terrain'
 import { waterBuffers } from '@/render/groundmesh'
 import { NO_WATER } from '@/world'
-import { reliefPixels, shelled, SHELL_RANGE, splitsAlongMainDiagonal, terrainBuffers, terrainLevel, TERRAIN_LOD_RANGES } from '@/render/terrainmesh'
+import { HOLLOW, SHELL, WHOLE } from '@/render/buildingmesh'
+import { BUILDING_LEVELS_FROM, BUILDING_TILE_RANGES, finestLevel, reliefPixels, splitsAlongMainDiagonal, terrainBuffers, terrainLevel, TERRAIN_LOD_RANGES } from '@/render/terrainmesh'
 
 /** A 65 × 65 grid 1 m apart: rolling ground with a ditch, a bank and a little noise, or flat. */
 function ground(side = 65, shape: 'rolling' | 'flat' = 'rolling', x0 = 0): TileGround {
@@ -50,14 +51,14 @@ describe('terrain level of detail', () => {
   })
 })
 
-describe('building shells', () => {
-  it('are drawn past their range, and switched only once well past it', () => {
-    expect(shelled(0)).toBe(false)
-    expect(shelled(SHELL_RANGE + 1)).toBe(true)
-    expect(shelled(SHELL_RANGE + 5, false)).toBe(false)
-    expect(shelled(SHELL_RANGE + 30, false)).toBe(true)
-    expect(shelled(SHELL_RANGE - 5, true)).toBe(true)
-    expect(shelled(SHELL_RANGE - 30, true)).toBe(false)
+describe('the levels a tile\'s buildings are made at', () => {
+  it('has each level there before a building is near enough to be drawn at it, and does not flicker at the line', () => {
+    expect([0, BUILDING_TILE_RANGES[0] + 1, BUILDING_TILE_RANGES[1] + 1].map((d) => finestLevel(d))).toEqual([WHOLE, HOLLOW, SHELL])
+    for (const finer of [WHOLE, HOLLOW]) {
+      expect(finestLevel(BUILDING_LEVELS_FROM[finer + 1]!, finer + 1)).toBe(finer)
+      const line = BUILDING_TILE_RANGES[finer]!
+      expect([finestLevel(line + 5, finer), finestLevel(line - 5, finer + 1)]).toEqual([finer, finer + 1])
+    }
   })
 })
 

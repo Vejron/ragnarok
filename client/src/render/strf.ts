@@ -1,6 +1,7 @@
 import type { Node } from '@ragnarok/engine'
 import { loadSurface, plainSurface } from './baked'
-import { TankModel, parseTankAsset, type TankLayout } from './tank'
+import { boxCustom } from './camo'
+import { TankModel, boxPaint, parseTankAsset, type TankLayout } from './tank'
 import { KIND_STRF, STRF_TRACK_HALF } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
@@ -10,7 +11,7 @@ export const STRF_MODEL_URL = assetUrl('models/strf.glb')
 const WHEEL_RADIUS = 0.3
 /** What its surface is baked into: plain until it has loaded. */
 export const STRF_SURFACE = plainSurface()
-/** Its coat, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+/** Its camo and its gun's slide are its kind's look (`looks.ts`). */
 const LAYOUT: TankLayout = { kind: KIND_STRF, wheelRadius: WHEEL_RADIUS, trackHalf: STRF_TRACK_HALF, surface: STRF_SURFACE }
 
 let asset: Node | null = null
@@ -18,6 +19,8 @@ let asset: Node | null = null
 /** Parses `strf.glb` (built by `tools/vehicles/build_strf.py`) for every `StrfModel` to share. */
 export async function parseStrfModel(data: ArrayBuffer) {
   asset = await parseTankAsset(data, undefined, STRF_SURFACE)
+  // Its uvs are the baked surface's, so the camo's go beside them.
+  boxPaint(asset, boxCustom)
 }
 
 export async function loadStrfModel(url = STRF_MODEL_URL) {

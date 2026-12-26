@@ -260,6 +260,9 @@ export const WEAPON_TORPEDO = 41
  */
 export const WEAPON_TEAR = 42
 
+/** A HIMARS's guided rocket going off (`KIND_GMLRS`). */
+export const WEAPON_GMLRS = 43
+
 /**
  * `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes
  * on), and a hand is being moved by its pilot (otherwise it hangs).

@@ -196,9 +196,8 @@ hinges, bolts, port rims, tread and grilles in a [baked surface](VEHICLES.md#bak
 
 ## Emergency services
 
-The police car, the ambulance and the police van, and the [police helicopter](#police-helicopter),
-carry beacons and a siren. Who drives them and why is the dispatch's ([TRAFFIC.md](TRAFFIC.md)). None
-is in the traffic's `KINDS`.
+The police car, the ambulance and the police van carry beacons and a siren. Who drives them and why is
+the dispatch's ([TRAFFIC.md](TRAFFIC.md)). None is in the traffic's `KINDS`.
 
 ### Light bar and siren
 
@@ -270,10 +269,11 @@ off, and from ahead only a plunging shot or one through the sight gets in. Model
 
 `strv122.rs`. The Swedish Leopard 2 with a wedge of add-on armour on its turret, at its real size:
 the heaviest and best-armoured tank, with the most health a vehicle can have. Three seats as the tank:
-driver, gunner on a 120 mm gun firing the tank's rounds, and a commander on a roof machine gun. It is
+driver, gunner on a 120 mm gun firing the tank's rounds, and a commander on the Strv 104's machine gun. It is
 quicker flat out than the tank but pivots slower; its turret can be knocked off. A turbocharged V12
-diesel, Swedish splinter camouflage in schemes picked by id. Not at the dealers. Model:
-`tools/vehicles/build_strv122.py`; `Strv122Model` is a `TankModel`.
+diesel. Not at the dealers. Model: `tools/vehicles/build_strv122.py`, its side measured off a picture of the real one
+and the rest off a detailed model, with a [baked surface](VEHICLES.md#baked-surfaces) under the Strv 104's faint M90
+camouflage and no wear. Its roof gun is the Strv 104's (`tools/vehicles/mg.py`). `Strv122Model` is a `TankModel`.
 
 ### Strf 90
 
@@ -290,8 +290,8 @@ full stick flat out; thinner armour all round.
   the ramp is blocked.
 
 Model: `tools/vehicles/build_strf.py`, its outlines measured from a detailed model of the CV9040C (the
-low-poly-model skill), with a [baked surface](VEHICLES.md#baked-surfaces); `StrfModel` is a `TankModel` in
-one plain grey-green coat, with no camouflage and no wear.
+low-poly-model skill), with a [baked surface](VEHICLES.md#baked-surfaces) under a faint M90
+camouflage and no wear. `StrfModel` is a `TankModel`.
 
 ### Pbv 302
 
@@ -332,7 +332,8 @@ through a curve, one car nodding after the other over rough ground, and bends le
 A driver and a medic sit in front, each by a [door](VEHICLES.md#doors) of their own, and four more in the ward
 behind, by the one at its back, which goes with the rear car as it bends. The front car's rear doors and the one on the ward's right are
 only drawn: they do not open. The crew are seen through the windows,
-and its plastic bodies stop no bullet, so they are hit through those too. It carries no weapon. It [swims](#swimming) as the Pbv 302 does, steering by its bend. Riding in it heals nobody.
+and its plastic bodies stop no bullet, so they are hit through those too. It carries no weapon. It [swims](#swimming) as the Pbv 302 does, steering by its bend. In a
+[battle](GAME-MODES.md#the-ambulance) it heals the soldiers of its side; elsewhere riding in it heals nobody.
 Model: `tools/vehicles/build_bv206.py`, with a [baked surface](VEHICLES.md#baked-surfaces).
 
 ### AMV XA-361
@@ -352,9 +353,36 @@ turret, true to size. A driver, a mortar operator and a rider, sealed in, leavin
   the last round (`Refill::Reload`), showing `TURRET_EMPTY` meanwhile. The bomb
   (`PROJECTILE_AMV_BOMB`) reaches as far as the field mortar's, 300 m, and bursts a little smaller.
 
-Model: `build_amv` in `build_car.py`, with eight wheels (`pivot_FL2`/`FR2` steer). `AmvModel`
+The turret turns about the middle of its ring (`AMV_GUN_PIVOT`), and the tubes elevate on trunnions in its face,
+`AMV_TRUNNION_AHEAD` of that (`Muzzle::Twin`'s `ahead`).
+
+Model: `tools/vehicles/build_amv.py`, with eight wheels (`pivot_FL2`/`FR2` steer) and a
+[baked surface](VEHICLES.md#baked-surfaces), in the Pbv 302's coat. `AmvModel`
 (`client/src/render/amv.ts`) is a `CarModel` that is a `LobGun`, sharing the mortar's camera rig and
 landing mark.
+
+### HIMARS
+
+`himars.rs`. A six-wheeled armoured truck with a pack of six guided rockets on its back, after the M142,
+true to size. A driver and a gunner sit side by side in the cab, sealed in; the driver has no weapon and the
+gunner cannot drive, so someone alone stops and swaps seat.
+
+- **Driving.** A lorry with every wheel driven and the front pair steering, slower than a car and slow to
+  gather speed. Its run-flat wheels cannot be shot off (`car_wheels: false`).
+- **Raising the pack** (`Aim::Launcher`). It lies flat over the back until the truck stands still and the gunner
+  holds aim. Then it rises, and once it is clear of the cab it swings round to where they look, all the way
+  round. Let go, or drive off, and it comes back round and folds. It fires only while it is up.
+- **Rockets.** Each leaves along its tube (`Muzzle::Pack`, `Fire::Guided` with no pitch of its own) and the gunner
+  [flies it from its nose](#guided-missile), so the truck has one in the air at a time. The pack stays up
+  meanwhile unless the truck drives off, and the gunner is back at it when the rocket is gone. Some while after
+  the last one fired the whole pack is new (`Refill::Reload`). The rockets left are sent as
+  `Arms::bombs`. The pack can be shot out (`Part::Breech`); rounds meet it as a cylinder on its ring, so the far
+  ends of a raised one cannot be hit.
+
+Model: `tools/vehicles/build_himars.py`, with a [baked surface](VEHICLES.md#baked-surfaces). `HimarsModel`
+(`client/src/render/himars.ts`) is a `CarModel` that lays the pack and the two rams that lift it, and takes away
+the lid (`cell_1` to `cell_6`) of each tube that has fired, by which the presenter knows to draw the fire at its
+mouth and the blast behind. The gunner's camera keeps its height behind the pack however far up they look.
 
 ## Towed guns
 
@@ -548,22 +576,32 @@ something is a rotorcraft (the `rotor` row of the generated table, `isRotorcraft
 `tools/vehicles/build_air_ambulance.py`; `RotorModel` (`client/src/render/rotor.ts`) is the base of
 every helicopter's model.
 
-### Police helicopter
+### Huey
 
-`police_heli.rs`. A UH-1 "Huey" in police white with a blue and yellow band: a pilot (front right) and
-a door gunner in the open right-hand cargo door, both behind glass or in the door. It flies on the
-rotor model with its own slow-bladed tuning (`FLIGHT`), answering the controls more slowly than the
-gunship; its long tail rotor can be shot away, and then it spins. It has a searchlight, beacons and a
-siren the pilot switches with N ([Light bar and siren](#light-bar-and-siren)). Only the map editor
-places it; the wanted-level police never send one.
+`huey.rs`. An army utility helicopter after the UH-1D at its real size, in the Swedish army's olive green:
+three crowns and ARMÉN on its boom, a black nose against glare and a yellow band before its tail rotor. It
+carries six: a pilot (front right), a door gunner in the open right-hand cargo door, one beside the pilot
+and three on the bench across the back of the cabin. The left-hand door is shut. The two in front sit
+behind glass, and the passengers' own guns are put away (`crew_guns: false`).
+
+It flies on the rotor model with its own slow-bladed tuning (`FLIGHT`), answering the controls more slowly
+than the gunship; its long tail rotor can be shot away, and then it spins. It has a searchlight under the
+nose. Its hull box is the cabin alone; the roof, the engine housing, the boom and the fin are solids beside
+it, which rounds and houses meet. The rotor is drawn only, so leave it clear when placing it. The map
+editor places it.
 
 - **The door gun** fires the tank roof gun's rounds, and heats and jams as it does. It cannot swing
   through the cabin, so its arc is laid about the right side (`Aim::Mount { centre }`, −π/2): from
   near the nose round to near the tail, and well down, for shooting from a hover or a banked orbit.
-  The gunner sits inboard of it on a mount seat and swings with it.
+  The gunner sits inboard of it on a stool that hangs on the gun's post and swings with it. The post stands
+  in the middle of the doorway, so that their legs clear it at both ends of the arc.
 - **A lone pilot** can switch to the gun (R); the helicopter holds itself in a hover meanwhile.
+- **In a battle** each army has one, flown by bots, which brings a squad and then supports the fight ([GAME-MODES.md](GAME-MODES.md#the-huey)).
 
-Model: `tools/vehicles/build_police_heli.py`; `PoliceHeliModel` is a `RotorModel` and a `Flasher`.
+Model: `tools/vehicles/build_huey.py`, traced from a three-view drawing. Its rivets, seams, louvres,
+hatches and rubbers are in its [baked surface](VEHICLES.md#baked-surfaces), with a third picture of its
+colours, markings and wear. `HueyModel` (`client/src/render/huey.ts`) is a `RotorModel`. The panes in the
+roof are green and drawn matt, so that they do not mirror the sky.
 
 ## Space craft
 
@@ -837,13 +875,14 @@ and the smoking tube. Model: `tools/vehicles/build_submarine.py`.
 
 ### Guided missile
 
-`missile.rs`, `KIND_MISSILE`. The missile the submarine and the Titan launch: a drone in all but how
-it flies (`Lift::Missile`). It always drives forward fast, speeding up only so quickly, and steers
+`missile.rs`, `KIND_MISSILE`, the missile the submarine and the Titan launch, and `gmlrs.rs`, `KIND_GMLRS`, the
+HIMARS's rocket, which is faster, flies further and bursts wider: drones in all but how they fly
+(`Lift::Missile`, with each one's own `Glide`). One always drives forward fast, speeding up only so quickly, and steers
 skid-to-turn, pointing its nose at its flier's look with its wings level; its fins bite with its
-speed, so it climbs nearly straight up off the tube, then pitches over towards the look. Fire sets it
+speed, so one sent up from a deck climbs nearly straight off the tube, then pitches over towards the look. Fire sets it
 off and E lets it go; it also goes off on hard contact, near a soldier, or after its motor burns out,
-and is lost beyond its range. A rifle round or two brings it down. `glide` in `flight.rs`, with
-`MISSILE_GLIDE`, flies it on the loitering drone's code. Model: `tools/vehicles/build_drones.py`.
+and is lost beyond its range. A rifle round or two brings it down. `glide` in `flight.rs` flies it
+on the loitering drone's code. Models: `tools/vehicles/build_drones.py`.
 
 ## Drones
 

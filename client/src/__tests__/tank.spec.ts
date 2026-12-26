@@ -112,17 +112,4 @@ describe('TankModel', () => {
     tank.dispose()
     spun.dispose()
   })
-
-  it('shows a head for each occupied seat, tinted by player', () => {
-    const tank = new TankModel(1)
-    const visible = () => tank.root.children.filter((c) => c instanceof Mesh && c.visible).length
-    tank.update([0, 1, 0], IDENTITY, 0, [0, 0])
-    expect(visible()).toBe(0)
-    tank.update([0, 1, 0], IDENTITY, 0, [7, 0])
-    expect(visible()).toBe(1)
-    tank.update([0, 1, 0], IDENTITY, 0, [7, 9])
-    expect(visible()).toBe(1)
-    expect(named(tank, 'turret').children.some((c) => c instanceof Mesh && c.visible)).toBe(true)
-    tank.dispose()
-  })
 })

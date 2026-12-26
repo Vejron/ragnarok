@@ -243,6 +243,22 @@ fn a_crew_gets_back_in_when_their_wrecked_tank_comes_back() {
 }
 
 #[test]
+fn a_crew_whose_own_guns_are_half_empty_stays_in_its_seats() {
+    let mut game = game(false, Vec::new());
+    let (vid, ids) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0]]);
+    for id in ids {
+        let mut player = game.world.entities.get_mut::<Player>(id).unwrap();
+        for held in player.hands.hotbar.iter_mut().filter(|held| held.ammo > 1) {
+            held.ammo = 1;
+        }
+    }
+    for _ in 0..TICK_RATE {
+        game.step();
+        assert_eq!(ids.map(|id| seated(&game, id)), [Some((vid, DRIVER)), Some((vid, GUNNER))]);
+    }
+}
+
+#[test]
 fn a_crewman_put_out_of_reach_of_its_tank_fights_on_foot() {
     let mut game = game(false, vec![]);
     let (vid, [driver, _]) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0]]);
@@ -460,6 +476,25 @@ fn a_strfs_gunner_fires_at_an_aircraft_and_a_tanks_does_not() {
             game.step();
         }
         assert_eq!(shells_fired(&game, vid) > 0, fires, "kind {kind}");
+    }
+}
+
+#[test]
+fn a_cannon_lets_a_helicopter_come_nearer_than_a_plane_before_it_fires() {
+    use shared::consts::{KIND_HUEY, KIND_PLANE};
+    // 200 m off, well within its sight, and 80 m.
+    for (kind, off, fires) in [(KIND_PLANE, 195.0, true), (KIND_HUEY, 195.0, false), (KIND_HUEY, 70.0, true)] {
+        let mut game = game(false, vec![]);
+        let (vid, _) = manned(&mut game, KIND_STRF);
+        let pilot = join(&mut game);
+        let aircraft = crate::mechanics::park(&mut game.world, kind, [0.0, -200.0], 0.0).unwrap();
+        assert!(seat(&mut game.world, pilot, aircraft, 0));
+        at_war(&mut game);
+        for _ in 0..8 * TICK_RATE {
+            game.world.physics.reset_car(aircraft, [0.0, 40.0, -off], 0.0);
+            game.step();
+        }
+        assert_eq!(shells_fired(&game, vid) > 0, fires, "kind {kind} {off} m off");
     }
 }
 
@@ -725,5 +760,27 @@ fn no_one_shell_of_a_bots_kills_a_person_or_wrecks_their_tank() {
             }
         }
         assert_eq!(lost == 0, favoured, "{lost} were lost to one shell");
+    }
+}
+
+#[test]
+fn a_bv206_under_orders_gets_round_a_corner_and_to_a_place_behind_it() {
+    // One that only bent where it stands would never leave.
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 30_000, spawns: vec![[-25_000, -25_000]], ..Default::default() };
+    let mut game = Game::new(map, 0).unwrap();
+    let vid = crate::mechanics::park(&mut game.world, shared::consts::KIND_BV206, [0.0, 0.0], 0.0).unwrap();
+    let id = game.add_bot([4.0, 0.0], TEAM_BOTS, vec![[4.0, 0.0]]).unwrap();
+    assert!(seat(&mut game.world, id, vid, DRIVER));
+    for (route, end) in [(vec![[0.0, -50.0], [60.0, -50.0]], [60.0, -50.0]), (vec![[0.0, -50.0]], [0.0, -50.0]), (vec![[3.0, -10.0]], [3.0, -10.0])] {
+        {
+            let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+            (bot.crew, bot.march, bot.route, bot.next) = (Some(Crew { vehicle: vid, seat: DRIVER }), true, route, 0);
+        }
+        let there = (0..30).any(|_| {
+            run(&mut game, 1.0);
+            let at = tank(&game, vid).position;
+            (at[0] - end[0]).hypot(at[2] - end[1]) < 10.0
+        });
+        assert!(there, "not at {end:?} but at {:?}", tank(&game, vid).position);
     }
 }

@@ -1,4 +1,4 @@
-import { Adaptation, Beams, Color, Fog, Grade, Ink, LensFlare, PerspectiveCamera, Renderer, Scene as EngineScene, Shafts, Sky, Vector3 } from '@ragnarok/engine'
+import { Adaptation, Beams, Color, Fog, Grade, LensFlare, PerspectiveCamera, Renderer, Scene as EngineScene, Shafts, Sky, Vector3 } from '@ragnarok/engine'
 import type { WaterPlane } from '@/sim/waters'
 import { GunSightView } from './gunsight'
 import { HeldPhoneView } from './heldphone'
@@ -27,8 +27,8 @@ export const TANK_DISTANCE = 16
 export const HELI_DISTANCE = 15
 /** Behind an air ambulance, metres: it is longer than the gunship, under a wider rotor. */
 export const AIR_AMBULANCE_DISTANCE = 18
-/** Behind the police helicopter, metres: longer again, under the widest rotor. */
-export const POLICE_HELI_DISTANCE = 21
+/** Behind the Huey, metres: longer again, under the widest rotor. */
+export const HUEY_DISTANCE = 21
 export const WALKER_DISTANCE = 15
 /** Behind a Titan's shoulders, far enough to see all of it, and this far above the line of the look. */
 export const TITAN_DISTANCE = 60
@@ -52,6 +52,7 @@ export const PBV_DISTANCE = 14
 export const BV206_DISTANCE = 15
 /** Behind the AMV, which is longer than the Pbv 302 and taller. */
 export const AMV_DISTANCE = 15
+export const HIMARS_DISTANCE = 15
 /** Behind the Stridsbåt 90, which is 16 m long: when not aiming its machine guns (`CB90_AIM_BACK` and `CB90_AIM_UP` when aiming). */
 export const CB90_DISTANCE = 22
 /** A plane's pilot looks where they fly, from behind and above, so the plane sits below the middle of the screen. */
@@ -213,6 +214,7 @@ export class Scene {
     const renderer = await Renderer.create(this.canvas, { sampleCount: this.currentPreset.msaa, onDeviceLost: (info) => this.deviceLost(info) })
     setWaterReflection(renderer.reflection, renderer.skyPanorama)
     renderer.detail = this.currentPreset.treeDetail
+    renderer.nakedFov = DEFAULT_FOV
     setTreeDetail(this.currentPreset.treeDetail)
     return renderer
   }
@@ -335,8 +337,6 @@ export class Scene {
     this.setTimeOfDay(this.dayPhase)
     this.contact.active = look.contact
     this.setShadowReach(look.far)
-    scene.ink = look.ink ? (scene.ink ?? new Ink()) : null
-    if (scene.ink) scene.ink.hatch = look.hatch ? 1 : 0
     scene.shafts = look.rays ? (scene.shafts ?? new Shafts()) : null
     scene.flare = look.rays ? (scene.flare ?? new LensFlare()) : null
     scene.beams = look.rays ? (scene.beams ?? new Beams()) : null
@@ -476,11 +476,14 @@ export class Scene {
    * A gunner's view: `back` behind `origin` (the gun's pivot) on the look's line and `up` above that,
    * looking along the look, so the centre of the screen is the ray the server points the gun at what
    * it meets (`gunnery::wanted`, from the same numbers in `MountDef::eye`). A shell falls from there.
+   * `level` keeps it at that height behind what it lays, however far up it looks: for a rocket launcher, which
+   * is laid by the look alone and stands in the way of an eye that has sunk behind it.
    */
-  aimFrom(origin: readonly number[], yaw: number, pitch: number, back = GUNNER_BACK, up = GUNNER_UP) {
+  aimFrom(origin: readonly number[], yaw: number, pitch: number, back = GUNNER_BACK, up = GUNNER_UP, level = false) {
     const [dx, dy, dz] = lookDir(yaw, pitch)
     const camera = this.camera
-    camera.position.set(origin[0]! - dx * back, origin[1]! - dy * back + up, origin[2]! - dz * back)
+    const [bx, by, bz] = level ? [-Math.sin(yaw), 0, -Math.cos(yaw)] : [dx, dy, dz]
+    camera.position.set(origin[0]! - bx * back, origin[1]! - by * back + up, origin[2]! - bz * back)
     camera.position.y = Math.max(this.groundAt(camera.position.x, camera.position.z) + MOUNT_EYE_CLEARANCE, camera.position.y)
     camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10)
     this.sunOver(origin[0]!, origin[1]!, origin[2]!)

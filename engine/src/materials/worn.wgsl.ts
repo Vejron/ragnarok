@@ -1,6 +1,6 @@
 /**
  * Worn paths (`MAT_WORN`): a path's ribbon whose edges break up into the ground beside it, with mottled
- * dirt and the odd stone in it. Needs MARSH_WGSL before it, for its noise.
+ * dirt and the odd stone in it.
  */
 export const WORN_WGSL = /* wgsl */ `
 // What the cover trodden flat at a path's edges does to its colour: greener and darker than the dirt.
@@ -25,11 +25,11 @@ fn wornLook(rgb: vec3f, world: vec2f, custom: vec4f, pixel: f32, ground: vec3f, 
   let ragged = custom.y;
   let near = 1.0 - smoothstep(0.05, 0.3, pixel);
   // Clumps of the ground's cover reach in over the edges, the small ones only seen close up.
-  let clumps = 0.65 * marshValue(world * 1.1 + vec2f(41.0, 7.0)) + 0.35 * mix(0.5, marshValue(world * 3.7 + vec2f(3.0, 59.0)), near);
+  let clumps = 0.65 * noiseValue(world * 1.1 + vec2f(41.0, 7.0)) + 0.35 * mix(0.5, noiseValue(world * 3.7 + vec2f(3.0, 59.0)), near);
   let lie = abs(across) + (clumps - 0.5) * ragged;
   let keep = lie < 1.0 - 0.3 * ragged;
   // Damp in the low patches, dry and pale on the high ones.
-  let damp = marshValue(world * 0.4 + vec2f(13.0, 77.0));
+  let damp = noiseValue(world * 0.4 + vec2f(13.0, 77.0));
   var c = rgb * mix(0.78, 1.1, smoothstep(0.25, 0.75, damp));
   // Towards the edges it is trampled cover rather than bare dirt: the ground's own where it is known.
   let inward = (1.0 - 0.3 * ragged - lie) * custom.w;
@@ -40,9 +40,9 @@ fn wornLook(rgb: vec3f, world: vec2f, custom: vec4f, pixel: f32, ground: vec3f, 
   let cell = floor(p);
   let ix = i32(cell.x);
   let iz = i32(cell.y);
-  let spot = vec2f(marshHash(ix + 101, iz + 57), marshHash(ix + 7, iz + 211)) * 0.6 + 0.2;
+  let spot = vec2f(noiseHash(ix + 101, iz + 57), noiseHash(ix + 7, iz + 211)) * 0.6 + 0.2;
   let r = length(p - cell - spot);
-  let stone = (1.0 - smoothstep(0.1, 0.1 + pixel * 3.0, r)) * step(0.88, marshHash(ix, iz)) * near * (1.0 - fade);
+  let stone = (1.0 - smoothstep(0.1, 0.1 + pixel * 3.0, r)) * step(0.88, noiseHash(ix, iz)) * near * (1.0 - fade);
   c = mix(c, c * WORN_STONE, stone);
   return WornLook(c, keep);
 }

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use super::geom::{EPS, Key, P, Poly, add, centre_of, dot, join_holes, key_of, normal_of, split_plane, sub, triangulate, unit};
+use super::geom::{EPS, Key, P, Poly, add, centre_of, cross, dot, join_holes, key_of, normal_of, split_plane, sub, triangulate, unit};
 use super::openings::{Opening, REVEAL};
 use super::{BUILDING_BRIDGE, BUILDING_SHELTER, LookRange, Mesh, Rgb};
 use crate::{js_hypot2, js_hypot3};
@@ -37,9 +37,23 @@ pub struct InsidePiece {
 /// How far each corner of a facade moves in to the inner faces, by `key_of`, metres.
 pub type Inset = HashMap<Key, P>;
 
+/// How the windows are cut out of a wall.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Along every line of every opening, right across the wall: one mesh without T-junctions, whose
+    /// edges along the openings' sides `fracture` finds. For a house that is shot to pieces.
+    Grid,
+    /// Into as few pieces as will do, for a house that stands: whole bands of wall between the rows of
+    /// windows, and a piece between each two windows of a row (`lean`).
+    Lean,
+}
+
 pub struct Facade {
     /// Outward-wound, the windows cut out, and the door too when the house has rooms.
     pub walls: Vec<Poly>,
+    /// For each of `walls`, the heights at its foot and its top where it meets the middle of another
+    /// piece's edge, or `None` where it does not (`lapped`). Empty for a wall cut as a `Cut::Grid`.
+    pub joins: Vec<[Option<f64>; 2]>,
     pub roof: Vec<Poly>,
     /// Facing up, at the foot of the walls: the floor seen through the windows of a house without rooms.
     pub floor: Vec<Poly>,
@@ -91,7 +105,7 @@ pub fn look_poly(look: &Mesh, t: u32) -> Poly {
 }
 
 /// The faces of building `range` of `look`, whose openings are `openings` and inside `inside`.
-pub fn facade_of(look: &Mesh, range: &LookRange, openings: &[Opening], inside: Vec<InsidePiece>) -> Facade {
+pub fn facade_of(look: &Mesh, range: &LookRange, openings: &[Opening], mut inside: Vec<InsidePiece>, cut: Cut) -> Facade {
     // Each piece of wall with its normal, worked out once when the piece is made.
     let mut pieces: Vec<(Poly, P)> = (range.first..range.first + range.walls)
         .map(|t| {
@@ -100,22 +114,56 @@ pub fn facade_of(look: &Mesh, range: &LookRange, openings: &[Opening], inside: V
             (poly, normal)
         })
         .collect();
+    draw_back(&mut inside, &pieces);
     let roof: Vec<Poly> = (range.first + range.walls..range.first + range.walls + range.roof).map(|t| look_poly(look, t)).collect();
-    for o in openings {
-        if !o.door {
-            pieces = cut_window(pieces, o);
-        } else if !inside.is_empty() {
-            pieces = cut_window(pieces, &doorway(o));
+    let holes = openings.iter().filter(|o| !o.door || !inside.is_empty()).map(|o| if o.door { doorway(o) } else { *o });
+    let (walls, joins): (Vec<Poly>, Vec<[Option<f64>; 2]>) = match cut {
+        Cut::Grid => {
+            for hole in holes {
+                pieces = cut_window(pieces, &hole);
+            }
+            (pieces.into_iter().map(|(poly, _)| poly).collect(), Vec::new())
         }
-    }
-    let walls: Vec<Poly> = pieces.into_iter().map(|(poly, _)| poly).collect();
+        Cut::Lean => lean(pieces, &holes.collect::<Vec<_>>()).into_iter().unzip(),
+    };
     // A house with rooms has its ground floor among them. A bridge is solid concrete with no floor in it.
     let shelter = range.kind == BUILDING_SHELTER;
     let faces: Vec<Poly> = walls.iter().chain(&roof).cloned().collect();
     let inset = inset_of(&faces);
     let floor = if !inside.is_empty() || range.kind == BUILDING_BRIDGE { Vec::new() } else { floor_of(&walls, shelter) };
     let rims = if shelter { rims_of(&faces, range, &inset) } else { Vec::new() };
-    Facade { walls, roof, floor, inside, inset, shade: if shelter { SHELTER_SHADE } else { INTERIOR_SHADE }, rims }
+    Facade { walls, joins, roof, floor, inside, inset, shade: if shelter { SHELTER_SHADE } else { INTERIOR_SHADE }, rims }
+}
+
+/// How far in from the outside of the walls the floors are drawn to, metres.
+const DRAWN_BACK: f64 = 0.05;
+
+/// Moves the corners of `inside` that lie in the outer face of a wall in from it. A floor reaches to the
+/// outside of the walls, to be collided with; drawn there, its edge would show through the wall as a dotted line.
+fn draw_back(inside: &mut [InsidePiece], walls: &[(Poly, P)]) {
+    // The walls' planes: which way each faces, how far out it is, and from where to where along it there is wall.
+    let mut planes: Vec<(P, f64, [f64; 2])> = Vec::new();
+    for (poly, n) in walls.iter().filter(|_| !inside.is_empty()) {
+        let d = dot(poly[0], *n);
+        let at = planes.iter().position(|(m, e, _)| dot(*m, *n) > 0.9999 && (e - d).abs() < 0.01).unwrap_or_else(|| {
+            planes.push((*n, d, [f64::INFINITY, f64::NEG_INFINITY]));
+            planes.len() - 1
+        });
+        let (n, _, span) = &mut planes[at];
+        for p in poly {
+            let s = p[2] * n[0] - p[0] * n[2];
+            *span = [span[0].min(s), span[1].max(s)];
+        }
+    }
+    for p in inside.iter_mut().flat_map(|piece| &mut piece.poly) {
+        let from = *p;
+        for (n, d, span) in &planes {
+            let s = from[2] * n[0] - from[0] * n[2];
+            if (dot(from, *n) - d).abs() < 0.02 && s > span[0] - 0.02 && s < span[1] + 0.02 {
+                *p = add(*p, *n, -DRAWN_BACK);
+            }
+        }
+    }
 }
 
 /// The cut edges of a shelter's walls and roof along its open side (the side `range.front` faces).
@@ -236,10 +284,135 @@ fn cut_window(walls: Vec<(Poly, P)>, o: &Opening) -> Vec<(Poly, P)> {
     out
 }
 
+/// How far a piece of a leanly cut wall reaches over the one it meets the middle of an edge of, metres.
+/// Two pieces that only touch there leave pixels between them that neither covers. They are one plane
+/// and one paint, so where they lie over each other nothing shows.
+const LAP: f64 = 0.002;
+/// Two pieces of wall are one plane when every corner of one is this near the other's, metres.
+const FLUSH: f64 = 0.004;
+
+/// Piece `poly` of a leanly cut wall as it is drawn: reaching `LAP` past the heights in `joins`.
+pub fn lapped(poly: &[P], joins: [Option<f64>; 2]) -> Poly {
+    let at = |p: P, line: Option<f64>| line.is_some_and(|line| (p[1] - line).abs() < 2.0 * EPS);
+    poly.iter().map(|&p| [p[0], if at(p, joins[0]) { p[1] - LAP } else if at(p, joins[1]) { p[1] + LAP } else { p[1] }, p[2]]).collect()
+}
+
+/// `walls` (each a triangle of the look with its normal) with `holes` cut out of them, in few pieces: the
+/// triangles of a flat wall joined, then the wall cut level at the foot and the top of its windows, and a
+/// band with windows in it cut upright at their sides. Each piece with the heights it is `lapped` at.
+fn lean(walls: Vec<(Poly, P)>, holes: &[Opening]) -> Vec<(Poly, [Option<f64>; 2])> {
+    let mut out = Vec::new();
+    for (wall, n) in joined(walls) {
+        // The holes in this wall's plane: from where to where along it, and up it.
+        let along = unit([-n[2], 0.0, n[0]]);
+        let reach = |of: &dyn Fn(P) -> f64| wall.iter().fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], &p| [low.min(of(p)), high.max(of(p))]);
+        let (across, up) = (reach(&|p| dot(p, along)), reach(&|p| p[1]));
+        let mut cut: Vec<[f64; 4]> = holes
+            .iter()
+            .filter(|o| dot(n, o.normal) >= 0.999 && (dot(wall[0], o.normal) - dot(o.corners[0], o.normal)).abs() <= 0.03)
+            .map(|o| {
+                let (u, v) = (dot(o.corners[0], along), dot(o.corners[1], along));
+                [u.min(v), u.max(v), o.corners[0][1], o.corners[3][1]]
+            })
+            .filter(|h| h[0] < across[1] - EPS && h[1] > across[0] + EPS && h[2] < up[1] - EPS && h[3] > up[0] + EPS)
+            .collect();
+        if cut.is_empty() {
+            out.push((wall, [None; 2]));
+            continue;
+        }
+        cut.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut lines: Vec<f64> = cut.iter().flat_map(|h| [h[2], h[3]]).filter(|&v| v > up[0] + EPS && v < up[1] - EPS).collect();
+        lines.sort_by(f64::total_cmp);
+        lines.dedup_by(|a, b| (*a - *b).abs() < EPS);
+        lines.push(f64::INFINITY);
+        // Band by band from the foot up, those with the same holes in them taken as one.
+        let within = |low: f64, high: f64| -> Vec<usize> { (0..cut.len()).filter(|&k| cut[k][2] < low.max(up[0]) + EPS && cut[k][3] > high.min(up[1]) - EPS).collect() };
+        let mut rest = wall;
+        let (mut low, mut k) = (f64::NEG_INFINITY, 0);
+        while k < lines.len() {
+            let open = within(low, lines[k]);
+            while k + 1 < lines.len() && within(lines[k], lines[k + 1]) == open {
+                k += 1;
+            }
+            let high = lines[k];
+            k += 1;
+            let (mut band, above) = if high.is_finite() { split_plane(&rest, [0.0, 1.0, 0.0], high) } else { (std::mem::take(&mut rest), Vec::new()) };
+            rest = above;
+            let joins = if open.is_empty() { [None; 2] } else { [low, high].map(|v| v.is_finite().then_some(v)) };
+            for hole in open {
+                if band.len() < 3 {
+                    break;
+                }
+                let (before, after) = split_plane(&band, along, cut[hole][0]);
+                if before.len() >= 3 {
+                    out.push((before, joins));
+                }
+                band = if after.len() >= 3 { split_plane(&after, along, cut[hole][1]).1 } else { Vec::new() };
+            }
+            if band.len() >= 3 {
+                out.push((band, joins));
+            }
+            low = high;
+            if rest.len() < 3 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// `walls` with those that are one plane and share an edge joined, as long as the whole is convex.
+fn joined(walls: Vec<(Poly, P)>) -> Vec<(Poly, P)> {
+    let mut faces: Vec<Option<(Poly, P)>> = walls.into_iter().map(Some).collect();
+    let mut edges: HashMap<[Key; 2], usize> = HashMap::new();
+    let mut k = 0;
+    while k < faces.len() {
+        let Some((mut wall, n)) = faces[k].take() else {
+            k += 1;
+            continue;
+        };
+        // The face the other way along one of its edges, grown into it until none fits.
+        let found = (0..wall.len()).find_map(|i| {
+            let (a, b) = (wall[i], wall[(i + 1) % wall.len()]);
+            let &other = edges.get(&[key_of(b), key_of(a)])?;
+            let (next, m) = faces[other].as_ref()?;
+            if dot(n, *m) < 0.9999 || next.iter().any(|&p| dot(sub(p, a), n).abs() > FLUSH) {
+                return None;
+            }
+            let j = (0..next.len()).find(|&j| key_of(next[j]) == key_of(b) && key_of(next[(j + 1) % next.len()]) == key_of(a))?;
+            // Round this one from `b` to `a`, then round the other from after `a` to before `b`.
+            let mut whole: Poly = (0..wall.len()).map(|s| wall[(i + 1 + s) % wall.len()]).collect();
+            whole.extend((2..next.len()).map(|s| next[(j + s) % next.len()]));
+            convex(&whole, n).then_some((other, whole))
+        });
+        if let Some((other, whole)) = found {
+            faces[other] = None;
+            wall = whole;
+            let normal = normal_of(&wall);
+            faces[k] = Some((wall, normal));
+            continue;
+        }
+        for i in 0..wall.len() {
+            edges.insert([key_of(wall[i]), key_of(wall[(i + 1) % wall.len()])], k);
+        }
+        faces[k] = Some((wall, n));
+        k += 1;
+    }
+    faces.into_iter().flatten().collect()
+}
+
+/// Whether `poly`, whose normal is `n`, turns the same way at every corner, or not at all.
+fn convex(poly: &[P], n: P) -> bool {
+    (0..poly.len()).all(|i| {
+        let (a, b, c) = (poly[i], poly[(i + 1) % poly.len()], poly[(i + 2) % poly.len()]);
+        dot(cross(unit(sub(b, a)), unit(sub(c, b))), n) > -1e-4
+    })
+}
+
 /// The floor under `walls`: the ring their bottom edges make, triangulated, facing up. A shelter's
 /// (`open`) is a ring with one side missing. The walls round a yard make a ring that runs the other
 /// way: a hole in the floor of the ring it lies in.
-fn floor_of(walls: &[Poly], open: bool) -> Vec<Poly> {
+pub fn floor_of(walls: &[Poly], open: bool) -> Vec<Poly> {
     let mut low = f64::INFINITY;
     for wall in walls {
         for p in wall {
@@ -608,11 +781,11 @@ mod room_tests {
         let look = Mesh { vertices: &vertices, triangles: &triangles };
         let range = LookRange { first: 0, walls: 8, roof: 2, footprint, ..Default::default() };
         let all = openings(&look, &range);
-        let open = facade_of(&look, &range, &all, inside_of(&look, &range));
+        let open = facade_of(&look, &range, &all, inside_of(&look, &range), Cut::Grid);
         assert!(!open.inside.is_empty());
         assert!(open.floor.is_empty());
         let shed = LookRange { footprint: Vec::new(), ..range.clone() };
-        let shut = facade_of(&look, &shed, &all, inside_of(&look, &shed));
+        let shut = facade_of(&look, &shed, &all, inside_of(&look, &shed), Cut::Grid);
         assert!(shut.inside.is_empty());
         assert!(!shut.floor.is_empty());
         // The shut house's walls are its own triangles, the door's whole; the open one's is cut round the doorway.
@@ -627,5 +800,34 @@ mod room_tests {
             })
         });
         assert!(!covers, "the doorway is open");
+    }
+
+    /// The area of `walls`, square metres.
+    fn area(walls: &[Poly]) -> f64 {
+        walls.iter().map(|p| (1..p.len() - 1).map(|i| { let c = cross(sub(p[i], p[0]), sub(p[i + 1], p[0])); js_hypot3(c[0], c[1], c[2]) / 2.0 }).sum::<f64>()).sum()
+    }
+
+    #[test]
+    fn a_leanly_cut_wall_leaves_the_same_holes_in_far_fewer_pieces() {
+        // A gabled wall 12 m wide, 6 m to its eaves and 9 m to its ridge, in triangles that share no line with its windows.
+        let n = [0.0, 0.0, -1.0];
+        let [a, b, c, d, e] = [[0.0, 0.0, 0.0], [12.0, 0.0, 0.0], [12.0, 6.0, 0.0], [6.0, 9.0, 0.0], [0.0, 6.0, 0.0]];
+        let walls = || [[a, c, b], [a, e, c], [e, d, c]].map(|t| (t.to_vec(), n)).to_vec();
+        let window = |x: f64, y: f64, w: f64, h: f64| Opening { corners: [[x, y, 0.0], [x + w, y, 0.0], [x + w, y + h, 0.0], [x, y + h, 0.0]], normal: n, door: false, head: 0, open: false };
+        // Two rows of three, one of them a hand lower than its row, and one up in the gable.
+        let holes = [window(1.0, 1.0, 1.2, 1.4), window(5.0, 1.0, 1.2, 1.4), window(9.0, 0.9, 1.2, 1.4), window(1.0, 4.0, 1.2, 1.4), window(5.0, 4.0, 1.2, 1.4), window(9.0, 4.0, 1.2, 1.4), window(5.5, 6.8, 1.0, 1.0)];
+        let gridded = holes.iter().fold(walls(), cut_window).into_iter().map(|(poly, _)| poly).collect::<Vec<_>>();
+        let (leaned, joins): (Vec<Poly>, Vec<_>) = lean(walls(), &holes).into_iter().unzip();
+        let open: f64 = holes.iter().map(|o| (o.corners[1][0] - o.corners[0][0]) * (o.corners[3][1] - o.corners[0][1])).sum();
+        assert!((area(&leaned) - (12.0 * 6.0 + 12.0 * 3.0 / 2.0 - open)).abs() < 1e-6 && (area(&gridded) - area(&leaned)).abs() < 1e-6);
+        assert!(leaned.len() * 3 < gridded.len(), "{} pieces against {}", leaned.len(), gridded.len());
+        for (poly, joins) in leaned.iter().zip(joins) {
+            assert!(dot(normal_of(poly), n) > 0.999 && convex(poly, n), "it faces as the wall does");
+            let centre = centre_of(poly);
+            assert!(!holes.iter().any(|o| centre[0] > o.corners[0][0] && centre[0] < o.corners[1][0] && centre[1] > o.corners[0][1] && centre[1] < o.corners[3][1]), "nothing covers a window");
+            // It reaches over its neighbours by a hair, and nowhere else.
+            let over = area(&[lapped(poly, joins)]) - area(std::slice::from_ref(poly));
+            assert!((0.0..12.0 * 2.0 * LAP).contains(&over));
+        }
     }
 }

@@ -65,6 +65,25 @@ impl Lay {
         }
     }
 
+    /// The rams that lift a gun raised `pitch` radians about `hinge`: their cylinders, about their feet
+    /// at `ram` on the turret, and their rods, about their eyes at `rod` on the gun, points of the
+    /// model, metres. Each is turned from how it lies with the gun down, along the line between them.
+    pub fn rams(&self, hinge: [f32; 3], ram: [f32; 3], rod: [f32; 3], pitch: f32) -> [Moved; 2] {
+        // How steeply that line rises, going back from the feet.
+        let slope = |pitch: f32| {
+            let (sin, cos) = pitch.sin_cos();
+            let (y, z) = (rod[1] - hinge[1], rod[2] - hinge[2]);
+            (hinge[1] + y * cos - z * sin - ram[1]).atan2(ram[2] - (hinge[2] + y * sin + z * cos))
+        };
+        let up = slope(pitch) - slope(0.0);
+        let nodded = |about: [f32; 3], angle: f32| {
+            let turn = [(angle * 0.5).sin(), 0.0, 0.0, (angle * 0.5).cos()];
+            let swung = rotate(turn, about);
+            Moved { turn, offset: std::array::from_fn(|k| about[k] - swung[k]) }
+        };
+        [nodded(ram, up).on_top_of(&self.turret), nodded(rod, up - pitch).on_top_of(&self.gun)]
+    }
+
     /// With the rear car of a vehicle built of two turned by `bend` against its front one about
     /// `joint`, a point of the model, metres; as it is for a vehicle with no such car.
     pub fn bent(self, joint: Option<[f32; 3]>, bend: Option<[f32; 4]>) -> Self {
@@ -132,5 +151,24 @@ mod tests {
         let (at, turn) = part.on([10.0, 0.0, 0.0], about_y(FRAC_PI_2));
         assert!((at[0] - 9.0).abs() < 1e-5 && at[2].abs() < 1e-5, "{at:?}");
         assert_eq!(turn, about_y(FRAC_PI_2));
+    }
+
+    #[test]
+    fn a_launchers_rams_stay_in_line_between_their_feet_and_the_pack_however_it_is_laid() {
+        let (ring, hinge, ram, rod) = ([0.0, 0.4, 2.4], [0.0, 0.4, 3.7], [0.0, 0.5, 1.5], [0.0, 0.54, 2.36]);
+        let line = |from: [f32; 3], to: [f32; 3]| {
+            let way: [f32; 3] = std::array::from_fn(|k| to[k] - from[k]);
+            let far = way.iter().map(|c| c * c).sum::<f32>().sqrt();
+            way.map(|c| c / far)
+        };
+        let along = line(ram, rod);
+        for (yaw, pitch) in [(0.0, 0.0), (0.0, 0.5), (2.0, 1.0)] {
+            let lay = Lay::of(Some(ring), Some(hinge), yaw, pitch);
+            let [cylinder, piston] = lay.rams(hinge, ram, rod, pitch);
+            let (foot, eye) = (moved(&lay.turret, ram), moved(&lay.gun, rod));
+            assert!(near(moved(&cylinder, ram), foot) && near(moved(&piston, rod), eye), "each stays on its pin");
+            assert!(near(rotate(cylinder.turn, along), line(foot, eye)), "{yaw} {pitch}");
+            assert!(near(rotate(piston.turn, along), line(foot, eye)), "{yaw} {pitch}");
+        }
     }
 }

@@ -40,7 +40,7 @@ flowchart LR
 |---|---|---|---|
 | Main | Streaming, the scene and GPU upload, prediction and colliders (`ClientSim`), carve and damage state, the surface and grass lookups | Everything that is attached | #1, the whole simulation module, initialised by `SimMotor.create` |
 | Tile worker (`render/tile.worker.ts`, driven by `render/tileworker.ts`) | `prepareTile` for every streamed-in tile; remeshing a tile's terrain at another level of detail, or after a crater | The ground and relief of every tile it prepared, until `drop` | #2, the same module, initialised in the worker and awaited before the first tile |
-| Look worker (`render/look.worker.ts`, driven by `render/lookworker.ts`) | Redrawing hurt buildings, cutting out the sections that fall from them, and their rubble heaps | Each hurt building's look and cells | the same module |
+| Look worker (`render/look.worker.ts`, driven by `render/lookworker.ts`) | Redrawing hurt buildings, cutting out the sections that fall from them, and their rubble heaps; once, at the start, the pictures of what walls and roofs are built of and of the ground's grain (`render/grain.ts`) | Each hurt building's look and cells | the same module |
 
 Without a worker (no `Worker` or `OffscreenCanvas`: tests, Node), or when a request fails,
 `attachTile` runs the same `prepareTile` on the main thread. There is one fallback, and it is the same
@@ -119,9 +119,7 @@ The rest (cover, roads, trees, the collision mesh) are arrays of numbers.
   since laid on them (`WorldView.groundFor`).
 - **`salt`:** for the buildings' colours and styles.
 - **`level`:** the terrain's level of detail for its distance.
-- **`shell`:** whether its buildings are drawn as shells, past `SHELL_RANGE` (200 m): their own walls
-  and roof with no windows cut, frames, eaves or rooms.
-- **`undrawn`:** the buildings to leave out (fallen, or drawn as shards).
+- **`finest`:** the finest level of detail its buildings are made at, for its distance (`finestLevel`).
 - **`place`:** where the tile lies, for the rasters.
 
 The worker answers with a `PreparedTile`, which `WorldView` keeps until the tile attaches.
@@ -154,8 +152,10 @@ by the distance to the tile's nearest edge (`TERRAIN_LOD_RANGES`: 150, 300 and 3
 hysteresis (`render/terrainmesh.ts`, mirroring `crates/worldmesh/src/terrain.rs`). When the viewer has
 moved far enough, `WorldView.focus` asks the worker to `remesh` the tiles whose level changed, from the
 ground it kept, and to drape their roads and rails again where the ribbons' step changed
-(`ribbonStep`: a metre near, four from the second level on). Buildings change between whole and shells
-the same way (`reshell`, the worker's `buildings`). Water is draped once and not remeshed.
+(`ribbonStep`: a metre near, four from the second level on). A tile's buildings are made whole within
+120 m of its edge, hollow within 240 m and as shells further off, with every coarser level beside them
+(`BUILDING_TILE_RANGES`; `relevel`, the worker's `buildings`); the renderer picks each building's own
+([RENDERING.md](RENDERING.md)). Water is draped once and not remeshed.
 
 ### Seams
 
@@ -176,8 +176,8 @@ were there.
 - **Water** (`crates/worldmesh/src/water.rs`, through `render/groundmesh.ts`): the lake and river
   surface and stream ribbons. `render/watermesh.ts` keeps their type and the numbers the shader shares.
 - **Buildings** (`crates/worldmesh/src/buildings`, through `buildingBuffers` in
-  `render/buildingmesh.ts`): the walls with their windows cut, roofs, eaves, trim and rooms, welded, with
-  each building's vertex range and the glass apart. Each building's colours and style come from the
+  `render/buildingmesh.ts`): the walls with their windows cut, roofs, eaves, trim and rooms, welded, at each
+  level of detail, with each building's box and indices (`BuildingParts`) and the glass apart. Each building's colours and style come from the
   same Rust (`building_styles`).
 - **Fences, walls and power lines** (`crates/worldmesh/src/lines.rs`, through `lineBuffers` in
   `render/lines.ts`): posts, poles and walls as one mesh, the wires and a game fence's netting as two
@@ -200,7 +200,7 @@ meshes (`tileGroup`), and `render/water.ts` does the water (`buildWater`).
 | `shaded` | worker → main | a neighbour's new relief | transfer |
 | `remesh` / `meshed` | both ways | a level / terrain buffers, and ribbons if their step changed | — / transfer |
 | `reground` / `regrounded` | both ways | a tile's dug heights / its terrain, relief and ribbons again | — / transfer |
-| `buildings` / `built` | both ways | a tile's buildings, whole or shells / their buffers | — / transfer |
+| `buildings` / `built` | both ways | a tile's buildings and their finest level / their buffers | — / transfer |
 | `drop` | main → worker | the tile to forget | — |
 | `failed` | worker → main | why a request failed; the main thread then does it itself | — |
 
@@ -215,20 +215,16 @@ flowchart LR
   SRV[("Server")] -- "carved · damaged" --> C["BuildingDamage<br/>carve · dent · shards"]
   HIT["a round lands<br/>(chipped)"] --> C
   SRV -- "cratered · dug · healed" --> G["WorldView: dig the ground<br/>→ reground in the worker"]
-  C -- "first carve or dent" --> R["rebuildBuildings"]
+  C -- "first carve or dent" --> R["showBuildings: that building's<br/>part is no longer drawn"]
   C -- "a hurt building's look" --> LW["look worker:<br/>redraw · falling sections"]
-  R -- "only more left out" --> IP["collapse those buildings'<br/>vertex ranges in place"]
-  R -- "otherwise" --> FULL["rebuild the tile's<br/>merged mesh"]
   C --> COL["carveBuilding<br/>→ ClientSim's collider"]
 ```
 
 - **The carve state** is on the main thread: `BuildingDamage` (`render/damage.ts`) and `Shell` in
   `sim/carve.ts`, which unpacks a building's cells only once something asks after single cells.
-- **The tile worker knows nothing of damage.** It builds a tile as it was when it was prepared, less
-  the `undrawn` buildings.
-- **Taking a building out:** when a building's first dent hands it to the shards, the tile's merged
-  mesh collapses that building's vertices onto one point and re-sends only that range. A full rebuild
-  happens only if a building comes back.
+- **The tile worker knows nothing of damage.** It builds a tile with every building standing.
+- **Taking a building out:** when a building's first dent hands it to the shards, its part of the tile's
+  mesh is no longer drawn, and it is again if it comes back. Nothing is made or sent anew.
 - **A hurt building's look** is redrawn by the look worker, which is told each building once and then
   only what is gone from it, and cuts out the sections that fall with the redraw that shows their hole.
 - **A crater** digs the ground of every loaded tile it reaches, gives the physics the new heights

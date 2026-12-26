@@ -3,7 +3,7 @@
 
 use super::limbs::Planted;
 use super::water::smoothstep;
-use shared::vehicles::{BOOST_DRAIN, BOOST_FULL, BOOST_REFILL, Fighter};
+use shared::vehicles::{BOOST_DRAIN, BOOST_FULL, BOOST_REFILL, Fighter, Glide};
 use super::*;
 
 /// Share of full engine force at `speed` for a top speed of `max`: all of it up to [`FULL_POWER`]
@@ -663,68 +663,6 @@ pub(crate) fn fly_fighter(body: &mut RigidBody, fighter: &Fighter, controls: Car
     body.set_angvel(current + (turn - current) * (fighter.response * dt).min(1.0), true);
 }
 
-/// How a kind that always flies forward along its nose is flown: a loitering drone, or a guided missile.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Glide {
-    /// What it always flies at, along its nose, m/s.
-    pub speed: f32,
-    /// How quickly the gap to that velocity closes, per second, and the hardest it is pushed, m/s².
-    pub grip: f32,
-    pub max_accel: f32,
-    /// The hardest its motor speeds it up along its nose, m/s².
-    pub speed_up: f32,
-    /// The speed from which its fins turn it at their full rates, m/s; slower, they bite with the square
-    /// of its share of it. 0 for one that turns as well at any speed.
-    pub fin_speed: f32,
-    /// It steers by pointing its nose with pitch and yaw and keeps its wings level (`skid`), as a
-    /// missile does, rather than banking into turns as a plane does (`autopilot`).
-    pub skid: bool,
-    /// The most it turns about its own axes, rad/s, and how quickly its angular velocity follows, per second.
-    pub pitch_rate: f32,
-    pub yaw_rate: f32,
-    pub roll_rate: f32,
-    pub response: f32,
-    /// The most it banks into a turn, radians, and how steeply its flier may ask it to climb or dive.
-    pub max_bank: f32,
-    pub max_pitch: f32,
-    /// Climbing fades out over the last 20 m below this height over the ground, metres.
-    pub ceiling: f32,
-}
-
-/// A loitering drone's.
-pub(crate) const LOITER_GLIDE: Glide = Glide {
-    speed: LOITER_SPEED,
-    grip: LOITER_GRIP,
-    max_accel: LOITER_MAX_ACCEL,
-    speed_up: LOITER_MAX_ACCEL,
-    fin_speed: 0.0,
-    skid: false,
-    pitch_rate: LOITER_PITCH_RATE,
-    yaw_rate: LOITER_YAW_RATE,
-    roll_rate: LOITER_ROLL_RATE,
-    response: LOITER_RESPONSE,
-    max_bank: LOITER_MAX_BANK,
-    max_pitch: LOITER_MAX_PITCH,
-    ceiling: LOITER_CEILING,
-};
-
-/// A guided missile's: faster and nimbler, and it may dive steeply onto what it is flown at.
-pub(crate) const MISSILE_GLIDE: Glide = Glide {
-    speed: MISSILE_SPEED,
-    grip: MISSILE_GRIP,
-    max_accel: MISSILE_MAX_ACCEL,
-    speed_up: MISSILE_SPEED_UP,
-    fin_speed: MISSILE_FIN_SPEED,
-    skid: true,
-    pitch_rate: MISSILE_PITCH_RATE,
-    yaw_rate: MISSILE_YAW_RATE,
-    roll_rate: MISSILE_ROLL_RATE,
-    response: MISSILE_RESPONSE,
-    max_bank: MISSILE_MAX_BANK,
-    max_pitch: MISSILE_MAX_PITCH,
-    ceiling: MISSILE_CEILING,
-};
-
 /// One tick of a loitering drone or a guided missile with its motor running (`glide`): a simplified,
 /// nimble plane. It always flies at `glide.speed` along its nose: the wings and motor push its velocity there as hard as
 /// `glide.max_accel` lets them, on top of holding it up, so there is no stall, no throttle and no
@@ -732,7 +670,7 @@ pub(crate) const MISSILE_GLIDE: Glide = Glide {
 /// the turn and pulls, levelling its wings as it arrives; W/S pitch and A/D roll by hand while held,
 /// and with neither it flies level. Everything is a function of the body's state and the controls
 /// alone, so the client can replay it.
-pub(crate) fn glide(body: &mut RigidBody, glide: Glide, controls: CarControls, floor: f32, dt: f32) {
+pub(crate) fn glide(body: &mut RigidBody, glide: &Glide, controls: CarControls, floor: f32, dt: f32) {
     let rotation = *body.rotation();
     let nose = rotation * Vector::new(0.0, 0.0, -1.0);
     let up = rotation * Vector::Y;

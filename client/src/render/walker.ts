@@ -1,17 +1,14 @@
-import { Group, Mesh, sphereGeometry, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Legs } from './legs'
 import { parseModel, unlitMaterial } from './models'
 import { MATTE, litMaterial } from './lit'
 import { WALKER_FOOT_HALF, WALKER_GUN_BARREL_DROP, WALKER_GUN_BARREL_X, WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY, KIND_WALKER } from '@/sim/consts'
 import type { Turret } from '@/entities/units'
-import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { coatsOf, pick } from './looks'
 
 export const WALKER_MODEL_URL = assetUrl('models/walker.glb')
-/** Where the driver's head shows, in the upper body's frame: out of the roof hatch. */
-const HEAD = [0.25, 1.4, 0.3] as const
 /** How far the guns kick back when they fire, metres, and how fast they return, per second. */
 const RECOIL = 0.35
 const RECOIL_RETURN = 6
@@ -52,7 +49,6 @@ export async function loadWalkerModel(url = WALKER_MODEL_URL) {
 export class WalkerModel implements VehicleModel {
   readonly root = new Group()
   private readonly paint: Material
-  private readonly head = new Mesh(sphereGeometry(0.22, 12, 10), litMaterial({ color: 0xffffff }))
   /** The upper body, which turns with the aim, and the guns in it, which lift. */
   private readonly torso: Node
   private readonly gun: Node
@@ -75,10 +71,6 @@ export class WalkerModel implements VehicleModel {
     this.gunRest = this.gun.position.z
     const joint = (name: string) => ['L', 'R'].map((label) => model.getObjectByName(`${name}_${label}`)!)
     this.legs = new Legs(joint('hip'), joint('knee'), joint('ankle'), { thigh: THIGH, shin: SHIN, pad: PAD, stand: STAND, hipDrop: WALKER_HALF_EXTENTS[1] })
-    this.head.position.set(...HEAD)
-    this.head.castShadow = true
-    this.head.visible = false
-    this.torso.add(this.head)
   }
 
   /** Where the guns are and which way they point, in the world, for the muzzle flash and the tracer. */
@@ -101,12 +93,12 @@ export class WalkerModel implements VehicleModel {
     this.kick = RECOIL
   }
 
-  /** Places the walker and swings its legs by how far it has moved since the last call. `steer` is unused. */
+  /** Places the walker and swings its legs by how far it has moved since the last call. `steer` and `seats` are unused. */
   update(
     position: readonly [number, number, number],
     rotation: readonly [number, number, number, number],
     _steer: number,
-    seats: readonly number[],
+    _seats: readonly number[],
     turret?: Turret | null,
   ) {
     this.root.position.set(...position)
@@ -126,19 +118,10 @@ export class WalkerModel implements VehicleModel {
 
     this.kick = Math.max(0, this.kick - this.kick * Math.min(1, dt * RECOIL_RETURN) - dt * 0.2)
     this.gun.position.z = this.gunRest + this.kick
-
-    const driver = seats[0] ?? 0
-    this.head.visible = driver !== 0
-    if (driver !== 0) {
-      this.head.material.color.setHex(colorFor(driver))
-      this.head.material.needsUpdate()
-    }
   }
 
   dispose() {
     this.paint.dispose()
-    this.head.material.dispose()
-    this.head.geometry.dispose()
     this.root.removeFromParent()
   }
 }

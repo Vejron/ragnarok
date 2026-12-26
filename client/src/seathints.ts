@@ -42,9 +42,13 @@ const HINTS: Record<Seat, (stats: Stats) => string> = {
     return `Mouse turn the periscope · Hold right mouse to zoom · Click or F launch a missile · ${state}${canSwitchSeat ? SWITCH : ''}`
   },
   missile: () => 'Mouse steer (it banks and turns to where you look) · W/S pitch · A/D roll · Click or F detonate · E let it go',
+  launcher: ({ tubes, reload, canSwitchSeat }) => {
+    const pack = !tubes?.loaded ? 'loading a new pack…' : `${tubes.loaded} ${tubes.loaded === 1 ? 'rocket' : 'rockets'} left${reload < 1 ? ', reloading…' : ''}`
+    const lay = tubes && !tubes.clear ? 'Stop the truck to raise the rockets' : 'Hold right mouse to raise the rockets, mouse aim · Click or F launch one and fly it'
+    return `${lay} · ${pack}${canSwitchSeat ? SWITCH : ''}`
+  },
   pilot: ({ canSwitchSeat }) => `${FLY} · Click or F rockets${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
   airPilot: ({ canSwitchSeat }) => `${FLY}${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
-  policePilot: ({ canSwitchSeat }) => `${FLY} · N siren${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
   aviator: ({ canSwitchSeat }) => `Mouse steer (the plane turns to where you look) · Space throttle up · Shift throttle down · W/S/A/D by hand · Click or F fire · C bomb · Hold right mouse bomb sight: it flies level, A/D rudder, click bomb${LIGHTS}${canSwitchSeat ? SWITCH : ''}`,
   fighter: ({ jammed, heat, bombs, rack, canSwitchSeat, folds }) =>
     `Mouse steer (the nose turns to where you look) · W/S throttle up and down (it stays where you leave it) · A/D strafe · Space climb · Shift sink · Click or F fire · ${jammed ? 'jammed!' : (heat ?? 0) > 0.6 ? 'overheating' : 'ready'}${rack === undefined ? '' : torpedoes(bombs)}${foldKey(folds, 'the robot')}${canSwitchSeat ? SWITCH : ''}`,
@@ -67,4 +71,4 @@ const HINTS: Record<Seat, (stats: Stats) => string> = {
 export const seatHint = (seat: HudStats['seat'], stats: Stats) => (seat ? HINTS[seat](stats) : null)
 
 /** Seats that aim at the middle of the screen, with a reticle while not looking down a sight. */
-export const aimsReticle = (seat: HudStats['seat']) => seat === 'gunner' || seat === 'tankDriver' || seat === 'roofgunner' || seat === 'coxswain' || seat === 'walker' || seat === 'titan' || seat === 'tupp' || seat === 'strv' || seat === 'mortar'
+export const aimsReticle = (seat: HudStats['seat']) => seat === 'gunner' || seat === 'tankDriver' || seat === 'roofgunner' || seat === 'coxswain' || seat === 'walker' || seat === 'titan' || seat === 'tupp' || seat === 'strv' || seat === 'mortar' || seat === 'launcher'

@@ -448,7 +448,6 @@ export class Turf {
       textures: { turfHeights: this.heights, turfColours: this.colours },
       side: 'double',
       shadows: true,
-      inkless: true,
     })
     this.build()
   }

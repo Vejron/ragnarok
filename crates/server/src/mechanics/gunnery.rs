@@ -76,14 +76,22 @@ fn work(world: &mut World, vid: u32, def: &MountDef, mut mount: Mount, pose: &Ca
     (mount.charge, mount.beam) = (0, 0);
     // With its own seat empty, the seat that stands in works it: a driver alone in a tank aims and fires
     // the turret. A bot steers with its look, so it never stands in.
-    let Some(occupant) = world.entities.get::<Seats>(vid).and_then(|seats| {
+    let occupant = world.entities.get::<Seats>(vid).and_then(|seats| {
         seats.rider(def.seat).or_else(|| def.stand_in.and_then(|seat| seats.rider(seat)).filter(|&driver| !world.entities.has::<Bot>(driver)))
-    }) else {
-        return mount;
-    };
+    });
     // An occupant away flying a missile they sent up from it (`Fire::Guided`) is still in its seat, but
     // their input is the missile's.
-    let Some(input) = world.entities.get::<Player>(occupant).filter(|player| player.seat.is_some_and(|seat| seat.vehicle == vid)).map(|player| player.input) else { return mount };
+    let input = occupant.and_then(|id| world.entities.get::<Player>(id)).filter(|player| player.seat.is_some_and(|seat| seat.vehicle == vid)).map(|player| player.input);
+    if let Aim::Launcher { still, .. } = def.aim {
+        // Its pack folds with nobody at it too, but stands as it is while its gunner is away flying a rocket
+        // from it, unless the vehicle drives off under them.
+        let stands = vec3::length(pose.velocity) <= still;
+        if !(stands && occupant.is_some() && input.is_none()) {
+            let look = input.filter(|input| stands && input.buttons() & BUTTON_ALT != 0).map(|input| look(from_mrad(input.yaw), from_mrad(input.pitch()).clamp(-MAX_PITCH, MAX_PITCH)));
+            raise(&mut mount, def.aim, look.map(|look| angles(pose.local_dir(look))), dt);
+        }
+    }
+    let (Some(occupant), Some(input)) = (occupant, input) else { return mount };
     if !def.needs.iter().all(|&need| can_work(world, vid, need, pose, &input)) {
         return mount;
     }
@@ -128,7 +136,7 @@ fn work(world: &mut World, vid: u32, def: &MountDef, mut mount: Mount, pose: &Ca
     if input.buttons() & def.trigger == 0 || mount.cooldown > 0 || mount.jammed || !loaded {
         return mount;
     }
-    if !def.needs.iter().all(|&need| can_fire(world, vid, need, &mount, pose)) {
+    if !raised(def.aim, &mount, &input, pose) || !def.needs.iter().all(|&need| can_fire(world, vid, need, &mount, pose)) {
         return mount;
     }
     // Nothing went (no fist to fire from, no room for a missile): nothing is spent.
@@ -188,6 +196,29 @@ fn can_work(world: &World, vid: u32, need: Need, pose: &CarPose, input: &InputFr
     }
 }
 
+/// A tick of a launcher's pack (`Aim::Launcher`) going after `want`, the yaw and pitch from the hull its
+/// gunner looks along, or folding away for `None`. It swings only while it is up clear of what stands ahead
+/// of it, so it rises first and then goes round, and comes back round before it goes down.
+fn raise(mount: &mut Mount, aim: Aim, want: Option<(f32, f32)>, dt: f32) {
+    let Aim::Launcher { slew, pitch: (min, max), pitch_slew, clear, .. } = aim else { return };
+    let ahead = mount.yaw.abs() < 1e-3;
+    let (yaw, pitch) = match want {
+        Some((yaw, pitch)) => (yaw, pitch.clamp(min, max)),
+        None => (0.0, if ahead { 0.0 } else { clear }),
+    };
+    mount.pitch = step_toward(mount.pitch, pitch, pitch_slew * dt);
+    if mount.pitch > clear - 1e-3 {
+        mount.yaw = follow(mount.yaw, yaw, slew * dt);
+    }
+}
+
+/// Whether a launcher's pack is up, on a vehicle standing still, with its gunner still holding aim: folded or
+/// folding it does not fire. True for every other mount.
+fn raised(aim: Aim, mount: &Mount, input: &InputFrame, pose: &CarPose) -> bool {
+    let Aim::Launcher { pitch: (min, _), still, .. } = aim else { return true };
+    mount.pitch >= min - 1e-3 && vec3::length(pose.velocity) <= still && input.buttons() & BUTTON_ALT != 0
+}
+
 /// Whether an aimed, loaded mount can fire this tick.
 fn can_fire(world: &World, vid: u32, need: Need, mount: &Mount, pose: &CarPose) -> bool {
     match need {
@@ -206,7 +237,14 @@ pub(super) fn pivot(muzzle: Muzzle, mount: &Mount, turret_yaw: f32) -> [f32; 3] 
         Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } | Muzzle::Arm { pivot, .. } => pivot,
         Muzzle::Turns(pivots) => pivots[usize::from(mount.shots) % pivots.len()],
         Muzzle::Pintle { ring, at } => on_turret(ring, at, turret_yaw),
-        // A fist's gun is aimed by its arm (`Aim::Fixed`), never from here.
+        Muzzle::Pack { ring, hinge, cells } => {
+            // Tipped up about the hinge, which goes round on the ring.
+            let [x, y, z] = cells[usize::from(mount.shots) % cells.len()];
+            let (sin, cos) = mount.pitch.sin_cos();
+            on_turret(ring, [hinge[0] + x, hinge[1] + y * cos - z * sin, hinge[2] + y * sin + z * cos], mount.yaw)
+        }
+        Muzzle::Rack { cells, .. } => cells[cells.len().saturating_sub(usize::from(mount.ammo)).min(cells.len() - 1)],
+        // An arm's gun is aimed by its arm (`Aim::Fixed`), never from here.
         Muzzle::Fist { .. } => [0.0; 3],
     }
 }
@@ -297,7 +335,8 @@ pub(super) fn angles([x, y, z]: [f32; 3]) -> (f32, f32) {
 fn turn(mount: &mut Mount, aim: Aim, input: &InputFrame, want: [f32; 3], pose: &CarPose, turret_yaw: f32, dt: f32) {
     let (yaw, pitch) = angles(pose.local_dir(want));
     match aim {
-        Aim::Fixed | Aim::Converge { .. } => {}
+        // A launcher's pack folds and rises whether or not anyone works it (`raise`).
+        Aim::Fixed | Aim::Converge { .. } | Aim::Launcher { .. } => {}
         Aim::Turret { slew, pitch: (min, max), pitch_slew } => {
             mount.yaw = follow(mount.yaw, yaw, slew * dt);
             mount.pitch = step_toward(mount.pitch, pitch.clamp(min, max), pitch_slew * dt);
@@ -349,36 +388,31 @@ fn turn(mount: &mut Mount, aim: Aim, input: &InputFrame, want: [f32; 3], pose: &
 /// when nothing could go.
 fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u32, pose: &CarPose, turret_yaw: f32) -> Option<[f32; 3]> {
     let (origin, dir) = match def.muzzle {
-        Muzzle::One(_) | Muzzle::Turns(_) => {
+        Muzzle::One(_) | Muzzle::Turns(_) | Muzzle::Pack { .. } => {
             let at = pivot(def.muzzle, mount, turret_yaw);
             match def.aim {
                 Aim::Converge { .. } => (pose.world_point(at), pose.world_dir(def.aim.fixed(at))),
                 _ => aim_from(pose, at, mount.yaw, mount.pitch),
             }
         }
-        Muzzle::Twin { pivot, x, drop } | Muzzle::Arm { pivot, x, drop } => {
+        Muzzle::Twin { pivot, x, drop, .. } | Muzzle::Arm { pivot, x, drop } => {
             let (_, dir) = aim_from(pose, pivot, mount.yaw, mount.pitch);
             // One barrel either side, taking turns, or only the right-hand one: the offset turns with
             // the mount (yaw) and the barrels (pitch).
-            let side = if matches!(def.muzzle, Muzzle::Twin { .. }) && mount.shots.is_multiple_of(2) { -1.0 } else { 1.0 };
+            let (side, ahead) = match def.muzzle {
+                Muzzle::Twin { ahead, .. } => (if mount.shots.is_multiple_of(2) { -1.0 } else { 1.0 }, ahead),
+                _ => (1.0, 0.0),
+            };
             let (sp, cp) = mount.pitch.sin_cos();
             let (sy, cy) = mount.yaw.sin_cos();
             let (bx, by) = (side * x, -drop);
-            let (ly, lz) = (by * cp, by * sp);
+            let (ly, lz) = (by * cp, by * sp - ahead);
             let offset = [bx * cy + lz * sy, ly, -bx * sy + lz * cy];
             (pose.world_point(std::array::from_fn(|i| pivot[i] + offset[i])), dir)
         }
         Muzzle::Pintle { .. } => aim_from(pose, pivot(def.muzzle, mount, turret_yaw), wrap_angle(turret_yaw + mount.yaw), mount.pitch),
-        Muzzle::Fist { hand } => {
-            // Out of the fist, along the forearm from the elbow.
-            let (elbow, fist) = world.physics.forearm(vid, hand)?;
-            let along = vec3::sub(fist, elbow);
-            let length = vec3::length(along);
-            if length < 1e-3 {
-                return None;
-            }
-            (fist, along.map(|v| v / length))
-        }
+        Muzzle::Rack { pitch, .. } => (pose.world_point(pivot(def.muzzle, mount, turret_yaw)), pose.world_dir([0.0, pitch.sin(), -pitch.cos()])),
+        Muzzle::Fist { hand, out } => world.physics.arm_gun(vid, hand, out)?,
     };
     match def.fire {
         Fire::Shell { kind, alt, speed, length, ttl } => {
@@ -428,9 +462,16 @@ fn shoot(world: &mut World, vid: u32, def: &MountDef, mount: &Mount, occupant: u
             make_noise(world, origin, Some(occupant), HEAR_SHOT);
         }
         Fire::Guided { kind, speed, pitch } => {
-            // Nose up out of the tube's mouth, clear of it, towards where its flier looks.
-            let start = [origin[0], origin[1] + MISSILE_HALF_EXTENTS[2] + 0.3, origin[2]];
-            let yaw = world.entities.get::<Player>(occupant).map_or(pose.yaw(), |player| from_mrad(player.input.yaw));
+            // Clear of the tube's mouth, all of it.
+            let clear = sim::half_extents(kind)[2] + 0.3;
+            let (start, yaw, pitch) = match pitch {
+                // Nose up out of it, towards where its flier looks.
+                Some(pitch) => ([origin[0], origin[1] + clear, origin[2]], world.entities.get::<Player>(occupant).map_or(pose.yaw(), |player| from_mrad(player.input.yaw)), pitch),
+                None => {
+                    let (yaw, pitch) = angles(dir);
+                    (vec3::along(origin, dir, clear), yaw, pitch)
+                }
+            };
             super::drones::launch_at(world, occupant, kind, start, yaw, pitch, speed, Some((vid, def.seat)))?;
             make_noise(world, origin, Some(occupant), HEAR_BLAST);
             // A press of fire held as it goes is not taken for setting the missile off.

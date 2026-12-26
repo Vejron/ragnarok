@@ -1,10 +1,14 @@
 let nextId = 1
 
-/** Raw pixels: RGBA8, `width × height × 4` bytes, rows top to bottom. */
+/**
+ * Raw pixels: RGBA8, `width × height × 4` bytes, rows top to bottom. With `layers` it is that many such pictures
+ * one after another, which a shader reads as one array (`texture_2d_array`), each repeating and blurring by itself.
+ */
 export interface PixelData {
   data: Uint8Array
   width: number
   height: number
+  layers?: number
 }
 
 /**
@@ -90,8 +94,9 @@ export class Texture {
   release() {
     if (this.gone) return
     const { width, height } = this.held
+    const layers = this.layers
     if (typeof ImageBitmap !== 'undefined' && this.held instanceof ImageBitmap) this.held.close()
-    this.held = { data: NO_PIXELS, width, height }
+    this.held = { data: NO_PIXELS, width, height, layers }
     this.gone = true
   }
 
@@ -101,6 +106,11 @@ export class Texture {
 
   get height() {
     return this.source.height
+  }
+
+  /** How many pictures it holds one after another, for an array of them. */
+  get layers(): number | undefined {
+    return 'layers' in this.source ? this.source.layers : undefined
   }
 
   needsUpdate() {

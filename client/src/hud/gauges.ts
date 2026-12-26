@@ -273,10 +273,8 @@ export class Gauges {
         }
       }, 22)
 
-    if (s.heat !== null) {
-      if (s.bombs !== null) pips(s.rack ?? 4, s.bombs, false)
-      gauge(s.heat, 'heat', s.jammed, s.jammed ? 'JAMMED' : 'GUNS')
-    }
+    if (s.bombs !== null) pips(s.rack ?? 4, s.bombs, false)
+    if (s.heat !== null) gauge(s.heat, 'heat', s.jammed, s.jammed ? 'JAMMED' : 'GUNS')
     if (s.air !== null) {
       if (s.eggs !== null) pips(HEN_EGGS, s.eggs, true)
       const wings = s.seat === 'hen' || s.seat === 'tupp'

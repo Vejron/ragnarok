@@ -1,7 +1,7 @@
 //! A Titan as the browser draws it (`client_core::titan::Animated`): one `TitanFrames` for each Titan
 //! drawn, which reads its limbs from everyone else as last sampled (`Others`) inside the module and
-//! writes each frame's parts, fists, soles, footfalls, barrels, head and searchlight to one flat list
-//! of numbers in this module's memory, which `client/src/render/titan.ts` places its model's nodes
+//! writes each frame's parts, fists, gun, nozzles, soles, footfalls, barrels, head and searchlight to one
+//! flat list of numbers in this module's memory, which `client/src/render/titan.ts` places its model's nodes
 //! from. And its fists under mouse and keyboard (`client_core::titan::Guard`), as `TitanGuard`.
 
 use crate::others::Others;
@@ -11,31 +11,37 @@ use wasm_bindgen::prelude::*;
 
 /// Where each thing a frame says starts in `TitanFrames`' numbers, as `render/titan.ts` reads them.
 /// Every part (`client_core::titan::Part`, in `Posed`'s order: the torso, the head, then the left arm
-/// and leg's upper arm, forearm, fist, thigh, shin and foot, then the right's), each where it is and
-/// how it is turned in the hull's frame, x, y, z and x, y, z, w.
+/// and leg's shoulder armour, upper arm, forearm, fist, thigh, shin and foot, then the right's), each where
+/// it is and how it is turned in the hull's frame, x, y, z and x, y, z, w.
 pub const PARTS: usize = 0;
 /// How many numbers each part takes.
 pub const PART: usize = 7;
 /// The middle of each fist (left, right), x, y, z in the hull's frame, metres, where the arm reaches.
-pub const FISTS: usize = 98;
-/// Each elbow, x, y, z in the hull's frame, metres.
-pub const ELBOWS: usize = 104;
+pub const FISTS: usize = 112;
+/// The gun's line: the point on it abreast of its fist and the way it points, x, y, z and x, y, z in the
+/// hull's frame.
+pub const GUN: usize = 118;
+/// Its thrusters' nozzles, on its back (left, right) and behind its calves (left, right): the middle of each
+/// one's mouth and the way its flame goes, x, y, z and x, y, z in the hull's frame.
+pub const NOZZLES: usize = 124;
+/// How many nozzles it has.
+pub const NOZZLE_COUNT: usize = 4;
 /// The underside of each foot from the middle of the hull, x, y, z along the world's axes, metres.
-pub const SOLES: usize = 110;
+pub const SOLES: usize = 148;
 /// Whether each hand is closed, 1 or 0.
-pub const CLOSED: usize = 116;
+pub const CLOSED: usize = 154;
 /// Whether each foot came down this frame, 1 or 0.
-pub const FEET_DOWN: usize = 118;
+pub const FEET_DOWN: usize = 156;
 /// How fast it was coming down when it landed out of the air this frame, m/s; NaN when it did not.
-pub const LANDED: usize = 120;
-/// How far the gun's barrels are turned about the forearm's line, radians.
-pub const BARRELS: usize = 121;
+pub const LANDED: usize = 158;
+/// How far the gun's barrels are turned about its line, radians.
+pub const BARRELS: usize = 159;
 /// How its head is turned from the hull, yaw and pitch, radians.
-pub const HEAD: usize = 122;
+pub const HEAD: usize = 160;
 /// Where its searchlight shines from and the way it points, x, y, z and x, y, z in the hull's frame.
-pub const LAMP: usize = 124;
+pub const LAMP: usize = 162;
 /// How many numbers a frame is.
-pub const LEN: usize = 130;
+pub const LEN: usize = 168;
 
 /// What a frame's gaze says: none, slewed as the server would turn the head, or there at once.
 const GAZE_SLEW: u8 = 1;
@@ -69,10 +75,13 @@ impl TitanFrames {
         }
         for side in 0..2 {
             out[FISTS + side * 3..FISTS + side * 3 + 3].copy_from_slice(&frame.fists[side]);
-            out[ELBOWS + side * 3..ELBOWS + side * 3 + 3].copy_from_slice(&frame.posed.elbows[side]);
             out[SOLES + side * 3..SOLES + side * 3 + 3].copy_from_slice(&frame.soles[side]);
             out[CLOSED + side] = if frame.closed[side] { 1.0 } else { 0.0 };
             out[FEET_DOWN + side] = if frame.stomp.feet[side] { 1.0 } else { 0.0 };
+        }
+        for (at, (from, way)) in std::iter::once((GUN, frame.gun)).chain((0..NOZZLE_COUNT).map(|k| (NOZZLES + k * 6, frame.nozzles[k]))) {
+            out[at..at + 3].copy_from_slice(&from);
+            out[at + 3..at + 6].copy_from_slice(&way);
         }
         out[LANDED] = frame.stomp.landed.unwrap_or(f32::NAN);
         out[BARRELS] = frame.barrels;
@@ -191,15 +200,18 @@ mod tests {
 
     #[test]
     fn a_frame_writes_every_part_and_what_follows_them_where_the_browser_reads_them() {
-        assert_eq!(PARTS + 14 * PART, FISTS);
+        assert_eq!(PARTS + client_core::titan::PARTS * PART, FISTS);
+        assert_eq!(NOZZLES + NOZZLE_COUNT * 6, SOLES);
         assert_eq!(LAMP + 6, LEN);
         let mut frames = TitanFrames::new();
         frames.frame(&[], 0.0, f64::from(TITAN_RIDE_HEIGHT), 0.0, 0.0, 0.0, 0.0, 1.0, 0.016, 0, 0.0, 0.0);
         let frame = Animated::default().frame(None, [0.0, f64::from(TITAN_RIDE_HEIGHT), 0.0], [0.0, 0.0, 0.0, 1.0], 0.016, None);
-        // The right fist, the fifth part of the right arm's six, is at 70 and the fists at 98.
-        assert_eq!(frame.posed.parts[10].part, Part::Fist(1));
-        assert_eq!(frames.out[70..73], frame.posed.parts[10].at);
-        assert_eq!(frames.out[FISTS..FISTS + 3], [-TITAN_FIST_REST[0], TITAN_FIST_REST[1], TITAN_FIST_REST[2]]);
+        // The right fist is the fourth of the right side's seven parts.
+        assert_eq!(frame.posed.parts[12].part, Part::Fist(1));
+        assert_eq!(frames.out[12 * PART..12 * PART + 3], frame.posed.parts[12].at);
+        assert_eq!(frames.out[GUN + 3..GUN + 6], frame.gun.1);
+        assert_eq!(frames.out[NOZZLES + 18..NOZZLES + 21], frame.nozzles[3].0);
+        assert_eq!(frames.out[FISTS..FISTS + 3], frame.fists[0]);
         assert_eq!(frames.out[FISTS + 3..FISTS + 6], frame.fists[1]);
         assert!(frames.out[LANDED].is_nan());
         assert_eq!(frames.out.len(), LEN);

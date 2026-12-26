@@ -197,7 +197,8 @@ pub fn conning(seat: u8) -> [f32; 3] {
 pub const COCKPIT_AHEAD: f32 = 0.7;
 
 /// A gun a kind's crew trains by looking: a turret (`Aim::Turret`), a gun on a mount (`Aim::Mount`,
-/// an RG-32's, a helicopter's chin gun), a mortar's tube (`Aim::Lob`) or a roof gun.
+/// an RG-32's, a helicopter's chin gun), a mortar's tube (`Aim::Lob`), a launcher's
+/// pack (`Aim::Launcher`) or a roof gun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trained {
     /// The seat that aims and fires it, and the seat that does while that one is empty.
@@ -230,6 +231,7 @@ pub fn trained(kind: u8) -> Option<Trained> {
         (Aim::Turret { .. } | Aim::Mount { .. } | Aim::Lob { .. }, Muzzle::One(pivot) | Muzzle::Twin { pivot, .. } | Muzzle::Arm { pivot, .. }) => {
             Some(Trained { seat: mount.seat, stand_in: mount.stand_in, pivot, arc: arc(mount.fire), sighted: matches!(mount.aim, Aim::Turret { .. }) })
         }
+        (Aim::Launcher { .. }, Muzzle::Pack { ring, .. }) => Some(Trained { seat: mount.seat, stand_in: mount.stand_in, pivot: ring, arc: None, sighted: false }),
         _ => None,
     })
 }

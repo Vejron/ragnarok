@@ -40,7 +40,7 @@ fn rockJoint(distance: f32, pixel: f32) -> f32 {
 fn rockJointSet(p: vec2f, spacing: f32, wander: f32, seed: vec2f) -> f32 {
   let u = p.x / spacing + wander;
   // A joint runs for a length of ten metres or so, each length there or not by its own chance.
-  let whole = marshHash(i32(floor(u)) * 7 + i32(seed.x), i32(floor(p.y * 0.09 + seed.y)));
+  let whole = noiseHash(i32(floor(u)) * 7 + i32(seed.x), i32(floor(p.y * 0.09 + seed.y)));
   return abs(fract(u) - 0.5) * spacing + step(whole, 0.3) * 9.0;
 }
 
@@ -49,14 +49,14 @@ fn rockJointSet(p: vec2f, spacing: f32, wander: f32, seed: vec2f) -> f32 {
 fn rockLook(rgb: vec3f, world: vec2f, rock: f32, pixel: f32, above: f32) -> RockLook {
   // One noise, half a metre a cell, for the rock's ragged edge (turf and moss lie over it in tongues),
   // its crusts of lichen and the waterline's uneven edge.
-  let blotch = marshValue(world * 1.9 + vec2f(43.0, 11.0));
+  let blotch = noiseValue(world * 1.9 + vec2f(43.0, 11.0));
   let on = smoothstep(0.25, 0.6, rock + (blotch - 0.5) * 0.5);
   var stone = rgb;
   var tilt = vec2f(0.0);
   if (pixel < ROCK_FAR) {
     // Two sets of joints, each running its own way as the rock split, and crossing. One slow noise
     // bends both.
-    let bend = marshValue(world * 0.11 + vec2f(7.0, 61.0));
+    let bend = noiseValue(world * 0.11 + vec2f(7.0, 61.0));
     let first = rockJointSet(vec2f(world.x * 0.94 + world.y * 0.34, world.y * 0.94 - world.x * 0.34), 2.3, bend * 2.6 + blotch * 0.16, vec2f(7.0, 61.0));
     let second = rockJointSet(vec2f(world.x * 0.36 - world.y * 0.93, world.x * 0.93 + world.y * 0.36), 3.7, 2.1 - bend * 2.2 + blotch * 0.1, vec2f(83.0, 19.0));
     let joint = max(rockJoint(first, pixel), rockJoint(second, pixel));
@@ -67,7 +67,7 @@ fn rockLook(rgb: vec3f, world: vec2f, rock: f32, pixel: f32, above: f32) -> Rock
     // The grain: the crystals and pits of the stone, a few centimetres across, seen only close up.
     if (pixel < ROCK_NEAR) {
       let near = 1.0 - smoothstep(ROCK_NEAR * 0.25, ROCK_NEAR, pixel);
-      let grain = asphaltNoiseSlope(world * 14.0);
+      let grain = noiseSlope(world * 14.0);
       stone *= 1.0 + (grain.x - 0.5) * 0.3 * near;
       tilt = grain.yz * 0.06 * near;
     }

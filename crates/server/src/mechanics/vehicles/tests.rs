@@ -3,7 +3,7 @@ use super::*;
 use crate::entities::{Health, HurtBy};
 use crate::game::{Command, Game, Outgoing};
 use sim::STANDING_Y;
-use shared::protocol::{FLAG_LAMP, FLAG_SIREN, InputFrame, KIND_AIR_AMBULANCE, KIND_POLICE_HELI, KIND_DRONE, THRUST_AIR, THRUST_BOOST, THRUST_LIFT};
+use shared::protocol::{FLAG_LAMP, FLAG_SIREN, InputFrame, KIND_AIR_AMBULANCE, KIND_DRONE, KIND_POLICE_CAR, THRUST_AIR, THRUST_BOOST, THRUST_LIFT};
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -178,39 +178,40 @@ fn the_drivers_lamp_button_switches_the_lamps_for_everyone_and_leaving_puts_them
 }
 
 #[test]
-fn the_police_helicopters_pilot_switches_its_siren_for_everyone_and_it_stays_on_until_everyone_has_left() {
+fn a_police_cars_driver_switches_its_siren_for_everyone_and_it_stays_on_until_everyone_has_left() {
     let mut game = game();
-    let vid = super::add_vehicle(&mut game.world, KIND_POLICE_HELI, [0.0, 1.35, 60.0], 0.0);
-    let (pilot, _a) = join(&mut game);
+    let vid = super::add_vehicle(&mut game.world, KIND_POLICE_CAR, [0.0, 1.0, 60.0], 0.0);
+    let (driver, _a) = join(&mut game);
     let (watcher, _b) = join(&mut game);
     let (mut seq, mut other) = (0, 0);
-    idle(&mut game, pilot, &mut seq, 30);
+    idle(&mut game, driver, &mut seq, 30);
     idle(&mut game, watcher, &mut other, 3);
     let pose = game.world.physics.car_pose(vid).unwrap();
-    game.world.entities.get_mut::<Player>(pilot).unwrap().character.position = [pose.position[0] + 2.2, STANDING_Y, pose.position[2]];
+    game.world.entities.get_mut::<Player>(driver).unwrap().character.position = [pose.position[0] - 2.2, STANDING_Y, pose.position[2]];
     game.world.entities.get_mut::<Player>(watcher).unwrap().character.position = [pose.position[0] + 12.0, STANDING_Y, pose.position[2]];
-    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, pilot, &mut seq, 3);
-    assert_eq!(game.world.entities.of::<Seats>(vid).rider(0), Some(pilot), "the pilot is at the controls");
-    let sounding = |game: &Game| game.told(watcher, vid).and_then(|heli| heli.flags).is_some_and(|flags| flags.flags & FLAG_SIREN != 0);
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_USE, 1);
+    // Long enough to have climbed in, with a hand free for the switch.
+    idle(&mut game, driver, &mut seq, 120);
+    assert_eq!(game.world.entities.of::<Seats>(vid).rider(0), Some(driver), "the driver is at the wheel");
+    let sounding = |game: &Game| game.told(watcher, vid).and_then(|car| car.flags).is_some_and(|flags| flags.flags & FLAG_SIREN != 0);
     assert!(!sounding(&game), "the siren starts off");
 
-    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_SIREN, 10);
-    idle(&mut game, pilot, &mut seq, 2);
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_SIREN, 10);
+    idle(&mut game, driver, &mut seq, 2);
     assert!(sounding(&game), "held for ten ticks, the press switched it on once, and those outside see it");
-    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_SIREN, 2);
-    idle(&mut game, pilot, &mut seq, 2);
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_SIREN, 2);
+    idle(&mut game, driver, &mut seq, 2);
     assert!(!sounding(&game), "and off again");
-    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_SIREN, 2);
-    idle(&mut game, pilot, &mut seq, 2);
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_SIREN, 2);
+    idle(&mut game, driver, &mut seq, 2);
     assert!(sounding(&game));
-    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_RELOAD, 1);
-    idle(&mut game, pilot, &mut seq, 3);
-    assert_eq!(game.world.entities.of::<Seats>(vid)[..], [None, Some(pilot)]);
-    assert!(sounding(&game), "over at the door gun, the pilot leaves it on");
-    press(&mut game, pilot, &mut seq, (0, 0), BUTTON_USE, 1);
-    idle(&mut game, pilot, &mut seq, 3);
-    assert!(!sounding(&game), "the pilot got out and it stopped");
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_RELOAD, 1);
+    idle(&mut game, driver, &mut seq, 3);
+    assert_eq!(game.world.entities.of::<Seats>(vid).rider(1), Some(driver));
+    assert!(sounding(&game), "over in the next seat, the driver leaves it on");
+    press(&mut game, driver, &mut seq, (0, 0), BUTTON_USE, 1);
+    idle(&mut game, driver, &mut seq, 120);
+    assert!(!sounding(&game), "the driver got out and it stopped");
 }
 
 #[test]

@@ -5,7 +5,7 @@ description: Build or rework a low-poly game model in Blender (tools/vehicles/bu
 
 # Building a low-poly model from a detailed one
 
-The game's models are procedural Blender scripts (`tools/vehicles/build_<kind>.py`), flat-shaded and a few thousand triangles, which both clients draw from the `.glb` they write. A good one has the reference's silhouette, built from a few big solids, with only the details that read from a distance on top. `tools/vehicles/build_strv122.py` is the worked example: its outlines were traced from a 195,000-triangle download into about 2,700 triangles of body.
+The game's models are procedural Blender scripts (`tools/vehicles/build_<kind>.py`), flat-shaded and a few thousand triangles, which both clients draw from the `.glb` they write. A good one has the reference's silhouette, built from a few big solids, with only the details that read from a distance on top. `tools/vehicles/build_strv122.py` is the worked example: its outlines were traced from a 195,000-triangle download into about 1,900 triangles of body, with the finest detail baked.
 
 **Never import, decimate or retopologise the detailed model.** That was tried for the Strv 122 and thrown away: the result is lumpy, keeps the source's mistakes and textures, and can't be adjusted. Measure it and build simple solids to its numbers.
 
@@ -96,7 +96,7 @@ Build only the masses that make the silhouette: the hull, the turret, the gun an
 - **`Part.prism(profile, x0, x1, mat)`:** a (y, z) side outline extruded across x. Use it for hulls and skirts.
 - **`Part.loft(stations, mat)`:** sections along y. Use it for barrels and round bodies.
 - **`Part.box` and `Part.cylinder`:** for small parts.
-- **`convex(part, points, mat)`:** the smallest convex solid round a list of points, each flat side one face. It is in `build_strv122.py`; move it into `common.py` when a second builder wants it. It is the tool for armour and anything faceted: give it the corners worked out in step 4, and it makes the faces.
+- **`convex(part, points, mat)`:** the smallest convex solid round a list of points, each flat side one face. It is the tool for armour and anything faceted: give it the corners worked out in step 4, and it makes the faces.
 
 **Rules for solids:**
 - **One solid where the reference is one solid.** A part made of pieces must read as one:
@@ -150,11 +150,10 @@ $B -b -P $S/silhouette.py -- --src … --src-hide <its tracks,wheels> \
 
 **Triangles:** the builder prints `tris` and `body tris`. A tracked kind is about 7,000 to 11,000 in all, mostly running gear, with the body 2,000 to 4,000. The kind's spec in `client/src/__tests__/<kind>.spec.ts` holds the budget; set it to what the model measures, plus about 15%.
 
-**Measured constants:** when what you measured differs from the game's numbers, change the numbers in `crates/shared/src/vehicles/<kind>.rs` and the heads in `crates/looks/src/kinds.rs`, then regenerate (AGENTS.md's edit loop). Numbers that change this way include:
+**Measured constants:** when what you measured differs from the game's numbers, change the numbers in `crates/shared/src/vehicles/<kind>.rs`, then regenerate (AGENTS.md's edit loop). Numbers that change this way include:
 - The turret's pivot, and the barrel's length.
 - A machine gun's mount.
 - The hull's extents.
-- The crew's heads.
 
 **Tests:**
 - **Browser:** `npx vitest run src/__tests__/<kind>.spec.ts src/__tests__/tracks.spec.ts src/__tests__/creases.spec.ts`, and the specs of any kind sharing its loader.

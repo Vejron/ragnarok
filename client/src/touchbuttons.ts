@@ -1,4 +1,4 @@
-import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FOLD, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SIREN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
+import { BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_CROUCH, BUTTON_FIRE, BUTTON_FOLD, BUTTON_JUMP, BUTTON_PRONE, BUTTON_RELOAD, BUTTON_RUN, BUTTON_SKIS, BUTTON_SMOKE, BUTTON_USE } from './sim/consts'
 import type { HudStats } from './hud'
 
 type Seat = HudStats['seat']
@@ -36,16 +36,16 @@ export interface TouchContext {
 }
 
 /** Seats that aim down the middle of the screen with a sight or over the shoulder, as right mouse does. */
-const AIMS = new Set<Seat>(['gunner', 'tankDriver', 'roofgunner', 'coxswain', 'strv', 'walker', 'titan', 'tupp', 'passenger', 'periscope'])
+const AIMS = new Set<Seat>(['gunner', 'tankDriver', 'roofgunner', 'coxswain', 'strv', 'walker', 'titan', 'tupp', 'passenger', 'periscope', 'launcher'])
 
 /** Seats with nothing to fire, which get no fire button. */
-const UNARMED = new Set<Seat>(['airPilot', 'policePilot', 'rider'])
+const UNARMED = new Set<Seat>(['airPilot', 'rider'])
 /** Seats that fly a helicopter, or the Ion or the Anvil, whose jump and run climb and sink. */
-const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'policePilot', 'fighter'])
+const PILOTS = new Set<Seat>(['pilot', 'airPilot', 'fighter'])
 
 const jumpLabel = (seat: Seat) =>
   seat === 'driver' || seat === 'tankDriver' || seat === 'sled' || seat === 'stunt' ? 'BRAKE' : seat === 'hen' || seat === 'tupp' ? 'FLAP' : seat === 'titan' ? 'THRUST' : seat === 'aviator' ? 'FASTER' : PILOTS.has(seat) || seat === 'drone' || seat === 'captain' ? 'UP' : 'JUMP'
-const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
+const fireLabel = (seat: Seat) => (seat === 'drone' || seat === 'loiter' || seat === 'missile' ? 'BOOM' : seat === 'periscope' || seat === 'launcher' ? 'LAUNCH' : seat === 'hen' ? 'EGG' : seat === 'tupp' ? 'LASER' : 'FIRE')
 
 /** The buttons for `seat` (null on foot), each in a cell of its own. */
 export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = false, smoke = false, torpedoes = false, folds = false }: TouchContext): TouchButton[] {
@@ -69,7 +69,7 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
     if (winter) buttons.push({ id: 'skis', label: 'SKIS', mode: 'tap', mask: BUTTON_SKIS, col: 3, row: 2 })
     return buttons
   }
-  if (AIMS.has(seat)) buttons.push({ id: 'aim', label: 'AIM', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
+  if (AIMS.has(seat)) buttons.push({ id: 'aim', label: seat === 'launcher' ? 'RAISE' : 'AIM', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   // A loitering drone's camera swap is aim, as right-click is.
   if (seat === 'loiter') buttons.push({ id: 'cam', label: 'CAM', mode: 'hold', mask: BUTTON_ALT, col: 1, row: 0 })
   // A plane's pilot holds it to look down the bomb sight.
@@ -85,6 +85,5 @@ export function touchButtons(seat: Seat, { canSwitch, winter, ammo, boost = fals
   if (smoke) buttons.push({ id: 'smoke', label: 'SMOKE', mode: 'tap', mask: BUTTON_SMOKE, col: 2, row: 2 })
   // A Skua's pilot: its missiles, and its other form.
   if (folds) buttons.push({ id: 'missile', label: 'MISSILE', mode: 'tap', mask: BUTTON_CHUTE, col: 2, row: 1 }, { id: 'fold', label: 'FOLD', mode: 'tap', mask: BUTTON_FOLD, col: 2, row: 2 })
-  if (seat === 'policePilot') buttons.push({ id: 'siren', label: 'SIREN', mode: 'tap', mask: BUTTON_SIREN, col: 1, row: 2 })
   return buttons
 }

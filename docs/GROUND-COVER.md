@@ -145,19 +145,23 @@ blades with fewer segments (`InstancedMesh.levels`), taking over where the thinn
 holds (`levelFrom`), so nothing pops. `TURF_FULL` is 320 blades a square metre to 6 m, gone by 34 m;
 `TURF_LITE` (medium and low) 140, to 5 m, gone by 22 m.
 
-### The sward
+### The grain of the ground
 
-Where blades are thin, gone or kept off, grassy ground is a pattern of strokes in the terrain's shader
-(`engine/src/materials/sward.wgsl.ts`), told by the cover's colour being green over red and blue: four layers
-of strokes 6 to 18 cm long, each layer's grid turned to the others', a little dark at the root (`SWARD_ROOT`),
-brighter and yellower at the tip (`SWARD_TIP`, `SWARD_YOUNG`), over darker gaps (`SWARD_GAP`). The strokes lie
-along the swathes the turf droops in (`SWATHE_WGSL`, one function for both), and the layers multiply, so each has
-about half the blades' contrast: change the turf's `tone` and these go with it. A stroke's edge is as
-soft as a pixel is wide, a layer fades to its average colour as its cells shrink to a few pixels, and none is
-drawn past where a pixel spans 12 cm. Swaying clumps a metre across were tried: too coarse beside the blades,
-and their movement drew the eye.
+Where blades are thin, gone or kept off, and on all ground without grass, the terrain's shader lays a grain
+over the cover's colour (`engine/src/materials/grain.wgsl.ts`, `Material.grain`). It is two pictures that repeat,
+each texel with how the ground tips there, how light it is and which way its colour leans: tufts of grass over
+dark gaps, for ground whose colour is green over red and blue, and soil in clods with stones in it for the rest
+and for worn paths. The look worker bakes both in Rust while the world loads (`crates/worldmesh/src/surfaces.rs`,
+`render/grain.ts`); until then the ground is plain.
 
-### Shading, ink and wind
+A picture is read at three sizes, 2.4 m, 17 m and 118 m across, turned to each other so that no repeat shows: what
+is a blade at the feet is a tuft across the field and a drift of longer grass beyond that, so the ground has
+something in it from any distance and from the air. The two larger sizes are read blurred
+(`GRAIN_SOFT`): sharp, a stroke of grass looks like a straw a metre long and a stone like a pale disc. Every channel averages to nothing, so far ground
+keeps the colour it was painted in. The grain and the cover are read with much anisotropy (8 and 16), or ground seen
+along its length is a smear; it costs nothing measurable.
+
+### Shading and wind
 
 `TURF_WGSL` lights the carpet as the ground under it (by the ground's normal, in its shadows), so it shades
 as one surface. Over that: 0.82 of its colour at the root to 1.16 at the tip, a low contrast, as more reads as
@@ -166,16 +170,12 @@ specks; a warm glow looking into the sun; paler where a gust lays it over; charr
 colour (`TURF_EVEN`, which goes with the root's and tip's shares), so the last blades melt into the painted
 ground and no edge shows where they end.
 
-The material is `inkless`: it writes 0 to the picture's alpha and the ink pass skips an edge whose nearer
-side did, even in one sample of the pixel (`inkTaken` in `engine/src/passes/output.wgsl.ts`), so the carpet is not blackened by lines while a
-soldier in it keeps their outline.
-
 Turf, sedge and wheat move by the same code (`GRASS_LEAN_WGSL`, `writeBends` in `grass.ts`): gusts running
 downwind with the game's wind (`Grass.blowing`), parting round whoever walks or drives through, laid flat by
 a blast and springing back, flattened round a crater's rim.
 
 The blades are opaque and discard nothing, the cheap kind of triangle on a tile-based GPU: about 0.3 ms with
-a lawn filling the view, and the sward about 0.1 ms.
+a lawn filling the view.
 
 ## Sedge
 
@@ -388,8 +388,8 @@ meeting another road gets a patch no wider than the narrower, and a wide road ta
 ## On the Quest
 
 The Quest paints the same cover, stands, litter, gravel and straw (`worldmesh::ground::paint::paint_cover`) at 2
-texels a metre with a texel's step at each edge ([QUEST.md](QUEST.md#the-grounds-paint)), draws two of the
-sward's four layers by how green the paint is, and draws roads with their paint, patches and cracks. It has no
+texels a metre with a texel's step at each edge ([QUEST.md](QUEST.md#the-grounds-paint)), draws two layers of
+grass strokes near the eye by how green the paint is and no other grain, and draws roads with their paint, patches and cracks. It has no
 turf blades, sedge, forest-floor plants, gardens, wheat or lid, and no rock detail; wheat hides a soldier from
 the bots all the same, since that is the server's.
 

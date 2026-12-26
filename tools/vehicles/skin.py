@@ -6,8 +6,12 @@ occlusion with grime in the corners, mottling and fine scratches. A material bak
 
 A builder calls `unwrap`, `bake`, any `stamp`s and then `dress`, after its parts are built and before
 it exports. Parts are baked as they stand when built, each by itself: one part does not shade another.
+
+`Coat` is the other way to such a picture, for a model that has a baked surface as well (`surface.py`): its colours
+painted texel by texel from what that bake says of each, so both are laid out alike.
 """
 
+import contextlib
 import math
 
 import bpy
@@ -247,6 +251,12 @@ FONT = {
     "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
     "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
     "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    "G": ["01110", "10001", "10000", "10111", "10001", "10001", "01111"],
+    "J": ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
     "0": ["01110", "10011", "10101", "10101", "11001", "10001", "01110"],
     "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
     "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
@@ -259,6 +269,14 @@ def words(text, rgb):
     rows = ["0".join(FONT[c][r] for c in text) for r in range(7)]
     ink = np.array([[ch == "1" for ch in row] for row in rows], dtype=np.float32)
     return paint(ink, rgb)
+
+
+def smoothed(picture, times=12):
+    """A decal of few dots drawn large, its steps rounded off: `times` as many dots each way."""
+    ink = np.pad(picture[..., 3], 1).repeat(times, axis=0).repeat(times, axis=1)
+    for axis in (0, 1) * 2:
+        ink = sum(np.roll(ink, k, axis) for k in range(-(times // 3), times // 3 + 1)) / (2 * (times // 3) + 1)
+    return paint((ink > 0.45).astype(np.float32), picture[0, 0, :3])
 
 
 def paint(ink, rgb):
@@ -349,6 +367,72 @@ def within(polygon, x, y):
         at = x0 + (y - y0) * (x1 - x0) / np.where(y1 == y0, 1e-12, y1 - y0)
         inside ^= crosses & (x < at)
     return inside
+
+
+def noise(at, seed=0):
+    """Smooth noise from 0 to 1 at each of `at` (n × 3), its lumps one across; the same everywhere for one `seed`."""
+    cell = np.floor(at).astype(np.int64)
+    t = (at - cell).astype(np.float32)
+    t = t * t * (3.0 - 2.0 * t)
+    out = np.zeros(len(at), dtype=np.float32)
+    for corner in range(8):
+        step = [(corner >> k) & 1 for k in range(3)]
+        x, y, z = (cell[:, k] + step[k] for k in range(3))
+        mixed = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ (seed * 2654435761)
+        mixed = ((mixed & 0xFFFFFFFF) * 0x9E3779B1) & 0xFFFFFFFF
+        mixed = ((mixed ^ (mixed >> 15)) * 0x85EBCA6B) & 0xFFFFFFFF
+        weight = np.ones(len(at), dtype=np.float32)
+        for k in range(3):
+            weight *= t[:, k] if step[k] else 1.0 - t[:, k]
+        out += weight * ((mixed ^ (mixed >> 13)) & 0xFFFF).astype(np.float32) / 65535.0
+    return out
+
+
+def lumps(at, seed=0, octaves=3):
+    """Noise with finer noise on it, from 0 to 1."""
+    total, weight = np.zeros(len(at), dtype=np.float32), 0.0
+    for k in range(octaves):
+        total += noise(at * 2.0**k, seed + k) * 0.5**k
+        weight += 0.5**k
+    return total / weight
+
+
+class Coat:
+    """A model's colours (`colour`, linear RGB) at every texel of a baked surface, to paint on: `of` is its material's number
+    and `part` its object's, `place` and `facing` where it is on the vehicle and the way it looks, `sky` how open it is,
+    `height` the relief there, metres, `behind` how far in under a louvre's slat, and `edge` how far its surface bends off its face, 0 on the flat."""
+
+    FIELDS = ("colour", "of", "part", "place", "facing", "sky", "height", "behind", "edge")
+
+    def __init__(self, *fields):
+        for name, field in zip(self.FIELDS, fields):
+            setattr(self, name, field)
+
+    @contextlib.contextmanager
+    def on(self, part):
+        """The coat of the object of the number `part` alone."""
+        found = np.nonzero(self.part == part)[0]
+        own = Coat(*(getattr(self, name)[found] for name in self.FIELDS))
+        yield own
+        self.colour[found] = own.colour
+
+    def lay(self, amount, rgb):
+        """Blends `rgb` in by `amount`, a number for each texel."""
+        amount = np.clip(np.asarray(amount, dtype=np.float32), 0.0, 1.0)[..., None]
+        self.colour = self.colour * (1.0 - amount) + np.asarray(rgb, dtype=np.float32) * amount
+
+    def mark(self, wall, u, h, wide, high, picture, opacity=0.9, deep=0.4):
+        """Lays `picture` (RGBA rows from the top, its colours sRGB) on a flat face, `wide` by `high` metres about (u, h) on
+        the `surface.Wall` given, on what lies within `deep` metres of it."""
+        at, right, top = (np.array(tuple(wall.spot(*p)), dtype=np.float32) for p in ((u, h), (u + 1.0, h), (u, h + 1.0)))
+        right, top, normal = right - at, top - at, np.array(tuple(wall.facing(u, h)), dtype=np.float32)
+        off = self.place - at
+        x, y = off @ right / wide + 0.5, 0.5 - off @ top / high
+        found = np.nonzero((x >= 0) & (x < 1) & (y >= 0) & (y < 1) & (np.abs(off @ normal) < deep) & (self.facing @ normal > 0.9))[0]
+        rows, columns = picture.shape[:2]
+        ink = picture[(y[found] * rows).astype(int), (x[found] * columns).astype(int)]
+        amount = ink[:, 3:] * opacity
+        self.colour[found] = self.colour[found] * (1.0 - amount) + ink[:, :3] ** 2.2 * amount
 
 
 def dress(objects, baked, image, name="armour"):

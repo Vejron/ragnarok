@@ -13,6 +13,8 @@ pub struct Run {
     pub tz: f64,
     pub from: f64,
     pub to: f64,
+    /// Whether it ends there in an inner corner: at a wall that stands out in front of it.
+    pub inner: [bool; 2],
 }
 
 /// A face leaning more than this out of upright (its normal's y) is no wall.
@@ -26,6 +28,8 @@ const JOINED: f64 = 0.02;
 /// agree to this (a turn under about 30°: a round silo's facets).
 const MEET: f64 = 0.06;
 const NO_CORNER: f64 = 0.866;
+/// How squarely a wall must stand out in front of another for an inner corner (the sine of the turn).
+const SQUARE: f64 = 0.4;
 /// An end that is no corner is put this far off, metres, so no board is drawn near it.
 const FAR: f64 = 1000.0;
 
@@ -71,7 +75,7 @@ impl WallRuns {
             for &[lo, hi] in &plane.spans {
                 match plane.runs.last_mut() {
                     Some(last) if lo <= last.to + JOINED => last.to = last.to.max(hi),
-                    _ => plane.runs.push(Run { tx: -plane.nz, tz: plane.nx, from: lo, to: hi }),
+                    _ => plane.runs.push(Run { tx: -plane.nz, tz: plane.nx, from: lo, to: hi, inner: [false; 2] }),
                 }
             }
         }
@@ -83,6 +87,21 @@ impl WallRuns {
                     ends.push((p, r, end, plane.nx * plane.d + run.tx * t, plane.nz * plane.d + run.tz * t));
                 }
             }
+        }
+        // An inner corner is one the other wall runs out from, on the side this one faces.
+        let inner: Vec<(usize, usize, usize)> = ends
+            .iter()
+            .filter(|a| {
+                ends.iter().any(|b| {
+                    let (pa, run) = (&runs.planes[a.0], &runs.planes[b.0].runs[b.1]);
+                    let away = if b.2 == 0 { 1.0 } else { -1.0 };
+                    b.0 != a.0 && js_hypot2(a.3 - b.3, a.4 - b.4) < MEET && (run.tx * pa.nx + run.tz * pa.nz) * away > SQUARE
+                })
+            })
+            .map(|a| (a.0, a.1, a.2))
+            .collect();
+        for (p, r, end) in inner {
+            runs.planes[p].runs[r].inner[end] = true;
         }
         let soft: Vec<(usize, usize, usize)> = ends
             .iter()
@@ -135,10 +154,12 @@ impl WallRuns {
     }
 }
 
-/// How far `(x, z)` on `run` is from its two ends, metres: what a wall's vertex carries as its uv.
-pub fn ends_at(run: &Run, x: f64, z: f64) -> [f64; 2] {
+/// How far `(x, z)` on `run` is from its two ends, metres: what a wall's vertex carries as its uv. With
+/// `marked`, one that is an inner corner is as far under -1.
+pub fn ends_at(run: &Run, x: f64, z: f64, marked: bool) -> [f64; 2] {
     let t = x * run.tx + z * run.tz;
-    [js_max(0.0, t - run.from), js_max(0.0, run.to - t)]
+    let far = [js_max(0.0, t - run.from), js_max(0.0, run.to - t)];
+    [0, 1].map(|end| if marked && run.inner[end] { -1.0 - far[end] } else { far[end] })
 }
 
 #[cfg(test)]
@@ -170,7 +191,7 @@ mod tests {
         let runs = WallRuns::new(&[wall(0.0, 0.0, 3.0, 0.0), wall(5.0, 0.0, 8.0, 0.0), face(3.0, 0.0, 5.0, 0.0, 0.0, 1.0), face(3.0, 0.0, 5.0, 0.0, 2.0, 3.0), wall(8.0, 0.0, 8.0, 6.0), wall(0.0, 6.0, 0.0, 0.0)]);
         let whole = run(&runs, on(3.0, 0.0, 5.0, 0.0)).unwrap();
         assert!((whole.to - whole.from - 8.0).abs() < 1e-6);
-        let ends = ends_at(&whole, 2.0, 0.0);
+        let ends = ends_at(&whole, 2.0, 0.0, false);
         assert!((ends[0].min(ends[1]) - 2.0).abs() < 1e-6 && (ends[0].max(ends[1]) - 6.0).abs() < 1e-6);
         // Every face of the wall is part of the same run, and the wall round the corner is another.
         assert_eq!(run(&runs, on(0.0, 0.0, 3.0, 0.0)), Some(whole));
@@ -186,6 +207,23 @@ mod tests {
         let (left, right) = (run(&runs, on(0.0, 0.0, 4.0, 0.0)).unwrap(), run(&runs, on(7.0, 0.0, 12.0, 0.0)).unwrap());
         assert_ne!(left, right);
         assert!((left.to - left.from - 4.0).abs() < 1e-6 && (right.to - right.from - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn where_a_wing_stands_out_the_two_walls_meet_in_an_inner_corner_and_elsewhere_in_outer_ones() {
+        // An L from above, walked with the outside on the right: the walls at (4, 3) turn in.
+        let ring = [(0.0, 0.0), (0.0, 6.0), (4.0, 6.0), (4.0, 3.0), (9.0, 3.0), (9.0, 0.0)];
+        let sides: Vec<_> = (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()])).collect();
+        let runs = WallRuns::new(&sides.iter().map(|&((x0, z0), (x1, z1))| wall(x0, z0, x1, z1)).collect::<Vec<_>>());
+        for ((x0, z0), (x1, z1)) in sides {
+            let at = run(&runs, on(x0, z0, x1, z1)).unwrap();
+            for (x, z) in [(x0, z0), (x1, z1)] {
+                let ends = ends_at(&at, x, z, true);
+                // The end this corner is: 0 off, or as an inner corner at -1.
+                let here = if (x, z) == (4.0, 3.0) { -1.0 } else { 0.0 };
+                assert!(ends.iter().any(|e| (e - here).abs() < 1e-6), "at ({x}, {z}): {ends:?}");
+            }
+        }
     }
 
     #[test]
@@ -206,7 +244,7 @@ mod tests {
         // The first has its free end, the third the square corner: 1 m from that end and far from the other.
         for i in [0, 2] {
             let (normal, p) = at(i);
-            let ends = ends_at(&runs.of(normal, p).unwrap(), p[0], p[2]);
+            let ends = ends_at(&runs.of(normal, p).unwrap(), p[0], p[2], false);
             assert!((ends[0].min(ends[1]) - 1.0).abs() < 1e-4 && ends[0].max(ends[1]) > 500.0);
         }
     }

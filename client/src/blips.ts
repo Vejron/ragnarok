@@ -27,6 +27,8 @@ const SAME_MARK = 5
 
 /** Who a mark is for: the colours and sides the profiles say. */
 export interface Sides {
+  /** The colour of the side of a battle a player is on, which their marks wear whoever looks; null for one on neither. */
+  battleColorOf(id: number): string | null
   colorOf(id: number): string
   isBot(id: number): boolean
   allies(a: number, b: number): boolean
@@ -34,9 +36,8 @@ export interface Sides {
 
 export const BOT_COLOR = '#e63946'
 export const UNKNOWN_COLOR = '#ff9f1c'
+/** An ally's mark where there is no battle, whose sides have colours of their own (`SIDE_COLORS`). */
 export const ALLY_COLOR = '#2ec4b6'
-/** An enemy's vehicle that the player's side has in sight in a battle, whichever colour its side wears. */
-export const FOE_COLOR = '#d00000'
 /** A police car's or a police van's mark, the blue of its stripe, and an ambulance's, the red of its own. */
 export const POLICE_COLOR = '#2456c8'
 export const AMBULANCE_COLOR = '#d62839'
@@ -108,12 +109,12 @@ export class Blips {
    */
   view(now: number, localId: number | null, x: number, z: number, allies: readonly { id: number; x: number; z: number }[], sides: Sides): Blip[] {
     this.shots = this.shots.filter((shot) => now - shot.at < SHOT_MS)
-    const blips: Blip[] = allies.map((ally) => ({ x: ally.x, z: ally.z, color: ALLY_COLOR, kind: 'ally', strength: 1 }))
+    const blips: Blip[] = allies.map((ally) => ({ x: ally.x, z: ally.z, color: sides.battleColorOf(ally.id) ?? ALLY_COLOR, kind: 'ally', strength: 1 }))
     for (const shot of this.shots) {
       if (shot.shooter === localId) continue
       if (shot.shooter === 0 && Math.hypot(shot.x - x, shot.z - z) < OWN_SHOT_RADIUS) continue
       if (localId !== null && shot.shooter !== 0 && sides.allies(localId, shot.shooter)) continue
-      const color = shot.shooter === 0 ? UNKNOWN_COLOR : sides.isBot(shot.shooter) ? BOT_COLOR : sides.colorOf(shot.shooter)
+      const color = shot.shooter === 0 ? UNKNOWN_COLOR : (sides.battleColorOf(shot.shooter) ?? (sides.isBot(shot.shooter) ? BOT_COLOR : sides.colorOf(shot.shooter)))
       blips.push({ x: shot.x, z: shot.z, color, kind: 'shot', strength: 1 - (now - shot.at) / SHOT_MS })
     }
     return blips

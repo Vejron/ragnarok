@@ -8,9 +8,10 @@ import { Transport } from './net/transport'
 import {
   BUTTON_CROUCH, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
   SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS, TEAM_BLUE, TEAM_RED } from './sim/consts'
+  DOOM_TICKS, HIMARS_STILL, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS, TEAM_BLUE, TEAM_RED } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
+import { isMissile } from './sim/kinds'
 import { crewGun, vehicleDef } from './sim/vehicles'
 import { blockedAt, lookDir, spreadPixels } from './aimline'
 import { Meter, called } from './sim/golf'
@@ -85,7 +86,7 @@ import { LoadTracker, type LoadProgress } from './loading'
 import { bakeTreesAhead } from './render/treebake'
 import { Screenshots, type TiledBuilding } from './screenshot'
 import { LookWorker } from './render/lookworker'
-import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_MISSILE, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
+import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
 import { TankMusic } from './music'
 import { VoiceChat } from './voice'
 import { PlaneModel } from './render/plane'
@@ -167,7 +168,7 @@ import { Scoreboard, sides } from './scoreboard'
 import { Blips, DISC_CLAIM_RADIUS, emergencyBlips, type Blip } from './blips'
 import { BackpackTracker } from './backpack'
 import { DeliveryTracker, money } from './deliveries'
-import { sideName, sideOf, type Front, type SideName, type Toll } from './front'
+import { sideColor, sideName, sideOf, type Front, type SideName, type Toll } from './front'
 import { Bodies } from './bodies'
 import { Bricklayer } from './bricklayer'
 import { LocalPlayer } from './localplayer'
@@ -187,7 +188,12 @@ const FOES_SEEN = INTEREST_RADIUS + INTEREST_HYSTERESIS
 const VEHICLE_MARK = 3.4
 const SOLDIER_MARK = 2.3
 
-const MAP_SIDES = { colorOf: (id: number) => cssColor(colorFor(id)), isBot, allies }
+const MAP_SIDES = {
+  battleColorOf: (id: number) => (sideOf(teamFor(id)) ? cssColor(sideColor(teamFor(id))) : null),
+  colorOf: (id: number) => cssColor(colorFor(id)),
+  isBot,
+  allies,
+}
 
 /** Players sitting in vehicles who are not already counted in `seen` (drawn sitting), nor `local`. */
 const riders = (cars: ReadonlyMap<number, Placed>, seen: ReadonlySet<number>, local: number | null) => {
@@ -271,7 +277,7 @@ const ROOM_ARM_MIN = 0.35
 const ROOM_ARM_EASE = 4
 
 /** Seats that steer something along, which get a speedometer. */
-const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'pilot', 'airPilot', 'policePilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
+const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'pilot', 'airPilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
 
 /** What the local player is up to this frame: worked out once, read by the stages of the frame. */
 interface Moment {
@@ -1761,10 +1767,10 @@ export class Game {
     this.apes.begin()
     const me = this.avatars.local()
     // Reading the map the view is at the eyes, inside the head.
-    // A missile is flown from a submarine's seat: the body stays sealed in its hull, not kneeling anywhere.
+    // A missile is flown from a seat, a submarine's or a HIMARS's: the body stays sealed in the hull, not kneeling anywhere.
     // A ghost, or one taking shape, is a cloud (`Ghosts`), not a body.
     // Down a scope from a seat the whole view is the scope's, and the body is not drawn.
-    me.hidden = (seated && !flying && !sitting) || (flying && view !== null && this.seat?.kind === KIND_MISSILE) || (scoped && seated) || reading > 0.4 || this.player.ghost || this.player.forming
+    me.hidden = (seated && !flying && !sitting) || (flying && view !== null && isMissile(this.seat?.kind)) || (scoped && seated) || reading > 0.4 || this.player.ghost || this.player.forming
     me.dead = !this.player.alive
     // In first person the camera is in the head: the rest of the body, and what it holds, stay in view.
     // Behind a scope it is as well: the forearms and the gun are left round the lens.
@@ -2122,7 +2128,7 @@ export class Game {
       // A gun loaded all at once that has fired its last round takes its whole reload, counted from that round.
       reload: this.reloaded(now, ride ? ((ride.turret?.flags ?? 0) & TURRET_EMPTY ? (rideView(ride.kind).refill ?? null) : rideView(ride.kind).reload) : SHELL_COOLDOWN_TICKS),
       ...(gauges?.includes('pintle') ? roofGun(ride?.pintle ?? null) : gauges?.includes('heat') ? mountGun(ride?.turret ?? null) : cockpit(gauges?.includes('cockpit') ? (ride?.arms ?? null) : null, aviator, seat ? this.vehicles.fx(seat.vehicle) : undefined, ride ? rideView(ride.kind).stall : undefined)),
-      // A Titan's missile tubes, as pips over its gun's heat.
+      // A Titan's missile tubes, as pips over its gun's heat, and a HIMARS's.
       ...(gauges?.includes('tubes') ? { bombs: ride?.arms?.bombs ?? null } : {}),
       ...(ride && rideView(ride.kind).rack !== undefined ? { rack: rideView(ride.kind).rack } : {}),
       air: gauges?.includes('air') ? (this.driver?.thrust?.air ?? null) : null,
@@ -2164,7 +2170,7 @@ export class Game {
       depth: ride?.kind === KIND_SUBMARINE ? this.depthOf(ride) : null,
       tubes: view?.rig.name === 'periscope' && ride?.sub
         ? { loaded: [0, 1, 2, 3].filter((tube) => (ride.sub!.tubes & (1 << tube)) !== 0).length, clear: this.depthOf(ride) <= SUB_LAUNCH_DEPTH }
-        : gauges?.includes('tubes') && ride?.arms ? { loaded: ride.arms.bombs, clear: true } : null,
+        : gauges?.includes('tubes') && ride?.arms ? { loaded: ride.arms.bombs, clear: view?.role !== 'launcher' || !fx || fx.velocity.length() < HIMARS_STILL } : null,
       aiming: this.aiming,
       armed: handy && gun !== undefined && !reading,
       crossGap: gun ? Math.max(MIN_CROSS_GAP, spreadPixels(pelletSpread(gun, this.input.aimHeld, (local.lost & LIMB_ARMS) !== 0), this.scene.camera.fov, window.innerHeight)) : MIN_CROSS_GAP,

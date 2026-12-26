@@ -10,7 +10,7 @@
 //! ([docs/VEHICLES.md#cockpits](../../../docs/VEHICLES.md#cockpits)). Positions are in the hull frame (+x right, +y up,
 //! -z ahead), metres.
 
-use crate::consts::{KIND_AIR_AMBULANCE, KIND_ANVIL, KIND_HELI, KIND_ION, KIND_PLANE, KIND_POLICE_HELI, KIND_SEAPLANE, KIND_SPITFIRE};
+use crate::consts::{KIND_AIR_AMBULANCE, KIND_ANVIL, KIND_HELI, KIND_ION, KIND_PLANE, KIND_HUEY, KIND_SEAPLANE, KIND_SPITFIRE};
 use crate::vehicles::vehicle_def;
 
 /// Where the stick's foot is from the pilot's eye, metres: it pivots there.
@@ -127,7 +127,7 @@ pub fn cockpit(kind: u8) -> Option<Cockpit> {
     let (throttle, lift) = match kind {
         KIND_ION | KIND_ANVIL => (true, true),
         KIND_PLANE | KIND_SEAPLANE | KIND_SPITFIRE => (true, false),
-        KIND_HELI | KIND_POLICE_HELI | KIND_AIR_AMBULANCE => (false, true),
+        KIND_HELI | KIND_HUEY | KIND_AIR_AMBULANCE => (false, true),
         _ => return None,
     };
     let eye = *vehicle_def(kind).seat_heads.first()?;
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_helicopters_cockpit_is_inside_its_hull() {
-        for kind in [KIND_HELI, KIND_POLICE_HELI, KIND_AIR_AMBULANCE] {
+        for kind in [KIND_HELI, KIND_HUEY, KIND_AIR_AMBULANCE] {
             let cockpit = cockpit(kind).unwrap();
             let half = vehicle_def(kind).half_extents();
             for point in [cockpit.stick, cockpit.stick_grip(), cockpit.lift.unwrap(), cockpit.lift_grip(0.0).unwrap(), cockpit.lift_grip(1.0).unwrap(), cockpit.dials[0], cockpit.dials[1]] {

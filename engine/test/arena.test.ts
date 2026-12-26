@@ -132,22 +132,6 @@ describe('GeometryArena', () => {
     expect(slot!.vertexCount).toBe(3)
   })
 
-  it('collapses a range of a released geometry by writing over the copy it holds', () => {
-    const writes: [number, number][] = []
-    const device = fakeDevice()
-    device.queue.writeBuffer = ((_buffer: GPUBuffer, offset: number, _data: ArrayBuffer, _from?: number, size?: number) => void writes.push([offset, size ?? -1])) as GPUQueue['writeBuffer']
-    const arena = new GeometryArena(device)
-    const geometry = new Geometry({ positions: new Float32Array(18), uploadOnce: true })
-    const slot = arena.sync(geometry)!
-    writes.length = 0
-    geometry.collapseRange(3, 3)
-    arena.sync(geometry)
-    expect(writes).toEqual([[(slot.baseVertex + 3) * 64, 3 * 64]])
-    // Once only.
-    arena.sync(geometry)
-    expect(writes.length).toBe(1)
-  })
-
   it('sends a small upload with writeBuffer and nothing to flush', () => {
     const device = fakeDevice()
     const arena = new GeometryArena(device)
@@ -247,14 +231,6 @@ describe('packed vertices', () => {
     expect(packed.vertexCount).toBe(plain.vertexCount)
     expect(packed.bounds).toEqual(plain.bounds)
     expect(Array.from(uploaded(packed))).toEqual(Array.from(uploaded(plain)))
-  })
-
-  it('collapses a range of a packed geometry before it is uploaded as the arena collapses one after', () => {
-    const packed = new Geometry({ packed: packVertices(arrays()) })
-    packed.collapseRange(1, 1)
-    const bytes = uploaded(packed)
-    expect(Array.from(bytes.slice(64, 128)).every((b) => b === 0)).toBe(true)
-    expect(Array.from(bytes.slice(0, 64)).some((b) => b !== 0)).toBe(true)
   })
 })
 

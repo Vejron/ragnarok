@@ -59,6 +59,16 @@ pub struct Died {
     pub from: Option<[f32; 3]>,
 }
 
+/// An ambulance has treated soldier `victim` this tick (`mechanics::aid`): so much `health` given back, or a
+/// `limb` put back on. `by` is whoever is at its wheel.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Treated {
+    pub by: Option<u32>,
+    pub victim: u32,
+    pub health: u8,
+    pub limb: bool,
+}
+
 /// The reactions run at once (see the module's doc), in the order the mechanics that register them
 /// (`Mechanic::hooks`) run. Each guards itself: a hook for players looks for a `Player` first.
 #[derive(Clone, Default)]
@@ -88,6 +98,7 @@ pub fn register(ecs: &mut bevy_ecs::world::World) {
     ecs.init_resource::<Messages<Noise>>();
     ecs.init_resource::<Messages<Damaged>>();
     ecs.init_resource::<Messages<Died>>();
+    ecs.init_resource::<Messages<Treated>>();
 }
 
 /// Moves every queue on a tick: what was sent before the last `update` is dropped, what was sent since
@@ -96,4 +107,5 @@ pub fn update(ecs: &mut bevy_ecs::world::World) {
     ecs.resource_mut::<Messages<Noise>>().update();
     ecs.resource_mut::<Messages<Damaged>>().update();
     ecs.resource_mut::<Messages<Died>>().update();
+    ecs.resource_mut::<Messages<Treated>>().update();
 }

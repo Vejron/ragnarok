@@ -53,9 +53,14 @@ alternately with the full frame, `--rounds` times, and prints the medians.
 
 - **Views:** `forest` (the spawn), `vista` (high ground near it), `water` (a shore), `field` (wheat),
   `ground` (looking down, so what is put along that line is in view and hidden) and `night` (headlamp
-  on). `--at 'name=x,z,yaw,pitch,above'` adds one.
-- **`--breakdown`** turns off each costly part in turn: shadows, reflection, sky, ink, shafts and flare,
-  effects, trees, grass, crops. **`--parts`** limits it to those named, or adds something to the view:
+  on). In Umeå also `street` (a street of low houses), `centre` (blocks of flats), `meadow` (open grass),
+  `road` (asphalt filling the lower half) and `rocks` (a wood with boulders). `--at
+  'name=x,z,yaw,pitch,above'` adds one.
+- **`--against <url>`** times another build beside this one, in turn and in a Chrome of its own: a change
+  against a clone of the tree served on another port. Compare only times from one such run, and only where
+  the draws and triangles printed for the two are what the change should make them.
+- **`--breakdown`** turns off each costly part in turn: shadows, reflection, sky, shafts and flare,
+  effects, trees, grass, crops, buildings, terrain. **`--parts`** limits it to those named, or adds something to the view:
   tree variants (`solids`, `impostors`, `trees2x`), effects ([EFFECTS.md](EFFECTS.md#what-effects-cost)),
   effects buried in the `ground` view (`blastBuried`, `smokescreenBuried`) and one far particle in a pool
   (`smokeFloor`, `haloFloor`, `sparkFloor`: what the pool's passes cost whenever it is not idle).
@@ -71,7 +76,7 @@ rendering is far too slow to time. Editing the client mid-run can make Vite relo
 ### What holds on the GPU
 
 - **The multisampled image never leaves the tile.** The main pass resolves as it ends; a short pass copies
-  the multisampled depth's first sample into `sceneDepth` for the effects, ink, shafts, beams and flare.
+  the multisampled depth's first sample into `sceneDepth` for the effects, shafts, beams and flare.
   Multisampled targets are transient attachments (`TRANSIENT_ATTACHMENT`), given no memory.
 - **A depth pre-pass only for what discards.** A `depthPrepass` material (the tree impostors) is drawn
   depth-only first (override `PREPASS` 1), then shaded with depth compare `equal` (`PREPASS` 2), its
@@ -92,6 +97,10 @@ rendering is far too slow to time. Editing the client mid-run can make Vite relo
   its cards' area, not by their number or their triangles.
 - **Solid trees to 80 m** (`TREE_LEVELS_FROM`): a solid shades each pixel once, an impostor reads three
   pictures. The impostors stay for weaker GPUs, which pay more for triangles.
+- **Triangles count in a town.** A house's rooms, reveals and window frames are most of it, and its shadow
+  needs none of them: see the levels in [RENDERING.md](RENDERING.md).
+- **What cuts pixels away is drawn last of the opaque** (`DrawItem.cuts`): the tile skips a leaf or an
+  impostor hidden behind a wall only if the wall is in the depth already.
 - **Opaque draws nearest first only off Apple's GPUs** (`Renderer.nearFirst`).
 - **Shadow maps are `depth16unorm`**: steps of 6 mm near and 12 mm far, half the memory.
 
@@ -173,10 +182,9 @@ http://127.0.0.1:5173/` with a server and bots to measure a busy game. The WASM 
 shrinks and is not in the typed arrays: read `memory.buffer.byteLength` with `--eval`.
 
 - **`uploadOnce`** for a tile's buildings, terrain, roads, grass chunks and cover, and the trees' atlas; a
-  fallen building is collapsed in the arena's copy (`Geometry.collapseRange`). When the renderer is
-  replaced the tiles go through the streamer again (`Game.redrawWorld`) and the atlas is baked again.
-- **Buildings are welded** (`weld` in `buildingmesh.ts`) within a building, never across, so a fallen one
-  is still its own range.
+  fallen building is a part no longer drawn (`MeshParts.hidden`). When the renderer is replaced the tiles go through the streamer again (`Game.redrawWorld`) and the atlas is baked again.
+- **Buildings are welded** (`Soup::into_mesh`) within a building at one level of detail, never across, so
+  each is a range of its own.
 - **The vertex arena grows by half, by 64 MB at most**, and never shrinks.
 - **A frame makes as little garbage as it can**: names, keys and vectors are made once and looked up by
   number.

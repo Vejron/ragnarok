@@ -29,6 +29,23 @@ pub const LOITER_CEILING: f32 = 500.0;
 /// Air drag on the body, which is all that slows one whose motor is off.
 pub const LOITER_DAMPING: f32 = 0.05;
 
+/// Steady and wide-turning, it banks into its turns as a plane does.
+const FLIGHT: Glide = Glide {
+    speed: LOITER_SPEED,
+    grip: LOITER_GRIP,
+    max_accel: LOITER_MAX_ACCEL,
+    speed_up: LOITER_MAX_ACCEL,
+    fin_speed: 0.0,
+    skid: false,
+    pitch_rate: LOITER_PITCH_RATE,
+    yaw_rate: LOITER_YAW_RATE,
+    roll_rate: LOITER_ROLL_RATE,
+    response: LOITER_RESPONSE,
+    max_bank: LOITER_MAX_BANK,
+    max_pitch: LOITER_MAX_PITCH,
+    ceiling: LOITER_CEILING,
+};
+
 /// It cannot hover, so it starts out far up and back, already cruising; shot down, it pops about as
 /// big as a tank shell's burst.
 const LOITERING: DroneDef = DroneDef {
@@ -78,7 +95,7 @@ pub(super) const LOITER: VehicleDef = VehicleDef {
         steer_lock: 0.0,
         steer_axles: Spec::FRONT_STEER,
         turn_rate: 0.0,
-        lift: Lift::Loiter,
+        lift: Lift::Loiter(&FLIGHT),
         linear_damping: LOITER_DAMPING,
         com_drop: 0.0,
         tank: None,

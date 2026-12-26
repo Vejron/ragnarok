@@ -1,6 +1,6 @@
 import { Matrix4, type Node, Vector3 } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
-import { AMV_TUBE_X, KIND_AMV } from '@/sim/consts'
+import { AMV_TRUNNION_AHEAD, AMV_TUBE_X, KIND_AMV } from '@/sim/consts'
 import { AMV_LOB } from '@/sim/lob'
 import { CarModel } from './car'
 import type { LobGun } from './mortar'
@@ -9,8 +9,8 @@ import { slideBack, slideOf } from './looks'
 
 /**
  * The AMV XA-361: an eight-wheeled car with a mortar turret. The turret (`turret`) turns on its ring and
- * the twin tubes (`gun`) elevate in it, both as the server aims them, in the hull frame. The tubes take
- * turns, as the server fires them (`Muzzle::Twin`), so `barrel` can give either one.
+ * the twin tubes (`gun`) elevate on trunnions in its face, both as the server aims them, in the hull frame.
+ * The tubes take turns, as the server fires them (`Muzzle::Twin`), so `barrel` can give either one.
  */
 export class AmvModel extends CarModel implements LobGun {
   readonly lob = AMV_LOB
@@ -38,8 +38,8 @@ export class AmvModel extends CarModel implements LobGun {
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
     const kick = slideBack(slideOf(KIND_AMV), since)
-    // Back along the tubes' line from the pivot, whatever their elevation.
-    this.gun.position.set(0, -kick * Math.sin(this.gun.rotation.x), kick * Math.cos(this.gun.rotation.x))
+    // Back along the tubes' line from the trunnions, whatever their elevation.
+    this.gun.position.set(0, -kick * Math.sin(this.gun.rotation.x), kick * Math.cos(this.gun.rotation.x) - AMV_TRUNNION_AHEAD)
   }
 
   /** A round was just fired: the tubes kick back. */
@@ -48,7 +48,7 @@ export class AmvModel extends CarModel implements LobGun {
   }
 
   /**
-   * A tube in world space as of the last `update`: where it pivots and the unit aim direction. `side` is
+   * A tube in world space as of the last `update`: where it elevates and the unit aim direction. `side` is
    * −1 for the left tube, 1 for the right and 0 for the middle between them.
    */
   barrel(side = 0) {

@@ -1,9 +1,7 @@
 import { Group, Material, Mesh, cylinderGeometry, sphereGeometry } from '@ragnarok/engine'
 import { ModelFile } from './models'
 import type { VehicleModel } from './car'
-import { MISSILE_HALF_EXTENTS } from '@/sim/consts'
-
-const [, , HZ] = MISSILE_HALF_EXTENTS
+import { GMLRS_HALF_EXTENTS, MISSILE_HALF_EXTENTS } from '@/sim/consts'
 /** The body's radius, metres. */
 const BODY_R = 0.17
 
@@ -16,12 +14,15 @@ CORE.rotateX(Math.PI / 2)
 CORE.translate(0, 0, 0.4)
 const GLARE = sphereGeometry(0.24, 8, 6)
 
-/** `missile.glb` (built by `tools/vehicles/build_drones.py`): its body, nose, nozzle, canards and fins. */
+/** `missile.glb` and `gmlrs.glb` (built by `tools/vehicles/build_drones.py`): the body, nose, nozzle, canards and fins of a submarine's missile and of a HIMARS's rocket. */
 export const MISSILE_MODEL = new ModelFile('missile')
+export const GMLRS_MODEL = new ModelFile('gmlrs')
+/** Where the nozzle ends in each, metres behind its middle. */
+const NOZZLE: ReadonlyMap<ModelFile, number> = new Map([[MISSILE_MODEL, MISSILE_HALF_EXTENTS[2] * 0.8 + 0.2], [GMLRS_MODEL, GMLRS_HALF_EXTENTS[2]]])
 
 /**
- * A submarine's guided missile: a slim grey body with a pointed nose, four small canards behind it and
- * four fins at the tail, and a flickering tongue of fire out of its nozzle while its motor burns (while its
+ * A guided missile, a submarine's or a HIMARS's rocket: a slim body with a pointed nose, four small canards
+ * behind it and four fins at the tail, and a flickering tongue of fire out of its nozzle while its motor burns (while its
  * flier still has it). The smoke and the sparks behind it are particles (`missileExhaust`).
  */
 export class MissileModel implements VehicleModel {
@@ -31,9 +32,9 @@ export class MissileModel implements VehicleModel {
   /** The fire behind the nozzle: tongue, core and glare. */
   private readonly flame = new Group()
 
-  constructor(_id: number) {
-    this.root.add(MISSILE_MODEL.clone())
-    this.flame.position.set(0, 0, HZ * 0.8 + 0.2)
+  constructor(_id: number, file = MISSILE_MODEL) {
+    this.root.add(file.clone())
+    this.flame.position.set(0, 0, NOZZLE.get(file)!)
     this.root.add(this.flame)
     for (const [geometry, material] of [[FLAME, this.fire], [CORE, this.hot], [GLARE, this.fire]] as const) {
       const mesh = new Mesh(geometry, material)

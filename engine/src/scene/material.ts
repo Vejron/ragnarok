@@ -60,6 +60,12 @@ export interface MaterialParams {
    */
   stones?: Texture | null
   /**
+   * The grain of the ground, laid over its colour at three sizes (grain.wgsl): a picture of grass where the
+   * ground is green and one of soil where it is not, both repeating, of how the ground tips (red and green),
+   * how light it is (blue) and which way its colour leans (alpha), about a half. Null for none.
+   */
+  grain?: { turf: Texture; soil: Texture } | null
+  /**
    * Bare rock: the `stones` map's alpha is how much of the ground is rock, and the shader draws its
    * joints and grain near the eye (`rock.wgsl`). Needs `stones`.
    */
@@ -83,9 +89,11 @@ export interface MaterialParams {
   /**
    * Building walls and roofs: the geometry's custom x picks a surface pattern drawn in the shader, in
    * world space along each face (`WALL_*` kinds in walls.wgsl.ts): boards, brick, render, roof tiles,
-   * sheet metal or felt. 0 leaves the face plain.
+   * sheet metal or felt. 0 leaves the face plain. The texture holds a repeating picture for each, in layers
+   * (`WALL_SIZES`), of how it tips (red and green, about a half), how light it is (blue, about a half) and
+   * how much of it is mortar (alpha).
    */
-  walls?: boolean
+  walls?: Texture | null
   /**
    * Lamps behind it: the geometry's custom x scales `emissive` at each vertex, from 0 for none, and
    * what glows is opaque by as much. So one mesh of window panes has some lit and the rest dark, and
@@ -161,10 +169,11 @@ export class Material {
   marsh: boolean
   stones: Texture | null
   rock: boolean
+  grain: { turf: Texture; soil: Texture } | null
   worn: boolean
   asphalt: boolean
   ground: boolean
-  walls: boolean
+  walls: Texture | null
   glow: boolean
   rim: number
   gloss: number
@@ -204,10 +213,11 @@ export class Material {
     this.marsh = params.marsh ?? false
     this.stones = params.stones ?? null
     this.rock = params.rock ?? false
+    this.grain = params.grain ?? null
     this.worn = params.worn ?? false
     this.asphalt = params.asphalt ?? false
     this.ground = params.ground ?? false
-    this.walls = params.walls ?? false
+    this.walls = params.walls ?? null
     this.glow = params.glow ?? false
     this.rim = params.rim ?? 0
     this.gloss = params.gloss ?? 0
@@ -251,6 +261,7 @@ export class Material {
       marsh: this.marsh,
       stones: this.stones,
       rock: this.rock,
+      grain: this.grain,
       worn: this.worn,
       asphalt: this.asphalt,
       ground: this.ground,
@@ -334,12 +345,6 @@ export interface ShaderMaterialParams extends Omit<MaterialParams, 'lit' | 'map'
    * alpha-tested edge that is anti-aliased.
    */
   coverage?: boolean
-  /**
-   * Takes no ink line (`Ink`) along its own edges: for a surface of many small shapes, such as blades of
-   * grass, that a line round each would blacken. Something nearer still draws its line over it. An opaque
-   * material's alpha in the picture says how much ink its edges take; this writes 0 there.
-   */
-  inkless?: boolean
 }
 
 /**
@@ -355,7 +360,6 @@ export class ShaderMaterial extends Material {
   readonly shadows: boolean
   readonly depthPrepass: boolean
   readonly coverage: boolean
-  readonly inkless: boolean
 
   constructor(params: ShaderMaterialParams) {
     super({ ...params, lit: false })
@@ -366,6 +370,5 @@ export class ShaderMaterial extends Material {
     this.shadows = params.shadows ?? false
     this.depthPrepass = params.depthPrepass ?? false
     this.coverage = params.coverage ?? false
-    this.inkless = params.inkless ?? false
   }
 }

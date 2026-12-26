@@ -60,7 +60,7 @@ Left out on purpose: the weather (rain, snow, lightning, rainbows, the overcast)
 | `wrist.rs` | The browser's HUD and minimap on the left forearm |
 | `hands.rs`, `throw.rs`, `scope.rs`, `grip.rs` | The gun in the hand, a grenade thrown by the swing, the scopes, a soldier held in the ape's hands |
 | `ape.rs` | The player's own ape arms and everyone else's ape ([APE.md](APE.md#on-the-quest)) |
-| `turret.rs`, `recoil.rs`, `hatch.rs` | A turret and gun trained, a barrel running back, a tank crew's heads |
+| `turret.rs`, `recoil.rs` | A turret and gun trained, a barrel running back |
 | `flying.rs`, `cockpit.rs`, `wheel.rs` | What a pilot's controllers ask of what they fly; a cockpit's stick and levers; a car's steering wheel |
 | `rams.rs` | Walls the driven vehicle breaks before the server says so |
 | `models.rs` | Which model each kind is drawn as, its paints, how see-through its panes are |
@@ -481,7 +481,7 @@ A Titan ([TITAN.md](TITAN.md)) is boarded from between its feet, and the pilot's
 |---|---|
 | Move a controller | That fist moves the same way from its shoulder, `TITAN_REACH` times as far |
 | Squeeze a grip / let go | That hand closes on what it reaches or into a fist; opens, putting down or throwing |
-| Right trigger | The cannon along the right forearm (`Muzzle::Fist`), with a red mark where it would fall |
+| Right trigger | The cannon beside the right forearm (`Muzzle::Fist`), with a red mark where it would fall |
 | Left trigger | A missile (`BUTTON_CHUTE`), flown where you look |
 | Stick, A, X | Walk and turn; leap, and thrusters held in the air; the searchlight, shining where you look |
 | Duck the head 25 cm | Crouch (`BUTTON_CROUCH`) |
@@ -598,7 +598,7 @@ Most of it is the browser's look ported to the engine; each module's header name
   (`add_shape`); a frame hands the engine its bodies (shape, place, quaternion, `Finish`), culled on
   the CPU, all the bodies of one shape one instanced draw (`body_vs`, `body_fs` with the browser's rim
   light). `Body::scale` rides in the length of the quaternion, so a row stays eight floats. A vehicle
-  painted by pictures (the gunship's airframe and cabin, the Skua's skin, the Spitfire's camouflage), like the flags and emblems of a battle (`battle.glb`), has them in the layers of `pictures` after the people's
+  painted by pictures (the gunship's airframe and cabin, the Skua's skin, the Spitfire's camouflage, the Titan), like the flags and emblems of a battle (`battle.glb`), has them in the layers of `pictures` after the people's
   (`VEHICLE_PICTURES`), and its vertices name where in it they are (`models::PICTURED`), which
   `hull_fs` reads.
 - **Someone on foot is a figure** skinned by `crates/rig` (`add_figure`, `figure_vs`), posed by the
@@ -875,7 +875,8 @@ every muzzle's and blast's flash, lighting every surface `shade_glowing` shades 
 
 ### Walls and roofs
 
-Walls and roofs carry the browser's patterns (`walls.wgsl.ts`, ported as `walls_look`): boards, brick,
+Walls and roofs carry the browser's patterns, worked out as flat lines in the shader (`walls_look`) where the
+browser reads baked pictures with relief (`walls.wgsl.ts`): boards, brick,
 stone, render, tiles, shingles, sheet and felt, each building's tint, board width, age, plinth and
 damp. Every line is antialiased by the metres a pixel spans (`fwidth`) and evens out into its mean tone
 as it nears a pixel, so nothing shimmers far off. `world::walled` packs what `worldmesh` gives
@@ -907,11 +908,9 @@ covers (`fray_moves`), and the ground darkened at walls' feet and under lone tre
 worked out alone, so an edge is a texel's step. In winter all but asphalt is snow. The texture is
 `looks::paint::TEXELS_PER_METRE` (2), half the browser's, painted on four threads by the tile worker.
 
-Near the eye, where the paint is green, `terrain_fs` draws the browser's sward (`sward.wgsl.ts`, as
-`sward_layer`): two of its four layers of grass strokes (9 cm and 22 cm cells), each fading once its
-cells are a few pixels across. Its strokes lie every way and in a harder contrast than the browser's,
-which match the turf's blades, as here there are no blades over them. The browser goes by its grass mask; here it goes by how much greener
-the paint is. It is the dearest single look; leaving out the coarse layer is the next cut.
+Near the eye, where the paint is green, `terrain_fs` draws two layers of grass strokes (`sward_layer`, 9 cm and
+22 cm cells), each fading once its cells are a few pixels across. They lie every way and in a hard contrast, as
+there are no blades over them. The browser's grain of the ground (`worldmesh::surfaces`) is not drawn here. It is the dearest single look; leaving out the coarse layer is the next cut.
 
 ### Fences, walls and power lines
 

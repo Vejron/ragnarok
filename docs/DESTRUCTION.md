@@ -296,9 +296,8 @@ dent is there either way.
 - **The marks.** The shading normal is bent by the bowl's exact slope (drawn `CRATER_SLOPE` times as
   deep as it is, with a low lip past the rim). Inside the bowl the ray towards the sun is marched to the
   far side against the bowl's own heights, so toward evening a crescent of shadow fills it. Bare earth
-  in the bowl, char in the middle and in short rays out past the rim, a lighter ring of thrown-out soil,
-  and an ink line on the rim broken like a pen stroke, faded out for craters too small on screen. All
-  the noise is seeded by the crater's position, so every player sees the same crater. Overlapping
+  in the bowl, char in the middle and in short rays out past the rim, and a lighter ring of thrown-out
+  soil. All the noise is seeded by the crater's position, so every player sees the same crater. Overlapping
   craters add their slopes and take the strongest of each mark.
 - **Cost.** Every ground fragment reads one `u32`, the bucket's count; ground with no crater near stops
   there. The cost rises with craters per bucket, not with the number kept, and is about a millisecond of
@@ -340,7 +339,7 @@ Everything below comes from the birth time already in the buffer, with nothing d
 - **Damp, then dry.** The earth turned up is dark (`CRATER_EARTH_DAMP`) and dries to `CRATER_EARTH`
   over `CRATER_DRY` (150 s).
 - **Weathered.** From a quarter to 70 % of `CRATER_FADE` (the server's `CRATER_FADE_SECONDS`) the soot
-  thins, the soil ring, furrow and ink wash away, and green comes in from the rim. Then the marks fade
+  thins, the soil ring and furrow wash away, and green comes in from the rim. Then the marks fade
   out over the last 30 %, and `Craters.expire` takes the crater out of the grid. The hole stays until it
   heals, which takes the marks with it.
 - **Grass.** Blades round a crater's rim lie flat, away from its middle, and blades over char are burnt

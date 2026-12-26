@@ -1,20 +1,21 @@
 import { winter } from './season'
-import { Geometry, Group, Material, Mesh, planeGeometry, type Node, type Texture } from '@ragnarok/engine'
+import { Geometry, Group, Material, Mesh, MeshParts, planeGeometry, type Node, type Texture } from '@ragnarok/engine'
 import { GLASSY, litMaterial } from './lit'
 import type { Terrain, TileGround } from '@/sim/terrain'
 import type { TileData } from '@/world'
-import { buildingBuffers, type BuildingBuffers } from './buildingmesh'
+import { WHOLE, type BuildingBuffers } from './buildingmesh'
 import type { GlassBuffers } from './glass'
 import { GRASS_COLOR, bakeTerrainTexture, coverTexture, reliefTexture } from './cover'
 import { woodsOf } from './forest'
 import type { Ribbon } from './groundmesh'
 import { packMarsh, wetnessPixels } from './marshnoise'
-import { reliefPixels, type Pixels, type TerrainBuffers } from './terrainmesh'
+import { BUILDING_LEVELS_FROM, reliefPixels, type Pixels, type TerrainBuffers } from './terrainmesh'
 import { prepareTile, type PreparedTile } from './tileprep'
 import { buildTrees } from './trees'
 import { buildLines } from './lines'
 import { buildBaskets } from './baskets'
 import { buildGraves } from './graves'
+import { GRAIN, WALLS } from './grain'
 import { hasRock, stonesTexture } from './stones'
 import { shoreOf, type Shore } from './shore'
 import { vertexCountOf } from './packing'
@@ -39,7 +40,7 @@ function ribbonMeshes(ribbons: readonly Ribbon[], ground: Texture | null): Mesh[
     const key = `${color}:${offset}:${look}`
     let material = materials.get(key)
     if (!material) {
-      material = litMaterial({ color, terrain: true, vertexColors: true, depthBias: offset, depthBiasSlope: 2, craters: true, worn: look === 'worn', asphalt: look === 'asphalt', ...(blends ? { map: ground, ground: true } : {}) })
+      material = litMaterial({ color, terrain: true, vertexColors: true, depthBias: offset, depthBiasSlope: 2, craters: true, worn: look === 'worn', asphalt: look === 'asphalt', ...(blends ? { map: ground, ground: true } : {}), grain: look === 'worn' ? GRAIN : null })
       materials.set(key, material)
     }
     // Nothing reads a ribbon's arrays again (a new ground makes new ribbons), so only the GPU keeps them.
@@ -83,7 +84,7 @@ export function replaceRibbons(group: Group, ribbons: readonly Ribbon[]) {
 }
 
 /** Every tile's buildings share this one; each vertex carries its colour. */
-export const buildingMaterial = litMaterial({ vertexColors: true, walls: true })
+export const buildingMaterial = litMaterial({ vertexColors: true, walls: WALLS })
 /**
  * Window glass: a pale translucent sheet, lit and mirroring the sky, drawn after everything solid and after water. Each
  * pane's colour and opacity are its vertices' (clear, or a drawn curtain's, `glass.ts`), and so is
@@ -138,7 +139,7 @@ function buildTerrain(tile: Pick<TileData, 'cover' | 'detail' | 'stones' | 'wate
   const wet = terrain.wet === undefined ? wetnessPixels(tile, x0, z0, size, terrain.relief.width) : terrain.wet
   const normalMap = reliefTexture(wet ? packMarsh(terrain.relief, wet) : terrain.relief)
   const stones = stonesTexture(tile, ground, terrain.stones)
-  const mesh = new Mesh(new Geometry({ ...terrain.buffers, uploadOnce: true }), litMaterial({ ...(map ? { map } : { color: GRASS_COLOR }), normalMap, normalMapTone: true, terrain: true, craters: true, snow: winter, marsh: wet !== null, stones, rock: hasRock(tile) }))
+  const mesh = new Mesh(new Geometry({ ...terrain.buffers, uploadOnce: true }), litMaterial({ ...(map ? { map } : { color: GRASS_COLOR }), normalMap, normalMapTone: true, terrain: true, craters: true, snow: winter, marsh: wet !== null, stones, rock: hasRock(tile), grain: GRAIN }))
   mesh.userData.ownsMaterial = true
   mesh.userData.ground = ground
   mesh.userData.detail = tile.detail
@@ -196,8 +197,8 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
   if (ground && prepared.terrain) group.add(buildTerrain(tile, ground, prepared.terrain, prepared.cover))
   t = lap('group.terrain', t)
   if (prepared.draped) group.add(...ribbonMeshes(prepared.draped.ribbons, groundMap(group)))
-  group.add(...mergedMesh(prepared.buildings, new Set(prepared.undrawn)))
-  group.userData.shell = prepared.shell
+  group.add(...mergedMesh(prepared.buildings))
+  group.userData.finest = prepared.finest
   t = lap('group.ribbonsBuildings', t)
   group.add(...buildTrees(tile.trees, shore))
   t = lap('group.trees', t)
@@ -209,35 +210,31 @@ export function tileGroup(tile: Pick<TileData, 'cover' | 'detail' | 'trees' | 'l
   return group
 }
 
-/**
- * One tile's meshes, prepared here and now at the finest level (`prepareTile`, then `tileGroup`),
- * leaving out the buildings in `destroyed`. `salt` keeps colours stable between reloads and varied
- * across tiles.
- */
-export function buildTile(tile: TileData, salt: number, ground: TileGround | null = null, around?: Terrain, destroyed: ReadonlySet<number> = NONE): Group {
-  return tileGroup(tile, ground, prepareTile({ tile, ground, salt, level: 0, shell: false, undrawn: [...destroyed] }, around))
+/** One tile's meshes, prepared here and now at the finest level (`prepareTile`, then `tileGroup`). `salt` keeps colours stable between reloads and varied across tiles. */
+export function buildTile(tile: TileData, salt: number, ground: TileGround | null = null, around?: Terrain): Group {
+  return tileGroup(tile, ground, prepareTile({ tile, ground, salt, level: 0, finest: WHOLE }, around))
 }
 
-const NONE: ReadonlySet<number> = new Set()
-
 /**
- * The tile's buildings and bridges as one mesh with a colour per vertex
- * (`buildingBuffers`). One draw per tile (and one shadow draw) however many colours it holds.
+ * The tile's buildings and bridges as one mesh with a colour per vertex (`buildingBuffers`), each building
+ * a part of it (`MeshParts`): culled on its own, drawn at the level its own distance picks, and left out
+ * once it has fallen or is drawn as shards (`showBuildings`).
  */
-function mergedMesh(buffers: BuildingBuffers | null, destroyed: ReadonlySet<number>): Mesh[] {
+function mergedMesh(buffers: BuildingBuffers | null): Mesh[] {
   if (!buffers) return []
   const out: Mesh[] = []
   if (vertexCountOf(buffers) > 0) {
-    const { positions, normals, colors, custom, uvs, indices, bounds, packed } = buffers
-    // The biggest mesh of a tile by far, and never read again: a building that goes is collapsed in
-    // the GPU's copy (`rebuildBuildings`), so the arrays are let go once they are uploaded. Packed by
-    // the tile worker, it is only copied.
+    const { positions, normals, colors, custom, uvs, indices, bounds, packed, parts } = buffers
+    // The biggest mesh of a tile by far, and never read again, so the arrays are let go once they are
+    // uploaded. Packed by the tile worker, it is only copied.
     const mesh = new Mesh(new Geometry({ positions, normals, colors, custom, uvs, indices, bounds, ...(packed ? { packed } : {}), uploadOnce: true }), buildingMaterial)
     mesh.castShadow = true
     mesh.receiveShadow = true
     mesh.userData.merged = true
-    const merged: Merged = { ranges: buffers.ranges ?? null, left: new Set(destroyed) }
-    mesh.userData.buildings = merged
+    if (parts) {
+      mesh.parts = new MeshParts(parts.boxes, parts.runs, BUILDING_LEVELS_FROM.slice(parts.finest).map((from, level) => (level === 0 ? 0 : from)))
+      mesh.userData.buildings = parts.buildings
+    }
     out.push(mesh)
   }
   if (buffers.glass) out.push(glassMesh(buffers.glass))
@@ -260,55 +257,40 @@ export function glassOf(group: Group): Mesh | null {
   return group.children.find((child): child is Mesh => child.userData.glass === true && child instanceof Mesh) ?? null
 }
 
-/** What a tile's merged mesh knows of its buildings: where each one's vertices are, and those it leaves out. */
-interface Merged {
-  ranges: Uint32Array | null
-  left: Set<number>
+/** The mesh of a tile's buildings, if it has one. */
+export function buildingsOf(group: Group): Mesh | null {
+  return group.children.find((child): child is Mesh => child.userData.merged === true && child instanceof Mesh) ?? null
 }
 
-/** Whether a tile's buildings are drawn as shells now (`SHELL_RANGE`). */
-export function shellsOf(group: Group): boolean {
-  return group.userData.shell === true
+/** The finest level of detail a tile's buildings are made at now (`finestLevel`). */
+export function finestOf(group: Group): number {
+  return (group.userData.finest as number | undefined) ?? WHOLE
 }
 
 /**
- * Gives a tile's buildings a new mesh made without those in `destroyed`: as shells, or whole, as
- * `shell` says. The glass stays as it is: it is the same either way, and some of its panes are broken.
+ * Gives a tile's buildings a new mesh, made at the levels from `finest` on, every one of them standing until
+ * `showBuildings` says which are. The glass stays as it is: it is the same at every level, and some of its panes are broken.
  */
-export function reshellBuildings(group: Group, buffers: BuildingBuffers | null, destroyed: ReadonlySet<number>, shell: boolean) {
-  for (const mesh of group.children.filter((child): child is Mesh => child.userData.merged === true && child instanceof Mesh)) {
-    mesh.geometry.dispose()
-    group.remove(mesh)
+export function relevelBuildings(group: Group, buffers: BuildingBuffers | null, finest: number) {
+  const drawn = buildingsOf(group)
+  if (drawn) {
+    drawn.geometry.dispose()
+    group.remove(drawn)
   }
-  group.userData.shell = shell
+  group.userData.finest = finest
   const glass = glassOf(group)
-  for (const mesh of mergedMesh(buffers, destroyed)) {
+  for (const mesh of mergedMesh(buffers)) {
     if (mesh.userData.glass && glass) mesh.geometry.dispose()
     else group.add(mesh)
   }
 }
 
-/**
- * Redraws a tile's buildings without those in `destroyed` (indices into `tile.buildings`), as shells
- * or whole as they are drawn now (`shellsOf`). When that only leaves out more of them, as when one
- * falls or starts to be drawn as shards, their vertices are collapsed to a point in the GPU's copy;
- * otherwise the mesh is built anew.
- */
-export function rebuildBuildings(group: Group, tile: TileData, salt: number, destroyed: ReadonlySet<number>) {
-  const drawn = group.children.find((child): child is Mesh => child.userData.merged === true && child instanceof Mesh)
-  const merged = drawn?.userData.buildings as Merged | undefined
-  if (drawn && merged?.ranges && [...merged.left].every((index) => destroyed.has(index))) {
-    for (const index of destroyed) {
-      if (merged.left.has(index)) continue
-      merged.left.add(index)
-      const [first, count] = [merged.ranges[index * 2]!, merged.ranges[index * 2 + 1]!]
-      // Every corner on one point: no triangle left to draw, and no shadow.
-      if (count > 0) drawn.geometry.collapseRange(first, count)
-    }
-    return
-  }
-  // The glass stays as it is: its panes do not depend on which buildings are drawn here, and some are broken.
-  reshellBuildings(group, buildingBuffers(tile, salt, destroyed, shellsOf(group)), destroyed, shellsOf(group))
+/** Draws a tile's buildings but for those in `undrawn` (indices into `tile.buildings`): the fallen, and those drawn as shards. */
+export function showBuildings(group: Group, undrawn: ReadonlySet<number>) {
+  const mesh = buildingsOf(group)
+  const buildings = mesh?.userData.buildings as Uint32Array | undefined
+  if (!mesh?.parts || !buildings) return
+  for (let part = 0; part < buildings.length; part++) mesh.parts.hidden[part] = undrawn.has(buildings[part]!) ? 1 : 0
 }
 
 /**

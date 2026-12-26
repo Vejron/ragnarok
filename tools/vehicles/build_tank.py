@@ -48,7 +48,6 @@ import math
 import os
 import sys
 
-import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -57,7 +56,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import surface
-from common import MATERIALS, Part, Shell, arg, argv, convex, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
+from common import MATERIALS, Part, Shell, arg, argv, between, convex, disc, export, finish, fit_sprocket, material, ring, sheet, tidy, track, track_loops, tracked_preview, tracked_wheels
 from mg import MUZZLE, machine_gun, machine_gun_detail
 from surface import Wall, box_of, rounded
 
@@ -145,41 +144,6 @@ MATERIALS[:] = [
 PAINT, DARK, METAL, STEEL, WHEEL, RED, YELLOW, WOOD, BELT = range(9)
 
 
-def sheet(sheets, wall, outline, out, mat):
-    """Adds to `sheets` a flat face `out` metres off `wall` (a `Wall`), seen from outside alone, `outline` its corners on it."""
-    normal = wall.facing(*outline[0])
-    corners = [wall.spot(*p) + normal * out for p in outline]
-    if (corners[1] - corners[0]).cross(corners[2] - corners[1]).dot(normal) < 0:
-        corners.reverse()
-    sheets.append((corners, mat))
-
-
-def disc(u, h, radius, sides=8):
-    """A round outline."""
-    return [(u + radius * math.cos(2 * math.pi * (k + 0.5) / sides), h + radius * math.sin(2 * math.pi * (k + 0.5) / sides)) for k in range(sides)]
-
-
-def ring(x, y, radius, h, sides):
-    """A level circle of `sides` corners round (x, y), by their heights above the ground."""
-    return [(x + radius * math.sin(a), y + radius * math.cos(a), h) for a in (2 * math.pi * (k + 0.5) / sides for k in range(sides))]
-
-
-def between(a, b, t):
-    return tuple(p + (q - p) * t for p, q in zip(a, b))
-
-
-def finish(part, sheets, origin=(0.0, 0.0, 0.0)):
-    """Builds `part`, whose origin is at `origin` in the hull's frame, with its flat `sheets`."""
-    obj = part.build()
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    for corners, mat in sheets:
-        bm.faces.new([bm.verts.new(c - Vector(origin)) for c in corners]).material_index = mat
-    bm.to_mesh(obj.data)
-    bm.free()
-    return obj
-
-
 # The strokes of the stencilled figures, each a corner to corner box in a figure 1 wide and 2 tall.
 STROKES = {
     "top": (0.12, 0.88, 1.78, 2.0), "middle": (0.12, 0.88, 0.89, 1.11), "foot": (0.12, 0.88, 0.0, 0.22),
@@ -261,20 +225,6 @@ hull, on_hull = Part("hull"), []
 def mirrored(points):
     """`points` given for the right side, and their mirror images."""
     return [at(s * x, y, h) for s in (-1, 1) for x, y, h in points]
-
-
-def tidy(shell, near=0.012):
-    """Draws together the corners of `shell` that its joins left within `near` metres of each other, and takes out the
-    slivers between them."""
-    bm = bmesh.new()
-    bm.from_mesh(shell.obj.data)
-    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts, edges=bm.edges, delimit={"MATERIAL"})
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=near)
-    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=0.002)
-    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(1.5), verts=bm.verts, edges=bm.edges, delimit={"MATERIAL"})
-    bm.to_mesh(shell.obj.data)
-    bm.free()
-    return shell
 
 
 pieces = []

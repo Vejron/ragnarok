@@ -398,7 +398,6 @@ fn looks_json() -> String {
             Paint::Modelled => "null".into(),
             Paint::Coats(coats) => format!("{{\"coats\": [{}]}}", list(coats, u32::to_string)),
             Paint::Camo(camo) => format!("{{\"camo\": [{}]}}", list(camo, |[a, b, c, d]| format!("[{a}, {b}, {c}, {d}]"))),
-            Paint::Pairs(pairs) => format!("{{\"pairs\": [{}]}}", list(pairs, |[a, b]| format!("[{a}, {b}]"))),
         };
         let slide = look.slide.map_or("null".into(), |s| format!("{{\"stroke\": {}, \"seconds\": {}, \"eased\": {}, \"along\": {}}}", s.stroke, s.seconds, s.eased, s.along));
         let rotor = look.rotor.map_or("null".into(), |r| format!("{{\"speed\": {}, \"tail\": {}}}", r.speed, r.tail));
@@ -414,10 +413,8 @@ fn looks_json() -> String {
         let tracks = look.tracks.map_or("null".into(), |t| format!("{{\"pads\": {}, \"guides\": {}, \"steel\": {}, \"rubber\": {}, \"mud\": {}}}", t.pads, t.guides, t.steel, t.rubber, t.mud));
         let gear = look.gear.map_or("null".into(), |g| format!("{{\"axis\": [{}], \"angle\": {}, \"over\": {}, \"seconds\": {}}}", list(g.axis, |c| c.to_string()), g.angle, g.over, g.seconds));
         format!(
-            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"driverHead\": {}, \"gunnerHead\": {}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}, \"gear\": {gear}}}",
+            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}, \"gear\": {gear}}}",
             look.kind,
-            point(look.driver_head),
-            point(look.gunner_head),
             look.lamps,
             look.gun.map_or("null".into(), |gun| format!("\"{}\"", gun.name)),
             look.marks,

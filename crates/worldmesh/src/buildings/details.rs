@@ -1,17 +1,21 @@
 //! The small parts that make a house a house, worked out from its look and its openings: a chimney on
 //! its ridge, and over its front door a porch on two posts or a flat canopy; in a shelter a plank bed
-//! and a fire ring in front of it. Only drawn. Ported from `client/src/render/details.ts` to the bit.
+//! and a fire ring in front of it. Only drawn. With `Finish::Full` it has the parts of `fittings.rs` as well.
 
+use super::eaves::Outline;
+use super::facade::Cut;
+use super::fittings::{Entrance, Site, entrance, seed_of};
 use super::geom::{P, Rgb};
-use super::openings::Opening;
-use super::{BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_PLAIN, BUILDING_SHELTER, BUILDING_TERRACE, BUILDING_VILLA, LookRange, Mesh};
+use super::openings::{Opening, Paint};
+use super::surface::{BRICK, PLAIN, PLANKS};
+use super::{BUILDING_CABIN, BUILDING_FARMHOUSE, BUILDING_PLAIN, BUILDING_SHELTER, BUILDING_VILLA, Finish, HOLLOW, LookRange, Mesh, SHELL, Style, trimmed};
 use crate::js_hypot2;
 
 /// A chimney: how far it stands over the roof under it and reaches into the roof under its lowest
 /// corner, and half its length along the ridge and half its width across, metres.
 const CHIMNEY_UP: f64 = 0.9;
 const CHIMNEY_DOWN: f64 = 0.6;
-const CHIMNEY_HALF: [f64; 2] = [0.4, 0.3];
+pub const CHIMNEY_HALF: [f64; 2] = [0.4, 0.3];
 /// Where along the ridge it stands, from one end.
 const CHIMNEY_ALONG: f64 = 0.35;
 /// How far under the roof the cell it stands on is judged, metres: inside the top cell.
@@ -36,14 +40,36 @@ const BED_CLEAR: f64 = 0.2;
 const FIRE: [f64; 4] = [1.7, 0.55, 9.0, 0.11];
 
 /// What a quad of a detail is painted as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DetailPaint {
     Chimney,
     Roof,
+    Wall,
     Trim,
     Planks,
     Stone,
     Char,
+    /// The caps along a roof's ridges, darker than the roof.
+    Ridge,
+    /// A plain colour of its own.
+    Rgb(Rgb),
+}
+
+impl DetailPaint {
+    /// Its colour on a building with walls and roof in `wall` and `roof` and of `style`, and the pattern on it.
+    pub fn on(self, wall: Rgb, roof: Rgb, style: &Style) -> (Rgb, u8) {
+        match self {
+            DetailPaint::Chimney => (CHIMNEY_RGB, BRICK),
+            DetailPaint::Roof => (roof, style.roof),
+            DetailPaint::Wall => (wall, style.wall),
+            DetailPaint::Trim => (trimmed(Paint::Frame, style), PLAIN),
+            DetailPaint::Planks => (PLANKS_RGB, PLANKS),
+            DetailPaint::Stone => (STONE_RGB, PLAIN),
+            DetailPaint::Char => (CHAR_RGB, PLAIN),
+            DetailPaint::Ridge => (roof.map(|v| v * 0.7), PLAIN),
+            DetailPaint::Rgb(rgb) => (rgb, PLAIN),
+        }
+    }
 }
 
 pub struct DetailQuad {
@@ -54,6 +80,15 @@ pub struct DetailQuad {
     /// A point just inside the house's shell that the detail stands on: the roof under a chimney, the
     /// wall over a door. It goes when that cell does.
     pub anchor: P,
+    /// The coarsest level of detail it is still drawn at.
+    pub level: usize,
+}
+
+/// The ridge of a pitched roof: one end of it, the unit along it over the ground, and its length, metres.
+pub struct Ridge {
+    pub from: P,
+    pub u: [f64; 2],
+    pub length: f64,
 }
 
 /// Linear colours: a chimney's brick, planks, stone and charred wood.
@@ -65,6 +100,8 @@ pub const CHAR_RGB: Rgb = [0.025, 0.02, 0.018];
 /// The five faces of a box that show: its four sides and its top. `u` is the unit along it over the ground.
 #[allow(clippy::too_many_arguments)]
 fn r#box(out: &mut Vec<DetailQuad>, centre: [f64; 2], u: [f64; 2], half_along: f64, half_across: f64, y0: f64, y1: f64, paint: DetailPaint, anchor: P) {
+    // A chimney is seen from as far as the house is.
+    let level = if paint == DetailPaint::Chimney { SHELL } else { HOLLOW };
     let v = [-u[1], u[0]];
     let at = |a: f64, b: f64, y: f64| [centre[0] + u[0] * a + v[0] * b, y, centre[1] + u[1] * a + v[1] * b];
     let sides = [
@@ -74,13 +111,13 @@ fn r#box(out: &mut Vec<DetailQuad>, centre: [f64; 2], u: [f64; 2], half_along: f
         (-half_along, half_across, -half_along, -half_across, [-u[0], 0.0, -u[1]]),
     ];
     for (a0, b0, a1, b1, normal) in sides {
-        out.push(DetailQuad { corners: [at(a0, b0, y0), at(a1, b1, y0), at(a1, b1, y1), at(a0, b0, y1)], normal, paint, anchor });
+        out.push(DetailQuad { corners: [at(a0, b0, y0), at(a1, b1, y0), at(a1, b1, y1), at(a0, b0, y1)], normal, paint, anchor, level });
     }
-    out.push(DetailQuad { corners: [at(-half_along, -half_across, y1), at(half_along, -half_across, y1), at(half_along, half_across, y1), at(-half_along, half_across, y1)], normal: [0.0, 1.0, 0.0], paint, anchor });
+    out.push(DetailQuad { corners: [at(-half_along, -half_across, y1), at(half_along, -half_across, y1), at(half_along, half_across, y1), at(-half_along, half_across, y1)], normal: [0.0, 1.0, 0.0], paint, anchor, level });
 }
 
 /// The height of the roof triangles `roof` over the ground point `(x, z)`, the highest where they overlap.
-fn roof_at(roof: &[P], x: f64, z: f64) -> Option<f64> {
+pub fn roof_at(roof: &[P], x: f64, z: f64) -> Option<f64> {
     let mut best: Option<f64> = None;
     for t in roof.chunks_exact(3) {
         let (a, b, c) = (t[0], t[1], t[2]);
@@ -106,14 +143,15 @@ fn chimneyed(kind: u8) -> bool {
     matches!(kind, BUILDING_PLAIN | BUILDING_FARMHOUSE | BUILDING_VILLA | BUILDING_CABIN)
 }
 
-/// The chimney, porch and canopy of building `range` of `look`, whose openings are `openings`.
-pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening]) -> Vec<DetailQuad> {
+/// The chimney, porch and canopy of building `range` of `look`, whose openings are `openings` and roof's
+/// outline `outline`, and with `Finish::Full` all that is fitted to it, in pieces as `cut` says.
+pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening], outline: &Outline, finish: Finish, cut: Cut) -> Vec<DetailQuad> {
     let mut out = Vec::new();
     let kind = range.kind;
     if kind == BUILDING_SHELTER {
         return shelter_details(look, range);
     }
-    if !chimneyed(kind) {
+    if !chimneyed(kind) && finish == Finish::Plain {
         return out;
     }
     // The ridge: the roof's highest corners, and the two of them furthest apart.
@@ -128,6 +166,7 @@ pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening]) -> Vec<D
             high = high.max(p[1]);
         }
     }
+    let (mut ridge, mut chimney) = (None, None);
     if high - low >= PITCHED {
         let top: Vec<P> = corners.iter().copied().filter(|p| p[1] > high - 0.05).collect();
         let (mut from, mut to) = (top[0], top[0]);
@@ -145,6 +184,7 @@ pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening]) -> Vec<D
             (from, to) = (to, from);
         }
         let u = if longest > 0.5 { [(to[0] - from[0]) / longest, (to[2] - from[2]) / longest] } else { [1.0, 0.0] };
+        ridge = Some(Ridge { from, u, length: longest });
         let along = if longest > 2.0 * CHIMNEY_HALF[0] + 1.0 { CHIMNEY_ALONG * longest } else { longest / 2.0 };
         let v = [-u[1], u[0]];
         // The roof under each corner of its foot (with a little roof kept around it), or `None` where one is off the roof.
@@ -154,7 +194,7 @@ pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening]) -> Vec<D
         let ridge = [from[0] + u[0] * along, from[2] + u[1] * along];
         let mut placed: Option<([f64; 2], Vec<f64>)> = None;
         let mut slide = 0.0;
-        while placed.is_none() && slide <= CHIMNEY_SLIDE + 1e-6 {
+        while chimneyed(kind) && placed.is_none() && slide <= CHIMNEY_SLIDE + 1e-6 {
             let sides: &[f64] = if slide == 0.0 { &[0.0] } else { &[1.0, -1.0] };
             for &side in sides {
                 let centre = [ridge[0] + v[0] * slide * side, ridge[1] + v[1] * slide * side];
@@ -166,14 +206,20 @@ pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening]) -> Vec<D
             slide += CHIMNEY_STEP;
         }
         if let Some((centre, ys)) = placed {
+            chimney = Some((centre, u));
             // It rises over the roof's highest point under it, and reaches into the roof under its lowest corner.
             let (lowest, highest) = (ys.iter().copied().fold(f64::INFINITY, f64::min), ys.iter().copied().fold(f64::NEG_INFINITY, f64::max));
             r#box(&mut out, centre, u, CHIMNEY_HALF[0], CHIMNEY_HALF[1], lowest - CHIMNEY_DOWN, highest + CHIMNEY_UP, DetailPaint::Chimney, [centre[0], ys[0] - CHIMNEY_ROOTED, centre[1]]);
         }
     }
+    if finish == Finish::Full {
+        Site { look, range, openings, outline, roof: &corners, ridge: ridge.as_ref(), chimney, cut }.fit(&mut out);
+    }
     // Over the front door; a terrace's row of doors has none.
     let Some(door) = openings.iter().find(|o| o.door) else { return out };
-    if kind == BUILDING_PLAIN || kind == BUILDING_TERRACE {
+    let porched = kind == BUILDING_PLAIN && finish == Finish::Full && entrance(range, seed_of(range)) == Entrance::Porch;
+    // A villa's canopy is among what is fitted, where it has that.
+    if !chimneyed(kind) || (kind == BUILDING_PLAIN && !porched) || (kind == BUILDING_VILLA && finish == Finish::Full) {
         return out;
     }
     let [a, b, _, d] = door.corners;
@@ -188,27 +234,22 @@ pub fn details_of(look: &Mesh, range: &LookRange, openings: &[Opening]) -> Vec<D
     if kind == BUILDING_VILLA {
         let [w, depth, over, thick] = CANOPY;
         let (y0, y1) = (d[1] + over, d[1] + over + thick);
-        out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, y1), at(w / 2.0, 0.0, y1), at(w / 2.0, depth, y1), at(-w / 2.0, depth, y1)], normal: [0.0, 1.0, 0.0], paint: trim, anchor });
-        out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, y0), at(w / 2.0, 0.0, y0), at(w / 2.0, depth, y0), at(-w / 2.0, depth, y0)], normal: [0.0, -1.0, 0.0], paint: trim, anchor });
-        out.push(DetailQuad { corners: [at(-w / 2.0, depth, y0), at(w / 2.0, depth, y0), at(w / 2.0, depth, y1), at(-w / 2.0, depth, y1)], normal: [n[0], 0.0, n[2]], paint: trim, anchor });
+        out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, y1), at(w / 2.0, 0.0, y1), at(w / 2.0, depth, y1), at(-w / 2.0, depth, y1)], normal: [0.0, 1.0, 0.0], paint: trim, anchor, level: HOLLOW });
+        out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, y0), at(w / 2.0, 0.0, y0), at(w / 2.0, depth, y0), at(-w / 2.0, depth, y0)], normal: [0.0, -1.0, 0.0], paint: trim, anchor, level: HOLLOW });
+        out.push(DetailQuad { corners: [at(-w / 2.0, depth, y0), at(w / 2.0, depth, y0), at(w / 2.0, depth, y1), at(-w / 2.0, depth, y1)], normal: [n[0], 0.0, n[2]], paint: trim, anchor, level: HOLLOW });
         return out;
     }
     let [w, depth, over, drop, post] = PORCH;
     let (back, front) = (d[1] + over, d[1] + over - drop);
-    out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, back), at(w / 2.0, 0.0, back), at(w / 2.0, depth, front), at(-w / 2.0, depth, front)], normal: [0.0, 1.0, 0.0], paint: DetailPaint::Roof, anchor });
-    out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, back - 0.06), at(w / 2.0, 0.0, back - 0.06), at(w / 2.0, depth, front - 0.06), at(-w / 2.0, depth, front - 0.06)], normal: [0.0, -1.0, 0.0], paint: trim, anchor });
-    out.push(DetailQuad { corners: [at(-w / 2.0, depth, front - 0.06), at(w / 2.0, depth, front - 0.06), at(w / 2.0, depth, front), at(-w / 2.0, depth, front)], normal: [n[0], 0.0, n[2]], paint: trim, anchor });
+    out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, back), at(w / 2.0, 0.0, back), at(w / 2.0, depth, front), at(-w / 2.0, depth, front)], normal: [0.0, 1.0, 0.0], paint: DetailPaint::Roof, anchor, level: HOLLOW });
+    out.push(DetailQuad { corners: [at(-w / 2.0, 0.0, back - 0.06), at(w / 2.0, 0.0, back - 0.06), at(w / 2.0, depth, front - 0.06), at(-w / 2.0, depth, front - 0.06)], normal: [0.0, -1.0, 0.0], paint: trim, anchor, level: HOLLOW });
+    out.push(DetailQuad { corners: [at(-w / 2.0, depth, front - 0.06), at(w / 2.0, depth, front - 0.06), at(w / 2.0, depth, front), at(-w / 2.0, depth, front)], normal: [n[0], 0.0, n[2]], paint: trim, anchor, level: HOLLOW });
     // Its two posts, from under the door's foot (the ground may fall away) to the roof.
     for side in [-1.0, 1.0] {
         let p = at((side * (w - post)) / 2.0, depth - post / 2.0, 0.0);
         r#box(&mut out, [p[0], p[2]], [ux, uz], post / 2.0, post / 2.0, a[1] - 0.6, front - 0.06, trim, anchor);
     }
     out
-}
-
-/// The triangles `details` take to draw.
-pub fn detail_triangles(details: &[DetailQuad]) -> usize {
-    details.len() * 2
 }
 
 /// A shelter's plank bed along its back wall and its fire ring out in front of its open side.
@@ -251,7 +292,7 @@ fn shelter_details(look: &Mesh, range: &LookRange) -> Vec<DetailQuad> {
         let top = floor + bed_high;
         let corner = |p: [f64; 2], y: f64| [p[0], y, p[1]];
         for k in 1..bed.len() - 1 {
-            out.push(DetailQuad { corners: [corner(bed[0], top), corner(bed[k], top), corner(bed[k + 1], top), corner(bed[k + 1], top)], normal: [0.0, 1.0, 0.0], paint: DetailPaint::Planks, anchor });
+            out.push(DetailQuad { corners: [corner(bed[0], top), corner(bed[k], top), corner(bed[k + 1], top), corner(bed[k + 1], top)], normal: [0.0, 1.0, 0.0], paint: DetailPaint::Planks, anchor, level: HOLLOW });
         }
         let count = bed.len() as f64;
         let centre = bed.iter().fold([0.0, 0.0], |c, p| [c[0] + p[0] / count, c[1] + p[1] / count]);
@@ -265,7 +306,7 @@ fn shelter_details(look: &Mesh, range: &LookRange) -> Vec<DetailQuad> {
             if side[0] * ((a[0] + b[0]) / 2.0 - centre[0]) + side[2] * ((a[1] + b[1]) / 2.0 - centre[1]) < 0.0 {
                 side = [-side[0], 0.0, -side[2]];
             }
-            out.push(DetailQuad { corners: [corner(a, floor), corner(b, floor), corner(b, top), corner(a, top)], normal: side, paint: DetailPaint::Planks, anchor });
+            out.push(DetailQuad { corners: [corner(a, floor), corner(b, floor), corner(b, top), corner(a, top)], normal: side, paint: DetailPaint::Planks, anchor, level: HOLLOW });
         }
     }
     // The fire ring: stones round, and two charred logs across each other in it.
@@ -362,6 +403,10 @@ mod house_tests {
     use super::super::{BUILDING_BARN, BUILDING_FARMHOUSE, BUILDING_PLAIN, BUILDING_VILLA, LookRange, Mesh};
     use super::*;
 
+    fn details(look: &Mesh, range: &LookRange, finish: Finish) -> Vec<DetailQuad> {
+        details_of(look, range, &openings(look, range), &Outline::of(look, range, finish), finish, Cut::Lean)
+    }
+
     fn fold(points: &[P], axis: usize, max: bool) -> f64 {
         points.iter().map(|p| p[axis]).fold(if max { f64::MIN } else { f64::MAX }, |m, v| if max { m.max(v) } else { m.min(v) })
     }
@@ -372,7 +417,7 @@ mod house_tests {
         let look = Mesh { vertices: &vertices, triangles: &triangles };
         for kind in [BUILDING_PLAIN, BUILDING_FARMHOUSE, BUILDING_VILLA] {
             let range = gabled_range(kind);
-            let all = details_of(&look, &range, &openings(&look, &range));
+            let all = details(&look, &range, Finish::Plain);
             assert_eq!(all.iter().filter(|q| q.paint == DetailPaint::Chimney).count(), 5);
             let points: Vec<P> = all.iter().filter(|q| q.paint == DetailPaint::Chimney).flat_map(|q| q.corners).collect();
             // On the ridge (z = 3.5), a third of the way along it, and rising over it.
@@ -380,7 +425,7 @@ mod house_tests {
             assert!((fold(&points, 1, true) - 5.9).abs() < 1e-5);
         }
         let barn = gabled_range(BUILDING_BARN);
-        assert!(details_of(&look, &barn, &openings(&look, &barn)).is_empty());
+        assert!(details(&look, &barn, Finish::Plain).is_empty());
     }
 
     #[test]
@@ -396,7 +441,7 @@ mod house_tests {
         let (vertices, triangles) = look_of(&corners);
         let look = Mesh { vertices: &vertices, triangles: &triangles };
         let range = LookRange { first: 0, walls: 8, roof: 2, kind: BUILDING_PLAIN, ..Default::default() };
-        let points: Vec<P> = details_of(&look, &range, &openings(&look, &range)).iter().filter(|q| q.paint == DetailPaint::Chimney).flat_map(|q| q.corners).collect();
+        let points: Vec<P> = details(&look, &range, Finish::Plain).iter().filter(|q| q.paint == DetailPaint::Chimney).flat_map(|q| q.corners).collect();
         assert_eq!(points.len(), 20);
         // Inside the walls, near the high one, its foot under the roof everywhere, rising over the high wall.
         assert!(points.iter().all(|p| p[2] < 7.0 - 1e-6));

@@ -52,6 +52,23 @@ pub const MISSILE_FALL_TICKS: u32 = 3 * TICK_RATE;
 /// degrees), tipped just enough towards where its flier looks that it pitches over that way.
 pub const MISSILE_LAUNCH_PITCH: f32 = 1.55;
 
+/// Faster and nimbler than a loitering drone, and it may dive steeply onto what it is flown at.
+const FLIGHT: Glide = Glide {
+    speed: MISSILE_SPEED,
+    grip: MISSILE_GRIP,
+    max_accel: MISSILE_MAX_ACCEL,
+    speed_up: MISSILE_SPEED_UP,
+    fin_speed: MISSILE_FIN_SPEED,
+    skid: true,
+    pitch_rate: MISSILE_PITCH_RATE,
+    yaw_rate: MISSILE_YAW_RATE,
+    roll_rate: MISSILE_ROLL_RATE,
+    response: MISSILE_RESPONSE,
+    max_bank: MISSILE_MAX_BANK,
+    max_pitch: MISSILE_MAX_PITCH,
+    ceiling: MISSILE_CEILING,
+};
+
 /// Fired from a tube, not from a soldier's hand: the submarine places it.
 const GUIDED: DroneDef = DroneDef {
     energy_ticks: MISSILE_ENERGY_TICKS,
@@ -100,7 +117,7 @@ pub(super) const MISSILE: VehicleDef = VehicleDef {
         steer_lock: 0.0,
         steer_axles: Spec::FRONT_STEER,
         turn_rate: 0.0,
-        lift: Lift::Missile,
+        lift: Lift::Missile(&FLIGHT),
         linear_damping: MISSILE_DAMPING,
         com_drop: 0.0,
         tank: None,

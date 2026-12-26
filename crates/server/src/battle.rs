@@ -230,14 +230,15 @@ fn take_seconds(more: usize) -> f32 {
     TAKE_SLOW + (TAKE_FAST - TAKE_SLOW) * t
 }
 
-/// How many living fighters of each side are in `place`, on foot or in a vehicle that is not an aircraft.
+/// How many living fighters of each side are in `place`, on foot or in a vehicle that is not an aircraft or an
+/// ambulance.
 pub fn count(world: &World, place: &Place) -> [usize; 2] {
     let mut there = [0; 2];
     for id in world.entities.ids::<With<Player>>() {
         let Some(player) = world.entities.get::<Player>(id).filter(|_| world.entities.alive(id)) else { continue };
         let Some(side) = side_of(player.team) else { continue };
         let flying = player.seat.and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).is_some_and(|vehicle| vehicle_def(vehicle.kind).body.flies);
-        if !flying && crate::mechanics::position_of(world, id).is_some_and(|p| place.holds([p[0], p[2]])) {
+        if !flying && !crate::mechanics::aid::protected(world, id, player) && crate::mechanics::position_of(world, id).is_some_and(|p| place.holds([p[0], p[2]])) {
             there[side] += 1;
         }
     }

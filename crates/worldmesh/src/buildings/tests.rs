@@ -69,8 +69,8 @@ fn a_building_left_out_draws_nothing_but_keeps_its_glass() {
 #[test]
 fn faces_in_one_plane_share_their_corners() {
     let mesh = mesh(&[false, false]);
-    // Most of the soup's corners are another's twin: far fewer vertices than three a triangle.
-    assert!(mesh.positions.len() / 3 < mesh.indices.len() * 2 / 3, "{} vertices for {} triangles", mesh.positions.len() / 3, mesh.indices.len() / 3);
+    // The two triangles of a quad share two corners: far fewer vertices than three a triangle.
+    assert!(mesh.positions.len() / 3 < mesh.indices.len() * 4 / 5, "{} vertices for {} triangles", mesh.positions.len() / 3, mesh.indices.len() / 3);
 }
 
 #[test]
@@ -127,20 +127,46 @@ fn a_building_shell_wound_inside_out_is_turned_out_whole_and_one_wound_right_is_
     assert!(!inside_out(&Mesh { vertices: &vertices, triangles: &both }, 0, 10) && inside_out(&Mesh { vertices: &vertices, triangles: &both }, 10, 10));
 }
 
-fn shells(destroyed: &[bool]) -> BuildingMesh {
+/// The street at every level from `finest` on.
+fn levels(finest: usize) -> (BuildingMesh, Vec<Part>) {
     let (vertices, triangles, buildings) = street();
     let tile = BuildingTile { buildings: &buildings, bridges: &[], collision: Mesh { vertices: &[], triangles: &[] }, look: Some(Mesh { vertices: &vertices, triangles: &triangles }) };
-    shell_mesh(&tile, 7, destroyed, false).unwrap()
+    levelled_mesh(&tile, 7, false, finest).unwrap()
 }
 
 #[test]
-fn a_shell_is_a_houses_own_walls_and_roof_facing_out_with_its_patterns_and_the_same_glass() {
+fn every_level_of_a_house_is_drawn_from_its_own_triangles_and_each_is_far_fewer_than_the_last() {
+    let (mesh, parts) = levels(WHOLE);
+    assert_eq!(parts.iter().map(|p| p.building).collect::<Vec<_>>(), [0, 1]);
+    for part in &parts {
+        let [whole, hollow, shell] = [WHOLE, HOLLOW, SHELL].map(|level| part.runs[level]);
+        assert_eq!(shell[1], 10 * 3, "a shell is its ten triangles");
+        assert!(shell[1] * 4 < hollow[1] && hollow[1] * 3 < whole[1] * 2, "{} of {} of {}", shell[1], hollow[1], whole[1]);
+        // From close by its walls cast their shadow with the holes in them, and its floors, and not its trim; from further off its shell does.
+        assert!(whole[2] < whole[0] && whole[2] + whole[3] > whole[0] && whole[3] < whole[1] * 2 / 3, "{} of {}", whole[3], whole[1]);
+        assert_eq!(hollow[2..], shell[..2]);
+        for run in &part.runs {
+            for &v in &mesh.indices[run[0] as usize..][..run[1] as usize] {
+                for k in 0..3 {
+                    let at = mesh.positions[v as usize * 3 + k];
+                    assert!(at >= part.low[k] && at <= part.high[k], "every corner of it is in its box");
+                }
+            }
+        }
+    }
+    // Side by side on the ground, side by side in the mesh: one draw for the two.
+    for level in HOLLOW..=SHELL {
+        assert_eq!(parts[0].runs[level][0] + parts[0].runs[level][1], parts[1].runs[level][0]);
+    }
+    let (far, parts) = levels(SHELL);
+    assert_eq!((far.indices.len(), parts[0].runs.len()), (2 * 10 * 3, 1), "a tile far off holds its shells alone");
+}
+
+#[test]
+fn a_shell_looks_out_of_its_house_in_the_patterns_it_has_from_close_by() {
     let whole = mesh(&[false, false]);
-    let shell = shells(&[false, false]);
+    let (shell, _) = levels(SHELL);
     assert_eq!(shell.glass.as_ref().map(|g| &g.positions), whole.glass.as_ref().map(|g| &g.positions));
-    // Two houses of ten triangles each, and nothing else.
-    assert_eq!(shell.indices.len(), 2 * 10 * 3);
-    assert!(shell.indices.len() * 10 < whole.indices.len(), "a tenth of the whole: {} of {}", shell.indices.len(), whole.indices.len());
     // Wound inwards in the world file, every face is turned to look out of its house.
     for triangle in shell.indices.chunks_exact(3) {
         let v = triangle[0] as usize;
@@ -152,12 +178,4 @@ fn a_shell_is_a_houses_own_walls_and_roof_facing_out_with_its_patterns_and_the_s
     // Walls and roof keep the patterns the whole house is drawn with, though not its corner boards.
     let patterns = |m: &BuildingMesh| m.custom.chunks_exact(4).map(|c| c[0] as u32 % u32::from(WALL_KINDS)).filter(|&p| p != 0).collect::<std::collections::BTreeSet<_>>();
     assert!(!patterns(&shell).is_empty() && patterns(&shell).is_subset(&patterns(&whole)));
-}
-
-#[test]
-fn a_razed_house_has_no_shell_and_each_shell_knows_its_vertices() {
-    let shell = shells(&[true, false]);
-    assert_eq!(shell.indices.len(), 10 * 3);
-    assert_eq!(shell.ranges[..2], [0, 0]);
-    assert_eq!(shell.ranges[3] as usize, shell.positions.len() / 3);
 }

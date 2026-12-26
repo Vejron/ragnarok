@@ -24,10 +24,10 @@ export function bakeTerrainTexture(tile: CoverSource, x0: number, z0: number, si
  * megabytes a tile, which nothing reads again.
  */
 export function coverTexture(source: HTMLCanvasElement | ImageBitmap): Texture {
-  return new Texture(source, { srgb: true, wrap: 'clamp', anisotropy: 4, uploadOnce: true })
+  return new Texture(source, { srgb: true, wrap: 'clamp', anisotropy: 16, uploadOnce: true })
 }
 
 /** The texture of a tile's relief map (`reliefPixels`). Data, not colour: sampled as is, with mipmaps. */
 export function reliefTexture(pixels: Pixels): Texture {
-  return new Texture(pixels, { srgb: false, wrap: 'clamp', mipmaps: true, anisotropy: 4 })
+  return new Texture(pixels, { srgb: false, wrap: 'clamp', mipmaps: true, anisotropy: 16 })
 }

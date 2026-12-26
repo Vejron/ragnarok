@@ -121,15 +121,15 @@ fn a_round_through_the_titans_arm_hits_it() {
 fn a_round_past_the_titans_waist_misses() {
     let physics = titan();
     // Inside the box it walks with, but beside the narrow waist, above the thighs and below the flanks.
-    let (hit, strike) = from_ahead(&physics, 5.0, -4.5);
+    let (hit, strike) = from_ahead(&physics, 5.0, 1.2);
     assert!(hit.is_none() && strike.is_none(), "it flies on past: {hit:?} {strike:?}");
     // The box itself is still there for it to stand on.
     let pose = physics.car_pose(1).unwrap();
-    let ray = Ray::new(Vector::from(pose.world_point([5.0, -4.5, -60.0])), Vector::from(pose.world_dir([0.0, 0.0, 1.0])));
+    let ray = Ray::new(Vector::from(pose.world_point([5.0, 1.2, -60.0])), Vector::from(pose.world_dir([0.0, 0.0, 1.0])));
     let queries = physics.broad_phase.as_query_pipeline(physics.narrow_phase.query_dispatcher(), &physics.bodies, &physics.colliders, QueryFilter::default());
     assert!(queries.cast_ray(&ray, 120.0, true).is_some(), "the hull's box is in the physics as before");
     // A little further in, it meets the waist.
-    let (hit, _) = from_ahead(&physics, 3.5, -4.5);
+    let (hit, _) = from_ahead(&physics, 2.5, 1.2);
     assert_eq!(hit.and_then(|(_, car)| car), Some(1), "the waist itself is hit");
 }
 
@@ -140,14 +140,14 @@ fn a_round_at_the_titans_head_hits_it() {
     let (hit, strike) = from_ahead(&physics, 0.0, 11.6);
     let (distance, car) = hit.expect("the round meets the head");
     assert_eq!(car, Some(1));
-    assert!((distance - (60.0 - 3.25)).abs() < 0.05, "on the face of it: {distance} m");
+    assert!((distance - (60.0 - 5.95)).abs() < 0.05, "on the face of it: {distance} m");
     let strike = strike.expect("its armour sees it");
     // Met on a hit shape, which is named by its index so a plate could be on it alone.
     assert!(strike.normal[2] < -0.99 && strike.solid.is_some(), "it faces the round, on its head's shape: {strike:?}");
     // The crest is the very top.
-    let (hit, _) = from_ahead(&physics, 0.0, 14.0);
+    let (hit, _) = from_ahead(&physics, 0.0, 16.0);
     assert_eq!(hit.and_then(|(_, car)| car), Some(1), "the crest is hit");
-    let (hit, _) = from_ahead(&physics, 0.0, 14.5);
+    let (hit, _) = from_ahead(&physics, 0.0, 16.6);
     assert!(hit.is_none(), "over the top of it is a miss: {hit:?}");
     // And the shoulder block, out past the box's side.
     let (hit, _) = from_ahead(&physics, 11.5, 9.0);

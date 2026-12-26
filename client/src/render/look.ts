@@ -8,10 +8,6 @@ export interface Look {
   contact: boolean
   /** Past the near shadow map, the sun's shadow carried on over the land from a height map of what stands still (RENDERING.md#far-shadows). */
   far: boolean
-  /** Dark outlines wherever one thing meets another: a cartoon's ink. */
-  ink: boolean
-  /** A pen's hatching strokes over what is in shadow, with the ink. */
-  hatch: boolean
   /** Shafts of sunlight through trees and cloud edges, the sun's glare in a lens, and lamps' beams in the night air. */
   rays: boolean
   /** Water mirrors the scene: the world is drawn a second time, mirrored, at half size. */
@@ -31,8 +27,6 @@ export const LOOK_OPTIONS: { key: keyof Look; label: string; about: string; heav
   { key: 'soft', label: 'Soft light', about: 'A gentler palette, filmic tone mapping and softer sun shadows.' },
   { key: 'contact', label: 'Contact shadows', about: 'A dark patch under every character and vehicle, so they sit on the ground.' },
   { key: 'far', label: 'Far shadows', about: 'Sun shadows reach far ahead of you, coarser past the first hundred metres.', heavy: true },
-  { key: 'ink', label: 'Ink outlines', about: 'Dark cartoon outlines where one thing meets another.' },
-  { key: 'hatch', label: 'Pen hatching', about: 'Shadows shaded with a pen\'s strokes, when the ink outlines are on.' },
   { key: 'rays', label: 'Sun rays', about: 'Shafts of sunlight through trees and clouds, the sun\'s glare, and lamp beams in mist and rain.', heavy: true },
   { key: 'reflect', label: 'Water reflections', about: 'Water mirrors the world, which draws it a second time.', heavy: true },
   { key: 'grass', label: 'Grass', about: 'Grass that sways and parts as you go through it.' },
@@ -43,26 +37,17 @@ export const LOOK_OPTIONS: { key: keyof Look; label: string; about: string; heav
 
 const KEY = 'ragnarok.look'
 
-/**
- * Bump this when a default changes for existing players. A saved look from an older version drops
- * the flags in `RESET_ON_BUMP`, so they fall back to the new default until the player turns them on.
- */
-const LOOK_VERSION = 4
-const RESET_ON_BUMP: (keyof Look)[] = ['ink']
-
 /** The long shadows are off on phones and tablets, where they cost fill rate and memory. */
 export function defaultLook(): Look {
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
-  return { soft: true, contact: true, far: !coarse, ink: true, hatch: false, rays: !coarse, reflect: !coarse, grass: true, scorch: true, adaptive: true, netStats: false }
+  return { soft: true, contact: true, far: !coarse, rays: !coarse, reflect: !coarse, grass: true, scorch: true, adaptive: true, netStats: false }
 }
 
 export function loadLook(): Look {
   const look = defaultLook()
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<Look> & { version?: number }) | null
-    const current = saved?.version === LOOK_VERSION
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Look> | null
     for (const name of Object.keys(look) as (keyof Look)[]) {
-      if (!current && RESET_ON_BUMP.includes(name)) continue
       if (typeof saved?.[name] === 'boolean') look[name] = saved[name]
     }
   } catch {
@@ -73,7 +58,7 @@ export function loadLook(): Look {
 
 export function saveLook(look: Look) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...look, version: LOOK_VERSION }))
+    localStorage.setItem(KEY, JSON.stringify(look))
   } catch {
     // Private mode and the like: the choice just lasts the session.
   }

@@ -2,7 +2,7 @@ import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
 import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
-import { NOBODY, sideColor, sideName, type FrontView, type Toll } from '@/front'
+import { NOBODY, enemyOf, sideColor, sideName, type FrontView, type Toll } from '@/front'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
 import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, KIND_SOLDIER, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
@@ -124,15 +124,16 @@ export class Panels {
     let pillsBottom = status(p, s)
     // A battle that is over shows what it cost, with the outcome over it.
     const over = s.front?.outcome && s.toll ? { front: s.front, toll: s.toll } : null
+    // Friends under a dot and the enemy's vehicles under an arrowhead, each in its own side's colour.
+    const side = s.front?.side ?? 0
     for (const friend of s.friends ?? []) {
       const [x, y] = [friend.x * p.width, friend.y * p.height]
       p.dot(x, y, 4.5, 0xffffff, friend.alpha)
-      p.dot(x, y, 3.2, TEAL, friend.alpha)
+      p.dot(x, y, 3.2, sideColor(side), friend.alpha)
     }
-    // An enemy's vehicle under a red arrowhead, which is not a friend's dot in any colours.
     for (const foe of s.foes ?? []) {
       const [x, y] = [foe.x * p.width, foe.y * p.height]
-      for (const [width, color] of [[6, 0xffffff], [3.2, RED]] as const) {
+      for (const [width, color] of [[6, 0xffffff], [3.2, sideColor(enemyOf(side))]] as const) {
         p.line(x - 7, y - 7, x, y, width, color, foe.alpha)
         p.line(x + 7, y - 7, x, y, width, color, foe.alpha)
       }

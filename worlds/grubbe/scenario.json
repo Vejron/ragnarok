@@ -13,7 +13,9 @@
       ],
       "planes": 3,
       "infantry": 3,
-      "drones": 2
+      "drones": 2,
+      "ambulances": 1,
+      "helicopters": 1
     },
     "blue": {"name": "Grubbe", "lat": 63.834984, "lon": 20.210992, "radius": 85},
     "points": [

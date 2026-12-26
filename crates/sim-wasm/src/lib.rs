@@ -725,6 +725,20 @@ pub fn terrain_mesh(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, max
     TerrainMesh(worldmesh::terrain::terrain_mesh(&ground, max_error, &errors))
 }
 
+/// The grain of grassy ground, or of bare ground, as a picture that repeats (`worldmesh::surfaces`): RGBA, square.
+#[wasm_bindgen]
+pub fn grain_pixels(turf: bool) -> Vec<u8> {
+    use worldmesh::surfaces::{picture, Grain};
+    picture(if turf { Grain::Turf } else { Grain::Soil })
+}
+
+/// What walls and roofs are built of (`worldmesh::surfaces::walls`): a square picture for each pattern, RGBA, one after another.
+#[wasm_bindgen]
+pub fn wall_pixels() -> Vec<u8> {
+    use worldmesh::surfaces::walls::{PICTURES, picture};
+    (1..=PICTURES).flat_map(picture).collect()
+}
+
 /// A tile's relief map, RGBA8 (`worldmesh::relief::relief_pixels`), from its ground (`side` × `side`
 /// heights, `cell` metres apart from `(x0, z0)`) and its `detail` slope map (empty for none). The
 /// grounds round it are those the client holds there, by `(col, row)` in `around_keys`, their corners in
@@ -1021,7 +1035,7 @@ pub fn line_meshes(heights: &[f32], side: u32, x0: f64, z0: f64, cell: f64, line
 
 /// A tile's buildings drawn (`worldmesh::buildings`), each array taken once. Empty when there was nothing to draw.
 #[wasm_bindgen]
-pub struct Buildings(Option<worldmesh::buildings::BuildingMesh>);
+pub struct Buildings(Option<(worldmesh::buildings::BuildingMesh, Vec<worldmesh::buildings::Part>)>);
 
 #[wasm_bindgen]
 impl Buildings {
@@ -1031,7 +1045,11 @@ impl Buildings {
     }
 
     fn mesh(&mut self) -> &mut worldmesh::buildings::BuildingMesh {
-        self.0.as_mut().expect("a tile with buildings")
+        &mut self.0.as_mut().expect("a tile with buildings").0
+    }
+
+    fn parts(&self) -> &[worldmesh::buildings::Part] {
+        &self.0.as_ref().expect("a tile with buildings").1
     }
 
     #[wasm_bindgen(js_name = takePositions)]
@@ -1064,9 +1082,22 @@ impl Buildings {
         std::mem::take(&mut self.mesh().indices)
     }
 
-    #[wasm_bindgen(js_name = takeRanges)]
-    pub fn take_ranges(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.mesh().ranges)
+    /// The building each part of the mesh is (`Part::building`).
+    #[wasm_bindgen(js_name = partBuildings)]
+    pub fn part_buildings(&self) -> Vec<u32> {
+        self.parts().iter().map(|part| part.building).collect()
+    }
+
+    /// Six numbers a part: the least and the greatest corner of its box.
+    #[wasm_bindgen(js_name = partBoxes)]
+    pub fn part_boxes(&self) -> Vec<f32> {
+        self.parts().iter().flat_map(|part| part.low.into_iter().chain(part.high)).collect()
+    }
+
+    /// Four numbers a level of a part (`Part::runs`).
+    #[wasm_bindgen(js_name = partRuns)]
+    pub fn part_runs(&self) -> Vec<u32> {
+        self.parts().iter().flat_map(|part| part.runs.iter().flatten().copied()).collect()
     }
 
     /// The sphere round it: middle and radius.
@@ -1120,23 +1151,21 @@ impl Buildings {
 /// flat numbers a building: `[first, walls, roof, roof_kind, kind, wall_paint, roof_paint, wall_clad,
 /// roof_clad, n, x, z…]` (a paint -1 where the importer knows none, the footprint in metres), then 0, or
 /// 1 and its look: `[first, walls, roof, kind, front_x, front_z, n, x, z…, m, yards…]` (the footprint in
-/// centimetres, the yards as `yardsOf` packs them, `m` numbers). `bridges` is `[first, steel]` a bridge,
-/// and `destroyed` a flag a building for those to leave out. With `shell`, each building is only its
-/// own walls and roof, as it is drawn from afar, with no glass (`worldmesh::buildings::shell_mesh`).
+/// centimetres, the yards as `yardsOf` packs them, `m` numbers). `bridges` is `[first, steel]` a bridge.
+/// Every building is in it at each level of detail from `finest` on (`worldmesh::buildings::levelled_mesh`).
 #[allow(clippy::too_many_arguments)]
 #[wasm_bindgen]
-pub fn building_meshes(collision_vertices: &[f32], collision_triangles: &[u32], look_vertices: &[f32], look_triangles: &[u32], with_look: bool, buildings: &[f64], bridges: &[u32], destroyed: &[u8], salt: i32, winter: bool, shell: bool) -> Buildings {
-    use worldmesh::buildings::{Bridge, BuildingTile, Mesh, building_mesh, shell_mesh};
+pub fn building_meshes(collision_vertices: &[f32], collision_triangles: &[u32], look_vertices: &[f32], look_triangles: &[u32], with_look: bool, buildings: &[f64], bridges: &[u32], salt: i32, winter: bool, finest: u8) -> Buildings {
+    use worldmesh::buildings::{Bridge, BuildingTile, Mesh, levelled_mesh};
     let list = buildings_of(buildings);
     let bridges: Vec<Bridge> = bridges.chunks_exact(2).map(|b| Bridge { first: b[0], steel: b[1] }).collect();
-    let flags: Vec<bool> = destroyed.iter().map(|&d| d != 0).collect();
     let tile = BuildingTile {
         buildings: &list,
         bridges: &bridges,
         collision: Mesh { vertices: collision_vertices, triangles: collision_triangles },
         look: with_look.then_some(Mesh { vertices: look_vertices, triangles: look_triangles }),
     };
-    Buildings(if shell { shell_mesh(&tile, salt, &flags, winter) } else { building_mesh(&tile, salt, &flags, winter) })
+    Buildings(levelled_mesh(&tile, salt, winter, usize::from(finest)))
 }
 
 /// A tile's buildings from the flat numbers `building_meshes` takes them in.
@@ -1276,14 +1305,14 @@ impl HurtBuilding {
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(constructor)]
     pub fn new(vertices: &[f32], triangles: &[u32], walls: u32, roof: u32, kind: u8, front_x: i8, front_z: i8, footprint: &[i32], yards: &[i32], inside: &[i32], origin: &[i32], dims: &[u32], solid: &[u8], roofed: &[u8]) -> HurtBuilding {
-        use worldmesh::buildings::{LookRange, Mesh, facade::InsidePiece, fracture::Cells};
+        use worldmesh::buildings::{Finish, LookRange, Mesh, facade::InsidePiece, fracture::Cells};
         let range = LookRange { first: 0, walls, roof, kind, front: [front_x, front_z], footprint: footprint.to_vec(), yards: shared::interior::yards_of(yards) };
         let pieces = inside
             .chunks_exact(10)
             .map(|t| InsidePiece { poly: [0, 1, 2].map(|k| [0, 1, 2].map(|a| f64::from(t[k * 3 + a]) / 100.0)), kind: t[9] as u8 })
             .collect();
         let cells = Cells { origin: [origin[0], origin[1], origin[2]], dims: [dims[0] as usize, dims[1] as usize, dims[2] as usize], solid: solid.to_vec(), roof: roofed.to_vec() };
-        HurtBuilding(worldmesh::buildings::fracture::hurt(&Mesh { vertices, triangles }, &range, pieces, cells))
+        HurtBuilding(worldmesh::buildings::fracture::hurt(&Mesh { vertices, triangles }, &range, pieces, cells, Finish::Full))
     }
 
     /// The building with the cells `removed` gone and `dents` worn (cell and damage, in pairs), in

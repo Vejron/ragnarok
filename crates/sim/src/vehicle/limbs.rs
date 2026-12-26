@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::TREE_GROUP;
-use shared::vehicles::titan::bend;
+use shared::vehicles::titan::{bend, gun_line};
 use shared::vehicles::{Feet, Step};
 
 /// The collision group of a giant's limbs. A giant's own hull leaves this group out of what it touches,
@@ -442,13 +442,15 @@ impl Physics {
         self.cars.get(&id).map_or_else(Vec::new, |car| self.bones(car).into_iter().map(|(from, to, radius)| (from.into(), to.into(), radius)).collect())
     }
 
-    /// Where the forearm of vehicle `id`'s arm `hand` (0 the left, 1 the right) is, in the world, bent as
-    /// the client draws it: its elbow and the middle of its fist. A gun held in that fist fires along it.
-    pub fn forearm(&self, id: u32, hand: usize) -> Option<([f32; 3], [f32; 3])> {
+    /// The line of a gun carried `out` metres outside the fist of vehicle `id`'s arm `hand` (0 the left, 1 the
+    /// right), in the world, the arm bent as the client draws it: the point abreast of the fist's middle and
+    /// the way the forearm points, which its rounds go.
+    pub fn arm_gun(&self, id: u32, hand: usize, out: f32) -> Option<([f32; 3], [f32; 3])> {
         let car = self.cars.get(&id)?;
         let pose = *self.bodies.get(car.body)?.position();
         let (_, elbow, end) = arm(car, hand)?;
-        Some(((pose * Vector::from(elbow)).into(), (pose * Vector::from(end)).into()))
+        let (at, along) = gun_line(elbow, end, side(hand) * out);
+        Some(((pose * Vector::from(at)).into(), (pose.rotation * Vector::from(along)).into()))
     }
 
     /// The bones of `car`'s limbs, in the world, bent as the clients draw them (`client_core::titan::posed`):
@@ -471,13 +473,13 @@ impl Physics {
             && let Some(shape) = gait.feet
         {
             for (index, foot) in feet.iter().enumerate().filter(|(_, foot)| foot.at.x != f32::MAX) {
-                let hip = [side(index) * gait.foot_half, -car.spec.half_extents[1], 0.0];
+                let hip: [f32; 3] = mirrored(shape.hip, index).into();
                 let up = match limbs.stance.step {
                     Step::Swinging(stepping, progress) if stepping == index => lifted(&shape, progress),
                     _ => 0.0,
                 };
                 let ankle = pose.inverse() * (foot.at + Vector::new(0.0, up + shape.ankle, 0.0));
-                let (knee, end) = bend(hip, ankle.into(), shape.thigh, shape.shin, shape.knee_pole);
+                let (knee, end) = bend(hip, ankle.into(), shape.thigh, shape.shin, mirrored(shape.knee_pole, index).into());
                 bones.push((world(hip), world(knee), shape.thigh_radius));
                 bones.push((world(knee), world(end), shape.shin_radius));
             }

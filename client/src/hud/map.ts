@@ -1,12 +1,14 @@
 import { circleOnMap } from '@/sim/minimap'
 import type { MapTiles } from './maptiles'
 import { INK_CSS } from './paint'
-import { sideColor, type FrontView } from '@/front'
-import { ALLY_COLOR, FOE_COLOR, type Blip } from '@/blips'
+import { enemyOf, sideColor, type FrontView } from '@/front'
+import { AMBULANCE_COLOR, type Blip } from '@/blips'
 import { cssColor } from '@/profile'
+import { KIND_BV206 } from '@/net/codec'
 
 /** The paper colour of the map picture, the importer's `LAND`. */
 export const PAPER = '#e9e5d9'
+/** The reader's arrow, but in a battle, where it wears their side's colour. */
 export const ARROW = '#ff5a5f'
 /** The minimap's side on a view `width` × `height` layout pixels: 180 on a desktop, down to 110 on a phone. */
 export const miniSize = (width: number, height: number) => Math.round(Math.max(110, Math.min(180, Math.min(width, height) * 0.3)))
@@ -126,16 +128,27 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
       g.stroke()
       g.globalAlpha = 1
     }
-    // The side's own vehicles, and over them the enemy's that it has in sight.
-    for (const [vehicles, color] of [[marks.front.vehicles, ALLY_COLOR], [marks.front.seen, FOE_COLOR]] as const) {
+    // The side's own vehicles, and over them the enemy's that it has in sight, each in its own side's colour.
+    for (const [vehicles, side] of [[marks.front.vehicles, marks.front.side], [marks.front.seen, enemyOf(marks.front.side)]] as const) {
       for (const vehicle of vehicles) {
         const [vx, vy] = at(vehicle.x, vehicle.z)
         const edge = 5 * scale
         if (vx < edge || vy < edge || vx > width - edge || vy > height - edge) continue
-        g.fillStyle = '#fff'
-        g.fillRect(vx - 5 * scale, vy - 3.5 * scale, 10 * scale, 7 * scale)
-        g.fillStyle = color
-        g.fillRect(vx - 3.8 * scale, vy - 2.3 * scale, 7.6 * scale, 4.6 * scale)
+        const color = cssColor(sideColor(side))
+        const plate = (fill: string, w: number, h: number) => {
+          g.fillStyle = fill
+          g.fillRect(vx - (w / 2) * scale, vy - (h / 2) * scale, w * scale, h * scale)
+        }
+        if (vehicle.kind === KIND_BV206) {
+          // An ambulance: a red cross on white, edged in its side's colour.
+          plate(color, 12, 12)
+          plate('#fff', 9, 9)
+          plate(AMBULANCE_COLOR, 7, 2.4)
+          plate(AMBULANCE_COLOR, 2.4, 7)
+          continue
+        }
+        plate('#fff', 10, 7)
+        plate(color, 7.6, 4.6)
       }
     }
   }
@@ -172,11 +185,11 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
   }
 
   const [ax, ay] = at(marks.x, marks.z)
-  arrow(g, ax, ay, -marks.yaw, scale)
+  arrow(g, ax, ay, -marks.yaw, scale, marks.front?.side ? cssColor(sideColor(marks.front.side)) : ARROW)
 }
 
-/** The reader's arrow: a red triangle pointing where they look (up, north, at yaw 0), edged in white. */
-export function arrow(g: CanvasRenderingContext2D, x: number, y: number, turn: number, scale = 1) {
+/** The reader's arrow: a triangle of `color` pointing where they look (up, north, at yaw 0), edged in white. */
+export function arrow(g: CanvasRenderingContext2D, x: number, y: number, turn: number, scale = 1, color = ARROW) {
   g.save()
   g.translate(x, y)
   g.rotate(turn)
@@ -189,7 +202,7 @@ export function arrow(g: CanvasRenderingContext2D, x: number, y: number, turn: n
   g.lineWidth = 2.5 * scale
   g.strokeStyle = '#fff'
   g.stroke()
-  g.fillStyle = ARROW
+  g.fillStyle = color
   g.fill()
   g.restore()
 }

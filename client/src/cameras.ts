@@ -254,10 +254,11 @@ export class Cameras {
         }
         this.limitGun(model, rig.hull[0], rig.hull[1], rig.hull[2], rig.hull[3] ?? 0)
         const { origin } = model.barrel()
+        const [back, up, level] = rig.eye ?? []
         if (sighted) this.sightFrom(origin, this.input.yaw, this.input.pitch)
         else if (c.firstPerson && rig.inside) this.fromGlass(model, rig.inside)
         else if (c.firstPerson) this.overSight(origin)
-        else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch)
+        else this.scene.aimFrom([origin.x, origin.y, origin.z], this.input.yaw, this.input.pitch, back, up, level)
       },
     }
   }

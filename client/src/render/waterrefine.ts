@@ -64,8 +64,8 @@ export class WaterRefine {
     })
     this.refiner.setSources(sources)
     // A cell more each way than the square: the refined mesh discards what lies outside the square and
-    // the tiles what lies in it, the same test a pixel, so the two meet without the hairline gaps (the ink
-    // drew them as a dashed line) that two meshes cut along one line leave.
+    // the tiles what lies in it, the same test a pixel, so the two meet without the hairline gaps
+    // that two meshes cut along one line leave.
     this.refiner.setArea(x0 - spacing, z0 - spacing, REFINE_SIZE + 2 * spacing)
     this.mesh!.visible = true
     // Its slot is made the first time it is drawn; from then on each frame's square is refined before the

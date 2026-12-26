@@ -39,7 +39,7 @@ export interface HudStats {
   /** A hint for the key that does something right now, or null. */
   prompt: string | null
   /** Set while in a vehicle: the seat's role. A plane's pilot is an aviator; a helicopter's, a pilot. */
-  seat: 'driver' | 'tankDriver' | 'stunt' | 'sled' | 'pilot' | 'airPilot' | 'policePilot' | 'aviator' | 'fighter' | 'walker' | 'titan' | 'hen' | 'tupp' | 'strv' | 'mortar' | 'drone' | 'loiter' | 'captain' | 'periscope' | 'missile' | 'passenger' | 'rider' | 'gunner' | 'roofgunner' | 'coxswain' | null
+  seat: 'driver' | 'tankDriver' | 'stunt' | 'sled' | 'pilot' | 'airPilot' | 'aviator' | 'fighter' | 'walker' | 'titan' | 'hen' | 'tupp' | 'strv' | 'mortar' | 'drone' | 'loiter' | 'captain' | 'periscope' | 'missile' | 'passenger' | 'rider' | 'gunner' | 'roofgunner' | 'coxswain' | 'launcher' | null
   /** A Sentinel's driver: what is left in the air tank, 0..1; a hen's: its wings' stamina; null elsewhere. */
   air: number | null
   /** The driver of a car, a tank, a boat or a snowmobile: the boost left that run spends, 0..1; null elsewhere. */
@@ -136,7 +136,7 @@ export interface HudStats {
   periscope: boolean
   /** In a submarine: how deep its middle is under the surface, metres; null elsewhere. */
   depth: number | null
-  /** At a submarine's periscope: its tubes loaded, and whether it is shallow enough to fire; null elsewhere. */
+  /** At a submarine's periscope or a HIMARS's launcher: its tubes loaded, and whether it is shallow enough or stands still enough to fire; null elsewhere. */
   tubes: { loaded: number; clear: boolean } | null
   /** Aiming a gun over the shoulder: half zoom, tighter spread. */
   aiming: boolean

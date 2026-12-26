@@ -1,7 +1,7 @@
 //! The platoons an army fights in: two or three vehicles, and the troops in the back of one of them, that
 //! make ready together, drive to the front in a column, spread out in a line when they meet the enemy and
 //! come at a point from a side of their own. One that has been shot to pieces falls back and makes ready again.
-//! A platoon of mortar carriers, a battery, goes with the others but stays far behind them. One near a person who
+//! A platoon of mortar carriers, a battery, goes with the others but stays far behind them, and so does an ambulance. One near a person who
 //! pushes on for the next place follows them there, whatever its orders were.
 
 use super::*;
@@ -83,6 +83,8 @@ const CLIFF: f32 = 2.8;
 /// A battery stands this far from the middle of the place the others fight over, metres, back along the way home, and
 /// each of it this far to a side of the road. It tries further back this much at a time, up to so many times.
 const STANDS_OFF: f32 = 240.0;
+/// An ambulance stands nearer, metres: nobody aims at it, and the wounded are to get to it.
+const AMBULANCE_OFF: f32 = 150.0;
 const OFF_ROAD: f32 = 16.0;
 const FURTHER: f32 = 9.0;
 /// A drone operator stands a little further off the road than the mortars, and this far from anything else of the army, metres.
@@ -220,7 +222,7 @@ impl Director {
     }
 
     /// The bot at the wheel of unit `u`, if one is and the vehicle is whole.
-    fn driver(&self, world: &World, side: usize, u: usize) -> Option<u32> {
+    pub(super) fn driver(&self, world: &World, side: usize, u: usize) -> Option<u32> {
         let vid = self.units[side][u].vid;
         let id = world.entities.get::<Seats>(vid)?.rider(DRIVER)?;
         (!world.entities.dead(vid) && world.entities.alive(id) && world.entities.has::<Bot>(id)).then_some(id)
@@ -236,7 +238,7 @@ impl Director {
     }
 
     /// Sends unit `u` down `way`.
-    fn drive(&mut self, world: &mut World, side: usize, u: usize, way: Vec<[f32; 2]>) {
+    pub(super) fn drive(&mut self, world: &mut World, side: usize, u: usize, way: Vec<[f32; 2]>) {
         if let Some(id) = self.driver(world, side, u) {
             send(world, id, way);
         }
@@ -283,7 +285,7 @@ impl Director {
             }
             // Their own, if they are in one of its vehicles, and else the nearest.
             let ridden = world.entities.get::<Player>(id).and_then(|player| player.seat).and_then(|seat| self.units[side].iter().position(|unit| unit.vid == seat.vehicle)).and_then(|u| self.platoon_of(side, u));
-            let free = |p: usize| self.platoons[side][p].led.is_none() && self.platoons[side][p].state != State::FallingBack && !self.battery(side, p);
+            let free = |p: usize| self.platoons[side][p].led.is_none() && self.platoons[side][p].state != State::FallingBack && !self.behind(side, p);
             let nearest = (0..self.platoons[side].len())
                 .filter(|&p| free(p))
                 .filter_map(|p| Some((p, if ridden == Some(p) { 0.0 } else { self.gap(world, side, p, at)? })))
@@ -367,7 +369,10 @@ impl Director {
             platoon.begin(State::Forming);
             return;
         }
-        if self.battery(side, p) {
+        if self.ambulance(side, p) && self.fetch(world, side, out[0]) {
+            return;
+        }
+        if self.behind(side, p) {
             return self.support(world, battle, side, p, &out);
         }
         let task = self.task(battle, side, p);
@@ -411,14 +416,19 @@ impl Director {
         self.platoons[side][p].units.first().is_some_and(|&u| lobs(self.units[side][u].kind))
     }
 
+    /// Whether platoon `p` stays far behind the others: a battery, or an ambulance.
+    pub(super) fn behind(&self, side: usize, p: usize) -> bool {
+        self.battery(side, p) || self.ambulance(side, p)
+    }
+
     /// Whether any of `side`'s platoons that fight in front is out.
     fn others_out(&self, side: usize) -> bool {
-        (0..self.platoons[side].len()).any(|p| !self.battery(side, p) && matches!(self.platoons[side][p].state, State::Marching | State::Fighting))
+        (0..self.platoons[side].len()).any(|p| !self.behind(side, p) && matches!(self.platoons[side][p].state, State::Marching | State::Fighting))
     }
 
     /// The place a battery fires round: the one its side goes for, or against an offensive the one it holds. None
     /// when that is the base, which it fires round from where it stands there.
-    fn supports(&self, battle: &Battle, side: usize) -> Option<Place> {
+    pub(super) fn supports(&self, battle: &Battle, side: usize) -> Option<Place> {
         match self.posture(side) {
             Posture::AtBay => None,
             Posture::Defensive if battle.held[side] == 0 => None,
@@ -427,12 +437,12 @@ impl Director {
         }
     }
 
-    /// Half a second of battery `p`, of which `out` are in the field: to its stand far behind the others, and there it stays
+    /// Half a second of battery or ambulance `p`, of which `out` are in the field: to its stand far behind the others, and there it stays
     /// until the front moves.
     fn support(&mut self, world: &mut World, battle: &Battle, side: usize, p: usize, out: &[usize]) {
         let alone = if self.others_out(side) { 0 } else { self.platoons[side][p].alone + EVERY };
         self.platoons[side][p].alone = alone;
-        let foes: Vec<[f32; 2]> = world.entities.all::<Enlisted>().filter(|&(vid, team)| team.0 != SIDES[side] && !vehicle_def(world.entities.get::<Vehicle>(vid).map_or(KIND_TANK, |vehicle| vehicle.kind)).body.flies && !world.entities.dead(vid) && world.entities.get::<Seats>(vid).is_some_and(|seats| !seats.vacant())).filter_map(|(vid, _)| flat(world, vid)).collect();
+        let foes: Vec<[f32; 2]> = world.entities.all::<Enlisted>().filter(|&(vid, team)| team.0 != SIDES[side] && !crate::mechanics::aid::is_ambulance(world, vid) && !vehicle_def(world.entities.get::<Vehicle>(vid).map_or(KIND_TANK, |vehicle| vehicle.kind)).body.flies && !world.entities.dead(vid) && world.entities.get::<Seats>(vid).is_some_and(|seats| !seats.vacant())).filter_map(|(vid, _)| flat(world, vid)).collect();
         let pressed = out.iter().filter_map(|&u| flat(world, self.units[side][u].vid)).any(|at| foes.iter().any(|&foe| far(foe, at) < PRESSED));
         let place = self.supports(battle, side).filter(|_| !pressed && alone < ALONE * TICK_RATE);
         let Some(place) = place else { return self.fall_back(world, side, p) };
@@ -445,6 +455,7 @@ impl Director {
                 self.units[side][u].spot = None;
             }
         }
+        let back = if self.ambulance(side, p) { AMBULANCE_OFF } else { STANDS_OFF };
         let near = |unit: &Unit| unit.spot.zip(flat(world, unit.vid)).is_some_and(|(spot, at)| far(spot, at) < IN_LINE);
         let stands: Vec<usize> = out.iter().copied().filter(|&u| near(&self.units[side][u])).collect();
         for &u in out {
@@ -457,7 +468,7 @@ impl Director {
             let Some(from) = world.physics.car_pose(unit.vid).map(|pose| pose.position) else { continue };
             let spot = unit.spot.unwrap_or_else(|| {
                 let taken = self.taken(world, side, Some(u));
-                self.stand_off(world, &place, battle.bases[side].at, &taken, OFF_ROAD, ROOM).unwrap_or_else(|near| self.free_spot(world, side, u, near, None))
+                self.stand_off(world, &place, battle.bases[side].at, &taken, [back, OFF_ROAD, ROOM]).unwrap_or_else(|near| self.free_spot(world, side, u, near, None))
             });
             let way = self.route(world, from, spot, LEG);
             (self.units[side][u].spot, self.units[side][u].wheel) = (Some(spot), driver);
@@ -490,7 +501,7 @@ impl Director {
                 let mut taken = self.taken(world, side, None);
                 let others = self.posts[side].iter().enumerate().filter(|&(other, post)| other != n && post.operator);
                 taken.extend(others.filter_map(|(_, post)| world.entities.get::<Bot>(post.bot?)?.operator?.stand));
-                self.stand_off(world, &place, battle.bases[side].at, &taken, OPERATOR_OFF_ROAD, OPERATOR_ROOM).unwrap_or_else(|near| near)
+                self.stand_off(world, &place, battle.bases[side].at, &taken, [STANDS_OFF, OPERATOR_OFF_ROAD, OPERATOR_ROOM]).unwrap_or_else(|near| near)
             }
         };
         let route = self.route(world, position, spot, LEG_ON_FOOT);
@@ -509,10 +520,10 @@ impl Director {
         self.units[side].iter().enumerate().filter(|&(other, unit)| Some(other) != but && !unit.flies()).filter_map(|(_, unit)| unit.spot.filter(|_| unit.out).or_else(|| flat(world, unit.vid))).collect()
     }
 
-    /// Where those stand who fight round `place` from far off: beside the way from there to `home`, `STANDS_OFF` back and `aside` off
+    /// Where those stand who fight round `place` from far off: beside the way from there to `home`, `back` metres from the place and `aside` off
     /// it, `room` from everything `taken`, with nothing over it that a bomb or a drone would strike. With no such spot, the
     /// point of the way there.
-    fn stand_off(&self, world: &World, place: &Place, home: [f32; 2], taken: &[[f32; 2]], aside: f32, room: f32) -> Result<[f32; 2], [f32; 2]> {
+    fn stand_off(&self, world: &World, place: &Place, home: [f32; 2], taken: &[[f32; 2]], [back, aside, room]: [f32; 3]) -> Result<[f32; 2], [f32; 2]> {
         let height = |[x, z]: [f32; 2]| world.map.ground.height_at(x, z);
         // A point every few metres, across country too.
         let mut way = vec![place.at];
@@ -521,15 +532,15 @@ impl Director {
             let steps = (far(last, next) / LEG).ceil().max(1.0) as usize;
             way.extend((1..=steps).map(|n| std::array::from_fn(|i| last[i] + (next[i] - last[i]) * n as f32 / steps as f32)));
         }
-        let first = way.iter().position(|&at| far(at, place.at) >= STANDS_OFF).unwrap_or(way.len() - 1);
+        let first = way.iter().position(|&at| far(at, place.at) >= back).unwrap_or(way.len() - 1);
         let open = |spot: [f32; 2]| {
             let ([dx, dz], up) = (towards(spot, place.at), LOWEST_LOB.sin());
             let dir = [dx * LOWEST_LOB.cos(), up, dz * LOWEST_LOB.cos()];
             world.physics.cast_ray([spot[0], height(spot) + 3.0, spot[1]], dir, CLEAR_OVERHEAD, 0).is_none()
         };
-        for back in 0..FURTHER_TIMES {
+        for further in 0..FURTHER_TIMES {
             // The next point of the way at least that much further back.
-            let Some(n) = (first..way.len()).find(|&n| far(way[n], place.at) >= STANDS_OFF + FURTHER * back as f32) else { break };
+            let Some(n) = (first..way.len()).find(|&n| far(way[n], place.at) >= back + FURTHER * further as f32) else { break };
             let along = towards(way[n.max(1) - 1], way[n]);
             for out in [aside, -aside] {
                 let spot = [way[n][0] - along[1] * out, way[n][1] + along[0] * out];
@@ -543,7 +554,7 @@ impl Director {
     }
 
     /// Tells the driver of unit `u` how to drive its way.
-    fn drill(&self, world: &mut World, side: usize, u: usize, drill: Drill) {
+    pub(super) fn drill(&self, world: &mut World, side: usize, u: usize, drill: Drill) {
         if let Some(id) = self.driver(world, side, u)
             && let Some(mut bot) = world.entities.get_mut::<Bot>(id)
         {
@@ -572,7 +583,8 @@ impl Director {
                 ready.push(u);
             }
         }
-        let battery = self.battery(side, p);
+        // As a battery, an ambulance goes once the others are out.
+        let battery = self.behind(side, p);
         if battery && (!self.others_out(side) || self.supports(battle, side).is_none()) {
             return;
         }
@@ -602,8 +614,8 @@ impl Director {
         for u in late {
             if let Some(platoon) = self.platoon_of(side, u) {
                 self.platoons[side][platoon].strength += 1;
-                // One of a battery is sent by `support`.
-                if !self.battery(side, platoon) {
+                // One that stays behind is sent by `support`.
+                if !self.behind(side, platoon) {
                     self.set_off(world, battle, side, platoon, &[u]);
                 }
             }

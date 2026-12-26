@@ -1,52 +1,55 @@
 import { Matrix4, Vector3, type Node } from '@ragnarok/engine'
 import type { Turret } from '@/entities/units'
-import { POLICE_HELI_GUN_LENGTH, POLICE_HELI_GUN_YAW_CENTRE, KIND_POLICE_HELI } from '@/sim/consts'
+import { HUEY_GUN_LENGTH, HUEY_GUN_YAW_CENTRE, KIND_HUEY } from '@/sim/consts'
 import { assetUrl } from '@/assets'
-import { LightBar, type Flasher } from './lightbar'
-import { parseModel } from './models'
+import { loadSurface, plainSurface } from './baked'
+import { parsePaintedModel } from './models'
 import { RotorModel } from './rotor'
-import { GLASSY, litMaterial } from './lit'
+import { GLASSY, MATTE, litMaterial } from './lit'
 import { rotorOf, searchlightOf, slideBack, slideOf } from './looks'
 
-export const POLICE_HELI_MODEL_URL = assetUrl('models/police_heli.glb')
+export const HUEY_MODEL_URL = assetUrl('models/huey.glb')
 
-const GLASS_OPACITY = 0.35
+/** What its surface is baked into: plain until it has loaded. */
+export const HUEY_SURFACE = plainSurface()
+/** How its panes are drawn: the windows, and the green ones over the pilots, too dark to mirror the sky. */
+const PANES: Record<string, object> = { glass: { opacity: 0.35, ...GLASSY }, tint: { opacity: 0.7, ...MATTE } }
 /** Where the searchlight fixed under the nose is, how far ahead of it its beam starts, and how far it is dipped (`looks`). */
 const LAMP = (() => {
-  const searchlight = searchlightOf(KIND_POLICE_HELI)
+  const searchlight = searchlightOf(KIND_HUEY)
   if (!('nose' in searchlight)) throw new Error('its searchlight is fixed under its nose')
   return searchlight
 })()
 let asset: Node | null = null
 
 /**
- * Parses `police_heli.glb` (built by `tools/vehicles/build_police_heli.py`) for every `PoliceHeliModel` to
- * share. They all wear the one livery, so there is no paint to replace.
+ * Parses `huey.glb` (built by `tools/vehicles/build_huey.py`) for every `HueyModel` to share. Its `airframe` is
+ * painted from the model's picture, matt, over its baked surface: they all wear the one livery.
  */
-export async function parsePoliceHeliModel(data: ArrayBuffer) {
-  asset = parseModel(data, (source) => {
-    if (source.name !== 'glass') return null
-    return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
-  }, { merge: true })
+export async function parseHueyModel(data: ArrayBuffer) {
+  asset = await parsePaintedModel(data, (source) => {
+    const pane = PANES[source.name]
+    if (pane) return litMaterial({ color: source.color, name: source.name, blend: 'alpha', depthWrite: false, ...pane })
+    return source.map ? litMaterial({ color: source.color, name: source.name, map: source.map, ...MATTE }) : null
+  }, { merge: true, surface: HUEY_SURFACE })
 }
 
-export async function loadPoliceHeliModel(url = POLICE_HELI_MODEL_URL) {
+export async function loadHueyModel(url = HUEY_MODEL_URL) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
-  await parsePoliceHeliModel(await response.arrayBuffer())
+  await parseHueyModel(await response.arrayBuffer())
+  void loadSurface('huey', HUEY_SURFACE)
 }
 
 /**
- * A Huey in police white, blue and yellow: skids, a long boom, a wide two-blade rotor, a searchlight fixed
- * under the nose, two blue beacons on the roof and a heavy machine gun on a post in the open right-hand
- * door, which the gunner (seat 1) swings round that side. The cabin's box and the tail's solids are the
- * physics hull; the rotor is drawn only.
+ * An army Huey: skids, a long boom, a wide two-blade rotor, a searchlight fixed under the nose and a heavy
+ * machine gun on a post in the open right-hand door, which the gunner (seat 1) swings round that side. The
+ * cabin's box and the solids of its roof and tail are the physics hull; the rotor is drawn only.
  */
-export class PoliceHeliModel extends RotorModel implements Flasher {
+export class HueyModel extends RotorModel {
   private readonly turret: Node
   private readonly gun: Node
   private readonly gunRest: number
-  private readonly lights: LightBar
   /** `performance.now()` of the last round, for the gun's kick. */
   private firedAt = -Infinity
   private readonly pivot = new Vector3()
@@ -55,15 +58,14 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
   private readonly beam = { at: new Vector3(), direction: new Vector3() }
 
   constructor() {
-    if (!asset) throw new Error('loadPoliceHeliModel() must finish before police helicopters are created')
+    if (!asset) throw new Error('loadHueyModel() must finish before Hueys are created')
     const model = asset.clone()
-    super(model, rotorOf(KIND_POLICE_HELI))
+    super(model, rotorOf(KIND_HUEY))
     this.turret = model.getObjectByName('turret')!
     this.gun = model.getObjectByName('gun')!
     this.gunRest = this.gun.position.z
-    this.lights = new LightBar(model)
     // Out of the door until the server says where it points.
-    this.turret.rotation.y = POLICE_HELI_GUN_YAW_CENTRE
+    this.turret.rotation.y = HUEY_GUN_YAW_CENTRE
   }
 
   /** Places the helicopter, turns its rotors and the door gun: `turret` is its angles in the hull frame. */
@@ -75,10 +77,10 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
     turret?: Turret | null,
   ) {
     super.update(position, rotation, steer, seats)
-    this.turret.rotation.y = turret?.yaw ?? POLICE_HELI_GUN_YAW_CENTRE
+    this.turret.rotation.y = turret?.yaw ?? HUEY_GUN_YAW_CENTRE
     this.gun.rotation.x = turret?.pitch ?? 0
     const since = (performance.now() - this.firedAt) / 1000
-    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_POLICE_HELI), since)
+    this.gun.position.z = this.gunRest + slideBack(slideOf(KIND_HUEY), since)
   }
 
   /** A round was just fired: the gun kicks back. */
@@ -97,7 +99,7 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
   /** Where rounds leave the gun in world space. */
   muzzle() {
     const { origin, direction } = this.barrel()
-    return origin.addScaledVector(direction, POLICE_HELI_GUN_LENGTH)
+    return origin.addScaledVector(direction, HUEY_GUN_LENGTH)
   }
 
   /** From just ahead of the lamp under the nose, along it and dipped towards the ground ahead. */
@@ -110,13 +112,5 @@ export class PoliceHeliModel extends RotorModel implements Flasher {
     this.beam.at.z += position.z
     this.beam.direction.set(0, -LAMP.dip, -1).normalize().applyQuaternion(quaternion)
     return this.beam
-  }
-
-  get hasBeacons(): boolean {
-    return this.lights.complete
-  }
-
-  flash(lit: 0 | 1 | null): Vector3 | null {
-    return this.lights.flash(lit, this.root)
   }
 }

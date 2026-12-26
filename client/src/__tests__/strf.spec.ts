@@ -32,20 +32,4 @@ describe('StrfModel', () => {
     expect(turned.y).toBeCloseTo(Math.sin(0.6), 3)
     strf.dispose()
   })
-
-  it('shows the driver and the gunner, never the troops in the back', () => {
-    const strf = new StrfModel(1)
-    const shown = () => {
-      let count = 0
-      strf.root.traverse((node) => {
-        if (node instanceof Mesh && node.userData.head && node.visible) count++
-      })
-      return count
-    }
-    strf.update([0, 1, 0], IDENTITY, 0, [0, 0, 7, 8])
-    expect(shown()).toBe(0)
-    strf.update([0, 1, 0], IDENTITY, 0, [5, 6, 7, 8])
-    expect(shown()).toBe(2)
-    strf.dispose()
-  })
 })

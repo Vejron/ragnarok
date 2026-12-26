@@ -28,6 +28,11 @@ interface Remembered {
   normalVersion: number
   stones: Texture | null
   stonesVersion: number
+  grain: Material['grain']
+  /** Both pictures' versions, added up: they only grow. */
+  grainVersion: number
+  walls: Texture | null
+  wallsVersion: number
   entry: TextureGroup
 }
 
@@ -71,9 +76,14 @@ export class MaterialResources {
         { binding: 1, visibility: fragment, texture: {} },
         { binding: 2, visibility: fragment, sampler: {} },
         { binding: 3, visibility: fragment, texture: {} },
+        // The ground's grain and the walls' patterns, which have a sampler of their own as they repeat.
+        { binding: 4, visibility: fragment, texture: {} },
+        { binding: 5, visibility: fragment, texture: {} },
+        { binding: 6, visibility: fragment, sampler: {} },
+        { binding: 7, visibility: fragment, texture: { viewDimension: '2d-array' } },
       ],
     })
-    this.groups.set(0, this.makeTextureGroup(null, null, null))
+    this.groups.set(0, this.makeTextureGroup(null, null, null, null, null))
   }
 
   group(id: number): GPUBindGroup {
@@ -86,26 +96,30 @@ export class MaterialResources {
     const normal = material.normalMap
     // What a surface is baked with is bound where the ground has its stones.
     const stones = material.surface ?? material.stones
-    if (!map && !normal && !stones) return 0
+    const grain = material.grain
+    const grainVersion = grain ? grain.turf.version + grain.soil.version : 0
+    const walls = material.walls
+    const wallsVersion = walls ? walls.version : 0
+    if (!map && !normal && !stones && !grain && !walls) return 0
     const last = this.remembered.get(material)
     if (
       last && last.entry.live &&
-      last.map === map && last.normal === normal && last.stones === stones &&
+      last.map === map && last.normal === normal && last.stones === stones && last.grain === grain && last.grainVersion === grainVersion && last.walls === walls && last.wallsVersion === wallsVersion &&
       last.mapVersion === (map ? map.version : 0) && last.normalVersion === (normal ? normal.version : 0) && last.stonesVersion === (stones ? stones.version : 0)
     ) {
       last.entry.used = this.frame
       return last.entry.id
     }
-    const key = [map, normal, stones].map((t) => (t ? `${t.id}:${t.version}` : '-')).join('|')
+    const key = [map, normal, stones, grain?.turf, grain?.soil, walls].map((t) => (t ? `${t.id}:${t.version}` : '-')).join('|')
     let entry = this.textureGroups.get(key)
     if (!entry) {
       const id = this.nextId++
-      entry = { id, group: this.makeTextureGroup(map, normal, stones), used: this.frame, live: true }
+      entry = { id, group: this.makeTextureGroup(map, normal, stones, grain, walls), used: this.frame, live: true }
       this.textureGroups.set(key, entry)
       this.groups.set(id, entry.group)
     }
     entry.used = this.frame
-    this.remembered.set(material, { map, mapVersion: map ? map.version : 0, normal, normalVersion: normal ? normal.version : 0, stones, stonesVersion: stones ? stones.version : 0, entry })
+    this.remembered.set(material, { map, mapVersion: map ? map.version : 0, normal, normalVersion: normal ? normal.version : 0, stones, stonesVersion: stones ? stones.version : 0, grain, grainVersion, walls, wallsVersion, entry })
     return entry.id
   }
 
@@ -224,7 +238,7 @@ export class MaterialResources {
     }
   }
 
-  private makeTextureGroup(map: Material['map'], normal: Material['normalMap'], stones: Material['stones']): GPUBindGroup {
+  private makeTextureGroup(map: Material['map'], normal: Material['normalMap'], stones: Material['stones'], grain: Material['grain'], walls: Material['walls']): GPUBindGroup {
     return this.device.createBindGroup({
       label: 'material textures',
       layout: this.texturesLayout,
@@ -233,6 +247,10 @@ export class MaterialResources {
         { binding: 1, resource: normal ? this.textures.view(normal) : this.textures.flat },
         { binding: 2, resource: this.textures.sampler(map ?? normal ?? stones) },
         { binding: 3, resource: stones ? this.textures.view(stones) : this.textures.black },
+        { binding: 4, resource: grain ? this.textures.view(grain.turf) : this.textures.even },
+        { binding: 5, resource: grain ? this.textures.view(grain.soil) : this.textures.even },
+        { binding: 6, resource: this.textures.sampler(grain?.turf ?? walls) },
+        { binding: 7, resource: walls ? this.textures.view(walls) : this.textures.evenLayers },
       ],
     })
   }

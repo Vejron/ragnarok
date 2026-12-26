@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { boxOf } from './helpers'
+import { boxOf, drawnTriangleCount } from './helpers'
 import { parseStrv122Model, Strv122Model } from '@/render/strv122'
 import { STRV122_BARREL_LENGTH, STRV122_HALF_EXTENTS, STRV122_MG_AT, STRV122_RIDE_HEIGHT, STRV122_TURRET_PIVOT } from '@/sim/consts'
 
@@ -28,7 +28,13 @@ describe('Strv122Model', () => {
     tank.dispose()
   })
 
-  it('is the real tank’s size: 3.54 m wide over the skirts, and the ground where the physics puts it', () => {
+  it('stays low-poly', () => {
+    const tank = new Strv122Model(1)
+    expect(drawnTriangleCount(tank.root)).toBeLessThan(6000)
+    tank.dispose()
+  })
+
+  it('is the real tank’s size over the armour on its skirts, and the ground where the physics puts it', () => {
     const tank = new Strv122Model(1)
     tank.update([0, 0, 0], IDENTITY, 0, [0, 0, 0, 0], { yaw: 0, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 })
     const hull = boxOf(named(tank, 'hull'))

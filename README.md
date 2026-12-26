@@ -28,7 +28,7 @@ The docs are in [docs/](docs/), one for each area of the game. Each says how tha
 
 **Drawing and sound**
 
-- [RENDERING.md](docs/RENDERING.md): the browser's renderer: the look, light, shadows, ink, scars and glow
+- [RENDERING.md](docs/RENDERING.md): the browser's renderer: the look, light, shadows, scars and glow
 - [ATMOSPHERE.md](docs/ATMOSPHERE.md): the sky, clouds, fog and mist, weather, and the light they give
 - [EFFECTS.md](docs/EFFECTS.md): blasts, gunfire and smoke
 - [AUDIO.md](docs/AUDIO.md): engines, gunfire, the ground and the world as heard, and voice chat

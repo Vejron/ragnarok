@@ -10,9 +10,9 @@ use crate::mounted::MOST_ROUNDS;
 use shared::consts::*;
 use shared::protocol::{ClientHands, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT};
 use shared::quant::to_cm_i16;
-use shared::quat::{NO_TURN, about_y, from_axes, rotate, times, undone};
+use shared::quat::{NO_TURN, about_y, blended, rotate, times, undone};
 use shared::vehicles::Step;
-use shared::vehicles::titan::bend;
+use shared::vehicles::titan::{TITAN_BACK_NOZZLE, TITAN_CALF_NOZZLE, bend, gun_line, laid};
 use std::f32::consts::{PI, TAU};
 
 /// Where a Titan's limbs are, as one frame draws them.
@@ -117,6 +117,8 @@ impl Footing {
 pub enum Part {
     Torso,
     Head,
+    /// The armour over a shoulder.
+    Shoulder(usize),
     Upper(usize),
     Fore(usize),
     Fist(usize),
@@ -134,36 +136,27 @@ pub struct Placed {
     pub turn: [f32; 4],
 }
 
+/// How many parts it has: its torso, its head and seven to a side.
+pub const PARTS: usize = 16;
+
+/// How much of its upper arm's turn the armour over a shoulder goes along with: it lifts with a raised
+/// arm, but not so far that it goes into the head or the pod.
+const SHOULDER_FOLLOWS: f32 = 0.7;
+
 /// A Titan's parts as its limbs are bent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Posed {
-    pub parts: [Placed; 14],
-    /// Each elbow (left, right) in the hull's frame, metres: the forearm, and the gun in the right
-    /// fist with it, points from there to the fist.
+    pub parts: [Placed; PARTS],
+    /// Each elbow (left, right) in the hull's frame, metres: the forearm, and the gun beside the right
+    /// one with it, points from there to the fist.
     pub elbows: [[f32; 3]; 2],
-}
-
-/// The turn of a part that hangs down its own -y with its front to -z, hung from `from` towards
-/// `to` with its back as near `back` as that allows.
-fn hang(from: [f32; 3], to: [f32; 3], back: [f32; 3]) -> [f32; 4] {
-    let unit = |v: [f32; 3]| {
-        let length = v.iter().map(|c| c * c).sum::<f32>().sqrt();
-        (length > 1e-4).then(|| v.map(|c| c / length))
-    };
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let y = unit(std::array::from_fn(|k| from[k] - to[k])).unwrap_or([0.0, 1.0, 0.0]);
-    let across = |v: [f32; 3]| unit(std::array::from_fn(|k| v[k] - y[k] * dot(v, y)));
-    let z = across(back).or_else(|| across([0.0, 1.0, 0.0])).unwrap_or([0.0, 0.0, 1.0]);
-    let x = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]];
-    from_axes(x, y, z)
 }
 
 /// Where every part of a Titan is, in its hull's frame, for its `limbs`, a hull turned by
 /// `rotation` and feet pointing as `footing` says (`Footing::step`).
 pub fn posed(limbs: &Limbs, rotation: [f32; 4], footing: [f32; 2]) -> Posed {
-    const BACK: [f32; 3] = [0.0, 0.0, 1.0];
     let unturn = undone(rotation);
-    let mut parts = [Placed { part: Part::Torso, at: [0.0; 3], turn: NO_TURN }; 14];
+    let mut parts = [Placed { part: Part::Torso, at: [0.0; 3], turn: NO_TURN }; PARTS];
     parts[1] = Placed { part: Part::Head, at: TITAN_HEAD_PIVOT, turn: head_turned(limbs.head) };
     let mut elbows = [[0.0; 3]; 2];
     for index in 0..2 {
@@ -176,22 +169,40 @@ pub fn posed(limbs: &Limbs, rotation: [f32; 4], footing: [f32; 2]) -> Posed {
         // The fist goes on along the forearm.
         let on: [f32; 3] = std::array::from_fn(|k| 2.0 * end[k] - elbow[k]);
         // The leg: hip to the ankle over where the foot stands, the knee forward.
-        let hip = [side * TITAN_FOOT_HALF, -TITAN_HALF_EXTENTS[1], 0.0];
+        let hip = mirrored(TITAN_HIP);
         let [x, y, z] = limbs.soles[index];
         let ankle = rotate(unturn, [x, y + TITAN_ANKLE_HEIGHT, z]);
-        let (knee, foot) = bend(hip, ankle, TITAN_THIGH_LENGTH, TITAN_SHIN_LENGTH, TITAN_KNEE_POLE);
+        let (knee, foot) = bend(hip, ankle, TITAN_THIGH_LENGTH, TITAN_SHIN_LENGTH, mirrored(TITAN_KNEE_POLE));
+        let raised = laid(shoulder, elbow);
         let limb = [
-            Placed { part: Part::Upper(index), at: shoulder, turn: hang(shoulder, elbow, BACK) },
-            Placed { part: Part::Fore(index), at: elbow, turn: hang(elbow, end, BACK) },
-            Placed { part: Part::Fist(index), at: end, turn: hang(end, on, BACK) },
-            Placed { part: Part::Thigh(index), at: hip, turn: hang(hip, knee, BACK) },
-            Placed { part: Part::Shin(index), at: knee, turn: hang(knee, foot, BACK) },
+            Placed { part: Part::Shoulder(index), at: shoulder, turn: blended(NO_TURN, raised, SHOULDER_FOLLOWS) },
+            Placed { part: Part::Upper(index), at: shoulder, turn: raised },
+            Placed { part: Part::Fore(index), at: elbow, turn: laid(elbow, end) },
+            Placed { part: Part::Fist(index), at: end, turn: laid(end, on) },
+            Placed { part: Part::Thigh(index), at: hip, turn: laid(hip, knee) },
+            Placed { part: Part::Shin(index), at: knee, turn: laid(knee, foot) },
             // The foot stays flat on the world's ground.
             Placed { part: Part::Foot(index), at: foot, turn: times(unturn, about_y(footing[index])) },
         ];
-        parts[2 + index * 6..8 + index * 6].copy_from_slice(&limb);
+        parts[2 + index * 7..9 + index * 7].copy_from_slice(&limb);
     }
     Posed { parts, elbows }
+}
+
+/// The mouth of each nozzle of a Titan `posed` so, and the way its flame goes, as `Frame::nozzles` has them.
+fn nozzles(posed: &Posed) -> [([f32; 3], [f32; 3]); 4] {
+    std::array::from_fn(|nozzle| {
+        let (side, calf) = (nozzle % 2, nozzle >= 2);
+        if calf {
+            let shin = posed.parts.iter().find(|placed| placed.part == Part::Shin(side)).expect("a shin");
+            let (mouth, way) = TITAN_CALF_NOZZLE;
+            let out = rotate(shin.turn, mouth);
+            (std::array::from_fn(|k| shin.at[k] + out[k]), rotate(shin.turn, way))
+        } else {
+            let ([x, y, z], way) = TITAN_BACK_NOZZLE;
+            ([if side == 0 { -x } else { x }, y, z], way)
+        }
+    })
 }
 
 /// A head turned by `[yaw, pitch]` from the hull (radians, + left and + up), as a rotation in the
@@ -264,13 +275,12 @@ pub struct Animated {
     /// arm and leaving its gun, metres in the hull's frame, and how fast, m/s.
     knocked: [[f32; 3]; 2],
     knocking: [[f32; 3]; 2],
-    /// How far the barrels are turned about the forearm's line, radians, and how far they are still to
-    /// turn.
+    /// How far the barrels are turned about the gun's line, radians, and how far they are still to turn.
     barrel_turn: f32,
     barrel_owed: f32,
-    /// The gun arm's elbow and fist as the frame before drew them, in the hull's frame: the way the
-    /// next round kicks it.
-    gun_arm: Option<([f32; 3], [f32; 3])>,
+    /// The way the gun pointed as the frame before drew it, in the hull's frame: the next round kicks it
+    /// back from there.
+    gun_line: Option<[f32; 3]>,
 }
 
 /// A Titan as one frame draws it (`Animated::frame`).
@@ -278,9 +288,14 @@ pub struct Animated {
 pub struct Frame {
     /// Every part, in the hull's frame.
     pub posed: Posed,
-    /// The middle of each fist (left, right) in the hull's frame, metres, where the arm reaches: the
-    /// gun's rounds leave the right one along the forearm.
+    /// The middle of each fist (left, right) in the hull's frame, metres, where the arm reaches.
     pub fists: [[f32; 3]; 2],
+    /// The gun's line in the hull's frame (`gun_line`): the point on it abreast of its fist, metres, and
+    /// the way it points. Its rounds leave `TITAN_GUN_LENGTH` further along it.
+    pub gun: ([f32; 3], [f32; 3]),
+    /// Its thrusters' nozzles, on its back (left, right) and behind its calves (left, right), in the hull's
+    /// frame: the middle of each one's mouth, metres, and the way its flame goes.
+    pub nozzles: [([f32; 3], [f32; 3]); 4],
     /// Which hands are closed.
     pub closed: [bool; 2],
     /// The underside of each foot (left, right) from the middle of the hull, metres along the world's
@@ -288,7 +303,7 @@ pub struct Frame {
     pub soles: [[f32; 3]; 2],
     /// The feet that came down since the frame before, and a landing out of the air.
     pub stomp: Stomp,
-    /// How far the gun's barrels are turned about the forearm's line, radians.
+    /// How far the gun's barrels are turned about its line, radians.
     pub barrels: f32,
     /// How its head is turned from the hull, `[yaw, pitch]` in radians.
     pub head: [f32; 2],
@@ -305,14 +320,9 @@ impl Animated {
         if rounds == 0 {
             return;
         }
-        let (elbow, fist) = self.gun_arm.unwrap_or(([0.0, -1.0, 0.0], [0.0; 3]));
-        let back: [f32; 3] = std::array::from_fn(|k| elbow[k] - fist[k]);
-        let length = back.iter().map(|c| c * c).sum::<f32>().sqrt();
-        if length > 1e-6 {
-            let speed = GUN_KICK * rounds as f32 / length;
-            for (knocking, back) in self.knocking[TITAN_GUN_HAND].iter_mut().zip(back) {
-                *knocking += back * speed;
-            }
+        let ahead = self.gun_line.unwrap_or([0.0, 0.0, -1.0]);
+        for (knocking, ahead) in self.knocking[TITAN_GUN_HAND].iter_mut().zip(ahead) {
+            *knocking -= ahead * GUN_KICK * rounds as f32;
         }
         self.barrel_owed += TAU / TITAN_GUN_BARRELS as f32 * rounds as f32;
     }
@@ -377,12 +387,13 @@ impl Animated {
             self.stomping = Stomping::default();
             Stomp::default()
         };
-        // The barrels come round to the next one, turning about the forearm's line.
+        // The barrels come round to the next one, turning about the gun's line.
         let turn = self.barrel_owed * (1.0 - (-BARREL_TURN_RATE * seconds).exp());
         self.barrel_turn = (self.barrel_turn + turn) % TAU;
         self.barrel_owed -= turn;
-        self.gun_arm = Some((posed.elbows[TITAN_GUN_HAND], fists[TITAN_GUN_HAND]));
-        Frame { posed, fists, closed: limbs.closed, soles, stomp, barrels: self.barrel_turn, head: self.facing, lamp: searchlight(head_turned(self.facing)) }
+        let gun = gun_line(posed.elbows[TITAN_GUN_HAND], fists[TITAN_GUN_HAND], TITAN_GUN_OUT);
+        self.gun_line = Some(gun.1);
+        Frame { posed, fists, gun, nozzles: nozzles(&posed), closed: limbs.closed, soles, stomp, barrels: self.barrel_turn, head: self.facing, lamp: searchlight(head_turned(self.facing)) }
     }
 }
 
@@ -451,15 +462,18 @@ fn length(v: [f32; 3]) -> f32 {
 }
 
 /// Where to ask for the fist of the arm from `shoulder` (hull frame, `side` -1 for the left and 1 for
-/// the right) for its forearm, from the elbow to the fist, to point at `point`, starting from `start`:
-/// the fist a forearm's length on from the elbow towards the point, the elbow where that fist puts it
-/// (`bend`), a few times over, kept within the arm's reach as the server keeps it.
-pub fn lay_forearm(shoulder: [f32; 3], side: f32, point: [f32; 3], start: [f32; 3]) -> [f32; 3] {
+/// the right) for what is carried `beside` metres to the right of its forearm to point at `point`, starting
+/// from `start`: the fist a forearm's length on from the elbow towards the point as far beside the target,
+/// the elbow where that fist puts it (`bend`), a few times over, kept within the arm's reach as the server
+/// keeps it.
+pub fn lay_forearm(shoulder: [f32; 3], side: f32, beside: f32, point: [f32; 3], start: [f32; 3]) -> [f32; 3] {
     let pole = [side * TITAN_ELBOW_POLE[0], TITAN_ELBOW_POLE[1], TITAN_ELBOW_POLE[2]];
     let mut fist = start;
     for _ in 0..LAY_ROUNDS {
         let (joint, _) = bend(shoulder, fist, TITAN_UPPER_ARM_LENGTH, TITAN_FOREARM_LENGTH, pole);
-        let toward: [f32; 3] = std::array::from_fn(|k| point[k] - joint[k]);
+        // The gun's line runs `beside` the forearm's: the forearm is to point as far beside the target.
+        let (abreast, _) = gun_line(joint, fist, beside);
+        let toward: [f32; 3] = std::array::from_fn(|k| point[k] - (abreast[k] - fist[k]) - joint[k]);
         let far = length(toward);
         if far * far < 1e-6 {
             break;
@@ -497,8 +511,8 @@ enum Mode {
 /// of it, and a click then closes that hand on what is there; let go of Run and it is brought back in,
 /// let go of the button and it opens: what it held is put down, or thrown if the arm was swinging.
 ///
-/// The right fist holds the rotary cannon (`TITAN_GUN_HAND`), which fires along the forearm. It is
-/// held up with its forearm pointing at the point, so the gun is laid on it; the right button fires it
+/// The rotary cannon is beside the right forearm (`TITAN_GUN_HAND`) and points the way it does. That fist
+/// is held up so that the gun is laid on the point; the right button fires it
 /// (the server reads the button), Run and the right button throw it as a punch, and it never grips.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Guard {
@@ -544,7 +558,7 @@ impl Guard {
                 start[2] = start[2].min(-FORWARD * far);
                 let far = length(start);
                 let start = std::array::from_fn(|k| shoulder[k] + if far > 0.0 { start[k] * GUARD / far } else { 0.0 });
-                out[hand] = lay_forearm(shoulder, side, local, start);
+                out[hand] = lay_forearm(shoulder, side, TITAN_GUN_OUT, local, start);
                 continue;
             }
             // A punch goes to the point itself; an open or a gripping hand to its own side of it.
@@ -659,7 +673,7 @@ mod tests {
             // It settles into its legs, so its knees are bent, forward: the ankle is over where the
             // foot stands, under the hip.
             let (thigh, shin, foot) = (placed(&posed, Part::Thigh(index)), placed(&posed, Part::Shin(index)), placed(&posed, Part::Foot(index)));
-            assert!(near(thigh.at, [side * TITAN_FOOT_HALF, -TITAN_HALF_EXTENTS[1], 0.0], 1e-3));
+            assert!(near(thigh.at, [side * TITAN_HIP[0], TITAN_HIP[1], TITAN_HIP[2]], 1e-3));
             assert!(near(end(thigh, TITAN_THIGH_LENGTH), shin.at, 1e-3) && shin.at[2] < -1.0, "{:?}", shin.at);
             assert!(near(end(shin, TITAN_SHIN_LENGTH), foot.at, 1e-3));
             assert!(near(foot.at, [side * TITAN_FOOT_HALF, TITAN_ANKLE_HEIGHT - TITAN_RIDE_HEIGHT, 0.0], 1e-3), "{:?}", foot.at);
@@ -847,7 +861,19 @@ mod tests {
     }
 
     #[test]
-    fn its_thrusters_burn_under_its_feet_in_the_air_and_a_hard_landing_says_how_fast_it_came_down_once() {
+    fn its_flames_go_down_and_back_from_behind_its_shoulders_and_its_calves() {
+        let frame = Animated::default().frame(None, STANDING, NO_TURN, FRAME, None);
+        for (index, (mouth, way)) in frame.nozzles.into_iter().enumerate() {
+            let side = if index % 2 == 0 { -1.0 } else { 1.0 };
+            assert!((length(way) - 1.0).abs() < 1e-2 && way[1] < -0.3 && way[2] > 0.3, "{index}: {way:?}");
+            assert!(side * mouth[0] > 3.0 && mouth[2] > 2.0, "{index}: {mouth:?}");
+            // The two on its back are over its middle, the calves' below its knees and well clear of the ground.
+            assert!(if index < 2 { mouth[1] > 0.0 } else { (-TITAN_RIDE_HEIGHT + 6.0..-15.0).contains(&mouth[1]) }, "{index}: {mouth:?}");
+        }
+    }
+
+    #[test]
+    fn its_feet_hang_under_its_hips_in_the_air_and_a_hard_landing_says_how_fast_it_came_down_once() {
         let mut animated = Animated::default();
         let hanging = TITAN_RIDE_HEIGHT - 2.0;
         let up = |height: f64| [STANDING[0], STANDING[1] + height, STANDING[2]];
@@ -897,8 +923,8 @@ mod tests {
             last = animated.frame(Some(&limbs), STANDING, NO_TURN, FRAME, None);
         }
         assert!(distance(last.fists[1], rest.fists[1]) < 0.05, "home again within 2 s: {:?}", last.fists[1]);
-        // The barrels came round by two of their three.
-        assert!((last.barrels - 2.0 * TAU / 3.0).abs() < 1e-3, "{}", last.barrels);
+        // The barrels came round by two of them.
+        assert!((last.barrels - 2.0 * TAU / TITAN_GUN_BARRELS as f32).abs() < 1e-3, "{}", last.barrels);
     }
 
     #[test]
@@ -979,17 +1005,17 @@ mod tests {
     }
 
     #[test]
-    fn the_gun_fist_is_held_up_open_with_its_forearm_laid_on_the_point_and_kept_there_while_it_fires() {
+    fn the_gun_fist_is_held_up_open_with_the_gun_beside_it_laid_on_the_point_and_kept_there_while_it_fires() {
         let mut guard = Guard::default();
         let local: [f32; 3] = std::array::from_fn(|k| (AIM[k] - HULL[k]) as f32);
         for buttons in [0, BUTTON_ALT] {
             let hands = guard.step(buttons, AIM, HULL, NO_TURN);
             assert_eq!(hands.flags & HANDS_GRIP_RIGHT, 0);
-            // The forearm as it is drawn bent points at the point.
+            // The gun beside the forearm as it is drawn bent points at the point.
             let (joint, end) = bend(shoulder(1), asked(&hands, 1), TITAN_UPPER_ARM_LENGTH, TITAN_FOREARM_LENGTH, TITAN_ELBOW_POLE);
-            let along: [f32; 3] = std::array::from_fn(|k| end[k] - joint[k]);
-            let toward: [f32; 3] = std::array::from_fn(|k| local[k] - end[k]);
-            assert!(shared::vec3::dot(along, toward) / length(along) / length(toward) > 0.995);
+            let (from, along) = gun_line(joint, end, TITAN_GUN_OUT);
+            let toward: [f32; 3] = std::array::from_fn(|k| local[k] - from[k]);
+            assert!(shared::vec3::dot(along, toward) / length(toward) > 0.99999, "{along:?} is not towards {toward:?}");
             assert!(distance(asked(&hands, 1), shoulder(1)) < TITAN_REACH);
         }
     }

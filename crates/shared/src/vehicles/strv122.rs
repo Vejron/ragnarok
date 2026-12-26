@@ -4,14 +4,14 @@ use super::*;
 
 /// The Strv 122 (`KIND_STRV122`): the Swedish Leopard 2 with a wedge of add-on armour on its turret,
 /// the heaviest tank in the game. A driver (seat 0) in the hull front, a gunner (seat 1) who aims the
-/// turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on a 7.62 mm
-/// machine gun on the loader's hatch. Its size and shape are the real tank's. Same body axes as the car.
+/// turret and fires the 120 mm gun, and a commander (seat 2) out of the roof hatch on
+/// the Strv 104's heavy machine gun on the loader's hatch. Its size and shape are the real tank's. Same body axes as the car.
 pub const STRV122_SEATS: usize = 3;
-/// Half the hull's bounding box, metres: 7.72 m long, 3.94 m wide over the add-on armour on the front of
+/// Half the hull's bounding box, metres: 7.72 m long, 3.64 m wide over the thick armour on the front of
 /// its skirts and 1.35 m deep from the belly, which is 0.5 m off the ground, to the hull roof, 1.85 m off it.
-pub const STRV122_HALF_EXTENTS: [f32; 3] = [1.97, 0.675, 3.86];
-/// Road wheel radius, metres: the real wheels are 0.79 m across.
-pub const STRV122_WHEEL_RADIUS: f32 = 0.4;
+pub const STRV122_HALF_EXTENTS: [f32; 3] = [1.82, 0.675, 3.86];
+/// Road wheel radius, metres: the real wheels are 0.72 m across.
+pub const STRV122_WHEEL_RADIUS: f32 = 0.36;
 /// How far each track runs from the middle, metres.
 pub const STRV122_TRACK_HALF: f32 = 1.38;
 /// Z of the three axles the physics rides on, front first. The model draws seven road wheels between.
@@ -19,7 +19,7 @@ pub const STRV122_AXLES_Z: [f32; 3] = [-2.7, 0.0, 2.7];
 /// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const STRV122_RIDE_HEIGHT: f32 = 1.18;
 pub const STRV122_HARD_POINT_Y: f32 = -0.3;
-pub const STRV122_SUSPENSION_REST: f32 = 0.54;
+pub const STRV122_SUSPENSION_REST: f32 = 0.58;
 /// Top speed on the flat, m/s (about 61 km/h): quicker than the Strv 104 for its far more powerful engine.
 pub const STRV122_MAX_SPEED: f32 = 17.0;
 /// Yaw rate at full stick, rad/s: a slower pivot than the lighter tanks.
@@ -27,9 +27,9 @@ pub const STRV122_TURN_RATE: f32 = 1.0;
 /// Where the turret ring sits in the hull frame, a little ahead of the hull's middle, at the height of
 /// the gun's bore, which is low in the turret: the turret turns about it and the gun nods about it.
 pub const STRV122_TURRET_PIVOT: [f32; 3] = [0.0, 0.81, -0.3];
-/// How far the muzzle is from the ring, metres: the 120 mm gun reaches 1.9 m past the nose, which makes
-/// the tank 9.6 m long with the gun forward.
-pub const STRV122_BARREL_LENGTH: f32 = 5.45;
+/// How far the muzzle is from the ring, metres: the 120 mm gun reaches 2.3 m past the nose, which makes
+/// the tank 10 m long with the gun forward.
+pub const STRV122_BARREL_LENGTH: f32 = 5.85;
 /// The turret is solid: a cylinder over the ring, its base the hull's roof and its top 2.72 m off the
 /// ground, so its middle is above the gun.
 pub const STRV122_TURRET_CENTRE: [f32; 3] = [0.0, 1.065, -0.3];
@@ -48,26 +48,27 @@ pub const STRV122_TURRET_HP: u8 = 110;
 
 /// The seat that works the roof machine gun.
 pub const STRV122_MG_SEAT: usize = 2;
-/// Where the roof gun turns, from the turret ring in the turret's frame: on the ring of the loader's
-/// hatch on the left of the roof, at its outer edge.
-pub const STRV122_MG_AT: [f32; 3] = [-0.95, 0.94, 0.365];
-/// The commander's head from the ring, with the turret ahead: out of the loader's hatch, beside the gun,
+/// Where the roof gun turns, from the turret ring in the turret's frame: on the front of the ring of the
+/// loader's hatch, on the left of the roof.
+pub const STRV122_MG_AT: [f32; 3] = [-0.6, 1.01, 0.26];
+/// The commander's head from the ring, with the turret ahead: out of the loader's hatch, behind the gun,
 /// and clear over the turret's solid.
-pub const STRV122_MG_HEAD: [f32; 3] = [-0.58, 1.34, 0.52];
-pub const STRV122_MG_LENGTH: f32 = 0.68;
+pub const STRV122_MG_HEAD: [f32; 3] = [-0.6, 1.29, 0.78];
+/// The Strv 104's gun (`TANK_MG_LENGTH`), and its numbers.
+pub const STRV122_MG_LENGTH: f32 = 1.33;
 /// How far the roof gun turns either side of where the cannon points, and its elevation, radians (+ is up).
 pub const STRV122_MG_YAW_LIMIT: f32 = 1.57;
-pub const STRV122_MG_PITCH_MIN: f32 = -0.2;
+pub const STRV122_MG_PITCH_MIN: f32 = -0.25;
 pub const STRV122_MG_PITCH_MAX: f32 = 0.9;
 pub const STRV122_MG_SLEW: f32 = 2.5;
-pub const STRV122_MG_COOLDOWN_TICKS: u32 = 5;
-pub const STRV122_MG_SPREAD: f32 = 0.01;
+pub const STRV122_MG_COOLDOWN_TICKS: u32 = 6;
+pub const STRV122_MG_SPREAD: f32 = 0.012;
 pub const STRV122_MG_RANGE: f32 = 300.0;
-pub const STRV122_MG_DAMAGE: u8 = 12;
-pub const STRV122_MG_PLANE_DAMAGE: u8 = 6;
-pub const STRV122_MG_VEHICLE_DAMAGE: u8 = 3;
+pub const STRV122_MG_DAMAGE: u8 = 16;
+pub const STRV122_MG_PLANE_DAMAGE: u8 = 8;
+pub const STRV122_MG_VEHICLE_DAMAGE: u8 = 4;
 /// Heat a round puts in the barrel, of 255: about six seconds of holding the trigger jams it.
-pub const STRV122_MG_HEAT: f32 = 10.0;
+pub const STRV122_MG_HEAT: f32 = 10.5;
 
 /// The hull's side outline, `[z, y]`: a long, flat glacis from a nose a little under the roof's height
 /// to the roof, a flat roof, a bevel down to the upright tail, and the plates under the nose and the tail
@@ -107,8 +108,8 @@ const ARMOR: Armor = Armor {
     canvas: false,
 };
 
-/// A 7.62 mm machine gun.
-const ROOF_GUN: Fire = Fire::Bullet { length: STRV122_MG_LENGTH, damage: STRV122_MG_DAMAGE, vehicle: STRV122_MG_VEHICLE_DAMAGE, plane: STRV122_MG_PLANE_DAMAGE, weapon: WEAPON_MG, range: STRV122_MG_RANGE, pen: Pen::ball(14.0, 8.0, STRV122_MG_RANGE, 7.62) };
+/// A 12.7 mm heavy machine gun.
+const ROOF_GUN: Fire = Fire::Bullet { length: STRV122_MG_LENGTH, damage: STRV122_MG_DAMAGE, vehicle: STRV122_MG_VEHICLE_DAMAGE, plane: STRV122_MG_PLANE_DAMAGE, weapon: WEAPON_MG, range: STRV122_MG_RANGE, pen: Pen::ball(20.0, 12.0, STRV122_MG_RANGE, 12.7) };
 
 const SHELL: Fire = Fire::Shell { kind: PROJECTILE_SHELL, alt: PROJECTILE_HE, speed: SHELL_SPEED, length: STRV122_BARREL_LENGTH, ttl: SHELL_TTL_TICKS };
 
@@ -125,9 +126,9 @@ pub(super) const STRV122: VehicleDef = VehicleDef {
     body: TRACKS,
     spec: Spec {
         half_extents: STRV122_HALF_EXTENTS,
-        // The hull's box at 560 kg/m³ is about 20 tonnes: the heaviest vehicle on the ground, so a ram from
+        // The hull's box at 606 kg/m³ is about 20 tonnes: the heaviest vehicle on the ground, so a ram from
         // it throws a tank aside. The engine pulls about 8 m/s².
-        density: 560.0,
+        density: 606.0,
         wheel_radius: STRV122_WHEEL_RADIUS,
         track_half: STRV122_TRACK_HALF,
         axles: &STRV122_AXLES_Z,

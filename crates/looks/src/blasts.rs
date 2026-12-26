@@ -6,7 +6,7 @@
 use shared::consts::{AP_BLAST_RADIUS, BOMB_RADIUS, CANNON_RADIUS, EXPLOSION_RADIUS, ROCKET_BLAST_RADIUS, TORPEDO_BLAST_RADIUS, WRECK_BLAST_RADIUS};
 use shared::items::{DRONE_BLAST_RADIUS, GRENADE_BLAST_RADIUS, LOITER_BLAST_RADIUS};
 use shared::protocol::*;
-use shared::vehicles::{missile::MISSILE_BLAST_RADIUS, mortar::MORTAR_RADIUS, titan::TITAN_ROUND_RADIUS};
+use shared::vehicles::{gmlrs::GMLRS_BLAST_RADIUS, missile::MISSILE_BLAST_RADIUS, mortar::MORTAR_RADIUS, titan::TITAN_ROUND_RADIUS};
 
 /// How much of each layer a kind of blast has; 1 is a grenade's.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,7 +64,7 @@ const fn goes_off(weapon: u8, radius: f32, blast: Blast) -> WeaponBlast {
 }
 
 /// Each weapon that goes off where it lands.
-pub const WEAPON_BLASTS: [WeaponBlast; 15] = [
+pub const WEAPON_BLASTS: [WeaponBlast; 16] = [
     goes_off(WEAPON_ROCKET, ROCKET_BLAST_RADIUS, Blast::ROCKET),
     goes_off(WEAPON_GRENADE, GRENADE_BLAST_RADIUS, Blast::GRENADE),
     goes_off(WEAPON_SHELL, EXPLOSION_RADIUS, Blast::SHELL),
@@ -77,6 +77,8 @@ pub const WEAPON_BLASTS: [WeaponBlast; 15] = [
     goes_off(WEAPON_DRONE, DRONE_BLAST_RADIUS, Blast::GRENADE),
     goes_off(WEAPON_LOITER, LOITER_BLAST_RADIUS, Blast::SHELL),
     goes_off(WEAPON_MISSILE, MISSILE_BLAST_RADIUS, Blast::SHELL),
+    // A HIMARS's rocket: as a plane's bomb, wider.
+    goes_off(WEAPON_GMLRS, GMLRS_BLAST_RADIUS, Blast::BOMB),
     goes_off(WEAPON_AUTOCANNON, CANNON_RADIUS, Blast::AUTOCANNON),
     // A turret torn off its ring goes off as a cannon's shot does.
     goes_off(WEAPON_TURRET, CANNON_RADIUS, Blast::CANNON),

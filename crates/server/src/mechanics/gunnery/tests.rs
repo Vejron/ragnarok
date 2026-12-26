@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, KIND_SPITFIRE, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
+use shared::protocol::{KIND_GMLRS, KIND_HIMARS, PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, KIND_SPITFIRE, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -1094,17 +1094,17 @@ fn an_rg32s_gun_jams_when_hot_shows_it_and_clears() {
 }
 
 
-/// A police helicopter on its skids with a gunner at its door gun (seat 1), settled, looking out of the door.
+/// A Huey on its skids with a gunner at its door gun (seat 1), settled, looking out of the door.
 fn door_gun_crewed() -> (Game, u32, u32, u32) {
     let mut game = game();
     let (gunner, inbox) = join(&mut game);
     std::mem::forget(inbox);
-    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_POLICE_HELI, [0.0, 1.35, 20.0], 0.0);
-    assert!((turret(&game, vid).yaw - POLICE_HELI_GUN_YAW_CENTRE).abs() < 1e-6, "a fresh door gun points out of its door");
-    seat(&mut game, gunner, vid, POLICE_HELI_GUN_SEAT);
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_HUEY, [0.0, 1.35, 20.0], 0.0);
+    assert!((turret(&game, vid).yaw - HUEY_GUN_YAW_CENTRE).abs() < 1e-6, "a fresh door gun points out of its door");
+    seat(&mut game, gunner, vid, HUEY_GUN_SEAT);
     let mut seq = 0;
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, gunner, &mut seq, yaw + POLICE_HELI_GUN_YAW_CENTRE, 0.2, 0, 90);
+    aim_and_hold(&mut game, gunner, &mut seq, yaw + HUEY_GUN_YAW_CENTRE, 0.2, 0, 90);
     (game, gunner, vid, seq)
 }
 
@@ -1113,9 +1113,9 @@ fn the_door_gun_swings_round_the_right_side_and_stops_short_of_the_nose_and_the_
     let (mut game, gunner, vid, mut seq) = door_gun_crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     let gun = turret(&game, vid);
-    assert!(wrap_angle(gun.yaw - POLICE_HELI_GUN_YAW_CENTRE).abs() < 0.02 && (gun.pitch - 0.2).abs() < 0.02, "out of the door: {gun:?}");
-    let front = POLICE_HELI_GUN_YAW_CENTRE + POLICE_HELI_GUN_YAW_LIMIT;
-    let back = POLICE_HELI_GUN_YAW_CENTRE - POLICE_HELI_GUN_YAW_LIMIT;
+    assert!(wrap_angle(gun.yaw - HUEY_GUN_YAW_CENTRE).abs() < 0.02 && (gun.pitch - 0.2).abs() < 0.02, "out of the door: {gun:?}");
+    let front = HUEY_GUN_YAW_CENTRE + HUEY_GUN_YAW_LIMIT;
+    let back = HUEY_GUN_YAW_CENTRE - HUEY_GUN_YAW_LIMIT;
     // The nose, then the tail: it stops at the ends of its arc rather than fire through the airframe.
     aim_and_hold(&mut game, gunner, &mut seq, hull, 0.2, 0, 120);
     assert!((turret(&game, vid).yaw - front).abs() < 0.02, "{:?}", turret(&game, vid));
@@ -1126,8 +1126,8 @@ fn the_door_gun_swings_round_the_right_side_and_stops_short_of_the_nose_and_the_
     let gun = turret(&game, vid);
     assert!((gun.yaw - front).abs() < 0.02 || (gun.yaw - back).abs() < 0.02, "{gun:?}");
     // Steeply down, to shoot from a hover.
-    aim_and_hold(&mut game, gunner, &mut seq, hull + POLICE_HELI_GUN_YAW_CENTRE, -1.4, 0, 120);
-    assert!((turret(&game, vid).pitch - POLICE_HELI_GUN_PITCH_MIN).abs() < 0.02, "{:?}", turret(&game, vid));
+    aim_and_hold(&mut game, gunner, &mut seq, hull + HUEY_GUN_YAW_CENTRE, -1.4, 0, 120);
+    assert!((turret(&game, vid).pitch - HUEY_GUN_PITCH_MIN).abs() < 0.02, "{:?}", turret(&game, vid));
 }
 
 #[test]
@@ -1371,6 +1371,26 @@ fn an_amvs_mortar_fires_a_pair_in_quick_succession_then_reloads_for_three_second
     let gap = fired_at[2] - fired_at[1];
     assert!(gap.abs_diff(AMV_RELOAD_TICKS) <= 1, "then three seconds of loading: {gap} ticks");
     assert_eq!(fired_at[3] - fired_at[2], AMV_COOLDOWN_TICKS, "and another pair: {fired_at:?}");
+}
+
+#[test]
+fn an_amvs_bomb_leaves_its_tubes_in_the_turrets_face_whichever_way_the_turret_points() {
+    let (mut game, operator, vid, mut seq) = amv_crewed();
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    let quarter = std::f32::consts::FRAC_PI_2;
+    aim_and_hold(&mut game, operator, &mut seq, pose.yaw() + quarter, 0.0, 0, 60 * 3);
+    let (yaw, pitch) = (turret(&game, vid).yaw, turret(&game, vid).pitch);
+    assert!((yaw - quarter).abs() < 0.05, "a quarter round to the left: {yaw}");
+    aim_and_hold(&mut game, operator, &mut seq, pose.yaw() + quarter, 0.0, BUTTON_FIRE, 2);
+    let fired = game.world.in_flight();
+    let bomb = fired.values().next().expect("a bomb in the air");
+    // The trunnions swing round the ring with the turret, and the tubes stand up from there.
+    let out = AMV_TRUNNION_AHEAD + AMV_BARREL_LENGTH * pitch.cos();
+    let at = pose.world_point([AMV_GUN_PIVOT[0] - out, AMV_GUN_PIVOT[1] + AMV_BARREL_LENGTH * pitch.sin(), AMV_GUN_PIVOT[2]]);
+    let off = vec3::length(vec3::sub(bomb.position, at));
+    // Two ticks of flight at the most, and the left tube's way out from the middle.
+    assert!(off < AMV_SHELL_SPEED * 2.5 / TICK_RATE as f32, "{off} m from the muzzle: {:?}, {at:?}", bomb.position);
+    assert!(bomb.position[0] < pose.position[0] - AMV_TRUNNION_AHEAD, "ahead of the turret's face: {:?}", bomb.position);
 }
 
 #[test]
@@ -1681,4 +1701,128 @@ fn an_anvils_torpedo_leaves_slowly_and_speeds_up_to_a_third_of_a_rockets_speed_t
     assert!((TORPEDO_MAX_SPEED - 1.0..=TORPEDO_MAX_SPEED + 1.0).contains(&top) && top < ROCKET_MAX_SPEED / 2.0, "then flies at its top speed: {top}");
     assert!(flew.is_some_and(|ticks| ticks < TORPEDO_TTL_TICKS * 3 / 4), "it is gone before its time is up: {flew:?}");
     assert!(game.world.entities.get::<Health>(target).is_none_or(|health| health.hp < target_hp), "it burst on the jeep");
+}
+
+/// A HIMARS off the road with its gunner in the cab, settled and looking where the truck points.
+fn himars_crewed() -> (Game, u32, u32, u32) {
+    let mut game = game();
+    let (gunner, _inbox) = join(&mut game);
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_HIMARS, [0.0, HIMARS_RIDE_HEIGHT + 0.1, 25.0], 0.0);
+    seat(&mut game, gunner, vid, HIMARS_GUNNER_SEAT);
+    let mut seq = 0;
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.0, 0, 90);
+    (game, gunner, vid, seq)
+}
+
+/// The rocket in the air, if there is one.
+fn rocket(game: &Game) -> Option<u32> {
+    game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_GMLRS).map(|(id, _)| id)
+}
+
+#[test]
+fn a_himars_pack_rises_before_it_swings_to_the_look_and_folds_when_its_gunner_lets_go_of_aim() {
+    let (mut game, gunner, vid, mut seq) = himars_crewed();
+    let left = std::f32::consts::FRAC_PI_2;
+    aim_and_hold(&mut game, gunner, &mut seq, left, 0.4, BUTTON_FIRE, 60);
+    let rest = turret(&game, vid);
+    assert_eq!((rest.yaw, rest.pitch, rest.shots), (0.0, 0.0, 0), "with aim not held it neither stirs nor fires");
+    for _ in 0..60 * 5 {
+        aim_and_hold(&mut game, gunner, &mut seq, left, 0.4, BUTTON_ALT, 1);
+        let pack = turret(&game, vid);
+        assert!(pack.yaw.abs() < 0.03 || pack.pitch >= HIMARS_PITCH_CLEAR - 0.01, "it swings only once it is up: {pack:?}");
+    }
+    let laid = turret(&game, vid);
+    assert!((laid.yaw - left).abs() < 0.05 && (laid.pitch - 0.4).abs() < 0.05, "laid along the look: {laid:?}");
+    for _ in 0..60 * 5 {
+        aim_and_hold(&mut game, gunner, &mut seq, left, 0.4, 0, 1);
+        let pack = turret(&game, vid);
+        assert!(pack.yaw.abs() < 0.03 || pack.pitch >= HIMARS_PITCH_CLEAR - 0.01, "it comes round before it goes down: {pack:?}");
+    }
+    let folded = turret(&game, vid);
+    assert!(folded.yaw.abs() < 0.01 && folded.pitch == 0.0, "folded: {folded:?}");
+}
+
+#[test]
+fn a_himars_that_moves_neither_raises_its_pack_nor_fires_and_folds_one_that_is_up() {
+    let (mut game, gunner, vid, mut seq) = himars_crewed();
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.3, BUTTON_ALT, 90);
+    assert!(turret(&game, vid).pitch > 0.25, "up while it stands");
+    for _ in 0..120 {
+        game.world.physics.set_car_velocity(vid, [0.0, 0.0, -5.0]);
+        aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.3, BUTTON_ALT | BUTTON_FIRE, 1);
+    }
+    let pack = turret(&game, vid);
+    assert_eq!((pack.pitch, pack.shots), (0.0, 0), "folded under way, with nothing fired");
+    assert!(rocket(&game).is_none());
+}
+
+#[test]
+fn a_himars_pack_folds_when_its_gunner_leaves_and_its_driver_cannot_work_it() {
+    let (mut game, gunner, vid, mut seq) = himars_crewed();
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.3, BUTTON_ALT, 90);
+    assert!(turret(&game, vid).pitch > 0.25);
+    game.world.entities.get_mut::<Seats>(vid).unwrap()[HIMARS_GUNNER_SEAT] = None;
+    seat(&mut game, gunner, vid, 0);
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.3, BUTTON_ALT | BUTTON_FIRE, 120);
+    let pack = turret(&game, vid);
+    assert_eq!((pack.pitch, pack.shots), (0.0, 0));
+}
+
+#[test]
+fn a_himars_rocket_leaves_along_its_tube_clear_of_the_truck_and_its_gunner_flies_it_and_comes_back() {
+    // Over the cab, out to the side and over the tail.
+    for yaw in [0.0, std::f32::consts::FRAC_PI_2, 3.1] {
+        let (mut game, gunner, vid, mut seq) = himars_crewed();
+        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_ALT, 60 * 6);
+        assert_eq!(game.seen(vid).unwrap().arms.unwrap().bombs, HIMARS_ROCKETS, "a full pack is shown");
+        let hp = game.world.entities.of::<Health>(vid).hp;
+        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_ALT | BUTTON_FIRE, 2);
+        let flown = rocket(&game).unwrap_or_else(|| panic!("a rocket goes at {yaw}"));
+        assert_eq!(game.world.entities.of::<Player>(gunner).seat, Some(Seat { vehicle: flown, index: 0, remote: true, from: Some((vid, HIMARS_GUNNER_SEAT)) }));
+        assert_eq!(game.seen(vid).unwrap().arms.unwrap().bombs, HIMARS_ROCKETS - 1);
+        let nose = game.world.physics.car_pose(flown).unwrap().world_dir([0.0, 0.0, -1.0]);
+        let (heading, up) = ((-nose[0]).atan2(-nose[2]), nose[1].asin());
+        assert!(wrap_angle(heading - yaw).abs() < 0.06 && (up - HIMARS_PITCH_MIN).abs() < 0.06, "along the tube: {heading} {up}");
+        // The pack stands while the rocket is out, though its gunner holds nothing now.
+        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, 0, 60);
+        assert!(game.world.entities.has::<Vehicle>(flown), "it flew clear of the truck");
+        assert!(turret(&game, vid).pitch > 0.25, "the pack stands");
+        assert_eq!(game.world.entities.of::<Health>(vid).hp, hp, "the truck is unharmed");
+        aim_and_hold(&mut game, gunner, &mut seq, yaw, 0.0, BUTTON_FIRE, 3);
+        assert!(!game.world.entities.has::<Vehicle>(flown), "it went off");
+        assert_eq!(game.world.entities.of::<Player>(gunner).seat, Some(Seat { vehicle: vid, index: HIMARS_GUNNER_SEAT, remote: false, from: None }));
+    }
+}
+
+#[test]
+fn a_himars_driven_off_folds_its_pack_while_its_gunner_is_away_with_a_rocket() {
+    let (mut game, gunner, vid, mut seq) = himars_crewed();
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, BUTTON_ALT, 150);
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, BUTTON_ALT | BUTTON_FIRE, 2);
+    assert!(rocket(&game).is_some());
+    for _ in 0..120 {
+        game.world.physics.set_car_velocity(vid, [0.0, 0.0, 5.0]);
+        aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, 0, 1);
+    }
+    assert!(rocket(&game).is_some() && turret(&game, vid).pitch == 0.0);
+}
+
+#[test]
+fn a_himars_fires_six_rockets_and_then_loads_the_whole_pack_again() {
+    let (mut game, gunner, vid, mut seq) = himars_crewed();
+    for left in (0..HIMARS_ROCKETS).rev() {
+        aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, BUTTON_ALT, 150);
+        aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, BUTTON_ALT | BUTTON_FIRE, 2);
+        assert_eq!(turret(&game, vid).ammo, left);
+        // Out of the way of the next, and set off.
+        aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, 0, 60);
+        aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, BUTTON_FIRE, 3);
+        assert!(rocket(&game).is_none());
+    }
+    assert_ne!(game.seen(vid).unwrap().turret.unwrap().flags & shared::protocol::TURRET_EMPTY, 0, "it shows it is loading");
+    // It has been loading for a second since the last one went.
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, BUTTON_ALT | BUTTON_FIRE, HIMARS_RELOAD_TICKS - 90);
+    assert!(rocket(&game).is_none() && turret(&game, vid).ammo == 0, "nothing to fire until then");
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.5, 0, 90);
+    assert_eq!(turret(&game, vid).ammo, HIMARS_ROCKETS);
 }

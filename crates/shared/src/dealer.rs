@@ -184,7 +184,7 @@ mod tests {
         for &kind in &DEALER_KINDS {
             let def = vehicle_def(kind);
             assert_eq!(def.kind, kind, "kind {kind} is a vehicle");
-            assert!(!matches!(def.spec.lift, Lift::Wing | Lift::Walker | Lift::Drone | Lift::Loiter | Lift::Missile) && !def.spec.lift.afloat(), "{} is not sold", def.name);
+            assert!(!matches!(def.spec.lift, Lift::Wing | Lift::Walker | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_)) && !def.spec.lift.afloat(), "{} is not sold", def.name);
             assert!(def.drone.is_none() && def.spec.airframe.is_none(), "{}", def.name);
             assert!(def.spec.half_extents[0] * 2.0 < DEALER_PORT[0] && def.spec.half_extents[2] * 2.0 < DEALER_PORT[1], "{} fits the carport", def.name);
         }

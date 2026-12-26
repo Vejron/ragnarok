@@ -14,14 +14,14 @@ export function marshWetness(kind: number): number {
   return surfaceWetness(coverSurface(kind) ?? -1)
 }
 
+/** The engine's noise map (`noisePixels` in `engine/src/materials/noise.wgsl.ts`), which repeats every 256 cells. */
 function hash(ix: number, iz: number): number {
-  let h = Math.imul(ix, 0x8da6b343) ^ Math.imul(iz, 0xd8163841)
+  let h = Math.imul(ix & 255, 0x8da6b343) ^ Math.imul(iz & 255, 0xd8163841)
   h = Math.imul(h ^ (h >>> 13), 0x5bd1e995)
-  h ^= h >>> 15
-  return (h >>> 8) / 16777216
+  return ((h ^ (h >>> 15)) >>> 24) / 255
 }
 
-/** Smooth value noise at world `(x, z)`, 0 to 1, one cell a unit. As `marshValue` in WGSL. */
+/** Smooth value noise at world `(x, z)`, 0 to 1, one cell a unit. As `noiseValue` in WGSL. */
 export function value(x: number, z: number): number {
   const cx = Math.floor(x), cz = Math.floor(z)
   const fx = x - cx, fz = z - cz

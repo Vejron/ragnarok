@@ -1,16 +1,18 @@
 //! Who the armies are and what they do: brings them on, gives every crew and soldier its orders, lets
 //! people take bots' places, and sees that crews and their vehicles find each other again. The vehicles fight
-//! in platoons ([`platoon`]).
+//! in platoons ([`platoon`]), a helicopter brings a squad to the front ([`lift`]), and the wounded are seen to by an ambulance ([`aid`]).
 
+mod aid;
+mod lift;
 mod platoon;
 
 use platoon::Platoon;
 
 use super::{Battle, Enlisted, Place, SIDES, count, merit, spotting};
 use crate::entities::{Respawn, With};
-use crate::game::{Bot, Crew, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, starting_hotbar};
+use crate::game::{Bot, Crew, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, medic_hotbar, starting_hotbar};
 use crate::mechanics::{DRIVER, Graph, alight, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
-use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
+use shared::consts::{BLUE_COLOR, KIND_AMV, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
 use shared::vec3;
@@ -23,19 +25,23 @@ use sim::Obj;
 pub struct Army {
     /// The kinds of vehicle in each platoon, the one that leads it first.
     pub platoons: Vec<Vec<u8>>,
-    /// Planes flown by bots; one more stands in the base for people.
+    /// Planes flown by bots; one more stands in the base for people, and so does a rocket launcher.
     pub planes: usize,
     /// Soldiers on foot.
     pub infantry: usize,
     /// Drone operators, who fly theirs from beside the mortars.
     pub drones: usize,
+    /// Ambulances, which stand by the mortars as well.
+    pub ambulances: usize,
+    /// Helicopters, each with a squad of riflemen aboard besides its crew.
+    pub helicopters: usize,
 }
 
 /// The vehicles a platoon can have, by the names `scenario.json` gives them.
 pub const KINDS: [(&str, u8); 5] = [("tank", KIND_TANK), ("strf", KIND_STRF), ("pbv", KIND_PBV), ("rg32", KIND_RG32), ("amv", KIND_AMV)];
 
 /// One in this many of the soldiers on foot carries a Carl Gustaf, the first of them always; and so does one of the
-/// troops of each carrier.
+/// troops of each carrier and helicopter.
 const FOOT_SQUAD: usize = 4;
 
 /// Whether troops ride in the back of a vehicle of `kind`: one they get out of by a door or a ramp there. A mortar
@@ -53,7 +59,7 @@ fn between(rng: &mut crate::rng::Rng, [least, most]: [f32; 2]) -> u32 {
 impl Army {
     /// How many soldiers it is, crews and all.
     pub fn soldiers(&self) -> usize {
-        self.platoons.iter().flatten().map(|&kind| if carries(kind) { vehicle_def(kind).seats } else { 2 }).sum::<usize>() + self.planes + self.infantry + self.drones
+        self.platoons.iter().flatten().map(|&kind| if carries(kind) { vehicle_def(kind).seats } else { 2 }).sum::<usize>() + self.planes + self.infantry + self.drones + 2 * self.ambulances + self.helicopters * vehicle_def(KIND_HUEY).seats
     }
 }
 
@@ -142,6 +148,13 @@ const LEG: f32 = 12.0;
 const LEG_ON_FOOT: f32 = 36.0;
 /// How far apart vehicles, and soldiers, are set out in the base, metres.
 const PARKING: f32 = 9.0;
+/// How far a helicopter in the base keeps from every other vehicle there, metres, so that it can take off between them, how far from
+/// the edge of a road, and how far soldiers on foot start from it.
+const PAD: f32 = 16.0;
+const PAD_VERGE: f32 = 7.0;
+const PAD_ON_FOOT: f32 = 10.5;
+/// How far the rocket launcher in the base keeps from the edge of a road, metres: about half its length.
+const LAUNCHER_VERGE: f32 = 4.0;
 /// A platoon stands together in the base, and this far from the next, metres, where there is room.
 const BETWEEN: f32 = 30.0;
 const RANKS: f32 = 3.0;
@@ -193,15 +206,37 @@ struct Unit {
     /// Ticks it still waits for its troops to climb in, and to get out.
     boards: u32,
     unloads: u32,
+    /// Whom it is out to fetch, if it is an ambulance, and whom it has just given up.
+    fetch: Option<aid::Fetch>,
+    gave_up: Option<(u32, u32)>,
+    /// What it is about, if it is a helicopter.
+    lift: Option<lift::Lift>,
 }
 
 impl Unit {
     fn new(vid: u32, kind: u8) -> Self {
-        Self { vid, kind, empty: 0, held: 0, waited: 0, out: false, spot: None, wheel: None, still: 0, was: [0.0; 2], boards: 0, unloads: 0 }
+        let lift = vehicle_def(kind).spec.rotor.is_some().then_some(lift::Lift::Boards);
+        Self { vid, kind, empty: 0, held: 0, waited: 0, out: false, spot: None, wheel: None, still: 0, was: [0.0; 2], boards: 0, unloads: 0, fetch: None, gave_up: None, lift }
     }
 
     fn flies(&self) -> bool {
         vehicle_def(self.kind).body.flies
+    }
+
+    /// Whether it is a helicopter, which takes off from where it stands with its crew and a squad aboard. A plane is sent up in the air.
+    fn hovers(&self) -> bool {
+        self.lift.is_some()
+    }
+
+    /// Whether whoever has seat `index` is one of the troops it takes along, who fight on foot once they are out.
+    fn takes_along(&self, index: usize) -> bool {
+        index >= 2 && (carries(self.kind) || self.hovers())
+    }
+
+    /// Whether it belongs in the base and comes back there alone, wherever the front is: a plane or a helicopter, which needs the room
+    /// to take off, and the rocket launcher, which reaches the front from there.
+    fn based(&self) -> bool {
+        self.flies() || self.kind == KIND_HIMARS
     }
 }
 
@@ -225,11 +260,16 @@ struct Post {
     anti_tank: bool,
     /// Whether its man is a drone operator.
     operator: bool,
+    /// Whether its man is of the crew of an ambulance.
+    medic: bool,
+    /// Ticks since its man went off to the ambulance, while he is there or on his way, and until he may go again.
+    care: Option<u32>,
+    cared: u32,
 }
 
 impl Post {
     fn new(name: String, home: [f32; 2], unit: Option<(usize, usize)>) -> Self {
-        Self { name, home, unit, bot: None, sent: None, waited: 0, fell: false, rides: true, anti_tank: false, operator: false }
+        Self { name, home, unit, bot: None, sent: None, waited: 0, fell: false, rides: true, anti_tank: false, operator: false, medic: false, care: None, cared: 0 }
     }
 }
 
@@ -284,7 +324,16 @@ const POLE_VERGE: f32 = 2.0;
 const POLE_PARKED: f32 = 7.0;
 /// How far it keeps from the crown of a tree as tall as its flag hangs, metres: the flag's length and a little.
 const POLE_CROWN: f32 = 4.0;
-const POLE_TREE: i32 = 400;
+const POLE_TREE: f32 = 4.0;
+
+/// The trees that stand within `reach` metres of `from`, by the edge of their crowns: where, how far their crowns reach and how tall they are, metres.
+fn trees(world: &World, from: [f32; 2], reach: f32) -> Vec<([f32; 2], f32, f32)> {
+    let standing = |index: usize| !world.map.tree_ids.get(index).is_some_and(|&id| world.felled.contains(&Obj::Tree(id)));
+    // A world has very many, nearly all of them far off: this settles most.
+    let beside = |at: [f32; 2], crown: f32| (at[0] - from[0]).abs() < reach + crown && (at[1] - from[1]).abs() < reach + crown;
+    let size = |tree: &shared::world::Tree| ([tree.x, tree.z].map(|v| v as f32 / 100.0), tree.crown as f32 / 100.0, tree.height as f32 / 100.0);
+    world.map.trees.iter().enumerate().map(|(index, tree)| (index, size(tree))).filter(|&(index, (at, crown, _))| beside(at, crown) && far(at, from) < reach + crown && standing(index)).map(|(_, tree)| tree).collect()
+}
 
 /// Where the flagpole of `place` stands: the open ground nearest its middle that is beside the roads and clear of
 /// the armies' vehicles, and of trees that would hide its flag; failing that among the trees, or on any open
@@ -293,9 +342,8 @@ pub(super) fn pole(world: &World, place: &Place) -> [f32; 2] {
     let parked: Vec<[f32; 2]> = world.entities.all::<Enlisted>().filter_map(|(vid, _)| flat(world, vid)).collect();
     let open = spots(world, place, POLES);
     let clear = |spot: &&[f32; 2]| off_roads(&world.map, **spot) > POLE_VERGE && parked.iter().all(|&at| far(at, **spot) > POLE_PARKED);
-    let reach = place.radius + POLE_CROWN;
-    let trees: Vec<([f32; 2], f32)> = world.map.trees.iter().enumerate().filter(|&(index, tree)| tree.height > POLE_TREE && !world.map.tree_ids.get(index).is_some_and(|&id| world.felled.contains(&Obj::Tree(id)))).map(|(_, tree)| ([tree.x, tree.z].map(|v| v as f32 / 100.0), tree.crown as f32 / 100.0)).filter(|&(at, crown)| far(at, place.at) < reach + crown).collect();
-    let seen = |spot: &&[f32; 2]| clear(spot) && trees.iter().all(|&(at, crown)| far(at, **spot) > crown + POLE_CROWN);
+    let trees = trees(world, place.at, place.radius + POLE_CROWN);
+    let seen = |spot: &&[f32; 2]| clear(spot) && trees.iter().filter(|&&(.., height)| height > POLE_TREE).all(|&(at, crown, _)| far(at, **spot) > crown + POLE_CROWN);
     open.iter().find(seen).or_else(|| open.iter().find(clear)).or(open.first()).copied().unwrap_or(place.at)
 }
 
@@ -355,7 +403,7 @@ impl Director {
         for side in [0, 1] {
             for post in &director.posts[side] {
                 if let (Some(id), Some((unit, index))) = (post.bot, post.unit)
-                    && !director.units[side][unit].flies()
+                    && (!director.units[side][unit].flies() || director.units[side][unit].hovers())
                 {
                     let vid = director.units[side][unit].vid;
                     seat(&mut game.world, id, vid, index);
@@ -375,14 +423,30 @@ impl Director {
         let yaw = (-(enemy[0] - base.at[0])).atan2(-(enemy[1] - base.at[1]));
         let mut ground = spots(&game.world, base, PARKING);
         let mut stood: Vec<[f32; 2]> = Vec::new();
+        // The helicopters' ground is set aside before anything else takes it: at the back, out of the way of those who set out.
+        let mut pads: Vec<[f32; 2]> = Vec::new();
+        let mut back = ground.clone();
+        back.sort_by(|a, b| far(*b, enemy).total_cmp(&far(*a, enemy)));
+        for _ in 0..self.army.helicopters {
+            let free = |spot: &[f32; 2]| pads.iter().all(|&at| far(at, *spot) > 2.0 * PAD) && off_roads(&game.world.map, *spot) > PAD_VERGE && lift::room(&game.world, 0, *spot);
+            let Some(pad) = back.iter().copied().find(free) else {
+                tracing::warn!(side, "no room in the base for every helicopter");
+                break;
+            };
+            ground.retain(|&spot| far(spot, pad) > PAD);
+            pads.push(pad);
+        }
         let (mut crews, mut troops) = (Vec::new(), Vec::new());
         let mut numbers = std::collections::HashMap::new();
-        for kinds in self.army.platoons.clone() {
+        // An ambulance is a platoon by itself, after the others, whose orders go by where they are in the list.
+        let ambulances = std::iter::repeat_n(vec![KIND_BV206], self.army.ambulances);
+        for kinds in self.army.platoons.clone().into_iter().chain(ambulances) {
             // The nearest ground to the middle that is clear of the platoons before, and the rest round it.
             let middle = ground.iter().copied().find(|&spot| stood.iter().all(|&at| far(at, spot) > BETWEEN)).or(ground.first().copied()).unwrap_or(base.at);
             let mut units = Vec::new();
             for kind in kinds {
-                let name = vehicle_def(kind).name;
+                let medic = kind == KIND_BV206;
+                let name = if medic { "Ambulance" } else { vehicle_def(kind).name };
                 ground.sort_by(|&a, &b| far(a, middle).total_cmp(&far(b, middle)));
                 let Some((vid, spot)) = ground.iter().find_map(|&spot| Some((park(&mut game.world, kind, spot, yaw)?, spot))) else {
                     tracing::warn!(side, name, "no room in the base for every vehicle");
@@ -399,9 +463,9 @@ impl Director {
                 let (sin, cos) = yaw.sin_cos();
                 // Beside it, clear of its hull.
                 let home = |back: f32| [spot[0] + cos * 3.6 + sin * back, spot[1] - sin * 3.6 + cos * back];
-                let post = |what: &str, index: usize, back: f32| Post::new(format!("{name} {number} {what}"), home(back), Some((unit, index)));
+                let post = |what: &str, index: usize, back: f32| Post { medic, ..Post::new(format!("{name} {number} {what}"), home(back), Some((unit, index))) };
                 crews.push(post("driver", DRIVER, 0.0));
-                crews.push(post("gunner", gunner_seat(kind).unwrap_or(1), 1.5));
+                crews.push(post(if medic { "medic" } else { "gunner" }, gunner_seat(kind).unwrap_or(1), 1.5));
                 if carries(kind) {
                     troops.extend((2..vehicle_def(kind).seats).map(|index| Post { anti_tank: index == 2, ..post("rifle", index, 1.5 * index as f32) }));
                 }
@@ -416,7 +480,8 @@ impl Director {
         for n in 0..=self.army.planes {
             // The last is a Spitfire for whoever wants to fly it, and has no post.
             let kind = if n < self.army.planes { KIND_PLANE } else { KIND_SPITFIRE };
-            let Some((vid, spot)) = ground.by_ref().find_map(|spot| Some((park(&mut game.world, kind, spot, yaw)?, spot))) else { break };
+            let clear = |spot: &[f32; 2]| kind != KIND_SPITFIRE || pads.iter().all(|&pad| !in_lane(*spot, yaw, pad));
+            let Some((vid, spot)) = ground.by_ref().filter(clear).find_map(|spot| Some((park(&mut game.world, kind, spot, yaw)?, spot))) else { break };
             game.world.entities.insert(vid, Enlisted(team));
             stood.push(spot);
             if n == self.army.planes {
@@ -428,7 +493,27 @@ impl Director {
             self.units[side].push(Unit::new(vid, kind));
         }
         game.world.clear_trees(|foot| in_lane(runway, yaw, foot));
-        let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0)).take(self.army.infantry + self.army.drones).collect();
+        for (n, &pad) in pads.iter().enumerate() {
+            let Some(vid) = park(&mut game.world, KIND_HUEY, pad, yaw) else { continue };
+            game.world.entities.insert(vid, Enlisted(team));
+            let unit = self.units[side].len();
+            self.units[side].push(Unit::new(vid, KIND_HUEY));
+            let post = |what: &str, index: usize| Post { anti_tank: index == 2, ..Post::new(format!("{} {} {what}", vehicle_def(KIND_HUEY).name, n + 1), stand(&game.world, base, n + index), Some((unit, index))) };
+            pilots.extend([post("pilot", DRIVER), post("gunner", gunner_seat(KIND_HUEY).unwrap_or(1))]);
+            troops.extend((2..vehicle_def(KIND_HUEY).seats).map(|index| post("rifle", index)));
+        }
+        // A rocket launcher for whoever wants it, which has no post either. It stands furthest back, off the roads,
+        // since nobody moves it out of the way of those who set out.
+        let mut back: Vec<[f32; 2]> = ground.filter(|&spot| off_roads(&game.world.map, spot) > LAUNCHER_VERGE).collect();
+        back.sort_by(|a, b| far(*b, enemy).total_cmp(&far(*a, enemy)));
+        if let Some((vid, spot)) = back.into_iter().find_map(|spot| Some((park(&mut game.world, KIND_HIMARS, spot, yaw)?, spot))) {
+            game.world.entities.insert(vid, Enlisted(team));
+            stood.push(spot);
+            self.units[side].push(Unit::new(vid, KIND_HIMARS));
+        } else {
+            tracing::warn!(side, "no room in the base for its rocket launcher");
+        }
+        let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0) && pads.iter().all(|&at| far(at, spot) > PAD_ON_FOOT)).take(self.army.infantry + self.army.drones).collect();
         let mut clear = clear.into_iter();
         let operators: Vec<Post> = clear.by_ref().take(self.army.drones).enumerate().map(|(n, home)| Post { operator: true, ..Post::new(format!("Drone operator {}", n + 1), home, None) }).collect();
         let foot = clear.enumerate().map(|(n, home)| Post { anti_tank: n.is_multiple_of(FOOT_SQUAD), ..Post::new(format!("Rifleman {}", n + 1), home, None) });
@@ -457,10 +542,10 @@ impl Director {
                             respawn.delay = delay;
                         }
                         if let Some(mut bot) = game.world.entities.get_mut::<Bot>(id) {
-                            (bot.march, bot.aim.skill, bot.operator) = (true, skill, post.operator.then(Default::default));
+                            (bot.march, bot.aim.skill, bot.operator, bot.medic) = (true, skill, post.operator.then(Default::default), post.medic);
                         }
                         if let Some(mut player) = game.world.entities.get_mut::<Player>(id) {
-                            let hotbar = if post.anti_tank { anti_tank_hotbar() } else { starting_hotbar() };
+                            let hotbar = if post.medic { medic_hotbar() } else if post.anti_tank { anti_tank_hotbar() } else { starting_hotbar() };
                             (player.hands.hotbar, player.hands.loadout) = (hotbar, hotbar);
                         }
                         (post.bot, post.sent) = (Some(id), None);
@@ -498,6 +583,7 @@ impl Director {
                 self.command(&mut game.world, &battle, side);
                 self.recover(&mut game.world, &battle, side);
                 self.air(&mut game.world, &battle, side);
+                self.lift(&mut game.world, &battle, side);
                 self.follow(game, &battle, side);
             }
         }
@@ -519,7 +605,7 @@ impl Director {
         let ahead = battle.target(side).at;
         for u in 0..self.units[side].len() {
             let unit = &mut self.units[side][u];
-            if !unit.flies() || world.entities.dead(unit.vid) {
+            if !unit.flies() || unit.hovers() || world.entities.dead(unit.vid) {
                 continue;
             }
             let Some(pose) = world.physics.car_pose(unit.vid) else { continue };
@@ -664,15 +750,14 @@ impl Director {
                 // It is put back where it started once it has burnt out (`Vehicles`), and waits out the rest there.
                 unit.held = posture.vehicle_back() * TICK_RATE - shared::consts::WRECK_TICKS;
                 (unit.empty, unit.out, unit.spot) = (0, false, None);
-                // Planes come back to the base alone, where there is room to take off.
-                if !unit.flies() {
+                if !unit.based() {
                     Self::bring_back(world, &rally, middle, unit.vid);
                 }
                 continue;
             }
             let vacant = world.entities.get::<Seats>(unit.vid).is_some_and(Seats::vacant);
             let base = &battle.bases[side];
-            if unit.flies() && far(at, base.at) < base.radius + HOME {
+            if unit.based() && far(at, base.at) < base.radius + HOME {
                 unit.empty = 0;
                 continue;
             }
@@ -683,7 +768,7 @@ impl Director {
             unit.empty += EVERY;
             let watched = world.entities.all::<Player>().any(|(id, player)| human(world, id) && far([player.character.position[0], player.character.position[2]], at) < UNSEEN);
             if unit.empty >= ABANDONED * TICK_RATE && !watched {
-                if !unit.flies() {
+                if !unit.based() {
                     Self::bring_back(world, &rally, middle, unit.vid);
                 }
                 take_home(world, unit.vid);
@@ -694,7 +779,10 @@ impl Director {
             let post = &self.posts[side][n];
             let Some(id) = post.bot.filter(|&id| !world.entities.alive(id)) else { continue };
             let fell = posture == Posture::Defensive;
-            let beside = post.unit.and_then(|(unit, index)| {
+            // The squad of a helicopter that is up goes on fighting on foot; the next one takes them along again.
+            let up = post.unit.map(|(unit, _)| &self.units[side][unit]).filter(|unit| unit.hovers());
+            let squad = post.unit.is_some_and(|(_, index)| up.is_some_and(|unit| unit.takes_along(index) && unit.lift != Some(lift::Lift::Boards)));
+            let beside = post.unit.filter(|_| up.is_none()).and_then(|(unit, index)| {
                 let vid = self.units[side][unit].vid;
                 let (home, facing) = world.entities.get::<Vehicle>(vid)?.home;
                 // Where it stands, out in the field too, or where it will be put back.
@@ -704,7 +792,7 @@ impl Director {
                 let (out, back) = (3.6, 1.5 * index as f32);
                 Some([x + cos * out + sin * back, z - sin * out + cos * back])
             });
-            let rally = if post.unit.is_some_and(|(unit, _)| self.units[side][unit].flies()) { &battle.bases[side] } else { &rally };
+            let rally = if !squad && post.unit.is_some_and(|(unit, _)| self.units[side][unit].flies()) { &battle.bases[side] } else { &rally };
             // Not on a point the side has lost since, nor in the enemy's sight.
             let quiet = |at: [f32; 2]| rally.holds(at) || count(world, &Place { name: String::new(), at, radius: 2.0 * TOO_HOT })[1 - side] == 0;
             let home = beside.filter(|&at| quiet(at) && spawn_usable(world, at.map(to_cm))).unwrap_or_else(|| stand(world, rally, n));
@@ -741,17 +829,20 @@ impl Director {
             // A crew without its vehicle, and the troops out of theirs, go where the platoon does.
             let post = &self.posts[side][n];
             let platoon = post.unit.and_then(|(unit, _)| self.platoon_of(side, unit));
+            let hovers = post.unit.is_some_and(|(unit, _)| self.units[side][unit].hovers());
             let goal = match platoon {
+                // The squad a helicopter has brought takes the place it was brought for.
+                None if hovers && !post.fell && self.posture(side) != Posture::AtBay => battle.target(side).clone(),
                 Some(p) if !post.fell => self.platoons[side][p].place.clone().unwrap_or_else(|| self.task(battle, side, p)).0,
                 _ => self.post_at(battle, side, n, post.fell),
             };
             let post = &mut self.posts[side][n];
             let Some(id) = post.bot else { continue };
-            if post.unit.is_some_and(|(unit, _)| self.units[side][unit].flies()) {
+            if !hovers && post.unit.is_some_and(|(unit, _)| self.units[side][unit].flies()) {
                 continue;
             }
             if !world.entities.alive(id) {
-                (post.sent, post.waited) = (None, 0);
+                (post.sent, post.waited, post.care) = (None, 0, None);
                 continue;
             }
             let Some(player) = world.entities.get::<Player>(id) else { continue };
@@ -768,6 +859,10 @@ impl Director {
                 let vid = self.units[side][unit].vid;
                 post.waited = 0;
                 if seat.vehicle != vid {
+                    continue;
+                }
+                // One that stands in the base waits for its pilot, and the squad of one gets out as `lift` says.
+                if hovers && (self.units[side][unit].lift == Some(lift::Lift::Boards) || world.entities.get::<Seats>(vid).is_some_and(|seats| seats.rider(DRIVER).is_some())) {
                     continue;
                 }
                 if seat.index >= 2 && carries(self.units[side][unit].kind) {
@@ -797,9 +892,22 @@ impl Director {
                 // Where a driver goes is the platoon's business.
                 continue;
             }
+            // The crew of a helicopter wait for it in the base, and so does its squad when the next is to take them along.
+            if let Some((unit, index)) = post.unit.filter(|_| hovers)
+                && (index < 2 || self.units[side][unit].lift == Some(lift::Lift::Boards))
+                && far(here, battle.bases[side].at) < battle.bases[side].radius + HOME
+                && !self.at_bay[side]
+            {
+                let stay = vec![post.home];
+                if world.entities.get::<Bot>(id).is_some_and(|bot| bot.route != stay) {
+                    send(world, id, stay);
+                }
+                self.posts[side][n].sent = None;
+                continue;
+            }
             // On foot. A crewman goes back to the vehicle, unless it is too far or taken, and waits by it
             // while it is on its way back; the troops of a carrier only climb in when they are to ride.
-            if let Some((unit, index)) = post.unit
+            if let Some((unit, index)) = post.unit.filter(|_| !hovers)
                 && post.waited < WAIT * TICK_RATE
                 && let Some(vehicle) = world.entities.get::<Vehicle>(self.units[side][unit].vid).map(|vehicle| vehicle.home.0)
             {
@@ -828,6 +936,12 @@ impl Director {
                     continue;
                 }
             }
+            if self.seen_to(world, side, n, id, position) {
+                continue;
+            }
+            let post = &mut self.posts[side][n];
+            // The crew of an ambulance that is gone have no business at the front.
+            let goal = if post.medic { base.clone() } else { goal };
             // Come back to life, and not yet sent anywhere: it stays until the others go.
             if post.sent.is_none() && !sets_out && far(here, base.at) < base.radius {
                 let stay = vec![post.home];

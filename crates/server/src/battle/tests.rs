@@ -378,6 +378,8 @@ fn a_battle_of_the_armies_alone() {
     let mut looks = Looks::default();
     let mut mortars = Mortars::default();
     let mut drones = Drones::default();
+    let mut ambulances = Ambulances::default();
+    let mut hueys = Hueys::default();
     while seconds < setting("MINUTES", 21) * 60 {
         for _ in 0..TICK_RATE {
             let started = std::time::Instant::now();
@@ -386,6 +388,8 @@ fn a_battle_of_the_armies_alone() {
             parts.push(game.took().to_vec());
             mortars.fell(&game.world);
             drones.tick(&game.world);
+            ambulances.tick(&game);
+            hueys.tick(&game);
             let now = game.world.battle.as_ref().unwrap().held;
             if now != held {
                 held = now;
@@ -432,6 +436,8 @@ fn a_battle_of_the_armies_alone() {
     looks.print();
     mortars.print();
     drones.print();
+    ambulances.print();
+    hueys.print();
     print_merit(&game.world);
     dug(&game.world);
     let ticks = took.len();
@@ -455,10 +461,133 @@ fn a_battle_of_the_armies_alone() {
     println!("a tick: p50 {:?} p99 {:?} worst {:?}", took[took.len() / 2], took[took.len() * 99 / 100], took[took.len() - 1]);
 }
 
+/// What the ambulances of both sides did.
+#[derive(Default)]
+struct Ambulances {
+    /// How far through what they have done it has read.
+    treated: bevy_ecs::message::MessageCursor<crate::events::Treated>,
+    health: u32,
+    limbs: u32,
+    /// Whoever got anything of it, by the minute, so that one healed twice counts twice.
+    healed: std::collections::HashSet<(u32, u32)>,
+    /// How often one set out to fetch somebody, and how often somebody walked to one.
+    fetches: u32,
+    walks: u32,
+    out: [Vec<u32>; 2],
+    walking: [usize; 2],
+    /// Ticks one was out, and ticks soldiers had a leg gone.
+    fetching: u32,
+    legless: u32,
+}
+
+impl Ambulances {
+    fn tick(&mut self, game: &crate::game::Game) {
+        for treated in self.treated.read(game.world.events::<crate::events::Treated>()) {
+            self.health += u32::from(treated.health);
+            self.limbs += u32::from(treated.limb);
+            self.healed.insert((treated.victim, game.world.tick / (60 * TICK_RATE)));
+        }
+        let director = game.director.as_ref().unwrap();
+        for side in [0, 1] {
+            let out = director.fetching(side);
+            self.fetches += out.iter().filter(|whom| !self.out[side].contains(whom)).count() as u32;
+            self.fetching += out.len() as u32;
+            self.out[side] = out;
+            let walking = director.walking_wounded(side);
+            self.walks += walking.saturating_sub(self.walking[side]) as u32;
+            self.walking[side] = walking;
+        }
+        let legs = shared::protocol::LIMB_LEGS;
+        self.legless += game.world.entities.all::<Player>().filter(|(id, _)| game.world.entities.alive(*id) && crate::mechanics::limbs_lost(&game.world, *id) & legs != 0).count() as u32;
+    }
+
+    fn print(&self) {
+        let seconds = |ticks: u32| ticks / TICK_RATE;
+        println!("AMBULANCES healed {} soldiers of {} health and {} limbs, fetched {} in {} s, {} walked to one; {} s with a leg gone", self.healed.len(), self.health, self.limbs, self.fetches, seconds(self.fetching), self.walks, seconds(self.legless));
+    }
+}
+
+/// What the Hueys of both sides did.
+#[derive(Default)]
+struct Hueys {
+    heard: bevy_ecs::message::MessageCursor<crate::game::Damaged>,
+    /// What each was about at the last look, and since when, ticks.
+    about: std::collections::BTreeMap<u32, (String, u32)>,
+    /// How often one set out with a squad and how long it took to get there, how many riflemen got out, and ticks over the fight.
+    out: u32,
+    there: Vec<u32>,
+    landed: u32,
+    supports: u32,
+    /// How each was lost: what it was about, for how long, and what whoever did it was in.
+    lost: Vec<String>,
+    /// Harm done to them by what, and how many their gunners and their squads killed, on foot and in vehicles or the vehicles themselves.
+    harm: std::collections::BTreeMap<String, u32>,
+    kills: [[u32; 2]; 2],
+    /// Rounds their gunners fired, and the harm these did to soldiers and to vehicles.
+    fired: u32,
+    hits: [u32; 2],
+}
+
+impl Hueys {
+    fn tick(&mut self, game: &crate::game::Game) {
+        let world = &game.world;
+        let ridden = |id: u32| world.entities.get::<Player>(id).and_then(|player| player.seat).filter(|seat| !seat.remote).and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).map(|vehicle| vehicle.kind);
+        for damaged in self.heard.read(world.events::<crate::game::Damaged>()) {
+            let by = damaged.attacker.map_or("nobody".to_string(), |id| ridden(id).map_or(format!("on foot with {}", damaged.weapon), |kind| vehicle_def(kind).name.to_string()));
+            if world.entities.get::<Vehicle>(damaged.victim).is_some_and(|vehicle| vehicle.kind == shared::consts::KIND_HUEY) && world.battle.as_ref().is_some_and(|battle| battle.ended.is_none()) {
+                *self.harm.entry(by.clone()).or_default() += u32::from(damaged.lost);
+                if damaged.killed && let Some((about, since)) = self.about.get(&damaged.victim) {
+                    let height = damaged.at[1] - world.map.ground.height_at(damaged.at[0], damaged.at[2]);
+                    self.lost.push(format!("{} after {} s at {height:.0} m by {by}", &about[..about.len().min(8)], (world.tick - since) / TICK_RATE));
+                }
+            }
+            let Some(name) = damaged.attacker.and_then(|id| world.entities.get::<Player>(id)).map(|player| player.name.as_str()).filter(|name| name.starts_with(vehicle_def(shared::consts::KIND_HUEY).name)) else { continue };
+            let on_foot = world.entities.has::<Player>(damaged.victim) && ridden(damaged.victim).is_none();
+            if name.contains("gunner") {
+                self.hits[usize::from(!world.entities.has::<Player>(damaged.victim))] += u32::from(damaged.lost);
+            }
+            if !damaged.killed {
+                continue;
+            }
+            self.kills[usize::from(name.contains("rifle"))][usize::from(!on_foot)] += 1;
+        }
+        for side in [0, 1] {
+            for (vid, about) in game.director.as_ref().unwrap().lifts(side) {
+                let gunner = world.entities.get::<crate::game::Seats>(vid).and_then(|seats| seats.rider(1)).and_then(|id| world.entities.get::<Player>(id));
+                self.fired += u32::from(gunner.is_some_and(|player| player.input.buttons() & shared::consts::BUTTON_FIRE != 0));
+                self.supports += u32::from(about == "Supports");
+                let was = self.about.get(&vid).cloned();
+                if was.as_ref().is_some_and(|(was, _)| was[..6] == about[..6]) {
+                    continue;
+                }
+                let since = was.as_ref().map_or(0, |(_, since)| world.tick - since);
+                self.out += u32::from(about.starts_with("GoesIn"));
+                if about == "Unloads" {
+                    self.there.push(since / TICK_RATE);
+                    self.landed += squad_of(world, SIDES[side], true).len() as u32;
+                }
+                self.about.insert(vid, (about, world.tick));
+            }
+        }
+    }
+
+    fn print(&self) {
+        println!("HUEYS set out with a squad {} times, landed after {:?} s, put {} down, over the fight {} s | gunners fired {} rounds, harm {:?} to soldiers, vehicles, killed {:?} and squads {:?} on foot, in vehicles", self.out, self.there, self.landed, self.supports / TICK_RATE, self.fired, self.hits, self.kills[0], self.kills[1]);
+        println!("  lost {}: {}", self.lost.len(), self.lost.join("; "));
+        println!("  harm by {:?}", self.harm);
+    }
+}
+
+/// The riflemen of `team`'s Hueys who are aboard one, or not.
+fn squad_of(world: &World, team: u8, rides: bool) -> Vec<u32> {
+    let brought = |name: &str| name.starts_with(vehicle_def(shared::consts::KIND_HUEY).name) && name.contains("rifle");
+    world.entities.all::<Player>().filter(|(id, player)| player.team == team && brought(&player.name) && world.entities.alive(*id) && player.seat.is_some() == rides).map(|(id, _)| id).collect()
+}
+
 /// A flat world 600 m across with a battle for the point in the middle, two RG-32s and four
 /// soldiers a side.
 fn field() -> crate::game::Game {
-    field_of(Army { platoons: vec![vec![shared::consts::KIND_RG32; 2]], planes: 0, infantry: 4, drones: 0 }, 300)
+    field_of(Army { platoons: vec![vec![shared::consts::KIND_RG32; 2]], planes: 0, infantry: 4, drones: 0, ambulances: 0, helicopters: 0 }, 300)
 }
 
 /// The same with such armies, in a world that reaches `half` metres from its middle.
@@ -591,7 +720,7 @@ fn the_bases_and_the_way_the_spitfire_takes_off_are_cleared_of_trees_for_good() 
     let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
     let battle = Battle::new([place("blue", -200.0, 40.0), place("red", 200.0, 40.0)], vec![place("middle", 0.0, 30.0)], 10.0);
     let bases = battle.bases.clone();
-    let mut game = wooded(Army { platoons: vec![], planes: 1, infantry: 0, drones: 0 }, 400, |_, _| 0, battle, trees.clone());
+    let mut game = wooded(Army { platoons: vec![], planes: 1, infantry: 0, drones: 0, ambulances: 0, helicopters: 0 }, 400, |_, _| 0, battle, trees.clone());
     let planes: Vec<[f32; 2]> = game.world.entities.all::<Vehicle>().filter(|(_, vehicle)| vehicle.kind == KIND_SPITFIRE).filter_map(|(vid, _)| super::director::flat(&game.world, vid)).collect();
     let [blue, red] = [0, 1].map(|side| planes.iter().copied().find(|&at| bases[side].holds(at)).expect("a Spitfire in each base"));
     let gone = |game: &crate::game::Game, index: usize| game.world.felled.contains(&Obj::Tree(ObjId { col: 0, row: 0, index: index as u32 }));
@@ -620,7 +749,7 @@ fn the_bases_and_the_way_the_spitfire_takes_off_are_cleared_of_trees_for_good() 
 fn planes_are_sent_up_over_the_base_and_fly_for_minutes_without_meeting_the_ground() {
     use crate::game::{Seats, Vehicle};
     // No guns on the ground, so that all there is to fly into is the ground.
-    let mut game = field_of(Army { platoons: vec![], planes: 2, infantry: 0, drones: 0 }, 1200);
+    let mut game = field_of(Army { platoons: vec![], planes: 2, infantry: 0, drones: 0, ambulances: 0, helicopters: 0 }, 1200);
     let of = |kind: u8| game.world.entities.all::<Vehicle>().filter(|(_, vehicle)| vehicle.kind == kind).map(|(id, _)| id).collect::<Vec<u32>>();
     let (planes, spare) = (of(shared::consts::KIND_PLANE), of(shared::consts::KIND_SPITFIRE));
     assert_eq!((planes.len(), spare.len()), (4, 2), "two a side with a pilot, and a Spitfire each for people");
@@ -641,7 +770,7 @@ fn planes_are_sent_up_over_the_base_and_fly_for_minutes_without_meeting_the_grou
 fn a_pilot_lets_its_bombs_go_over_the_enemys_armour_and_not_all_at_once() {
     use shared::consts::KIND_TANK;
     use shared::protocol::PROJECTILE_BOMB;
-    let mut game = field_of(Army { platoons: vec![vec![KIND_TANK, KIND_TANK]], planes: 2, infantry: 0, drones: 0 }, 600);
+    let mut game = field_of(Army { platoons: vec![vec![KIND_TANK, KIND_TANK]], planes: 2, infantry: 0, drones: 0, ambulances: 0, helicopters: 0 }, 600);
     let mut falling = std::collections::BTreeMap::new();
     let mut fell = Vec::new();
     for _ in 0..240 * TICK_RATE {
@@ -662,11 +791,35 @@ fn a_pilot_lets_its_bombs_go_over_the_enemys_armour_and_not_all_at_once() {
     assert!(near * 3 >= fell.len() * 2, "most fall by a tank: {fell:?}");
 }
 
-/// Blue's vehicles on the ground, with where they are.
+/// Blue's vehicles that its bots man on the ground, with where they are.
 fn blues(game: &crate::game::Game) -> Vec<(u32, [f32; 2])> {
-    let mut all: Vec<(u32, [f32; 2])> = game.world.entities.all::<Enlisted>().filter(|&(vid, side)| side.0 == TEAM_BLUE && !vehicle_def(game.world.entities.of::<Vehicle>(vid).kind).body.flies).map(|(vid, _)| vid).filter_map(|vid| game.world.physics.car_pose(vid).map(|pose| (vid, [pose.position[0], pose.position[2]]))).collect();
+    let mut all: Vec<(u32, [f32; 2])> = game.world.entities.all::<Enlisted>().filter(|&(vid, side)| side.0 == TEAM_BLUE && game.world.entities.of::<Vehicle>(vid).kind != shared::consts::KIND_HIMARS && !vehicle_def(game.world.entities.of::<Vehicle>(vid).kind).body.flies).map(|(vid, _)| vid).filter_map(|vid| game.world.physics.car_pose(vid).map(|pose| (vid, [pose.position[0], pose.position[2]]))).collect();
     all.sort_by_key(|&(vid, _)| vid);
     all
+}
+
+#[test]
+fn a_rocket_launcher_for_people_stands_in_each_base_clear_of_the_planes_and_stays_there_as_the_front_moves() {
+    use shared::consts::{KIND_HIMARS, KIND_SPITFIRE};
+    let mut game = field_of(army_of(&[]), 600);
+    let of = |game: &crate::game::Game, kind: u8| [0, 1].map(|side| {
+        let mut all = game.world.entities.all::<Enlisted>().filter(|&(vid, team)| team.0 == SIDES[side] && game.world.entities.of::<Vehicle>(vid).kind == kind).filter_map(|(vid, _)| director::flat(&game.world, vid));
+        let one = all.next().expect("one a side");
+        assert!(all.next().is_none(), "and no more");
+        one
+    });
+    let (launchers, planes) = (of(&game, KIND_HIMARS), of(&game, KIND_SPITFIRE));
+    for (side, way) in [(0, 1.0), (1, -1.0)] {
+        let ([x, z], [from, lane]) = (launchers[side], planes[side]);
+        assert!(game.world.battle.as_ref().unwrap().bases[side].holds([x, z]));
+        assert!((x - from) * way < 0.0 || (z - lane).abs() > 15.0, "{side}: in the way of the plane at {:?}: {:?}", planes[side], [x, z]);
+    }
+    // Blue holds the point in the middle, where the rest of what it leaves standing would be taken.
+    game.world.battle.as_mut().unwrap().held = [1, 0];
+    steps(&mut game, 30.0);
+    for (was, is) in launchers.into_iter().zip(of(&game, KIND_HIMARS)) {
+        assert!((was[0] - is[0]).hypot(was[1] - is[1]) < 1.0, "from {was:?} to {is:?}");
+    }
 }
 
 /// Takes red's bots and vehicles out of the fight, so that blue does as it is told undisturbed.
@@ -686,7 +839,7 @@ fn no_enemy(game: &mut crate::game::Game) {
 }
 
 fn army_of(platoons: &[&[u8]]) -> Army {
-    Army { platoons: platoons.iter().map(|kinds| kinds.to_vec()).collect(), planes: 0, infantry: 0, drones: 0 }
+    Army { platoons: platoons.iter().map(|kinds| kinds.to_vec()).collect(), planes: 0, infantry: 0, drones: 0, ambulances: 0, helicopters: 0 }
 }
 
 #[test]
@@ -838,7 +991,7 @@ fn one_rifleman_of_each_squad_has_a_carl_gustaf_in_every_life_and_no_crewman_has
     use shared::consts::{KIND_PBV, KIND_STRF, KIND_TANK};
     use shared::consts::PLAYER_MAX_HP;
     use shared::items::ITEM_CARL_GUSTAF;
-    let mut game = field_of(Army { platoons: vec![vec![KIND_TANK, KIND_STRF], vec![KIND_PBV]], planes: 1, infantry: 5, drones: 0 }, 600);
+    let mut game = field_of(Army { platoons: vec![vec![KIND_TANK, KIND_STRF], vec![KIND_PBV]], planes: 1, infantry: 5, drones: 0, ambulances: 0, helicopters: 0 }, 600);
     no_enemy(&mut game);
     let tubes = |game: &crate::game::Game| -> Vec<(String, u8)> {
         let mut all: Vec<(String, u8)> = game.world.entities.all::<Player>().filter(|(_, player)| player.team == TEAM_BLUE).filter_map(|(_, player)| Some((player.name.clone(), player.hands.hotbar.iter().find(|slot| slot.item == ITEM_CARL_GUSTAF)?.count))).collect();
@@ -1069,9 +1222,262 @@ fn a_vehicle_lost_to_nobody_and_a_soldier_who_falls_are_losses_to_no_ones_credit
 
 #[test]
 fn every_vehicle_an_army_can_have_is_counted_when_it_is_lost() {
-    let game = field_of(Army { platoons: vec![KINDS.map(|(_, kind)| kind).to_vec()], planes: 1, infantry: 0, drones: 0 }, 300);
+    let game = field_of(Army { platoons: vec![KINDS.map(|(_, kind)| kind).to_vec()], planes: 1, infantry: 0, drones: 0, ambulances: 1, helicopters: 1 }, 300);
     for (vid, _) in game.world.entities.all::<Enlisted>() {
         let kind = game.world.entities.of::<crate::game::Vehicle>(vid).kind;
         assert!(shared::ranks::loss_of(kind).is_some(), "{}", vehicle_def(kind).name);
     }
+}
+
+/// A battle on open ground 1100 m from base to base, blue holding the first of two points, with a platoon of two tanks,
+/// `infantry` riflemen and an ambulance a side; and blue's ambulance.
+fn with_an_ambulance(infantry: usize) -> (crate::game::Game, u32) {
+    let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
+    let mut battle = Battle::new([place("blue", -520.0, 60.0), place("red", 520.0, 60.0)], vec![place("near", -150.0, 30.0), place("far", 200.0, 30.0)], 20.0);
+    battle.held = [1, 0];
+    let mut game = field_between(Army { infantry, ambulances: 1, ..army_of(&[&[shared::consts::KIND_TANK; 2]]) }, 900, |_, _| 0, battle);
+    no_enemy(&mut game);
+    let vid = ambulance_of(&game, TEAM_BLUE).unwrap();
+    (game, vid)
+}
+
+fn ambulance_of(game: &crate::game::Game, team: u8) -> Option<u32> {
+    game.world.entities.all::<Enlisted>().find(|&(vid, side)| side.0 == team && game.world.entities.of::<Vehicle>(vid).kind == shared::consts::KIND_BV206).map(|(vid, _)| vid)
+}
+
+fn middle(game: &crate::game::Game, vid: u32) -> [f32; 2] {
+    director::flat(&game.world, vid).unwrap()
+}
+
+/// Steps `game` with the front held where it is until `done`, for at most `seconds`; whether it came to that.
+fn until(game: &mut crate::game::Game, seconds: u32, done: impl Fn(&crate::game::Game) -> bool) -> bool {
+    let held = game.world.battle.as_ref().unwrap().held;
+    (0..seconds * 4).any(|_| {
+        steps(game, 0.25);
+        let battle = game.world.battle.as_mut().unwrap();
+        (battle.held, battle.taking) = (held, [0.0; 2]);
+        done(game)
+    })
+}
+
+/// Stands ambulance `vid` out at its stand behind the point its side goes for.
+fn stood(game: &mut crate::game::Game, vid: u32) -> [f32; 2] {
+    assert!(until(game, 150, |game| middle(game, vid)[0] > -160.0 && crate::mechanics::aid::stands(&game.world, vid)), "it stands at {:?}: {}", middle(game, vid), game.director.as_ref().unwrap().platoons(0));
+    middle(game, vid)
+}
+
+/// A rifleman of blue's on foot, put at `at` with `lost` gone and `hp` left.
+fn hurt_rifleman(game: &mut crate::game::Game, at: [f32; 2], lost: u8, hp: u8) -> u32 {
+    let id = game.world.entities.all::<Player>().filter(|(_, player)| player.team == TEAM_BLUE && player.name.starts_with("Rifleman")).map(|(id, _)| id).min().unwrap();
+    put_down(game, id, at);
+    game.world.entities.get_mut::<crate::entities::Health>(id).unwrap().hp = hp;
+    let taken = std::array::from_fn(|part| if part < 4 && lost & (1 << part) != 0 { shared::consts::LIMB_HP } else { 0 });
+    game.world.entities.insert(id, crate::mechanics::Wounds { lost, bleeding: lost, taken });
+    id
+}
+
+fn put_down(game: &mut crate::game::Game, id: u32, [x, z]: [f32; 2]) {
+    game.world.entities.of_mut::<Player>(id).character.position = [x, sim::STANDING_Y, z];
+}
+
+#[test]
+fn an_ambulance_stands_behind_the_front_and_goes_to_a_soldier_who_has_lost_a_leg() {
+    use shared::protocol::LIMB_LEG_L;
+    let (mut game, vid) = with_an_ambulance(1);
+    let stand = stood(&mut game, vid);
+    assert!((130.0..200.0).contains(&(200.0 - stand[0])), "{stand:?}");
+    let down = [stand[0] - 110.0, stand[1] + 30.0];
+    let id = hurt_rifleman(&mut game, down, LIMB_LEG_L, 60);
+    assert!(until(&mut game, 10, |game| game.director.as_ref().unwrap().fetching(0) == [id]), "it sets out");
+    assert!(until(&mut game, 60, |game| !crate::mechanics::aid::ails(&game.world, id)), "{id} at {:?}, the ambulance at {:?}", crate::mechanics::position_of(&game.world, id), middle(&game, vid));
+    assert!(game.world.entities.alive(id));
+    let at = crate::mechanics::position_of(&game.world, id).unwrap();
+    assert!((at[0] - down[0]).hypot(at[2] - down[1]) < 5.0, "it was they who were fetched: {at:?}");
+    // And back to where it stood.
+    assert!(until(&mut game, 60, |game| director::far(middle(game, vid), stand) < 25.0), "{:?}", middle(&game, vid));
+}
+
+#[test]
+fn an_ambulance_does_not_go_to_someone_with_an_enemys_tank_near() {
+    use shared::protocol::LIMB_LEG_L;
+    let (mut game, vid) = with_an_ambulance(1);
+    let stand = stood(&mut game, vid);
+    let down = [stand[0] - 110.0, stand[1]];
+    // One of red's with its crew in it, 60 m from there.
+    let tank = crate::mechanics::park(&mut game.world, shared::consts::KIND_TANK, [down[0] + 20.0, down[1] + 60.0], 0.0).unwrap();
+    let driver = game.world.entities.all::<Player>().find(|(id, player)| player.team == TEAM_RED && game.world.entities.alive(*id)).unwrap().0;
+    crate::mechanics::alight(&mut game.world, driver);
+    assert!(crate::mechanics::seat(&mut game.world, driver, tank, 0));
+    let id = hurt_rifleman(&mut game, down, LIMB_LEG_L, 60);
+    assert!(!until(&mut game, 8, |game| !game.director.as_ref().unwrap().fetching(0).is_empty()));
+    crate::mechanics::remove_vehicle(&mut game.world, tank);
+    put_down(&mut game, driver, [500.0, 0.0]);
+    put_down(&mut game, id, down);
+    assert!(until(&mut game, 8, |game| game.director.as_ref().unwrap().fetching(0) == [id]), "once that is gone it does");
+}
+
+#[test]
+fn a_badly_hurt_rifleman_walks_to_the_ambulance_and_back_to_the_fight() {
+    use shared::protocol::LIMB_ARM_R;
+    let (mut game, vid) = with_an_ambulance(1);
+    let stand = stood(&mut game, vid);
+    let id = hurt_rifleman(&mut game, [stand[0] + 70.0, stand[1] + 10.0], LIMB_ARM_R, 25);
+    assert!(until(&mut game, 60, |game| !crate::mechanics::aid::ails(&game.world, id)), "at {:?}, the ambulance at {:?}", crate::mechanics::position_of(&game.world, id), middle(&game, vid));
+    assert!(game.world.entities.alive(id));
+    assert!(until(&mut game, 60, |game| crate::mechanics::position_of(&game.world, id).is_some_and(|at| at[0] > stand[0] + 60.0)), "and on again");
+}
+
+#[test]
+fn no_bot_fires_at_an_ambulance_or_its_crew_and_those_in_it_take_no_ground() {
+    use crate::game::{Bot, Seats};
+    let (mut game, vid) = with_an_ambulance(2);
+    let red: Vec<u32> = game.world.entities.all::<Player>().filter(|(_, player)| player.team == TEAM_RED).map(|(id, _)| id).collect();
+    for id in &red {
+        game.world.entities.of_mut::<Player>(*id).surrendered = false;
+    }
+    // A tank of red's and a rifleman look at it from 40 m off in the open, and a person of blue's sits in the back.
+    let person = join(&mut game, "blue");
+    game.world.entities.remove::<crate::mechanics::Ghost>(person);
+    assert!(crate::mechanics::seat(&mut game.world, person, vid, 3));
+    let far_off = [-520.0, -400.0];
+    // It is held there: its driver would be off to the stand.
+    let hold = |game: &mut crate::game::Game, foot: u32| {
+        game.world.physics.set_car_dive(vid, [far_off[0], shared::consts::BV206_RIDE_HEIGHT, far_off[1]], 0.0, 0.0, 0.0);
+        put_down(game, foot, [far_off[0] + 30.0, far_off[1] + 10.0]);
+        game.step();
+    };
+    hold(&mut game, red[0]);
+    let tank = crate::mechanics::park(&mut game.world, shared::consts::KIND_TANK, [far_off[0] + 40.0, far_off[1]], 0.0).unwrap();
+    let foes: Vec<u32> = red.iter().copied().filter(|&id| game.world.entities.get::<Bot>(id).is_some_and(|bot| !bot.medic)).take(3).collect();
+    for (&id, index) in foes[..2].iter().zip(0..) {
+        crate::mechanics::alight(&mut game.world, id);
+        assert!(crate::mechanics::seat(&mut game.world, id, tank, index));
+        game.world.entities.get_mut::<Bot>(id).unwrap().crew = Some(crate::game::Crew { vehicle: tank, seat: index });
+    }
+    crate::mechanics::alight(&mut game.world, foes[2]);
+    let aboard: Vec<u32> = game.world.entities.of::<Seats>(vid).riders().collect();
+    assert_eq!(aboard.len(), 3);
+    let place = Place { name: String::new(), at: far_off, radius: 20.0 };
+    assert_eq!(count(&game.world, &place), [0, 0]);
+    let after = |game: &crate::game::Game, whom: &[u32]| foes.iter().any(|&id| game.world.entities.get::<Bot>(id).and_then(|bot| bot.sight.target.filter(|_| bot.sight.sees)).is_some_and(|target| whom.contains(&target)));
+    for _ in 0..8 * TICK_RATE {
+        hold(&mut game, foes[2]);
+        assert!(!after(&game, &aboard));
+    }
+    // Put out of it the medic is let be, and the person is not.
+    let medic = aboard.iter().copied().find(|&id| id != person && game.world.entities.of::<Player>(id).seat.is_some_and(|seat| seat.index == 1)).unwrap();
+    crate::mechanics::alight(&mut game.world, medic);
+    for _ in 0..3 * TICK_RATE {
+        hold(&mut game, foes[2]);
+        assert!(!after(&game, &aboard));
+    }
+    crate::mechanics::alight(&mut game.world, person);
+    assert_eq!(count(&game.world, &place), [1, 0]);
+    assert!(until(&mut game, 8, |game| after(game, &[person])));
+}
+
+#[test]
+fn a_person_at_the_wheel_of_an_ambulance_earns_merit_by_the_wounded_but_not_by_themselves() {
+    use shared::protocol::{LIMB_ARM_L, LIMB_LEG_L};
+    let (mut game, vid) = with_an_ambulance(1);
+    let person = join(&mut game, "blue");
+    game.world.entities.remove::<crate::mechanics::Ghost>(person);
+    let driver = game.world.entities.of::<crate::game::Seats>(vid).rider(0).unwrap();
+    crate::mechanics::alight(&mut game.world, driver);
+    assert!(crate::mechanics::seat(&mut game.world, person, vid, 0));
+    game.world.entities.get_mut::<crate::entities::Health>(person).unwrap().hp = 10;
+    steps(&mut game, 12.0);
+    assert_eq!(merit_of(&game.world, person).points, 0);
+    let at = middle(&game, vid);
+    let id = game.world.entities.all::<Player>().filter(|(_, player)| player.team == TEAM_BLUE && player.name.starts_with("Rifleman")).map(|(id, _)| id).min();
+    // With a person on the side there may be no rifleman left: anyone else of it on foot will do.
+    let id = id.unwrap_or(driver);
+    for _ in 0..2 {
+        put_down(&mut game, id, [at[0] + 5.0, at[1]]);
+        game.world.entities.insert(id, crate::mechanics::Wounds { lost: LIMB_ARM_L | LIMB_LEG_L, bleeding: 0, taken: [0; 5] });
+        game.world.entities.get_mut::<crate::entities::Health>(id).unwrap().hp = shared::consts::PLAYER_MAX_HP - 55;
+        for _ in 0..17 * TICK_RATE {
+            put_down(&mut game, id, [at[0] + 5.0, at[1]]);
+            game.step();
+        }
+        assert!(!crate::mechanics::aid::ails(&game.world, id));
+    }
+    // Four limbs, and twice 55 health.
+    assert_eq!(merit_of(&game.world, person).points, 5);
+}
+
+/// A battle on open ground with a Huey a side and nobody else, for the points at `points` between bases 700 m either side
+/// of the middle; and blue's Huey.
+fn with_a_huey(points: &[f32]) -> (crate::game::Game, u32) {
+    let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
+    let battle = Battle::new([place("blue", -700.0, 60.0), place("red", 700.0, 60.0)], points.iter().map(|&x| place("point", x, 45.0)).collect(), 20.0);
+    let mut game = field_between(Army { helicopters: 1, ..army_of(&[]) }, 1000, |_, _| 0, battle);
+    no_enemy(&mut game);
+    let vid = game.world.entities.all::<Enlisted>().find(|&(vid, side)| side.0 == TEAM_BLUE && game.world.entities.of::<Vehicle>(vid).kind == shared::consts::KIND_HUEY).unwrap().0;
+    (game, vid)
+}
+
+#[test]
+fn a_huey_sets_its_squad_down_by_the_next_point_and_they_take_it() {
+    let (mut game, vid) = with_a_huey(&[-250.0, 200.0]);
+    assert_eq!(squad_of(&game.world, TEAM_BLUE, true).len(), 4);
+    let mut second = 0;
+    while !squad_of(&game.world, TEAM_BLUE, true).is_empty() {
+        steps(&mut game, 1.0);
+        second += 1;
+        assert!(second < 60 && !game.world.entities.dead(vid), "{:?} {:?}", middle(&game, vid), game.director.as_ref().unwrap().lifts(0));
+    }
+    assert!(director::far(middle(&game, vid), [-250.0, 0.0]) < 45.0, "{:?}", middle(&game, vid));
+    assert_eq!(squad_of(&game.world, TEAM_BLUE, false).len(), 4);
+    steps(&mut game, 30.0);
+    assert_eq!(game.world.battle.as_ref().unwrap().held, [1, 0]);
+}
+
+#[test]
+fn a_huey_then_circles_over_the_fight_with_its_gun_on_whoever_is_below_and_never_touches_the_ground() {
+    let (mut game, vid) = with_a_huey(&[-250.0, 200.0]);
+    let up = |game: &crate::game::Game| game.world.physics.car_pose(vid).unwrap().position[1];
+    assert!(until(&mut game, 90, |game| squad_of(&game.world, TEAM_BLUE, true).is_empty() && up(game) > 30.0));
+    // Someone of red's stands in the open at the point, and neither falls nor lies down.
+    let foe = game.world.entities.all::<Player>().find(|(id, player)| player.team == TEAM_RED && game.world.entities.alive(*id)).unwrap().0;
+    crate::mechanics::alight(&mut game.world, foe);
+    let gunner = game.world.entities.of::<crate::game::Seats>(vid).rider(1).unwrap();
+    let mut fired = 0;
+    let (mut lowest, mut highest, mut furthest, mut right_side) = (f32::MAX, f32::MIN, 0.0f32, 0);
+    for second in 0..120 {
+        for _ in 0..TICK_RATE {
+            {
+                let mut player = game.world.entities.of_mut::<Player>(foe);
+                (player.surrendered, player.character.prone) = (false, false);
+            }
+            game.world.entities.get_mut::<crate::entities::Health>(foe).unwrap().hp = shared::consts::PLAYER_MAX_HP;
+            put_down(&mut game, foe, [-250.0, 0.0]);
+            game.step();
+            fired += u32::from(game.world.entities.of::<Player>(gunner).input.buttons() & shared::consts::BUTTON_FIRE != 0);
+        }
+        let battle = game.world.battle.as_mut().unwrap();
+        (battle.held, battle.taking) = ([0, 0], [0.0; 2]);
+        let pose = game.world.physics.car_pose(vid).unwrap();
+        assert!(!game.world.entities.dead(vid) && pose.up_y > 0.7, "{:?} after {second} s", pose.position);
+        (lowest, highest) = (lowest.min(pose.position[1]), highest.max(pose.position[1]));
+        let to_foe = [-250.0 - pose.position[0], -pose.position[2]];
+        furthest = furthest.max(to_foe[0].hypot(to_foe[1]));
+        // The door gun is on the right.
+        let right = pose.world_dir([1.0, 0.0, 0.0]);
+        right_side += u32::from(to_foe[0] * right[0] + to_foe[1] * right[2] > 0.0);
+    }
+    assert!(lowest > 20.0 && highest < 60.0, "{lowest} to {highest}");
+    assert!(furthest < 200.0 && right_side > 80, "up to {furthest} m off, with its gun on their side for {right_side} s of 120");
+    assert!(fired > 100, "{fired} rounds");
+}
+
+#[test]
+fn a_huey_that_is_lost_is_followed_by_another_with_a_squad_aboard() {
+    let (mut game, vid) = with_a_huey(&[-250.0, 200.0]);
+    assert!(until(&mut game, 90, |game| squad_of(&game.world, TEAM_BLUE, true).is_empty()));
+    crate::mechanics::damage_vehicle(&mut game.world, vid, u8::MAX, None);
+    assert!(until(&mut game, 60, |game| !game.world.entities.dead(vid) && director::far(middle(game, vid), [-700.0, 0.0]) < 60.0), "{:?}", middle(&game, vid));
+    assert!(until(&mut game, 60, |game| squad_of(&game.world, TEAM_BLUE, true).len() == 4), "{:?}", squad_of(&game.world, TEAM_BLUE, false));
+    assert!(until(&mut game, 90, |game| squad_of(&game.world, TEAM_BLUE, true).is_empty()));
+    assert!(director::far(middle(&game, vid), [-250.0, 0.0]) < 45.0, "{:?}", middle(&game, vid));
 }

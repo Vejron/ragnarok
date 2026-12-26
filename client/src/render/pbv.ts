@@ -10,7 +10,7 @@ export const PBV_MODEL_URL = assetUrl('models/pbv.glb')
 const WHEEL_RADIUS = 0.33
 /** What its surface is baked into: plain until it has loaded. */
 export const PBV_SURFACE = plainSurface()
-/** Its coat, its gun's slide and its crew's heads are its kind's look (`looks.ts`). */
+/** Its coat and its gun's slide are its kind's look (`looks.ts`). */
 const LAYOUT: TankLayout = { kind: KIND_PBV, wheelRadius: WHEEL_RADIUS, trackHalf: PBV_TRACK_HALF, surface: PBV_SURFACE }
 
 let asset: Node | null = null

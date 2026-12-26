@@ -54,13 +54,17 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
     let reached = REACHED + REACHED_PER_SPEED * speed.abs();
     let far = |[x, z]: [f32; 2]| (x - at[0]).hypot(z - at[2]);
     let spec = &vehicle_def(kind).spec;
-    let wheeled = spec.steer_lock > 0.0;
-    let wheelbase = spec.axles.iter().fold(f32::MIN, |high, &z| high.max(z)) - spec.axles.iter().fold(f32::MAX, |low, &z| low.min(z));
+    // One built of two bends at its joint, and like wheels it turns only as it rolls.
+    let wheeled = spec.steer_lock > 0.0 || spec.rear.is_some();
+    let (wheelbase, lock) = match &spec.rear {
+        Some(rear) => (rear.at[2], rear.bend),
+        None => (spec.axles.iter().fold(f32::MIN, |high, &z| high.max(z)) - spec.axles.iter().fold(f32::MAX, |low, &z| low.min(z)), spec.steer_lock),
+    };
     // A point beside it that it cannot turn tightly enough to meet: inside the circle its wheels take it round.
     let inside_turn = |[x, z]: [f32; 2]| {
         let ([dx, dz], (sin, cos)) = ([x - at[0], z - at[2]], pose.yaw().sin_cos());
         let (ahead, aside) = (-sin * dx - cos * dz, (cos * dx - sin * dz).abs());
-        let radius = wheelbase / spec.steer_lock.tan();
+        let radius = wheelbase / lock.tan();
         wheeled && ahead.hypot(aside - radius) < radius
     };
     while bot.next < bot.route.len() && (far(bot.route[bot.next]) < reached || bot.next + 1 < bot.route.len() && inside_turn(bot.route[bot.next])) {
@@ -113,7 +117,7 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
     let steer = if wheeled {
         let ahead = (5.0 + 0.6 * speed.abs()).min(14.0);
         let side = if off.abs() > PI / 2.0 { off.signum() } else { off.sin() };
-        -(2.0 * wheelbase * side / ahead).atan() / spec.steer_lock
+        -(2.0 * wheelbase * side / ahead).atan() / lock
     } else {
         -off * GAIN
     };

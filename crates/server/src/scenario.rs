@@ -98,12 +98,16 @@ struct ArmySpec {
     infantry: usize,
     /// Drone operators.
     drones: usize,
+    /// Ambulances, each a platoon of its own.
+    ambulances: usize,
+    /// Helicopters, each with a squad of riflemen.
+    helicopters: usize,
 }
 
 impl Default for ArmySpec {
     fn default() -> Self {
         let platoons: [&[&str]; 6] = [&["tank", "tank", "strf"], &["tank", "tank", "pbv"], &["tank", "tank", "strf"], &["strf", "pbv", "rg32"], &["strf", "pbv", "rg32"], &["amv", "amv"]];
-        Self { platoons: platoons.map(|platoon| platoon.iter().map(|&name| name.to_owned()).collect()).to_vec(), planes: 3, infantry: 3, drones: 2 }
+        Self { platoons: platoons.map(|platoon| platoon.iter().map(|&name| name.to_owned()).collect()).to_vec(), planes: 3, infantry: 3, drones: 2, ambulances: 1, helicopters: 1 }
     }
 }
 
@@ -480,7 +484,7 @@ impl Scenario {
             if platoons.iter().any(|platoon| platoon.iter().any(|&kind| crate::mechanics::lobs(kind)) && !platoon.iter().all(|&kind| crate::mechanics::lobs(kind))) {
                 bail!("mortar carriers go in a platoon of their own");
             }
-            let army = Army { platoons, planes: a.planes, infantry: a.infantry, drones: a.drones };
+            let army = Army { platoons, planes: a.planes, infantry: a.infantry, drones: a.drones, ambulances: a.ambulances, helicopters: a.helicopters };
             if army.soldiers() == 0 || 2 * army.soldiers() > crate::game::MAX_BOTS {
                 bail!("an army of {} soldiers: there is room for 1 to {} a side", army.soldiers(), crate::game::MAX_BOTS / 2);
             }

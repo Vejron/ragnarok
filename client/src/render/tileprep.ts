@@ -53,10 +53,8 @@ export interface TileInput {
   salt: number
   /** The level of detail to simplify the terrain to, indexing `TERRAIN_LOD_ERRORS`. */
   level: number
-  /** The buildings to leave out: fallen, or drawn as shards. */
-  undrawn: readonly number[]
-  /** Whether its buildings are drawn as shells, as from afar (`SHELL_RANGE`). */
-  shell: boolean
+  /** The finest level of detail its buildings are made at (`finestLevel`). */
+  finest: number
   /** Where the tile lies, for the surface and grass rasters: its corner and side, metres. Without it there are none. */
   place?: { x0: number; z0: number; size: number }
 }
@@ -64,10 +62,8 @@ export interface TileInput {
 /** A tile ready to be attached. */
 export interface PreparedTile {
   level: number
-  /** Whether `buildings` are shells. */
-  shell: boolean
-  /** The buildings `buildings` leaves out. */
-  undrawn: number[]
+  /** The finest level of detail `buildings` are made at. */
+  finest: number
   /**
    * The terrain mesh at `level`, its relief map, how wet each of its texels is (`wetnessPixels`), and its
    * stony ground, shore and rock (`stonesPixels`, null where it has none); null on a flat world.
@@ -112,13 +108,12 @@ export function prepareTile(input: TileInput, around?: Terrain, paint?: CoverPai
   const shore = rasters.shore ?? null
   return {
     level: input.level,
-    shell: input.shell,
-    undrawn: [...input.undrawn],
+    finest: input.finest,
     terrain: ground && relief ? { buffers: terrainBuffers(ground, error), relief, wet: rasters.wet ?? null, stones: rasters.stones ?? null } : null,
     shore,
     ...(paint && ground ? { cover: paint({ ...tile, woods, ...(gardens ? { beds: gardens.beds } : {}) }, ground) } : {}),
     draped: ground ? drapedMeshes(tile, ground, around, ribbonStep(input.level)) : null,
-    buildings: buildingBuffers(tile, input.salt, new Set(input.undrawn), input.shell),
+    buildings: buildingBuffers(tile, input.salt, input.finest),
     surface: rasters.surface ?? null,
     grass: rasters.grass ?? null,
     gardens,

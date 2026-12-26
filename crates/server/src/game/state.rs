@@ -95,6 +95,13 @@ pub fn anti_tank_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     hotbar_of(STANDARD_LOADOUT.map(|item| if item == shared::items::ITEM_FLARE { shared::items::ITEM_CARL_GUSTAF } else { item }))
 }
 
+/// The same for the crew of an ambulance, who are unarmed.
+pub fn medic_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
+    let mut items = [0; HOTBAR_SLOTS];
+    items[0] = shared::items::ITEM_BANDAGE;
+    hotbar_of(items)
+}
+
 /// A soldier, a connected player's or a bot's: a component on the player's entity. Passes over players
 /// go by `Entities::ids::<With<Player>>()`, in id order as the map they were kept in gave them.
 #[derive(crate::entities::Component)]
@@ -299,10 +306,16 @@ pub struct Bot {
     pub drill: Drill,
     /// At the stick of a plane: whom it is after, and for how long yet.
     pub sortie: crate::mechanics::Sortie,
+    /// At the stick of a helicopter: where to, and what it is doing.
+    pub flight: crate::mechanics::Flight,
     /// A drone operator's own mind, for one of those in a battle.
     pub operator: Option<crate::mechanics::Operator>,
     /// The vehicle it crews and its seat there, when it is one of a crew.
     pub crew: Option<Crew>,
+    /// Of the crew of an ambulance: unarmed, it looks for no fight, and no bot fires at it.
+    pub medic: bool,
+    /// It has lost a leg and an ambulance is on its way to it: it lies where it is.
+    pub waits: bool,
     /// What kind of soldier it is.
     pub temper: Temper,
     /// How steady it is, 1 calm to 0 shaken (see `bots::nerve`).
@@ -470,8 +483,11 @@ impl Bot {
             march: false,
             drill: Drill::default(),
             sortie: Default::default(),
+            flight: Default::default(),
             operator: None,
             crew: None,
+            medic: false,
+            waits: false,
             temper: Temper::EVEN,
             nerve: 1.0,
             limbs: 0,

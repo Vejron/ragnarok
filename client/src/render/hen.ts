@@ -1,11 +1,10 @@
-import { Group, Mesh, sphereGeometry, type Material, type Node, Quaternion, Vector3 } from '@ragnarok/engine'
+import { Group, Mesh, type Material, type Node, Quaternion, Vector3 } from '@ragnarok/engine'
 import { Legs } from './legs'
 import { parseModel, unlitMaterial } from './models'
 import { FIGURE, litMaterial } from './lit'
 import { WALKER_HALF_EXTENTS, WALKER_LEG_LENGTH, WALKER_LEG_SPRING, CAR_GRAVITY } from '@/sim/consts'
 import { THRUST_AIR, THRUST_GLIDE, THRUST_LIFT } from '@/net/codec'
 import type { Arms } from '@/entities/units'
-import { colorFor } from '@/profile'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 
@@ -21,8 +20,6 @@ const BREEDS: readonly Breed[] = [
   { paint: 0xa9adb3, comb: 0x3b3d40 },
 ]
 export const HEN_MODEL_URL = assetUrl('models/hen.glb')
-/** Where the driver's head shows, in the hull's frame: in the glass cockpit on the back. */
-const HEAD = [0, 1.3, 0.35] as const
 /** The walker's legs: thigh and shin, the foot's thickness, and how far the hips sit above the ground. */
 const THIGH = 2.1
 const SHIN = 2.2
@@ -71,7 +68,6 @@ export class HenModel implements VehicleModel {
   private readonly paint: Material
   /** The comb and wattles' own material, for a breed that is not red there. */
   private readonly comb: Material | null
-  private readonly driverHead = new Mesh(sphereGeometry(0.22, 12, 10), litMaterial({ color: 0xffffff }))
   private readonly head: Node
   private readonly headRest: number
   private readonly wings: Node[]
@@ -117,10 +113,6 @@ export class HenModel implements VehicleModel {
       stand: STAND,
       hipDrop: WALKER_HALF_EXTENTS[1],
     })
-    this.driverHead.position.set(...HEAD)
-    this.driverHead.castShadow = true
-    this.driverHead.visible = false
-    model.getObjectByName('body')!.add(this.driverHead)
   }
 
   /** The `THRUST_*` flags to draw from: the snapshot's, or the driver's own prediction. */
@@ -143,12 +135,12 @@ export class HenModel implements VehicleModel {
     return events
   }
 
-  /** Places the hen, steps its legs and works its wings, head and tail. `steer` and `turret` are unused. */
+  /** Places the hen, steps its legs and works its wings, head and tail. `steer`, `seats` and `turret` are unused. */
   update(
     position: readonly [number, number, number],
     rotation: readonly [number, number, number, number],
     _steer: number,
-    seats: readonly number[],
+    _seats: readonly number[],
     _turret?: unknown,
     arms?: Arms | null,
   ) {
@@ -192,20 +184,11 @@ export class HenModel implements VehicleModel {
     this.flick = Math.max(0, this.flick - this.flick * Math.min(1, dt * FLICK_RETURN) - dt * 0.05)
     // Lifting the tail, behind the hull (+z), is a negative turn about x.
     this.tail.rotation.x = -this.flick
-
-    const driver = seats[0] ?? 0
-    this.driverHead.visible = driver !== 0
-    if (driver !== 0) {
-      this.driverHead.material.color.setHex(colorFor(driver))
-      this.driverHead.material.needsUpdate()
-    }
   }
 
   dispose() {
     this.paint.dispose()
     this.comb?.dispose()
-    this.driverHead.material.dispose()
-    this.driverHead.geometry.dispose()
     this.root.removeFromParent()
   }
 }

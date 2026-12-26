@@ -46,15 +46,4 @@ describe('Cb90Model', () => {
     expect(boat.machineGun(1)!.origin.x).toBeCloseTo(CB90_MG_BARREL_X, 3)
     boat.dispose()
   })
-
-  it('draws no heads in hatches: its crew are soldiers', () => {
-    const boat = new Cb90Model(1)
-    boat.update([0, 0.2, 0], IDENTITY, 0, [5, 6, 7, 8], LEVEL)
-    let shown = 0
-    boat.root.traverse((node) => {
-      if (node instanceof Mesh && node.userData.head && node.visible) shown++
-    })
-    expect(shown).toBe(0)
-    boat.dispose()
-  })
 })

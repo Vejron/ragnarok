@@ -831,7 +831,7 @@ function material(): ShaderMaterial {
     blend: 'alpha',
     // The river's stir rides in the vertex colour (\`WaterBuffers.colors\`).
     vertexColors: true,
-    // Written, so the ink (which reads depth) outlines the surface and not the bed seen through it.
+    // Written, so what reads depth after it (smoke, beams, the flare) stops at the surface and not at the bed seen through it.
     depthWrite: true,
     // Seen from below too: a swimmer (or anyone on the bed) looks up at it.
     side: 'double',

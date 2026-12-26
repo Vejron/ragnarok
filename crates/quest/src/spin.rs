@@ -163,7 +163,7 @@ fn about(axis: usize, angle: f32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::consts::{KIND_HELI, KIND_PLANE, KIND_POLICE_HELI, KIND_VOLVO_240};
+    use shared::consts::{KIND_HELI, KIND_PLANE, KIND_HUEY, KIND_VOLVO_240};
     use vkengine::engine::ShapeId;
 
     fn going(velocity: [f32; 2], orientation: [f32; 4]) -> Going {
@@ -274,13 +274,13 @@ mod tests {
     fn a_rotor_runs_up_to_the_speed_it_is_told_and_no_faster() {
         let mut turning = Turning::default();
         let mut flying = going([0.0, 0.0], NO_TURN);
-        (flying.rotor, flying.up, flying.down) = Going::rotor(KIND_POLICE_HELI, Some(1.0), true, false, 0.0);
+        (flying.rotor, flying.up, flying.down) = Going::rotor(KIND_HUEY, Some(1.0), true, false, 0.0);
         turning.advance(&flying, 0.0, 1.0);
         assert_eq!(turning.speed, ROTOR_ACCEL);
         for _ in 0..10 {
             turning.advance(&flying, 0.0, 1.0);
         }
-        assert_eq!(turning.speed, 22.0, "the police helicopter's wide rotor turns slower than the others'");
+        assert_eq!(turning.speed, 22.0, "the Huey's wide rotor turns slower than the others'");
         assert_eq!(Going::rotor(KIND_HELI, None, true, false, 0.0).0, 28.0, "piloted, before the server tells its speed");
         assert_eq!(Going::rotor(KIND_PLANE, None, true, false, 0.0).0, 45.0);
         assert_eq!(Going::rotor(KIND_PLANE, None, true, true, 0.0).0, 14.0, "gliding with its engine cut");

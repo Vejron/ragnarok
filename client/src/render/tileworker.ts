@@ -16,7 +16,7 @@ export type TileRequest =
   | { kind: 'prepare'; id: number; col: number; row: number; input: TileInput }
   | { kind: 'remesh'; id: number; col: number; row: number; level: number; ribbons: boolean }
   | { kind: 'reground'; id: number; col: number; row: number; heights: Float32Array; level: number }
-  | { kind: 'buildings'; id: number; tile: BuildingTile; salt: number; undrawn: number[]; shell: boolean }
+  | { kind: 'buildings'; id: number; tile: BuildingTile; salt: number; finest: number }
   | { kind: 'drop'; col: number; row: number }
 
 /**
@@ -89,11 +89,10 @@ export class TileWorker {
   }
 
   /**
-   * A tile's buildings without those in `undrawn`, as shells or whole as `shell` says, without their
-   * glass (which the tile keeps). The worker does not keep a tile's buildings, so they are sent.
+   * A tile's buildings at the levels of detail from `finest` on, without their glass (which the tile keeps). The worker does not keep a tile's buildings, so they are sent.
    */
-  async buildings(tile: BuildingTile, salt: number, undrawn: number[], shell: boolean): Promise<BuildingBuffers | null> {
-    const reply = await this.ask((id) => ({ kind: 'buildings', id, tile, salt, undrawn, shell }))
+  async buildings(tile: BuildingTile, salt: number, finest: number): Promise<BuildingBuffers | null> {
+    const reply = await this.ask((id) => ({ kind: 'buildings', id, tile, salt, finest }))
     if (reply.kind !== 'built') throw new Error(`tile worker answered ${reply.kind}`)
     return reply.buffers
   }

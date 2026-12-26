@@ -454,6 +454,11 @@ const MARK_SHORT: f32 = 0.97;
 const LOOK_MARK: f32 = 0.003;
 const GUN_MARK: f32 = 0.005;
 
+/// Whether seat `seat` of a `kind` works a rocket launcher's pack, which is up only while its gunner holds it there.
+fn raises(kind: u8, seat: usize) -> bool {
+    vehicle_def(kind).mounts.iter().any(|mount| mount.seat == seat && matches!(mount.aim, shared::mounts::Aim::Launcher { .. }))
+}
+
 /// How long a round's fall is followed for a sight's mark, seconds, and in steps of how long: long
 /// enough for a mortar's steepest lob, some 9 s in the air, to come down again.
 const FALL_SECONDS: f32 = 12.0;
@@ -813,7 +818,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut models = if options.server.is_some() { Models::load(&mut engine, &options.dir.with_file_name("models")) } else { Models::default() };
     let mut gunfire = Fire::new(&mut engine)?;
     let mut harm = Harm::new(&mut engine)?;
-    let hatch_head = engine.add_shape(&crate::hatch::head())?;
     // What the left wrist tells the player of themselves, and the world's map it shows, if the
     // world's map tiles were pushed beside its files.
     let mut wrist = wrist::Wrist::default();
@@ -1344,6 +1348,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     | if sighted { BUTTON_ALT } else { 0 }
             } else {
                 // In a seat, under the canopy, in the water and as a ghost.
+                // A rocket launcher's gunner holds its pack up with the right grip, as the browser's
+                // right mouse button does.
+                let raising = !idle
+                    && tally.seat.is_some_and(|(kind, seat)| raises(kind, usize::from(seat)))
+                    && squeeze.state(&session, sides[1]).is_ok_and(|state| state.current_state > SQUEEZED);
                 BUTTON_FIRST_PERSON
                     | if pressed(&run) { BUTTON_RUN } else { 0 }
                     | if pressed(&jump) { BUTTON_JUMP } else { 0 }
@@ -1353,7 +1362,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     // (A is the next seat, and X the handbrake): the server switches them on a
                     // fresh press.
                     | if driving && pressed(&next.0) { BUTTON_LAMP } else { 0 }
-                    | if sighted { BUTTON_ALT } else { 0 }
+                    | if sighted || raising { BUTTON_ALT } else { 0 }
             };
             // With two sticks a pilot turns the Titan with either.
             let flown = if piloting { [(flown[0] + turn_stick[0]).clamp(-1.0, 1.0), flown[1]] } else { flown };
@@ -2032,7 +2041,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // The gun of the vehicle the player rides in: the point it nods about and the way it
                 // points, in the world, and the hull's place and turn.
                 let mut bore = None;
-                // The cannon in the fist of the Titan the player pilots: its muzzle in the world and
+                // The cannon on the forearm of the Titan the player pilots: its muzzle in the world and
                 // the way it points.
                 let mut cannon = None;
                 // The roof gun the player works, if they do: where it nods about in the world and
@@ -2056,23 +2065,25 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     });
                     Some((id, gap))
                 });
-                // Who sits where, but for the player: the crews whose heads show in their hatches. Read
-                // from everyone drawn, since `everyone` leaves out whoever rides in something.
-                let crews: HashMap<(u32, u8), u32> = link
+                // The seats taken, but for the player's: a vehicle and a seat of it. Read from everyone
+                // drawn, since `everyone` leaves out whoever rides in something.
+                let taken: std::collections::HashSet<(u32, u8)> = link
                     .client
                     .entities
                     .store
                     .sampled()
                     .filter(|drawn| Some(drawn.id) != link.client.local_id)
-                    .filter_map(|drawn| drawn.entity.seated.as_ref().map(|seated| ((seated.vehicle, seated.seat), drawn.id)))
+                    .filter_map(|drawn| drawn.entity.seated.as_ref().map(|seated| (seated.vehicle, seated.seat)))
                     .collect();
                 // Who drives what: a vehicle with someone in its first seat runs.
                 let own_seat = link.client.own.as_ref().and_then(|own| own.seated.as_ref()).map(|seated| (seated.vehicle, seated.seat));
-                let driven_ids: std::collections::HashSet<u32> = crews.keys().filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| *vehicle).chain(own_seat.filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| vehicle)).collect();
+                let driven_ids: std::collections::HashSet<u32> = taken.iter().filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| *vehicle).chain(own_seat.filter(|(_, seat)| *seat == 0).map(|(vehicle, _)| vehicle)).collect();
                 let mut heard_vehicles: Vec<crate::engines::Seen> = Vec::new();
                 // The vehicles' guns that fired since the frame before: each muzzle, the way it
                 // points, how it sounds and how many rounds.
                 let mut fired_guns: Vec<([f64; 3], crate::guns::Bang, u8)> = Vec::new();
+                // And where each rocket that has just left a launcher's tube went from.
+                let mut fired_rockets: Vec<[f64; 3]> = Vec::new();
                 gun_counts.begin();
                 titans.retain(|_, (.., drawn)| std::mem::take(drawn));
                 folders.retain(|_, (_, drawn)| std::mem::take(drawn));
@@ -2357,7 +2368,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let afloat = water.is_some_and(|water| floor.is_none_or(|floor| water > floor) && bottom < water + 0.3);
                             let hp = f32::from(shown.entity.health.as_ref().map_or(0, |health| health.hp));
                             splashes.hull(shown.id, [x, y, z], bottom, half[0], water, seconds);
-                            if hp > 0.0 && shown.entity.flags.as_ref().is_some_and(|flags| flags.flags & shared::protocol::FLAG_SIREN != 0) && matches!(shown.kind, shared::consts::KIND_POLICE_CAR | shared::consts::KIND_AMBULANCE | shared::consts::KIND_POLICE_VAN | shared::consts::KIND_POLICE_HELI) {
+                            if hp > 0.0 && shown.entity.flags.as_ref().is_some_and(|flags| flags.flags & shared::protocol::FLAG_SIREN != 0) && matches!(shown.kind, shared::consts::KIND_POLICE_CAR | shared::consts::KIND_AMBULANCE | shared::consts::KIND_POLICE_VAN) {
                                 engines.siren(shown.id);
                             }
                             let wheels: Option<[u8; 4]> = damage.and_then(|parts| parts.get(DAMAGE_WHEELS..DAMAGE_WHEELS + 4)).filter(|wheels| wheels.iter().any(|&wear| wear > 0)).map(|wheels| std::array::from_fn(|k| wheels[k]));
@@ -2734,41 +2745,51 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             }
                             if shown.entity.thrust.as_ref().is_some_and(|thrust| thrust.flags & THRUST_LIFT != 0) {
                                 let physics = &link.client.world.physics;
-                                let ground = soles.map(|[x, y, z]| physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 60.0).map_or(y - 1e3, |reach| y - f64::from(reach)));
-                                effects::thrusters(&mut engine.particles, &soles, &ground, [shown.velocity[0], 0.0, shown.velocity[1]], seconds, owed);
+                                let nozzles: [([f64; 3], [f32; 3]); 4] = frame.nozzles.map(|(mouth, way)| {
+                                    let mouth = maths::rotate(orientation, mouth);
+                                    (std::array::from_fn(|k| position[k] + f64::from(mouth[k])), maths::rotate(orientation, way))
+                                });
+                                let ground = nozzles.map(|([x, y, z], _)| physics.cast_ray_static([x as f32, y as f32, z as f32], [0.0, -1.0, 0.0], 60.0).map_or(y - 1e3, |reach| y - f64::from(reach)));
+                                effects::thrusters(&mut engine.particles, &nozzles, &ground, [shown.velocity[0], 0.0, shown.velocity[1]], seconds, owed);
+                            }
+                            // The missiles it has left in its pods.
+                            let gone = shown.entity.arms.as_ref().map_or(0, |arms| giant.missiles.len().saturating_sub(usize::from(arms.bombs)));
+                            if let Some(&shape) = giant.missiles.get(gone) {
+                                bodies.push(Body { shape, position, orientation, scale: 1.0, glow: 0.0, finish });
                             }
                             // The head the player looks out of is not drawn.
                             let inside = ridden == Some(shown.id);
                             for placed in frame.posed.parts {
-                                // A part where the posed bone is, turned on it by `spin` about its pivot.
-                                let mut put = |part: models::Moved, spin: [f32; 4]| {
-                                    let turn = times(placed.turn, spin);
+                                // A part where the posed bone is, or `beside` it there, turned on it by `spin`
+                                // about its pivot, shining by `glow`.
+                                let mut put = |part: models::Moved, beside: [f32; 3], spin: [f32; 4], glow: f32| {
+                                    let (beside, turn) = (maths::rotate(placed.turn, beside), times(placed.turn, spin));
                                     let pivot = maths::rotate(turn, part.pivot);
-                                    let moved = turret::Moved { turn, offset: std::array::from_fn(|k| placed.at[k] - pivot[k]) };
+                                    let moved = turret::Moved { turn, offset: std::array::from_fn(|k| placed.at[k] + beside[k] - pivot[k]) };
                                     let (position, orientation) = moved.on(position, orientation);
-                                    bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish });
+                                    bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow, finish });
                                 };
+                                if let Some((_, lit)) = giant.lit.iter().find(|(part, _)| *part == placed.part && !(inside && *part == Part::Head)) {
+                                    put(*lit, [0.0; 3], NO_TURN, 1.0);
+                                }
                                 match placed.part {
                                     Part::Head if inside => {}
                                     Part::Fist(side) => {
                                         if side == TITAN_GUN_HAND {
-                                            put(giant.barrels, about_y(frame.barrels));
+                                            put(giant.barrels, giant.beside, about_y(frame.barrels), 0.0);
                                         }
-                                        put(giant.fist[side], NO_TURN);
-                                        put(if frame.closed[side] { giant.closed[side] } else { giant.open[side] }, NO_TURN);
+                                        put(giant.fist[side], [0.0; 3], NO_TURN, 0.0);
+                                        put(if frame.closed[side] { giant.closed[side] } else { giant.open[side] }, [0.0; 3], NO_TURN, 0.0);
                                     }
                                     part => {
                                         if let Some(part) = giant.of(part) {
-                                            put(part, NO_TURN);
+                                            put(part, [0.0; 3], NO_TURN, 0.0);
                                         }
                                     }
                                 }
                             }
-                            let (elbow, fist) = (frame.posed.elbows[TITAN_GUN_HAND], frame.fists[TITAN_GUN_HAND]);
-                            let along: [f32; 3] = std::array::from_fn(|k| fist[k] - elbow[k]);
-                            let length = along.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-3);
-                            let along = along.map(|c| c / length);
-                            let muzzle = maths::rotate(orientation, std::array::from_fn(|k| fist[k] + along[k] * TITAN_GUN_LENGTH));
+                            let (abreast, along) = frame.gun;
+                            let muzzle = maths::rotate(orientation, std::array::from_fn(|k| abreast[k] + along[k] * TITAN_GUN_LENGTH));
                             let muzzle: [f64; 3] = std::array::from_fn(|k| position[k] + f64::from(muzzle[k]));
                             titan_muzzle = Some((muzzle, maths::rotate(orientation, along)));
                             if inside {
@@ -2864,8 +2885,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 }
                             }
                         }
-                        // Its main gun's rounds since the frame before, from its muzzle: a Titan's in
-                        // its fist, a turret's out along its barrel, and a plane's ring gun's from
+                        // Its main gun's rounds since the frame before, from its muzzle: a Titan's beside
+                        // its forearm, a turret's out along its barrel, and a plane's ring gun's from
                         // over its middle.
                         if let Some(turret) = &shown.entity.turret
                             && let Some((bang, length)) = crate::guns::turret_gun(shown.kind)
@@ -2916,20 +2937,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 }
                             }
                         }
-                        // Its driver's head in the hull's hatch and its gunner's in the turret's, which
-                        // goes round with the turret, each in its player's colour.
-                        let (driver, gunner) = crate::hatch::heads(shown.kind);
-                        let in_turret = gunner.zip(parts.turret).zip(lay).map(|((at, turret), lay)| {
-                            let turned = maths::rotate(lay.turret.turn, std::array::from_fn(|k| turret.pivot[k] + at[k]));
-                            std::array::from_fn(|k| turned[k] + lay.turret.offset[k])
-                        });
-                        for (seat, at) in [(crate::hatch::DRIVER, driver), (crate::hatch::GUNNER, in_turret)] {
-                            if let Some((at, &crew)) = at.zip(crews.get(&(shown.id, seat))) {
-                                let (position, orientation) = turret::Moved { turn: NO_TURN, offset: at }.on(position, orientation);
-                                let finish = Finish { rim: false, ..Finish::painted(Some(wrist.colour_of(crew)), 0.0) };
-                                bodies.push(Body { shape: hatch_head, position, orientation, scale: crate::hatch::HEAD_RADIUS, glow: 0.0, finish });
-                            }
-                        }
                         if let Some(lay) = lay {
                             // A gun that has just fired is drawn run back on its slide: along its
                             // barrel, or level in its turret's frame, where back is +z.
@@ -2943,6 +2950,34 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     let (position, orientation) = moved.on(position, orientation);
                                     let finish = Finish { scars: hull_marks.scars(shown.id, on, grime, &mut scars), ..plain };
                                     bodies.push(Body { shape: part.shape, position, orientation, scale: 1.0, glow: 0.0, finish });
+                                }
+                            }
+                            // A rocket launcher's rams, in line between its base and its pack, and a lid on
+                            // each tube that still holds its rocket.
+                            if let Some(launcher) = &parts.launcher {
+                                let hinge = parts.gun.map_or([0.0; 3], |gun| gun.pivot);
+                                let [ram, rod] = lay.rams(hinge, launcher.ram.pivot, launcher.rod.pivot, pitch);
+                                let left = shown.entity.arms.as_ref().map_or(launcher.lids.len(), |arms| usize::from(arms.bombs));
+                                let shut = launcher.lids.iter().skip(launcher.lids.len().saturating_sub(left)).map(|lid| (*lid, gun));
+                                for (shape, moved) in [(launcher.ram.shape, ram), (launcher.rod.shape, rod)].into_iter().chain(shut) {
+                                    let (position, orientation) = moved.on(position, orientation);
+                                    bodies.push(Body { shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
+                                }
+                                // A rocket gone: fire out of its mouth, and its blast out of the open back of the tube.
+                                if let Some(turret) = &shown.entity.turret
+                                    && let Some(shared::mounts::Muzzle::Pack { cells, .. }) = vehicle_def(shown.kind).mounts.first().map(|mount| mount.muzzle)
+                                {
+                                    let rockets = gun_counts.fired(shown.id, crate::guns::Counter::Turret, turret.shots);
+                                    for back in 1..=rockets {
+                                        let cell = cells[usize::from(turret.shots.wrapping_sub(back)) % cells.len()];
+                                        let mouth = std::array::from_fn(|k| hinge[k] + cell[k]);
+                                        let (origin, turn) = gun.on(position, orientation);
+                                        let (at, along) = (maths::rotate(turn, mouth), maths::rotate(orientation, lay.along));
+                                        let mouth: [f64; 3] = std::array::from_fn(|k| origin[k] + f64::from(at[k]));
+                                        effects::muzzle(&mut engine.particles, mouth, along, &looks::muzzles::CANNON);
+                                        effects::muzzle(&mut engine.particles, std::array::from_fn(|k| mouth[k] - f64::from(along[k] * shared::consts::HIMARS_TUBE_LENGTH)), along.map(|c| -c), &looks::muzzles::CANNON);
+                                        fired_rockets.push(mouth);
+                                    }
                                 }
                             }
                             if ridden == Some(shown.id) && (parts.turret.is_some() || parts.gun.is_some()) {
@@ -2961,6 +2996,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 if let Some(sound) = &mut sound {
                     for (at, bang, rounds) in fired_guns {
                         sound.gun(at, bang, rounds);
+                    }
+                    for at in fired_rockets {
+                        sound.launch(at, crate::sound::Launch::Rocket);
                     }
                     engines.hear(sound, &heard_vehicles, seconds);
                     for splash in splashes.heard.drain(..) {

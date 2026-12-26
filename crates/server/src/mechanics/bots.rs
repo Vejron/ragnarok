@@ -21,6 +21,7 @@ mod march;
 mod operator;
 mod pilot;
 mod nerve;
+mod rotor;
 mod senses;
 mod tokens;
 mod wounded;
@@ -28,6 +29,7 @@ mod wounded;
 pub use crew::road_route;
 pub use operator::Operator;
 pub use pilot::Sortie;
+pub use rotor::{Course, Flight, glide, skids_over};
 pub(crate) use senses::darkness;
 pub(crate) use crew::in_the_open;
 pub use crew::{DRIVER, GUNNER, gunner_seat, lobs, nearest_waypoint};
@@ -348,6 +350,12 @@ pub(crate) struct Seen {
     pub threat: Threat,
 }
 
+/// Whether bots leave `other`, who is `player`, alone whatever side they are on: they have given in, are nobody's enemy, or
+/// are in an ambulance or of its crew.
+fn left_alone(world: &World, other: u32, player: &Player) -> bool {
+    player.surrendered || super::is_noncombatant(world, other) || super::aid::protected(world, other, player)
+}
+
 /// Player `id` as seen from `eye`, if nothing stands between: on foot, their chest; in a vehicle with
 /// glass or open sides, their head; in armour, its hull. The vehicle they are in does not hide them.
 pub(crate) fn sighting(world: &World, eye: [f32; 3], id: u32) -> Option<Seen> {
@@ -378,7 +386,7 @@ fn spot(world: &World, id: u32, eye: [f32; 3], yaw: f32, alert: bool) -> Option<
     let facing = [-yaw.sin(), -yaw.cos()];
     let mut best: Option<(u32, Seen, f32)> = None;
     for (other, player) in world.entities.all::<Player>() {
-        if other == id || !world.entities.alive(other) || player.surrendered || same_team(world, id, other) || super::is_noncombatant(world, other) {
+        if other == id || !world.entities.alive(other) || same_team(world, id, other) || left_alone(world, other, player) {
             continue;
         }
         if !player.embodied() && player.seat.is_none_or(|seat| seat.remote) {
@@ -669,9 +677,13 @@ fn shift_spot(world: &World, at: [f32; 3], target: [f32; 3], yaw: f32) -> Option
         .min_by(|&a, &b| ahead(a).total_cmp(&ahead(b)))
 }
 
-/// Adds a reload to `input` when the gun in hand is empty, or is not full and there is no one in sight.
+/// Adds a reload to `input` when the gun in hand is empty, or is not full and there is no one in sight. In a seat with no
+/// hands free for it the button is the one that changes seats, and a crewman stays in its own.
 fn reload(world: &World, id: u32, bot: &Bot, mut input: InputFrame) -> InputFrame {
     let Some(player) = world.entities.get::<Player>(id) else { return input };
+    if player.seat.is_some() && !super::combat::reloads_in_seat(world, id) {
+        return input;
+    }
     let held = player.hands.hotbar[(input.slot as usize).min(HOTBAR_SLOTS - 1)];
     let Some(gun) = def(held.item).filter(|d| d.kind == ItemKind::Gun) else { return input };
     if player.hands.reload_left == 0 && (held.ammo == 0 || (!bot.sight.sees && held.ammo < gun.mag)) {
@@ -733,6 +745,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     let away = push(id, at, crowd);
     // A vehicle coming at it: out of the way first, whatever else it is about.
     if bot.dodge == 0
+        && !bot.waits
         && !matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead)
         && (world.tick + id).is_multiple_of(LOOK_EVERY)
         && let Some(yaw) = evade::dodge(at, movers)
@@ -750,7 +763,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
 
     // Hit, or hearing a fight, while it is not in one itself: it goes to look where that came from,
     // alert, so it sees all round on the way. In cover it only notes where a hit came from.
-    let hit = bot.hit_from.take();
+    let hit = bot.hit_from.take().filter(|_| !bot.medic);
     let shot_at = hit.is_some();
     if bot.mode.committed()
         && let Some(from) = hit
@@ -781,7 +794,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
         // An officer knows whom they are looking for, and looks all round.
         let alert = bot.mode != BotMode::Patrol || world.entities.has::<super::Officer>(id);
-        let in_view = spot(world, id, eye, bot.yaw, alert);
+        let in_view = if bot.medic { None } else { spot(world, id, eye, bot.yaw, alert) };
         if in_view.is_none() {
             senses::fade(bot);
         }
@@ -884,6 +897,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     let (goal, run) = 'plan: { match bot.mode {
         _ if matches!(boarding, crew::Boarding::Aboard) => return idle,
         _ if let crew::Boarding::Walk(goal) = boarding => (goal, true),
+        BotMode::Patrol if bot.waits => return InputFrame { buttons: BUTTON_PRONE, ..idle },
         BotMode::Patrol => {
             let Some(&[x, z]) = bot.route.get(bot.next) else { return idle };
             let goal = [x, at[1], z];

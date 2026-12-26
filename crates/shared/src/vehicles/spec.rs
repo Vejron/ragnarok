@@ -17,7 +17,7 @@ pub enum Lift {
     /// Four small rotors that hold it up and turn it towards where its pilot looks.
     Drone,
     /// A loitering drone's motor and wings: always cruising forward, turning towards the look.
-    Loiter,
+    Loiter(&'static Glide),
     /// A pressure hull that floats on the surface or holds any depth below it, driven by its motor,
     /// steered by its rudder, and taken up or down by its captain.
     Dive,
@@ -26,7 +26,7 @@ pub enum Lift {
     /// at speed and banks into its turns. Aground, nothing drives it.
     Boat(&'static Boat),
     /// A guided missile's motor and fins: always driving forward fast, turning towards the look.
-    Missile,
+    Missile(&'static Glide),
     /// A space fighter's twin ion engines (`Fighter` is how hard and how fast): they hold it up at any
     /// speed, hovering included, and drive it along its nose at the throttle its pilot has set, while
     /// its nose turns to where the pilot looks. It never stalls.
@@ -44,6 +44,35 @@ impl Lift {
     pub fn afloat(self) -> bool {
         matches!(self, Lift::Dive | Lift::Boat(_))
     }
+}
+
+/// How a kind that always flies forward along its nose is flown (`Lift::Loiter`, `Lift::Missile`): a
+/// loitering drone, or a guided missile. `crates/sim/src/vehicle/flight.rs`'s `glide` moves it by these.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide {
+    /// What it always flies at, along its nose, m/s.
+    pub speed: f32,
+    /// How quickly the gap to that velocity closes, per second, and the hardest it is pushed, m/s².
+    pub grip: f32,
+    pub max_accel: f32,
+    /// The hardest its motor speeds it up along its nose, m/s².
+    pub speed_up: f32,
+    /// The speed from which its fins turn it at their full rates, m/s; slower, they bite with the square
+    /// of its share of it. 0 for one that turns as well at any speed.
+    pub fin_speed: f32,
+    /// It steers by pointing its nose with pitch and yaw and keeps its wings level (`skid`), as a
+    /// missile does, rather than banking into turns as a plane does (`autopilot`).
+    pub skid: bool,
+    /// The most it turns about its own axes, rad/s, and how quickly its angular velocity follows, per second.
+    pub pitch_rate: f32,
+    pub yaw_rate: f32,
+    pub roll_rate: f32,
+    pub response: f32,
+    /// The most it banks into a turn, radians, and how steeply its flier may ask it to climb or dive.
+    pub max_bank: f32,
+    pub max_pitch: f32,
+    /// Climbing fades out over the last 20 m below this height over the ground, metres.
+    pub ceiling: f32,
 }
 
 /// How a space fighter (`Lift::Fighter`) flies: `crates/sim/src/vehicle/flight.rs`'s `fly_fighter` moves
@@ -454,13 +483,15 @@ pub struct Feet {
     /// The share of its speed it keeps when it is crouched right down.
     pub crouch_pace: f32,
     /// The leg's bones as they are drawn, hip to knee and knee to ankle, metres, how far the ankle is
-    /// above the sole, and how thick each bone is to a round, as the radius of a capsule along it.
+    /// above the sole, where the right leg's hip is in the hull frame (the left's is its mirror in X), and
+    /// how thick each bone is to a round, as the radius of a capsule along it.
     pub thigh: f32,
     pub shin: f32,
     pub ankle: f32,
+    pub hip: [f32; 3],
     pub thigh_radius: f32,
     pub shin_radius: f32,
-    /// Which way the knees bend (see `titan::bend`).
+    /// Which way the right knee bends (see `titan::bend`); the left mirrors it in X.
     pub knee_pole: [f32; 3],
 }
 

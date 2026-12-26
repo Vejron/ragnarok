@@ -13,8 +13,8 @@ use crate::consts::*;
 use crate::mounts::{Aim, Ammo, Dial, Eye, Fire, MountDef, Muzzle, Need, Refill, Show};
 use crate::items::*;
 use crate::protocol::{
-    KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_POLICE_HELI, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPITFIRE, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
-    PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_DRONE, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
+    KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_CB90, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPITFIRE, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, PROJECTILE_AMV_BOMB, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_CANNON_AP,
+    PROJECTILE_EGG, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_DRONE, WEAPON_GMLRS, WEAPON_LASER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_ROCKET, WEAPON_SHELL,
 };
 
 pub mod air_ambulance;
@@ -24,9 +24,11 @@ pub mod bv206;
 pub mod cb90;
 pub mod drone;
 pub mod epa;
+pub mod gmlrs;
 pub mod golf_cart;
 pub mod heli;
 pub mod hen;
+pub mod himars;
 pub mod jeep;
 pub mod loiter;
 pub mod missile;
@@ -34,7 +36,7 @@ pub mod mortar;
 pub mod pak;
 pub mod pbv;
 pub mod plane;
-pub mod police_heli;
+pub mod huey;
 pub mod ion;
 pub mod anvil;
 pub mod raft;
@@ -70,7 +72,7 @@ pub mod police_car;
 pub mod ambulance;
 pub mod police_van;
 
-pub use spec::{Airframe, Arms, Boat, Boost, BOOST_DRAIN, BOOST_FULL, BOOST_REFILL, Buttons, Drive, Feet, Fighter, Floats, Gait, Jets, Lift, Rear, Role, Rotorcraft, Runners, Shape, Skim, Solid, Spec, Springs, Step, Swim, STEER_FADE};
+pub use spec::{Airframe, Arms, Boat, Boost, BOOST_DRAIN, BOOST_FULL, BOOST_REFILL, Buttons, Drive, Feet, Fighter, Floats, Gait, Glide, Jets, Lift, Rear, Role, Rotorcraft, Runners, Shape, Skim, Solid, Spec, Springs, Step, Swim, STEER_FADE};
 pub use crate::armor::{ALLOY, Armor, Box3, GLAZED, Module, On, Part, Pen, Plate, SHEET, SOFT, Zone};
 
 /// A tank's smoke dischargers, worked from `seat` (`BUTTON_SMOKE`): a salvo of `SMOKE_CANISTERS` thrown
@@ -365,9 +367,9 @@ impl VehicleDef {
     }
 
     /// Whether the snapshot carries pilot arms for it (the `arms` component): guns that heat and jam, and
-    /// bombs. A hen's eggs are its bombs.
+    /// bombs. A hen's eggs are its bombs, and so are a launcher's rockets.
     pub fn arms(&self) -> bool {
-        self.mounts.iter().any(|mount| mount.show.arms())
+        self.mounts.iter().any(|mount| mount.show.arms() || matches!(mount.aim, Aim::Launcher { .. }))
     }
 }
 
@@ -530,13 +532,15 @@ pub static VEHICLES: &[VehicleDef] = &[
     police_van::POLICE_VAN,
     strv122::STRV122,
     scanner::SCANNER,
-    police_heli::POLICE_HELI,
+    huey::HUEY,
     ion::ION,
     anvil::ANVIL,
     skua::SKUA,
     skua::SKUA_ROBOT,
     spitfire::SPITFIRE,
     bv206::BV206,
+    himars::HIMARS,
+    gmlrs::GMLRS,
 ];
 
 /// Where each kind id's definition is in `VEHICLES`: 0, the jeep's, for ids that are not a vehicle.
@@ -587,10 +591,10 @@ pub fn crew_gun(kind: u8, index: usize) -> bool {
 }
 
 /// Whether a `kind` has a siren and beacons (`FLAG_SIREN`) that whoever is at its wheel switches with
-/// `BUTTON_SIREN`: the police car, the police van, the ambulance and the police helicopter. Mirrored by
-/// `KINDS` in the client's `entities/presenters/beacons.ts`.
+/// `BUTTON_SIREN`: the police car, the police van and the ambulance. Mirrored by `KINDS` in the
+/// client's `entities/presenters/beacons.ts`.
 pub fn has_siren(kind: u8) -> bool {
-    matches!(kind, KIND_POLICE_CAR | KIND_POLICE_VAN | KIND_AMBULANCE | KIND_POLICE_HELI)
+    matches!(kind, KIND_POLICE_CAR | KIND_POLICE_VAN | KIND_AMBULANCE)
 }
 
 /// What drone `kind` does: an FPV drone's for a kind that is not a drone.
@@ -788,8 +792,8 @@ mod tests {
         assert_eq!((jeep.steer_share(0), jeep.steer_share(1)), (1.0, 0.0));
         let amv = vehicle_def(KIND_AMV).spec;
         let shares: Vec<f32> = (0..4).map(|axle| amv.steer_share(axle)).collect();
-        // Round the middle of the two rear axles: the second axle is 2.45 m from it, the first 3.95 m.
-        assert!(shares[0] == 1.0 && (shares[1] - 2.45 / 3.95).abs() < 1e-4 && shares[2] == 0.0 && shares[3] == 0.0, "{shares:?}");
+        // Round the middle of the two rear axles: the second axle is 2.46 m from it, the first 3.92 m.
+        assert!(shares[0] == 1.0 && (shares[1] - 2.46 / 3.92).abs() < 1e-4 && shares[2] == 0.0 && shares[3] == 0.0, "{shares:?}");
         for def in VEHICLES {
             assert!(def.spec.steer_axles >= 1 && def.spec.steer_axles < def.spec.axles.len().max(2), "{} leaves an axle unsteered", def.name);
         }

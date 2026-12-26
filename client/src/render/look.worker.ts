@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
 import { Shell } from '@/sim/carve'
-import init, { type HurtBuilding } from '@/sim/wasm/sim'
+import init, { grain_pixels, wall_pixels, type HurtBuilding } from '@/sim/wasm/sim'
 import type { RubbleMemo } from './shards'
 import { hurtBuilding } from './hurtlook'
 import { drawLook, heapRubble } from './lookjobs'
 import { transferablesOf, type LookReply, type LookRequest, type LookSource } from './lookworker'
 import { pack } from './packing'
+import type { Pixels } from './terrainmesh'
 
 /*
  * Draws hurt buildings with a look off the main thread (`LookWorker`). Each building is told once
@@ -19,6 +20,19 @@ declare const self: DedicatedWorkerGlobalScope
 const buildings = new Map<string, { hurt: HurtBuilding; shell: Shell; mounds: RubbleMemo }>()
 /** The WebAssembly module the buildings are redrawn with, loaded once; every request waits for it. */
 const ready = init()
+
+void ready.then(() => {
+  const picture = (turf: boolean): Pixels => {
+    const data = grain_pixels(turf)
+    const side = Math.sqrt(data.length / 4)
+    return { data, width: side, height: side }
+  }
+  const [turf, soil] = [picture(true), picture(false)]
+  self.postMessage({ kind: 'grain', turf, soil } satisfies LookReply, [turf.data.buffer, soil.data.buffer])
+  const data = wall_pixels()
+  const layers = data.length / (turf.width * turf.height * 4)
+  self.postMessage({ kind: 'walls', pictures: { data, width: turf.width, height: turf.height, layers } } satisfies LookReply, [data.buffer])
+})
 
 /** Building `name` as the worker keeps it, told it once: the Rust's hurt building, kept until the worker goes, and its cells. */
 function tell(name: string, source: LookSource) {

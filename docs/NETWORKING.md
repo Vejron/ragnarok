@@ -173,7 +173,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 11 | `thrust` | set | Air, fuel, battery or a rotor's speed as `air`, and what is firing, flying or slowing it as `THRUST_*` bits; the driver's prediction resumes from it |
 | 12 | `titan` | set | A Titan's fists and feet, its hands' state, where it is in its walk and its head's turn ([TITAN.md](TITAN.md)) |
 | 13 | `hotbar` | set, owner | The player's five slots, `[item, count, ammo]`. An FPV drone with a `count` of 0 is on its way back, in `ammo` seconds |
-| 14 | `arms` | set | A plane's forward guns, heat, bombs and blip switch, or a hen's eggs |
+| 14 | `arms` | set | A plane's forward guns, heat, bombs and blip switch, a hen's eggs, or the rockets a HIMARS has left |
 | 15 | `struck` | set | The last hit a soldier or animal took this life (count, part, amount, bearing, point), so everyone sees it flinch; absent until the first hit |
 | 16 | `health` | set | A vehicle's health; 0 is a burning wreck nobody can board |
 | 17 | `kind` | set | Which model it is drawn as (`KIND_*`) |

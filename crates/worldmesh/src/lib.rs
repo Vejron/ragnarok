@@ -4,6 +4,7 @@
 //! - `terrain`: a tile's ground as a simplified mesh at a level of detail, with skirts.
 //! - `relief`: the map that shades it: normals and a baked tone, carried into the neighbours.
 //! - `ribbons`: what is draped on the ground: roads and car parks, rails, ski tracks.
+//! - `surfaces`: the grain of the ground, as pictures that repeat.
 //! - `packed`: a soup in the browser renderer's vertex layout, ready to copy to the GPU.
 
 // The buildings follow the TypeScript they replaced loop for loop, indices and all.
@@ -14,6 +15,7 @@ pub mod lines;
 pub mod packed;
 pub mod relief;
 pub mod ribbons;
+pub mod surfaces;
 pub mod terrain;
 pub mod water;
 
@@ -89,6 +91,12 @@ pub fn js_round(value: f64) -> f64 {
     let floor = value.floor();
     let rounded = if value - floor >= 0.5 { floor + 1.0 } else { floor };
     if rounded == 0.0 && value.is_sign_negative() { -0.0 } else { rounded }
+}
+
+/// The two numbers' lowest sixteen bits, taken in turn: squares of ground near each other are near in this order.
+pub fn interleaved(x: u32, z: u32) -> u32 {
+    let spread = |v: u32| (0..16).fold(0, |bits, bit| bits | ((v >> bit) & 1) << (2 * bit));
+    spread(x) | spread(z) << 1
 }
 
 #[cfg(test)]

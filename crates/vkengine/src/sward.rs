@@ -1,6 +1,6 @@
 //! The strokes of grass, worked out once into a texture the ground's shader reads
-//! (`shaders/terrain.slang`): the browser's sward (`sward.wgsl.ts`) worked out for every pixel costs
-//! the headset's GPU more arithmetic than all the rest of the ground. Each of its two layers is a
+//! (`shaders/terrain.slang`): worked out for every pixel they cost the headset's GPU more arithmetic
+//! than all the rest of the ground. Each of their two layers is a
 //! square of `CELLS` cells a side that repeats, a stroke to a cell, and a texel holds how far inside
 //! its cell's stroke it is, how far along it, and the stroke's own shade: the shader makes the
 //! stroke's edge from the distance, so it stays sharp however near the eye is.
@@ -22,7 +22,7 @@ fn fract(x: f32) -> f32 {
     x - x.floor()
 }
 
-/// Four numbers of the cell `c`'s own, 0 to 1 (`sward_hash` in the browser's shader).
+/// Four numbers of the cell `c`'s own, 0 to 1.
 fn hash(c: [f32; 2], seed: f32) -> [f32; 4] {
     let q = [fract(c[0] * 0.1031), fract(c[1] * 0.1030), fract((c[1] + seed) * 0.0973), fract((c[0] + seed) * 0.1099)];
     let d = q[0] * (q[3] + 33.33) + q[1] * (q[2] + 33.33) + q[2] * (q[0] + 33.33) + q[3] * (q[1] + 33.33);

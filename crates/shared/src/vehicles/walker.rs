@@ -183,7 +183,7 @@ pub(super) const WALKER: VehicleDef = VehicleDef {
 const MOUNTS: &[MountDef] = &[MountDef {
     seat: 0,
     aim: Aim::Mount { centre: 0.0, yaw_limit: Some(WALKER_TORSO_LIMIT), pitch: (WALKER_GUN_PITCH_MIN, WALKER_GUN_PITCH_MAX), slew: WALKER_GUN_SLEW },
-    muzzle: Muzzle::Twin { pivot: WALKER_GUN_PIVOT, x: WALKER_GUN_BARREL_X, drop: WALKER_GUN_BARREL_DROP },
+    muzzle: Muzzle::Twin { pivot: WALKER_GUN_PIVOT, x: WALKER_GUN_BARREL_X, drop: WALKER_GUN_BARREL_DROP, ahead: 0.0 },
     fire: Fire::Shell { kind: PROJECTILE_CANNON, alt: PROJECTILE_CANNON, speed: SHELL_SPEED, length: WALKER_GUN_LENGTH, ttl: SHELL_TTL_TICKS },
     trigger: BUTTON_FIRE,
     cooldown: WALKER_GUN_COOLDOWN_TICKS,

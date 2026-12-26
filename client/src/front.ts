@@ -29,4 +29,6 @@ export const NOBODY = 0x9aa5ad
 export const sideName = (team: number, front?: Front | null) => (team === TEAM_BLUE ? (front?.blue ?? 'Blue') : team === TEAM_RED ? (front?.red ?? 'Red') : `Team ${team}`)
 
 export const sideColor = (team: number) => SIDE_COLORS[team] ?? NOBODY
+/** The side `team` fights in a battle: 0 for a team that is neither. */
+export const enemyOf = (team: number) => (team === TEAM_BLUE ? TEAM_RED : team === TEAM_RED ? TEAM_BLUE : 0)
 export const sideOf = (team: number): SideName | null => (team === TEAM_BLUE ? 'blue' : team === TEAM_RED ? 'red' : null)

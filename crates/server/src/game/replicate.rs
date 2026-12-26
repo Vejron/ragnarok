@@ -13,7 +13,7 @@
 use super::*;
 use crate::entities::{Health, NetKind, Transform, With};
 use crate::mechanics::{Struck, Wounds};
-use shared::mounts::{Refill, Show};
+use shared::mounts::{Aim, Refill, Show};
 use shared::replicated::{self as wire, Replicated, Scene};
 use shared::vehicles::{crew_shows, vehicle_def};
 
@@ -212,7 +212,9 @@ impl Game {
             }
             // A rack counts its rounds as the guns' when there are no guns: a hen's eggs.
             let shots = if shown(Show::Guns).is_some() { guns.shots } else { rack.shots };
-            wire::Arms { shots, heat: heat_byte(guns.heat), rear_heat: heat_byte(rear.heat), bombs: rack.ammo, flags }
+            // What is left in a launcher's pack, which is its turret, is told as bombs on a rack.
+            let pack = def.mounts.iter().any(|mount| matches!(mount.aim, Aim::Launcher { .. }));
+            wire::Arms { shots, heat: heat_byte(guns.heat), rear_heat: heat_byte(rear.heat), bombs: if pack { rear.ammo } else { rack.ammo }, flags }
         });
         let thrust = match entities.get::<Drone>(id) {
             Some(drone) => Some(wire::Thrust { air: battery_byte(drone), flags: if drone.linked { THRUST_LINKED } else { 0 } }),

@@ -47,7 +47,7 @@ describe('the glass of a window', () => {
   const windows = openings.filter((o) => !o.door)
 
   it('is a sheet a hair in front of the pane, inside the frame, for each window and no door', () => {
-    const glass = buildingBuffers(tile, 0, new Set())!.glass!
+    const glass = buildingBuffers(tile, 0)!.glass!
     expect(glass.panes.length / 2).toBe(windows.length)
     expect(glass.positions.length).toBe(windows.length * PANE_VERTICES * 3)
     for (const o of windows) {

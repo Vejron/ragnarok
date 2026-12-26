@@ -78,6 +78,8 @@ The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies t
   torso and head heal evenly, from nothing to full in `MEND_SECONDS` (60 s). Any new hurt starts the
   wait again. Limbs never mend this way, and bots (the police too) and zombies do not mend at
   all. Carrying the backpack mends the head and limbs as fast as the torso.
+- In a battle a side's [ambulance](GAME-MODES.md#the-ambulance) heals every part, the limbs too, of anyone
+  beside it or in it, and puts lost limbs back one by one (`mechanics/aid.rs`).
 - A new life has every part whole (`limbs::restore`).
 
 ### On the wire

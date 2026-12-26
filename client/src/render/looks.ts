@@ -16,7 +16,7 @@ type Point = readonly [number, number, number]
  * What a kind's paint is: one coat, camouflage (a base coat and three colours laid over it), or a Titan's
  * armour and the colour under it. Which a vehicle wears goes by its id. `null` is drawn as modelled.
  */
-export type Paint = { coats: readonly Rgb[] } | { camo: readonly (readonly [Rgb, Rgb, Rgb, Rgb])[] } | { pairs: readonly (readonly [Rgb, Rgb])[] } | null
+export type Paint = { coats: readonly Rgb[] } | { camo: readonly (readonly [Rgb, Rgb, Rgb, Rgb])[] } | null
 
 /** How a kind's main gun runs back on its slide when it fires and is pushed home again. */
 export interface Slide {
@@ -36,10 +36,6 @@ export interface KindLook {
   paint: Paint
   /** Its main gun's slide, or `null` for one that does not run back or whose model runs its own. */
   slide: Slide | null
-  /** Where the driver's head shows in their hatch, metres in the hull's frame, or `null`. */
-  driverHead: Point | null
-  /** Where the gunner's head shows in theirs, metres in the turret's frame, or `null`. */
-  gunnerHead: Point | null
   /** Whether it has lamps its driver can switch on. */
   lamps: boolean
   /** How a shot of the gun it counts in its `turret` looks at the muzzle (`muzzleNamed`), or `null`. */
@@ -140,13 +136,6 @@ export function camoOf(kind: number): readonly (readonly [Rgb, Rgb, Rgb, Rgb])[]
   const paint = lookOf(kind).paint
   if (!paint || !('camo' in paint)) throw new Error(`kind ${kind} is not camouflaged`)
   return paint.camo
-}
-
-/** The armour colours of kind `kind` and the colours under them. */
-export function pairsOf(kind: number): readonly (readonly [Rgb, Rgb])[] {
-  const paint = lookOf(kind).paint
-  if (!paint || !('pairs' in paint)) throw new Error(`kind ${kind} is not painted in pairs`)
-  return paint.pairs
 }
 
 /**

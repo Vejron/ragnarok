@@ -70,7 +70,7 @@ export class Geometry {
   disposed = false
   /**
    * Drops the arrays once the renderer has uploaded them: they are then empty, the geometry cannot be
-   * changed but for `collapseRange`, and it is not drawn on another device (after a lost one) until
+   * changed, and it is not drawn on another device (after a lost one) until
    * whoever made it makes it again. Its counts and bounds stay.
    */
   uploadOnce: boolean
@@ -80,8 +80,6 @@ export class Geometry {
    * let go, and whoever fills it fills it again.
    */
   gpuFilled = false
-  /** @internal vertex ranges (first, count pairs) collapsed since the last upload. */
-  collapsedRanges: number[] = []
   /** The vertices and indices it had when its arrays were let go; -1 while it holds them. */
   private releasedVertices = -1
   private releasedIndices = -1
@@ -126,18 +124,6 @@ export class Geometry {
   }
 
   /**
-   * Draws nothing of vertices `first` to `first + count - 1` from now on: every one is put on the same
-   * point, so the triangles between them have no area. For triangles that use no vertex outside the
-   * range. Works on a geometry whose arrays were let go, which `needsUpdateRange` cannot.
-   */
-  collapseRange(first: number, count: number) {
-    if (!this.released) this.positions.fill(0, first * 3, (first + count) * 3)
-    // As the renderer collapses a range: every byte of those vertices nought.
-    if (this.packed) new Uint8Array(this.packed, first * VERTEX_STRIDE, count * VERTEX_STRIDE).fill(0)
-    this.collapsedRanges.push(first, count)
-  }
-
-  /**
    * Call after changing vertices `first` to `first + count - 1` in place: only they are re-sent. Indices
    * and array sizes must not have changed (use `needsUpdate` for that). Bounds are not recomputed.
    */
@@ -152,7 +138,6 @@ export class Geometry {
     this.mustHold()
     this.dropStalePacked()
     this.dirtyRanges.length = 0
-    this.collapsedRanges.length = 0
     this.version++
     this.computeBounds()
   }

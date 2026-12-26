@@ -5,13 +5,14 @@
 //! hole are darkened by soot. Ported from `client/src/render/lookfracture.ts`, which it replaced, to the bit.
 
 use super::corners::{Run, WallRuns, ends_at};
-use super::details::{CHAR_RGB, CHIMNEY_RGB, DetailPaint, DetailQuad, PLANKS_RGB, STONE_RGB, details_of};
-use super::eaves::{EavePart, EaveStrip, eaves_of};
-use super::facade::{FLOOR_RGB, Facade, INSIDE_RGB, INTERIOR_SHADE, InsidePiece, facade_of, inner_of, inner_placed};
+use super::details::{DetailQuad, details_of};
+use super::eaves::{EavePart, EaveStrip, Outline, Over};
+use super::facade::{Cut, FLOOR_RGB, Facade, INSIDE_RGB, INTERIOR_SHADE, InsidePiece, facade_of, inner_of, inner_placed};
 use super::geom::{FastMap, FastSet, Key, P, Poly, Rgb, add, centre_of, cross, dot, edge_key, hash, key_of, normal_of, or_one, split, sub, unit};
-use super::openings::{Opening, Paint, drawn, facing, opening_quads};
-use super::surface::{BRICK, PLAIN, PLANKS};
-use super::{BUILDING_BRIDGE, LookRange, Mesh, Style};
+use super::fittings::glazing_of;
+use super::openings::{Glazing, Opening, Paint, drawn, facing, opening_quads};
+use super::surface::{PLAIN, PLANKS};
+use super::{BUILDING_BRIDGE, Finish, LookRange, Mesh, Style, patterned};
 use crate::packed::{Packed, Packer, Vertex};
 use crate::{js_hypot3, js_max, js_min};
 
@@ -854,6 +855,9 @@ struct Writer<'a> {
     offset: P,
     sink: &'a mut dyn Sink,
     run: Option<Run>,
+    /// The roof's edge over the wall being written, and whether the vertices say which corners are inner ones.
+    over: Option<Over>,
+    marked: bool,
     surface: u8,
     style: Style,
 }
@@ -890,13 +894,14 @@ impl Writer<'_> {
             colour: [base[0] * tone, base[1] * tone, base[2] * tone].map(|v| v as f32),
             ..Vertex::default()
         };
-        let run = if self.surface != 0 && self.style.corners > 0 { self.run } else { None };
+        let run = if self.surface != 0 { self.run } else { None };
         if self.surface != 0 {
             let pattern = if run.is_some() { self.surface + 16 * self.style.corners } else { self.surface };
-            out.custom = [f64::from(pattern), self.style.seed, self.style.foot, self.style.plinth].map(|v| v as f32);
+            let eave = self.over.map_or(0.0, |over| over.above(p, self.style.foot));
+            out.custom = [patterned(pattern, &self.style), self.style.seed, self.style.foot, eave].map(|v| v as f32);
         }
         // A corner pushed about at a hole's edge says where it is now along the wall as it stood whole.
-        out.uv = run.map_or([0.0, 0.0], |run| ends_at(&run, p[0], p[2])).map(|v| v as f32);
+        out.uv = run.map_or([0.0, 0.0], |run| ends_at(&run, p[0], p[2], self.marked)).map(|v| v as f32);
         out
     }
 
@@ -926,19 +931,25 @@ pub struct Hurt {
     openings: Vec<Opening>,
     eaves: Vec<EaveStrip>,
     details: Vec<DetailQuad>,
+    /// The edge of its roof, which its walls are shaded under.
+    outline: Outline,
+    /// How its windows are divided up, unless it is finished plainly.
+    glazing: Option<Glazing>,
     shell: Cells,
     /// Corners in its last redraw: the next one, a little bigger, is given room for as many up front.
     drawn: std::sync::atomic::AtomicUsize,
 }
 
 /// What the facade, windows and details are worked out from: the building's own look, its range in it,
-/// and what stands inside it.
-pub fn hurt(look: &Mesh, range: &LookRange, inside: Vec<InsidePiece>, shell: Cells) -> Hurt {
+/// and what stands inside it. It has the `finish` it is drawn with whole.
+pub fn hurt(look: &Mesh, range: &LookRange, inside: Vec<InsidePiece>, shell: Cells, finish: Finish) -> Hurt {
     let look_cm = shared::world::Look { vertices: look.vertices.chunks_exact(3).map(|v| [0, 1, 2].map(|k| crate::js_round(f64::from(v[k]) * 100.0) as i32)).collect(), triangles: look.triangles.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(), buildings: Vec::new() };
     let openings: Vec<Opening> = shared::windows::openings_exact(&look_cm, [range.first, range.walls, range.roof], range.kind, range.front, &range.yards).into_iter().map(Opening::from).collect();
-    let facade = facade_of(look, range, &openings, inside);
-    let details = details_of(look, range, &drawn(&openings, !facade.inside.is_empty()));
-    Hurt { kind: range.kind, eaves: eaves_of(look, range), facade, openings, details, shell, drawn: Default::default() }
+    let facade = facade_of(look, range, &openings, inside, Cut::Grid);
+    let outline = Outline::of(look, range, finish);
+    let details = details_of(look, range, &drawn(&openings, !facade.inside.is_empty()), &outline, finish, Cut::Grid);
+    let glazing = (finish == Finish::Full).then(|| glazing_of(range));
+    Hurt { kind: range.kind, eaves: outline.strips(Cut::Grid), outline, facade, openings, details, glazing, shell, drawn: Default::default() }
 }
 
 /// The section style when nothing more is known of it: no patterns, white frames and a brown door.
@@ -1070,22 +1081,25 @@ impl Hurt {
             1.0 - burn * (1.0 - SOOT)
         };
         let place_at = |p: P| place.at(p);
-        let mut out = Writer { place: &place_at, offset: [0.0; 3], sink, run: None, surface: 0, style: *style };
+        let full = self.glazing.is_some();
+        let mut out = Writer { place: &place_at, offset: [0.0; 3], sink, run: None, over: None, marked: full, surface: 0, style: *style };
         // The walls' runs are those of the house as it stood whole: a hole's edge is no corner.
-        let runs = (style.corners > 0).then(|| WallRuns::new(&self.facade.walls));
+        let runs = (style.corners > 0 || full).then(|| WallRuns::new(&self.facade.walls));
         let run_of = |piece: &Piece| if piece.roof { None } else { runs.as_ref().and_then(|runs| runs.of(piece.normal, piece.poly[0])) };
+        // So is the roof over them: where it is gone, the shade it threw stays on the wall as grime.
+        let over_of = |piece: &Piece| if piece.roof { None } else { self.outline.over(piece.normal, centre_of(&piece.poly)) };
         let paint_of = |piece: &Piece| if piece.roof { roof } else { wall };
         stages::time("whole", || {
             for piece in &whole {
                 out.surface = if piece.roof { style.roof } else { style.wall };
-                out.run = run_of(piece);
+                (out.run, out.over) = (run_of(piece), over_of(piece));
                 out.poly(&piece.poly, paint_of(piece), None, true);
             }
         });
         stages::time("kept", || {
             for (piece, &is_thin) in kept.iter().zip(thin_kept) {
                 out.surface = if piece.roof { style.roof } else { style.wall };
-                out.run = run_of(piece);
+                (out.run, out.over) = (run_of(piece), over_of(piece));
                 if is_thin {
                     out.poly(&piece.poly, paint_of(piece), None, true);
                 } else {
@@ -1094,7 +1108,7 @@ impl Hurt {
             }
         });
         out.surface = 0;
-        out.run = None;
+        (out.run, out.over) = (None, None);
         // The room inside: what stands, turned in a wall's thickness, dim, with the same ragged edge.
         let facade = &self.facade;
         let dim = |c: Rgb| c.map(|v| v * facade.shade);
@@ -1130,12 +1144,7 @@ impl Hurt {
                 }
                 for &(corners, part) in &strip.quads {
                     out.surface = if part == EavePart::Top { style.roof } else { 0 };
-                    let rgb = match part {
-                        EavePart::Top => roof,
-                        EavePart::Soffit => trimmed(Paint::Soffit, style),
-                        _ => trimmed(Paint::Frame, style),
-                    };
-                    out.poly(&corners, rgb, Some(&shade), true);
+                    out.poly(&corners, trimmed(part.paint(roof), style), Some(&shade), true);
                 }
             }
         });
@@ -1207,26 +1216,20 @@ impl Hurt {
         stages::time("openings", || {
             let furnished = !facade.inside.is_empty();
             let framed: Vec<Opening> = if removed.is_empty() { self.openings.clone() } else { self.openings.iter().copied().filter(|o| stands(&grid, &gone, o)).collect() };
-            opening_quads(&drawn(&framed, furnished), |corners, paint, _normal, masonry| out.poly(&corners, if masonry { wall } else { trimmed(paint, style) }, Some(&shade), true));
+            opening_quads(&drawn(&framed, furnished), true, self.glazing.as_ref(), |corners, paint, _normal, masonry| out.poly(&corners, if masonry { wall } else { trimmed(paint, style) }, Some(&shade), true));
         });
-        // The chimney and porch, each while the cell it stands on stands, and has something to hang from.
+        // The chimney, the porch and all that is fitted to it, each part while the cell it stands on stands, and has something to hang from.
         stages::time("details", || {
             for quad in &self.details {
                 let at = grid.cell_of(quad.anchor);
                 if (grid.has(at) && cut(grid.id(at))) || orphan(&grid, at, &cut) {
                     continue;
                 }
-                let (paint, surface) = match quad.paint {
-                    DetailPaint::Chimney => (Paint::Rgb(CHIMNEY_RGB), BRICK),
-                    DetailPaint::Roof => (Paint::Rgb(roof), style.roof),
-                    DetailPaint::Planks => (Paint::Rgb(PLANKS_RGB), PLANKS),
-                    DetailPaint::Stone => (Paint::Rgb(STONE_RGB), PLAIN),
-                    DetailPaint::Char => (Paint::Rgb(CHAR_RGB), PLAIN),
-                    DetailPaint::Trim => (Paint::Frame, PLAIN),
-                };
+                let (rgb, surface) = quad.paint.on(wall, roof, style);
                 out.surface = surface;
-                out.poly(&facing(quad.corners, quad.normal), trimmed(paint, style), Some(&shade), true);
+                out.poly(&facing(quad.corners, quad.normal), rgb, Some(&shade), true);
             }
+            out.surface = PLAIN;
         });
         self.drawn.store(out.sink.corners(), std::sync::atomic::Ordering::Relaxed);
     }
@@ -1292,7 +1295,7 @@ impl Hurt {
         let rims = if bridge { bordering(&grid, rims, &kept) } else { rims };
         let place_at = |p: P| place.at(p);
         let mut soup = LookSoup::default();
-        let mut out = Writer { place: &place_at, offset: pivot, sink: &mut soup, run: None, surface: 0, style: plain_style() };
+        let mut out = Writer { place: &place_at, offset: pivot, sink: &mut soup, run: None, over: None, marked: false, surface: 0, style: plain_style() };
         // The floors and walls of its rooms that were in those cells go with it.
         for piece in sliced.taken.iter().filter(|p| p.inside.is_some()) {
             out.poly(&piece.poly, INSIDE_RGB.get(piece.inside.unwrap_or(0) as usize).copied().unwrap_or(FLOOR_RGB), None, true);
@@ -1313,12 +1316,7 @@ impl Hurt {
                 continue;
             }
             for &(corners, part) in &strip.quads {
-                let rgb = match part {
-                    EavePart::Top => roof,
-                    EavePart::Soffit => trimmed(Paint::Soffit, style),
-                    _ => trimmed(Paint::Frame, style),
-                };
-                out.poly(&corners, rgb, None, true);
+                out.poly(&corners, trimmed(part.paint(roof), style), None, true);
             }
         }
         soup

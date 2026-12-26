@@ -57,28 +57,6 @@ const OPEN_RISE: f64 = 0.3;
 /// A door at least this wide, metres, is a gate: its leaf is drawn apart (`gates.ts`).
 const GATE_WIDTH: f64 = 2.2;
 
-/// The triangles `opening_quads` draws for `openings`.
-pub fn opening_triangles(openings: &[Opening]) -> usize {
-    openings
-        .iter()
-        .map(|o| {
-            if o.door {
-                if o.open {
-                    if is_gate(o) { 6 } else { 10 }
-                } else {
-                    4
-                }
-            } else if o.head == HEAD_ARCH {
-                2 * (4 + 3 + 3 + 4 * ARC_STEPS)
-            } else if o.head == HEAD_ROUND {
-                2 * (4 + 4 + 8 * ARC_STEPS)
-            } else {
-                16
-            }
-        })
-        .sum()
-}
-
 /// Whether opening `o` is a gate.
 pub fn is_gate(o: &Opening) -> bool {
     o.door && js_hypot2(o.corners[1][0] - o.corners[0][0], o.corners[1][2] - o.corners[0][2]) >= GATE_WIDTH
@@ -95,9 +73,72 @@ fn turn(t: f64) -> (f64, f64) {
     (libm::cos(t), libm::sin(t))
 }
 
+/// How a window is divided up, and what is built round it.
+#[derive(Clone, Copy, Debug)]
+pub struct Glazing {
+    /// Where its upright and its level bars are, shares of its width and height.
+    pub posts: &'static [f64],
+    pub rails: &'static [f64],
+    /// Whether it has a sill under it, and a board over it.
+    pub sill: bool,
+    pub hood: bool,
+}
+
+/// How far a window's bars stand out from the wall, just before its pane, and how wide its posts and its rails are, metres.
+const BAR_OUT: f64 = 0.055;
+const POST: f64 = 0.055;
+const RAIL: f64 = 0.04;
+/// A window whose foot is this far over the building's lowest is over a soldier's eyes, metres.
+const HIGH: f64 = 1.6;
+/// A window lower than this has at most one rail, metres.
+const LOW_WINDOW: f64 = 1.0;
+/// A sill, and the board over a window: how far past the frame each reaches at its ends, how far out, and how thick it is, metres.
+const SILL: [f64; 3] = [0.05, 0.11, 0.035];
+const HOOD: [f64; 3] = [0.06, 0.09, 0.05];
+
+/// The bars of the window `width` by `height` that `at` gives the points of (along it, up it and out from the
+/// wall), and with `deep` their backs, which are seen from the room, and its sill and hood: with `quad`,
+/// facing `normal`. A `high` window's sill is seen from below.
+#[allow(clippy::too_many_arguments)]
+fn glaze(glazing: &Glazing, [width, height]: [f64; 2], deep: bool, round: bool, high: bool, at: impl Fn(f64, f64, f64) -> P, normal: P, quad: &mut dyn FnMut([P; 4], Paint, P, bool)) {
+    let mut bar = |s: [f64; 2], y: [f64; 2]| {
+        let corners = [at(s[0], y[0], BAR_OUT), at(s[1], y[0], BAR_OUT), at(s[1], y[1], BAR_OUT), at(s[0], y[1], BAR_OUT)];
+        quad(corners, Paint::Frame, normal, false);
+        if deep {
+            quad(corners, Paint::Frame, normal.map(|v| -v), false);
+        }
+    };
+    for share in glazing.posts {
+        bar([share * width - POST / 2.0, share * width + POST / 2.0], [0.0, height]);
+    }
+    for (k, share) in glazing.rails.iter().enumerate() {
+        if height > LOW_WINDOW || (k == 0 && glazing.rails.len() == 1) {
+            bar([0.0, width], [share * height - RAIL / 2.0, share * height + RAIL / 2.0]);
+        }
+    }
+    if round || !deep {
+        return;
+    }
+    // Its front, and the side of it that is seen from the ground: a street has thousands of them.
+    let mut ledge = |[past, out, thick]: [f64; 3], y: f64, over: bool| {
+        let (s0, s1) = (-FRAME - past, width + FRAME + past);
+        quad([at(s0, y, out), at(s1, y, out), at(s1, y + thick, out), at(s0, y + thick, out)], Paint::Frame, normal, false);
+        let (level, up) = if over { (y, -1.0) } else { (y + thick, 1.0) };
+        quad([at(s0, level, 0.0), at(s1, level, 0.0), at(s1, level, out), at(s0, level, out)], Paint::Frame, [0.0, up, 0.0], false);
+    };
+    if glazing.sill {
+        ledge(SILL, -FRAME - SILL[2] / 2.0, high);
+    }
+    if glazing.hood {
+        ledge(HOOD, height + FRAME, true);
+    }
+}
+
 /// Calls `quad` for each quad of `openings` to draw, with the normal it faces and whether it is wall
-/// filled in round an arched head (`masonry`): `openingQuads`.
-pub fn opening_quads(openings: &[Opening], mut quad: impl FnMut([P; 4], Paint, P, bool)) {
+/// filled in round an arched head (`masonry`): `openingQuads`. `deep` draws what is seen only from close
+/// by too: a window's reveal and sill, the backs of its bars (`glazing`), and the leaf of a door that stands open.
+pub fn opening_quads(openings: &[Opening], deep: bool, glazing: Option<&Glazing>, mut quad: impl FnMut([P; 4], Paint, P, bool)) {
+    let lowest = openings.iter().map(|o| o.corners[0][1]).fold(f64::INFINITY, f64::min);
     for opening in openings {
         let Opening { corners, normal, door, open, head } = *opening;
         let [a, _, c, _] = corners;
@@ -116,7 +157,7 @@ pub fn opening_quads(openings: &[Opening], mut quad: impl FnMut([P; 4], Paint, P
             quad([at(-FRAME, FRAME_OUT, a[1]), at(0.0, FRAME_OUT, a[1]), at(0.0, FRAME_OUT, up), at(-FRAME, FRAME_OUT, up)], Paint::Frame, normal, false);
             quad([at(al, FRAME_OUT, a[1]), at(al + FRAME, FRAME_OUT, a[1]), at(al + FRAME, FRAME_OUT, up), at(al, FRAME_OUT, up)], Paint::Frame, normal, false);
             quad([at(-FRAME, FRAME_OUT, up), at(al + FRAME, FRAME_OUT, up), at(al + FRAME, FRAME_OUT, up + FRAME), at(-FRAME, FRAME_OUT, up + FRAME)], Paint::Frame, normal, false);
-            if is_gate(opening) {
+            if is_gate(opening) || !deep {
                 continue;
             }
             let leaf = [at(0.03, -0.05, a[1] + LEAF_FOOT), at(0.03, -0.05 - al, a[1] + LEAF_FOOT), at(0.03, -0.05 - al, up), at(0.03, -0.05, up)];
@@ -167,6 +208,13 @@ pub fn opening_quads(openings: &[Opening], mut quad: impl FnMut([P; 4], Paint, P
                 quad([outer[k], outer[(k + 1) % 4], inner[(k + 1) % 4], inner[k]], Paint::Frame, normal, false);
             }
         }
+        if let Some(glazing) = glazing {
+            let at = |s: f64, y: f64, out: f64| [a[0] + ux * s + normal[0] * out, a[1] + y, a[2] + uz * s + normal[2] * out];
+            glaze(glazing, [al, c[1] - a[1]], deep, head == HEAD_ARCH || head == HEAD_ROUND, a[1] > lowest + HIGH, at, normal, &mut quad);
+        }
+        if !deep {
+            continue;
+        }
         // The reveal: each side of the hole, going into the wall, facing into the opening.
         let back = |p: P| [p[0] - normal[0] * REVEAL, p[1], p[2] - normal[2] * REVEAL];
         let faces: [P; 4] = [[0.0, 1.0, 0.0], [-ux, 0.0, -uz], [0.0, -1.0, 0.0], [ux, 0.0, uz]];
@@ -199,19 +247,17 @@ mod tests {
     }
 
     #[test]
-    fn a_round_head_is_wall_filled_in_over_the_hole_inside_its_rectangle_and_its_triangles_are_counted() {
+    fn a_round_head_is_wall_filled_in_over_the_hole_inside_its_rectangle() {
         for head in [HEAD_ARCH, HEAD_ROUND] {
             let o = opening(1.6, if head == HEAD_ARCH { 6.0 } else { 1.6 }, false, head);
-            let (mut quads, mut masonry) = (0, 0);
-            opening_quads(&[o], |corners, _, _, wall| {
-                quads += 1;
+            let mut masonry = 0;
+            opening_quads(&[o], true, None, |corners, _, _, wall| {
                 if wall {
                     masonry += 1;
                     // The filled-in wall stays within the hole's rectangle: it hides glass, and covers no wall.
                     assert!(corners.iter().all(|p| p[1] >= o.corners[0][1] - 1e-6 && p[1] <= o.corners[3][1] + 1e-6));
                 }
             });
-            assert_eq!(quads * 2, opening_triangles(&[o]));
             assert!(masonry > 10);
         }
     }
@@ -222,9 +268,7 @@ mod tests {
             let open = drawn(&[opening(width, 2.1, true, 0)], true);
             let door = open[0];
             let mut sides = Vec::new();
-            let mut quads = 0;
-            opening_quads(&open, |corners, _, normal, _| {
-                quads += 1;
+            opening_quads(&open, true, None, |corners, _, normal, _| {
                 // A leaf stands across the wall: its face is along it, not out from it.
                 if (normal[0] * door.normal[0] + normal[2] * door.normal[2]).abs() > 0.5 {
                     return;
@@ -232,7 +276,6 @@ mod tests {
                 let mid: f64 = corners.iter().map(|p| ((p[0] - door.corners[0][0]) * door.normal[0] + (p[2] - door.corners[0][2]) * door.normal[2]) / 4.0).sum();
                 sides.push(mid.signum());
             });
-            assert_eq!(quads * 2, opening_triangles(&open));
             // Each leaf is drawn from both sides, swung in.
             assert_eq!(sides.len(), leaves * 2);
             assert!(sides.iter().all(|&s| s == -1.0));

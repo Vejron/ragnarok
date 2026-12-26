@@ -248,7 +248,7 @@ export class MuzzleFlashes extends Effect {
     })
     const module = device.createShaderModule({ label: 'muzzle flashes', code: muzzleDrawWgsl(multisampled) })
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ctx.sceneLayout, layout] })
-    // Light is added; the picture's alpha, which the ink reads, is left as it was.
+    // Light is added; the picture's alpha is left as it was.
     const pipeline = (label: string, depthCompare: GPUCompareFunction) => device.createRenderPipeline({
       label,
       layout: pipelineLayout,

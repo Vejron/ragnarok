@@ -57,7 +57,7 @@ fn fracture_cost() {
     let bytes = |v: &Value| numbers(v).into_iter().map(|n| n as u8).collect::<Vec<u8>>();
     let cells = Cells { origin: [origin[0], origin[1], origin[2]], dims: [dims[0] as usize, dims[1] as usize, dims[2] as usize], solid: bytes(&s["solid"]), roof: bytes(&s["roof"]) };
     let started = Instant::now();
-    let building = hurt(&Mesh { vertices: &vertices, triangles: &triangles }, &range, inside, cells);
+    let building = hurt(&Mesh { vertices: &vertices, triangles: &triangles }, &range, inside, cells, super::Finish::Full);
     println!("building: {} look triangles, told in {:.2?}", triangles.len() / 3, started.elapsed());
 
     let rgb = |v: &Value| {

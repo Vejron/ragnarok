@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn there_is_a_layer_for_every_picture_the_vehicles_are_painted_from() {
         let pictures = |file: &str| Model::read(&std::fs::read(format!("{}/../../client/public/models/{file}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap().pictures().unwrap().len();
-        assert_eq!(["heli", "skua", "spitfire", "battle"].map(pictures).iter().sum::<usize>(), crate::engine::VEHICLE_PICTURES as usize);
+        assert_eq!(["heli", "huey", "skua", "spitfire", "titan", "battle"].map(pictures).iter().sum::<usize>(), crate::engine::VEHICLE_PICTURES as usize);
     }
 
     #[test]

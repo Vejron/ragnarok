@@ -10,7 +10,7 @@ use super::*;
 /// front left beside the engine, the mortar operator (seat 1) under the turret, and one rider (seat 2)
 /// in the back, all sealed in; they get out by the rear door. It floats, and two water jets at the
 /// back push it slowly across open water. Same body axes as a car, and true to size:
-/// 7.7 m long, 2.8 m wide and 2.3 m to the hull roof, 3 m to the turret's top.
+/// 7.7 m long, 2.8 m wide and 2.3 m to the hull roof, 3.1 m to the turret's top.
 pub const AMV_SEATS: usize = 3;
 /// Half the hull's box, metres: 7.7 m long, 2.8 m wide and 1.85 m deep, its belly about 0.45 m off the
 /// ground.
@@ -19,8 +19,9 @@ pub const AMV_HALF_EXTENTS: [f32; 3] = [1.4, 0.925, 3.85];
 pub const AMV_WHEEL_RADIUS: f32 = 0.6;
 /// How far each wheel is from the middle, metres.
 pub const AMV_TRACK_HALF: f32 = 1.12;
-/// Z of the four axles, front first, metres: two pairs, 1.5 m apart within a pair.
-pub const AMV_AXLES_Z: [f32; 4] = [-2.35, -0.85, 0.85, 2.35];
+/// Z of the four axles, front first, metres: two pairs, 1.5 m apart within a pair, set a little back
+/// under the long nose.
+pub const AMV_AXLES_Z: [f32; 4] = [-2.18, -0.72, 1.0, 2.48];
 pub const AMV_HARD_POINT_Y: f32 = -0.3;
 pub const AMV_SUSPENSION_REST: f32 = 0.5;
 /// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
@@ -32,24 +33,26 @@ pub const AMV_STEER_AXLES: usize = 2;
 /// Top speed on the flat, m/s (90 km/h).
 pub const AMV_MAX_SPEED: f32 = 25.0;
 /// How deep its hull floats, metres: 24 tonnes on its 2.8 × 7.7 m footprint, so the roof is 0.65 m clear
-/// of the water and the turret's top 1.35 m.
+/// of the water and the turret's top 1.5 m.
 pub const AMV_DRAFT: f32 = 1.2;
 /// Top speed afloat, m/s (10 km/h), how hard its two water jets push it there, m/s², and its yaw rate at
 /// full stick, rad/s: a long hull, slower to swing round than the Pbv 302's.
 pub const AMV_SWIM_SPEED: f32 = 2.8;
 pub const AMV_SWIM_THRUST: f32 = 2.0;
 pub const AMV_SWIM_TURN: f32 = 0.35;
-/// The turret's solid: a low drum on the hull roof behind the middle, 2.2 m across, its top 3 m off the
+/// The turret's solid: a drum on the hull roof behind the middle, 2.6 m across, its top 3.1 m off the
 /// ground, metres. It is part of the hull: it does not come off.
-pub const AMV_TURRET_RING: [f32; 3] = [0.0, 1.275, 0.9];
-pub const AMV_TURRET_RADIUS: f32 = 1.1;
-pub const AMV_TURRET_HALF_HEIGHT: f32 = 0.35;
-/// Where the tubes turn and elevate, in the hull frame: on the turret's trunnions, a little ahead of
-/// the ring's middle.
-pub const AMV_GUN_PIVOT: [f32; 3] = [0.0, 1.45, 0.7];
-/// How far apart the two tubes are either side of the middle, metres, and how long they are.
-pub const AMV_TUBE_X: f32 = 0.3;
-pub const AMV_BARREL_LENGTH: f32 = 3.0;
+pub const AMV_TURRET_RING: [f32; 3] = [0.0, 1.34, 1.3];
+pub const AMV_TURRET_RADIUS: f32 = 1.3;
+pub const AMV_TURRET_HALF_HEIGHT: f32 = 0.42;
+/// What the turret turns about, in the hull frame: the middle of its ring, at the height of the tubes.
+pub const AMV_GUN_PIVOT: [f32; 3] = [0.0, 1.23, 1.3];
+/// How far ahead of that the trunnions the tubes elevate on are, in the turret's face, metres.
+pub const AMV_TRUNNION_AHEAD: f32 = 1.1;
+/// How far the two tubes are either side of the middle, metres, and how far their muzzles are from the
+/// trunnions.
+pub const AMV_TUBE_X: f32 = 0.145;
+pub const AMV_BARREL_LENGTH: f32 = 2.13;
 /// The range dial, metres: the longest lob is 300 m (`GRAVITY` and the muzzle speed at 45 degrees),
 /// and the steepest the tubes stand reaches about 52 m, so the dial stops at 55.
 pub const AMV_RANGE_MIN: f32 = 55.0;
@@ -84,7 +87,7 @@ pub const AMV_DOOR_EXIT: [f32; 3] = [0.0, -0.4, 4.6];
 /// against mines, and a thin turret. The driver looks out through a periscope at the front left.
 const ARMOR: Armor = Armor {
     plates: &[
-        Plate::slit("driver's periscope", Zone::Front, Box3::new([-0.6, 0.75, -3.85], [0.2, 0.06, 0.08])),
+        Plate::slit("driver's periscope", Zone::Front, Box3::new([-0.68, 0.77, -3.85], [0.26, 0.06, 0.08])),
         Plate::hull("turret roof", Zone::Top, 8.0).on(0).glances(80.0),
         Plate::hull("turret", Zone::Side, 14.0).on(0).all_round().glances(72.0),
         Plate::hull("glacis", Zone::Front, 30.0).glances(70.0),
@@ -94,16 +97,16 @@ const ARMOR: Armor = Armor {
         Plate::hull("belly", Zone::Belly, 16.0).glances(80.0),
     ],
     // The engine at the front right beside the driver, the gearbox behind it, the operator under the
-    // turret with the breeches over them, the bombs racked behind, the fuel under the floor at the back
+    // turret with the breeches over their knees, the bombs racked behind, the fuel under the floor at the back
     // and the rider on a seat there.
     modules: &[
         Module::new(Part::Engine, [0.6, 0.0, -2.9], [0.6, 0.5, 0.75], 80),
         Module::new(Part::Transmission, [0.3, -0.5, -1.8], [0.7, 0.25, 0.3], 70),
         Module::new(Part::Fuel, [0.0, -0.6, 2.9], [0.9, 0.2, 0.5], 50),
         Module::new(Part::Ammo, [0.0, -0.1, 2.0], [0.9, 0.4, 0.35], 50),
-        Module::new(Part::Breech, [0.0, 0.95, 1.3], [0.5, 0.15, 0.3], 50),
-        Module::crew(0, [-0.6, 0.2, -2.7], [0.35, 0.45, 0.45]),
-        Module::crew(1, [0.0, 0.2, 0.7], [0.4, 0.45, 0.45]),
+        Module::new(Part::Breech, [0.0, 1.2, 0.6], [0.4, 0.2, 0.4], 50),
+        Module::crew(0, [-0.68, 0.2, -2.0], [0.35, 0.45, 0.45]),
+        Module::crew(1, [0.0, 0.2, 1.15], [0.4, 0.45, 0.45]),
         Module::crew(2, [0.0, 0.1, 3.0], [0.4, 0.45, 0.45]),
     ],
     canvas: false,
@@ -186,7 +189,7 @@ const DIAL: Dial = Dial { speed: AMV_SHELL_SPEED, min: AMV_RANGE_MIN, max: AMV_R
 const MOUNTS: &[MountDef] = &[MountDef {
     seat: 1,
     aim: Aim::Lob { slew: AMV_TRAVERSE_SLEW, pitch_slew: AMV_ELEVATION_SLEW, dial: DIAL },
-    muzzle: Muzzle::Twin { pivot: AMV_GUN_PIVOT, x: AMV_TUBE_X, drop: 0.0 },
+    muzzle: Muzzle::Twin { pivot: AMV_GUN_PIVOT, x: AMV_TUBE_X, drop: 0.0, ahead: AMV_TRUNNION_AHEAD },
     fire: Fire::Shell { kind: PROJECTILE_AMV_BOMB, alt: PROJECTILE_AMV_BOMB, speed: AMV_SHELL_SPEED, length: AMV_BARREL_LENGTH, ttl: MORTAR_SHELL_TTL_TICKS },
     trigger: BUTTON_FIRE,
     cooldown: AMV_COOLDOWN_TICKS,
