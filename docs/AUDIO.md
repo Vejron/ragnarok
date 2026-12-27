@@ -229,7 +229,7 @@ The specs share a fake Web Audio context, `client/src/__tests__/fakeaudio.ts`.
 ## Not done
 
 - Levels and tones of the engines and the ambience are first guesses to tune by ear. There are no recordings for the ambience; `sfx.ts` could take them as it does the guns'.
-- The mech walker's, hen's and Titan's feet keep their own clanks and thuds, with no ground under them.
+- The mech walker's, hen's and Titan's feet keep their own clanks, thuds and boom, with no ground under them.
 - Small actions are silent: a weapon switch, a pickup, a parachute opening, gates, and other players getting into vehicles.
 - Deaths, gibs and knockdowns make no sound of their own.
 - A round striking a tree is heard as earth.

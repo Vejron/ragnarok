@@ -4,7 +4,7 @@ import type { Footing } from '@/sim/groundsound'
 import type { Audible } from '@/sim/wasm/sim'
 import type { EngineOptions } from '@/sound/engine.worklet'
 import { workletReady } from '@/sound/worklet'
-import { RECIPES, soundOf, type KindSound, type Recipe, type RecipeName } from '@/render/looks'
+import { FOOTFALL, RECIPES, soundOf, type KindSound, type Recipe, type RecipeName } from '@/render/looks'
 import { VOICE, HELD } from '@/sim/layout/audible.generated'
 export { VOICE, HELD } from '@/sim/layout/audible.generated'
 
@@ -1088,6 +1088,11 @@ export class VehicleSounds {
   thud(at: Vec3, fall: number) {
     const level = landingThud(fall)
     if (level > 0) this.sound('thud', at, level)
+  }
+
+  /** A Titan's foot coming down. */
+  titanStep(at: Vec3) {
+    this.sound('titan_step', at, 1, 0, FOOTFALL.heard)
   }
 
   /** A vehicle blowing up. */

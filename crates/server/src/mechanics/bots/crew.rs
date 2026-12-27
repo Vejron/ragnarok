@@ -15,6 +15,7 @@ use crate::battle::favour;
 use crate::game::{Crew, Mounts, Player, Seats, Vehicle};
 use crate::mechanics::combat::{armoured, position_of};
 use crate::mechanics::gunnery::{lay, pivot};
+use crate::mechanics::{disabled, steering};
 use shared::mounts::{Aim as Turning, Fire, MountDef, Show};
 use shared::vec3::along;
 use crate::mechanics::vehicles::seat;
@@ -107,13 +108,18 @@ const SLOW_OVER: f32 = 25.0;
 const CORNER_SPEED: f32 = 3.0;
 const HAIRPIN_SPEED: f32 = 0.5;
 /// A goal it has not got `DRIVE_PROGRESS` metres nearer to in `DRIVE_STALL` seconds is a stuck
-/// tank: it backs out for `REVERSE`, and after `TRIES` of those gives the waypoint up. Turning round
+/// tank: it gets itself out (`march::get_out`), and gives the waypoint up when that has not helped. Turning round
 /// on the spot takes about three seconds, so this is longer than on foot; and a tank shoving a car
 /// along at a crawl is stuck too.
 const DRIVE_PROGRESS: f32 = 3.0;
 const DRIVE_STALL: f32 = 5.0;
-const REVERSE: f32 = 2.0;
 const TRIES: u32 = 3;
+/// Slower than this it stands still, m/s. Up to `NOSE` metres before whatever is in its way it goes no slower than `CREEPS`.
+const STANDS: f32 = 0.3;
+const CREEPS: f32 = 1.5;
+const NOSE: f32 = 0.5;
+/// How many waypoints past the next it feels along for what stands on its way.
+const FEELS_ALONG: usize = 4;
 /// A crewman on foot within this of its tank goes back to it, metres.
 const BOARD_RANGE: f32 = 60.0;
 /// A route made along a road runs this far each way from the nearest point of it, metres, with
@@ -386,6 +392,9 @@ pub(super) fn controls(throttle: f32, steer: f32, halt: bool, idle: InputFrame) 
 fn drive(world: &World, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFrame) -> InputFrame {
     let at = pose.position;
     let halt = controls(0.0, 0.0, true, idle);
+    if disabled(world, vid) {
+        return super::march::stay(bot, halt);
+    }
     let gunner = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(GUNNER)).and_then(|id| world.entities.get::<Bot>(id));
     // How fast it may go: full speed, unless it is coming up to a sharp turn.
     let mut limit = TANK_MAX_SPEED;
@@ -434,29 +443,37 @@ fn drive(world: &World, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFram
         }
     };
 
-    // Round whatever it feels ahead on the way.
+    bot.stood = if pose.forward_speed.abs() < STANDS { bot.stood + 1 } else { 0 };
     let kind = world.entities.get::<crate::game::Vehicle>(vid).map_or(KIND_TANK, |vehicle| vehicle.kind);
-    let (yaw, cap) = crate::mechanics::steering::feel(world, vid, kind, pose, heading(at, goal), pose.forward_speed, bot);
-    limit = limit.min(cap.max(1.5));
-    let off = wrap_angle(yaw - pose.yaw());
+    let want = heading(at, goal);
+    if let Some(input) = super::march::turn_about(world, bot, vid, kind, pose, idle) {
+        return input;
+    }
+    if bot.walk.reverse_left > 0 {
+        return super::march::back(world, bot, vid, kind, pose, idle);
+    }
+    // Round whatever stands on the way, and behind whoever of its own is on the move there.
+    let further = bot.route.iter().cycle().skip(bot.next + 1).take(if bot.mode == BotMode::Patrol { FEELS_ALONG.min(bot.route.len()) } else { 0 });
+    let way: Vec<[f32; 2]> = std::iter::once([goal[0], goal[2]]).chain(further.copied()).collect();
+    let felt = steering::feel(world, vid, kind, pose, [at[0], at[2]], &way, bot);
+    limit = limit.min(felt.cap);
+    if let Some(other) = felt.behind.filter(|_| limit < 0.5) {
+        let gap = world.physics.car_pose(other).map_or(f32::MAX, |ahead| distance_2d(at, ahead.position));
+        return super::march::wait(world, bot, other, gap, halt);
+    }
+    if felt.room < NOSE {
+        limit = 0.0;
+    } else if felt.behind.is_none() {
+        limit = limit.max(CREEPS);
+    }
+    let off = wrap_angle(felt.yaw(want) - pose.yaw());
     // A positive steer turns the hull clockwise seen from above, which takes its yaw down.
     let steer = -off * STEER_GAIN;
-    if bot.walk.reverse_left > 0 {
-        bot.walk.reverse_left -= 1;
-        if bot.walk.reverse_left == 0 {
-            new_goal(bot);
-        }
-        return controls(-1.0, steer, false, idle);
-    }
-    if stalled_by(bot, distance_2d(at, goal), DRIVE_PROGRESS, (DRIVE_STALL * TICK_RATE as f32) as u32) {
-        bot.walk.tries += 1;
-        tracing::debug!(vid, tries = bot.walk.tries, "tank stuck; backing out");
-        if bot.walk.tries >= TRIES && bot.mode == BotMode::Patrol {
+    if stalled_by(bot, distance_2d(at, goal), DRIVE_PROGRESS, (DRIVE_STALL * TICK_RATE as f32) as u32) || felt.room < NOSE && pose.forward_speed.abs() < STANDS {
+        tracing::debug!(vid, tries = bot.walk.tries, "tank stuck; getting out");
+        if !super::march::get_out(world, bot, vid, kind, pose, [goal[0], goal[2]]) && bot.mode == BotMode::Patrol {
             next_waypoint(bot);
-        } else {
-            bot.walk.reverse_left = (REVERSE * TICK_RATE as f32) as u32;
         }
-        new_goal(bot);
         return halt;
     }
     // Full ahead when facing the way, easing off as the heading is further out, and turning on the
@@ -465,7 +482,7 @@ fn drive(world: &World, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFram
     // Too fast for the turn ahead: off the throttle, and on the brake when well over.
     let over = pose.forward_speed - limit;
     if over > 0.0 {
-        return controls(0.0, steer, over > 2.0, idle);
+        return controls(0.0, steer, over > super::march::brakes_at(&felt, pose.forward_speed), idle);
     }
     controls(throttle, steer, false, idle)
 }
@@ -746,6 +763,10 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
         }
     };
 
+    // Smoke comes before the gun: the turret goes round to where that is wanted.
+    let screen = screen::throw(world, bot, (vid, weapon.def.seat), eye, pose.yaw() + turret.yaw);
+    let (yaw, pitch, fire) = screen.map_or((yaw, pitch, fire), |(yaw, _)| (yaw, 0.0, false));
+
     // The gun is laid in the hull's frame (see `Gunnery`): turn the world direction into it.
     let (sin, cos) = yaw.sin_cos();
     let local = pose.local_dir([-sin * pitch.cos(), pitch.sin(), -cos * pitch.cos()]);
@@ -761,7 +782,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
     } else if turret.heat < COOLED {
         bot.aim.pause = 0;
     }
-    let mut buttons = 0;
+    let mut buttons = if screen.is_some_and(|(_, now)| now) { BUTTON_SMOKE } else { 0 };
     // Armour-piercing rounds are for armour, and high explosive for everything else. Outside a battle a slow gun
     // keeps what it has loaded.
     let ap = bot.sight.target.is_some_and(|target| armoured(world, target));

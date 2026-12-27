@@ -929,10 +929,10 @@ fn four_officers_get_out_of_a_police_van_each_with_a_rifle_and_two_with_a_carl_g
         assert_eq!(items[..2], [ITEM_REVOLVER, ITEM_AK5], "a rifle each");
         assert_eq!(items[2], if mind.seat % 2 == 1 { ITEM_CARL_GUSTAF } else { 0 }, "and a Carl Gustaf for every second one");
     }
-    // Stood apart, not all on one spot.
+    // Stood apart, not all on one spot. The first two of them have had a second to run in.
     let feet: Vec<[f32; 3]> = out.iter().map(|&officer| game.world.entities.of::<Player>(officer).character.position).collect();
     let van = game.world.fleet.units[unit].at;
-    assert!(feet.iter().all(|at| distance_2d(*at, van) < 6.0), "beside their van: {feet:?} by {van:?}");
+    assert!(feet.iter().all(|at| distance_2d(*at, van) < 9.0), "beside their van: {feet:?} by {van:?}");
     // The officers of the cars that came have their revolvers still.
     let light: Vec<u32> = officers(&game).into_iter().filter(|&officer| !game.world.entities.of::<Officer>(officer).heavy).collect();
     assert!(light.iter().all(|&officer| carried(&game, officer) == [ITEM_REVOLVER, 0, 0, 0, 0]));

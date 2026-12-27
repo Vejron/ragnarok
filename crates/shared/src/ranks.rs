@@ -1,6 +1,6 @@
 //! The ranks a fighter rises through in a battle (GAME-MODES.md#ranks): the Swedish army's, from private to
-//! general. What earns them is merit, which is so much for each enemy killed and each of the enemy's vehicles
-//! destroyed. How each one's insignia look is `looks::ranks`.
+//! general. What earns them is merit: so much for each enemy killed and each of the enemy's vehicles destroyed or
+//! helped with, and for the places taken and held. How each one's insignia look is `looks::ranks`.
 
 use crate::consts::{KIND_AMV, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SOLDIER, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_BV206, KIND_RG32};
 
@@ -45,6 +45,20 @@ pub const RANKS: [Rank; 21] = [
 pub const LOSSES: [(u8, u16); 11] = [(KIND_TANK, 10), (KIND_STRF, 8), (KIND_PBV, 5), (KIND_AMV, 6), (KIND_RG32, 4), (KIND_HIMARS, 8), (KIND_PLANE, 8), (KIND_SPITFIRE, 8), (KIND_HUEY, 8), (KIND_BV206, 0), (KIND_SOLDIER, 1)];
 /// The merit of a soldier who is a person and not a bot.
 pub const PERSON_MERIT: u16 = 3;
+/// What it is worth to be in the circle when one's side takes a point, and when it takes the enemy's base.
+pub const TAKEN_MERIT: u16 = 5;
+pub const WON_MERIT: u16 = 10;
+/// And to be in a place of one's own when an attack on it is beaten off that had got this share of the way, or had
+/// this many fighters in it at once: a squad on foot, or two tanks.
+pub const HELD_MERIT: u16 = 3;
+pub const HELD_FROM: f32 = 0.25;
+pub const HELD_AGAINST: usize = 4;
+/// Whoever took this share of the full health of someone or something, no longer than so many seconds before another
+/// of their side finished it, has half its worth, rounded down.
+pub const HELPED_SHARE: f32 = 0.25;
+pub const HELPED_SECONDS: u32 = 20;
+/// And a person who alone had a vehicle in sight that another of their side destroys, this much.
+pub const SPOTTED_MERIT: u16 = 2;
 
 /// The index in `RANKS` of what `merit` has earned.
 pub fn rank_of(merit: u16) -> usize {

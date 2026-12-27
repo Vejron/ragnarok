@@ -2,6 +2,7 @@
 // Signing in with Google, and the signed-in player's statistics (ACCOUNTS.md). Only this page loads
 // Google's script or asks for statistics: the game itself just sends the session token when it joins.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { RANKS, rankOf } from '@/sim/ranks'
 
 /** The session token of the signed-in account, or null. */
 const token = defineModel<string | null>({ required: true })
@@ -16,6 +17,12 @@ interface Stats {
   headshots: number
   roadkills: number
   best_streak: number
+  battles: number
+  battles_won: number
+  merit: number
+  best_merit: number
+  points_taken: number
+  assists: number
   play_seconds: number
   first_seen: number
   last_seen: number
@@ -53,6 +60,8 @@ const total = (counts: Record<string, number>) => Object.values(counts).reduce((
 const kills = computed(() => (stats.value ? total(stats.value.kills) : 0))
 const ratio = computed(() => (stats.value ? (kills.value / Math.max(1, stats.value.deaths)).toFixed(2) : ''))
 const vehicles = computed(() => Object.entries(stats.value?.vehicles ?? {}).sort((a, b) => b[1] - a[1]))
+/** The highest rank they have come to in a battle. */
+const rank = computed(() => RANKS[rankOf(stats.value?.best_merit ?? 0)]!.name)
 const weapons = computed(() => Object.entries(stats.value?.weapons ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 6))
 const played = computed(() => {
   const minutes = Math.floor((stats.value?.play_seconds ?? 0) / 60)
@@ -136,7 +145,7 @@ onMounted(async () => {
       <button v-if="token" type="button" class="reset" @click="signOut">Sign out</button>
     </div>
     <template v-if="!token">
-      <p class="hint">Playing needs no account. Sign in to keep your statistics from match to match: your kills, deaths, the vehicles you destroy and the trees you fell. Other players only ever see the name you choose below.</p>
+      <p class="hint">Playing needs no account. Sign in to keep your statistics from match to match: your kills, deaths, the vehicles you destroy, your battles and the trees you fell. Other players only ever see the name you choose below.</p>
       <div ref="button" class="google" />
     </template>
     <template v-else-if="stats">
@@ -148,6 +157,15 @@ onMounted(async () => {
         <div><dt>Trees felled</dt><dd>{{ stats.trees }}</dd></div>
         <div><dt>Best streak</dt><dd>{{ stats.best_streak }}</dd></div>
         <div><dt>Played</dt><dd>{{ played }}</dd></div>
+      </dl>
+      <h3>In battles</h3>
+      <dl class="totals">
+        <div class="wide"><dt>Highest rank · {{ stats.best_merit }} merit</dt><dd>{{ rank }}</dd></div>
+        <div><dt>Battles</dt><dd>{{ stats.battles }}</dd></div>
+        <div><dt>Won</dt><dd>{{ stats.battles_won }}</dd></div>
+        <div><dt>All merit</dt><dd>{{ stats.merit }}</dd></div>
+        <div><dt>Points taken</dt><dd>{{ stats.points_taken }}</dd></div>
+        <div><dt>Assists</dt><dd>{{ stats.assists }}</dd></div>
       </dl>
       <div class="tables">
         <table>
@@ -175,6 +193,7 @@ onMounted(async () => {
 /* The settings page's look, which its scoped styles do not lend this card. */
 .account { display: grid; gap: 10px; }
 h2 { margin: 0 0 4px; font-size: 20px; }
+h3 { margin: 6px 0 0; font-size: 16px; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .reset {
   font: inherit; font-size: 13px; font-weight: 800; padding: 5px 12px; border-radius: 999px; border: 2px solid var(--line);
@@ -185,6 +204,8 @@ h2 { margin: 0 0 4px; font-size: 20px; }
 .google { min-height: 44px; }
 .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0; }
 .totals div { border: 2px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+/* The longest ranks, as Överstelöjtnant, take the room of two. */
+.totals .wide { grid-column: span 2; }
 .totals dt { font-size: 13px; font-weight: 800; color: var(--muted); }
 .totals dd { margin: 0; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }

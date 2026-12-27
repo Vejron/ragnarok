@@ -24,7 +24,7 @@ use sim::Strike;
 use shared::armor::{Box3, Module, PARTS, Part, PenKind, State, Zone, pack};
 use shared::consts::*;
 use shared::mounts::Need;
-use shared::protocol::{ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_TURRET, HullMark, MARK_GLANCE, MARK_HEAVY, MARK_HOLE, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, ShotEvent, TURRET_GONE, WEAPON_TURRET, WEAPON_WRECK};
+use shared::protocol::{ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_TURRET, DAMAGE_WHEELS, HullMark, MARK_GLANCE, MARK_HEAVY, MARK_HOLE, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, ShotEvent, TURRET_GONE, WEAPON_TURRET, WEAPON_WRECK, WHEEL_GONE};
 use shared::quant::{to_cm, to_cm_i16};
 use shared::vehicles::{Role, vehicle_def};
 
@@ -396,6 +396,15 @@ pub fn part_gone(world: &World, vid: u32, part: Part) -> bool {
     let Some(vehicle) = world.entities.get::<Vehicle>(vid) else { return false };
     let armor = &vehicle_def(vehicle.kind).armor;
     part.slot().is_some_and(|slot| armor.module(slot).is_some() && vehicle.parts[slot] == 0)
+}
+
+/// Whether vehicle `vid` stays where it is until it is put right: its engine, its gearbox or one of its tracks is shot to pieces, or
+/// a back wheel has come off. With what still turns it gets a few metres, round and round.
+pub fn disabled(world: &World, vid: u32) -> bool {
+    let Some(vehicle) = world.entities.get::<Vehicle>(vid) else { return false };
+    let back = &vehicle.damage[DAMAGE_WHEELS + 2..DAMAGE_WHEELS + 4];
+    let off = vehicle_def(vehicle.kind).car_wheels && back.contains(&WHEEL_GONE);
+    off || [Part::Engine, Part::Transmission, Part::TrackLeft, Part::TrackRight].into_iter().any(|part| part_gone(world, vid, part))
 }
 
 /// Writes vehicle `vid`'s part states, and whether it burns, into its damage as the snapshot carries it.

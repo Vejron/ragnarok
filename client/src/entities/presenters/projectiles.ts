@@ -1,11 +1,13 @@
 import type { PointLights } from '@ragnarok/engine'
 import type { Blips } from '@/blips'
+import { LIVE_GRENADE } from '@/render/looks'
 import { halo, type Particles } from '@/render/particles'
 import type { Rockets } from '@/render/rockets'
 import type { SmokeScreens } from '@/render/smokescreen'
 import type { ProjectileTrails } from '@/render/trails'
 import type { FxWorld } from '@/render/tyres'
 import { PROJECTILE_BOMB, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_FLARE, PROJECTILE_GOLF_BALL, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SMOKE, PROJECTILE_TORPEDO } from '@/net/codec'
+import type { Vec3 } from '@/sim/motor'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { Presenter, Frame } from '../presenter'
 import type { Sampled } from '../others'
@@ -45,11 +47,13 @@ const LAUNCHED: Partial<Record<number, 'rocket' | 'bomb' | 'grenade'>> = {
 
 /**
  * Rockets, shells, bombs and flares in flight: the model, its ribbon trail (a rocket's flame and smoke),
- * a flare's light, a smoke canister's cloud. When one is no longer listed it ends where it was last drawn; its burst is a shot
+ * a flare's light, a live grenade's blink, a smoke canister's cloud. When one is no longer listed it ends where it was last drawn; its burst is a shot
  * event of its own.
  */
 export class Projectiles implements Presenter<Frame> {
   private readonly seen = new Set<number>()
+  /** The live grenades: where each is and how it flies, m/s. */
+  readonly grenades = new Map<number, { at: Vec3; velocity: Vec3 }>()
 
   constructor(private readonly world: ProjectileWorld) {}
 
@@ -80,6 +84,10 @@ export class Projectiles implements Presenter<Frame> {
     this.world.models.place(id, kind, [x, y, z], [vx, vy, vz])
     this.world.trails.follow('r', id, kind, x, y, z)
     if (kind === PROJECTILE_FLARE) this.burnFlare(id, x, y, z, frame)
+    if (kind === PROJECTILE_GRENADE) {
+      this.grenades.set(id, { at: [x, y, z], velocity: [vx, vy, vz] })
+      this.blink([x, y, z], frame)
+    }
     if (kind === PROJECTILE_SMOKE) this.world.screens.smoke(id, [x, y, z], [vx, vy, vz], frame.now / 1000, frame.dt)
   }
 
@@ -88,7 +96,17 @@ export class Projectiles implements Presenter<Frame> {
     this.world.trails.end('r', id)
     this.world.screens.end(id)
     this.seen.delete(id)
+    this.grenades.delete(id)
     this.world.gone(id)
+  }
+
+  /** A live grenade at `at` while its light is lit: a red ball and its glow, which live two frames, as a flare's halo does. */
+  private blink(at: Vec3, { now, dt }: Frame) {
+    const { every, lit, color, glow, size } = LIVE_GRENADE
+    if ((now / 1000) % every >= lit) return
+    const life = Math.max(dt, 1 / 240) * 2
+    this.world.glow.spawn({ position: at, velocity: [0, 0, 0], life, size: [size * 1.4, size * 1.4], color, alpha: 1, glow })
+    halo(this.world.fx().halo, at, size, life, color, glow)
   }
 
   /**

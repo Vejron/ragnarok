@@ -49,7 +49,7 @@ pub use carwash::Carwash;
 pub use dealers::Dealers;
 pub use civilians::{CIVILIAN_SLANT, Civilian, Civilians, is_noncombatant};
 pub use buses::{Bus, BusCall, BusDriver, Buses};
-pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Operator, Sortie, glide, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
+pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Operator, Screen, Sortie, Toss, glide, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
 pub use combat::{Combat, armoured, bearing, position_of};
 #[cfg(test)]
 pub use combat::{cook_off, damage_object, damage_vehicle};
@@ -77,7 +77,7 @@ pub use npcs::{Npcs, calling};
 pub use pickups::Pickups;
 pub(crate) use pickups::lying as pickups_lying;
 pub use scores::Scores;
-pub use stats::{Account, Statistics};
+pub use stats::{Account, Statistics, credit};
 pub use spawn::{Spawn, usable as spawn_usable};
 pub use structure::Structure;
 pub use submarines::{Sub, Submarines};
@@ -85,8 +85,9 @@ pub use titans::{Head as TitanHead, Titans, held_in as held_in_fist};
 pub use emergency::{Emergency, EmergencyCall, MEDIC_KIND, Medic, OFFICER_KIND, Officer, TEAM_SERVICES, officer_loadout, wanted_byte};
 pub use traffic::{Driver, Fleet, Traffic, TrafficCall, seat_crew};
 pub(crate) use traffic::{Graph, road_graph, road_way};
+pub use armor::disabled;
 pub use steering::Felt;
-pub(crate) use steering::passable;
+pub use steering::manoeuvre::Move;
 pub use vehicles::{Vehicles, add_tank, alight, park, take_home, remove_vehicle, seat, step_byte};
 pub(crate) use vehicles::reclaim_stranded;
 pub(crate) use fuel::byte as fuel_byte;
@@ -205,7 +206,21 @@ pub(crate) mod for_tests {
     pub use super::combat::spares;
     pub use super::vehicles::board;
     pub use super::drones::launch as launch_drone;
-    pub use super::projectiles::Flying;
+    pub use super::projectiles::{Flying, grenades_left};
+
+    /// A house 8 m tall over each `[min x, min z, max x, max z]`, metres, on ground at 0.
+    pub fn houses(over: &[[i32; 4]]) -> shared::world::CollisionMesh {
+        let mut mesh = shared::world::CollisionMesh::default();
+        for &[x0, z0, x1, z1] in over {
+            let first = mesh.vertices.len() as u32;
+            for y in [0, 8] {
+                mesh.vertices.extend([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]].map(|corner| corner.map(|v| v * 100)));
+            }
+            let sides = [[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7]];
+            mesh.triangles.extend(sides.map(|corners| corners.map(|corner| corner + first)));
+        }
+        mesh
+    }
 
     /// Takes `amount` off the part in `slot` of vehicle `vid`, by nobody.
     pub fn hit_part(world: &mut crate::game::World, vid: u32, slot: usize, amount: f32) {

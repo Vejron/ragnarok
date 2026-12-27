@@ -1,27 +1,28 @@
 use super::*;
 use crate::game::{Command, Game, MAX_BOTS, Profile, Role, TEAM_BOTS, TEAM_NONE, Temper};
 use crate::mechanics::life::{Harm, damage_entity};
-use shared::protocol::{ItemSlot, KIND_SOLDIER};
+use shared::protocol::{ItemSlot, KIND_SOLDIER, PROJECTILE_GRENADE};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
 /// A flat 200 m square. `wall` adds a long 10 m tall wall across x = 10..12 m, z = -30..30 m.
 fn game(wall: bool) -> Game {
-    let mut map = WorldFile { version: WORLD_VERSION, half_extent: 10_000, spawns: vec![[-5_000, -5_000]], ..Default::default() };
-    if wall {
-        let v = |x: i32, y: i32, z: i32| [x * 100, y * 100, z * 100];
-        let vertices = vec![
-            v(10, 0, -30), v(12, 0, -30), v(12, 0, 30), v(10, 0, 30),
-            v(10, 10, -30), v(12, 10, -30), v(12, 10, 30), v(10, 10, 30),
-        ];
-        let triangles = vec![
-            [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6],
-            [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2],
-        ];
-        map.collision = CollisionMesh { vertices, triangles };
-    }
-    
-    Game::new(map, 0).unwrap()
+    if wall { walled([10, -30, 12, 30], 10) } else { on_the_flat(CollisionMesh::default()) }
+}
+
+/// The same with a wall over `[min x, min z, max x, max z]`, `tall` metres high.
+fn walled([x0, z0, x1, z1]: [i32; 4], tall: i32) -> Game {
+    let v = |x: i32, y: i32, z: i32| [x * 100, y * 100, z * 100];
+    let vertices = [0, tall].into_iter().flat_map(|y| [v(x0, y, z0), v(x1, y, z0), v(x1, y, z1), v(x0, y, z1)]).collect();
+    let triangles = vec![
+        [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6],
+        [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2],
+    ];
+    on_the_flat(CollisionMesh { vertices, triangles })
+}
+
+fn on_the_flat(collision: CollisionMesh) -> Game {
+    Game::new(WorldFile { version: WORLD_VERSION, half_extent: 10_000, spawns: vec![[-5_000, -5_000]], collision, ..Default::default() }, 0).unwrap()
 }
 
 fn join(game: &mut Game) -> u32 {
@@ -1155,6 +1156,39 @@ fn a_bot_jumps_out_of_the_way_of_a_car_driven_at_it() {
 }
 
 #[test]
+fn a_bot_gets_out_from_under_the_feet_of_a_titan_walking_at_it() {
+    let mut game = game(false);
+    let bot = guard(&mut game, 0.5);
+    disarm(&mut game, bot);
+    // It walks with one foot right over where the bot stands, and nobody at its controls.
+    let titan = vehicle(&mut game, KIND_TITAN, [TITAN_FOOT_HALF, -60.0], std::f32::consts::PI);
+    run(&mut game, 3.0);
+    game.world.entities.insert(titan, crate::game::Autopilot(sim::CarControls { throttle: 1.0, powered: true, ..sim::CarControls::IDLE }));
+    let mut dodged = false;
+    for _ in 0..(12 * TICK_RATE) {
+        game.step();
+        dodged |= game.world.entities.of::<Bot>(bot).dodge > 0;
+    }
+    let walked = game.world.physics.car_pose(titan).unwrap().position;
+    assert!(walked[2] > 10.0, "it walked over the spot: {walked:?}");
+    assert!(dodged && game.world.entities.alive(bot), "the bot saw it coming and was not trodden on");
+}
+
+#[test]
+fn a_titans_footfall_draws_its_enemies_to_look_and_not_its_own_side() {
+    let mut game = game(false);
+    let bot = guard(&mut game, 0.5);
+    let friend = game.add_bot([60.0, 60.0], TEAM_BOTS, vec![]).unwrap();
+    let step = [0.0, 0.0, 90.0];
+    make_noise(&mut game.world, step, Some(friend), HEAR_STOMP);
+    game.step();
+    assert_eq!(game.world.entities.of::<Bot>(bot).mode, BotMode::Patrol, "its own side's");
+    make_noise(&mut game.world, step, None, HEAR_STOMP);
+    game.step();
+    assert_eq!(game.world.entities.of::<Bot>(bot).mode, BotMode::Pursue, "somebody else's");
+}
+
+#[test]
 fn a_bot_far_off_closes_in_bounds_down_on_one_knee_to_fire_between_runs() {
     let mut game = game(false);
     let bot = guard(&mut game, 0.5);
@@ -1179,6 +1213,38 @@ fn a_bot_far_off_closes_in_bounds_down_on_one_knee_to_fire_between_runs() {
     assert!(knelt_firing > 0, "and fired kneeling");
     assert_eq!(ran_firing, 0, "never on the run");
     assert!(distance_2d(feet(&game, bot), [0.0, 0.0, -45.0]) < 30.0, "it got nearer");
+}
+
+#[test]
+fn one_half_of_a_squad_is_down_and_fires_while_the_other_runs() {
+    let mut game = game(false);
+    let men = [0, 1].map(|half| {
+        let id = guard(&mut game, 0.5);
+        arm(&mut game, id, false);
+        let at = [half as f32 * 5.0 - 2.5, 0.0];
+        put(&mut game, id, at);
+        let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+        (bot.route, bot.squad) = (vec![at], Some(crate::game::Squad { id: 0, half, facing: 0.0, eases: false }));
+        bot.temper.courage = 1.0;
+        id
+    });
+    let human = join(&mut game);
+    disarm(&mut game, human);
+    let (mut ran, mut fired, mut together) = ([0; 2], [0; 2], 0);
+    for _ in 0..(14 * TICK_RATE) {
+        put(&mut game, human, [0.0, -45.0]);
+        game.world.entities.get_mut::<crate::entities::Health>(human).unwrap().hp = PLAYER_MAX_HP;
+        game.step();
+        let runs = men.map(|id| game.world.entities.of::<Player>(id).input.forward > 0);
+        together += u32::from(runs == [true; 2]);
+        for (n, &id) in men.iter().enumerate() {
+            ran[n] += u32::from(runs[n] && !runs[1 - n]);
+            fired[n] += u32::from(runs[1 - n] && game.world.entities.of::<Player>(id).input.buttons() & BUTTON_FIRE != 0);
+        }
+    }
+    assert!(ran.iter().all(|&ticks| ticks > 2 * TICK_RATE), "each ran while the other did not: {ran:?} ticks");
+    assert!(fired.iter().all(|&ticks| ticks > TICK_RATE / 4), "and fired while the other ran: {fired:?} ticks");
+    assert!(together < TICK_RATE, "they hardly ran at the same time: {together} ticks");
 }
 
 #[test]
@@ -1269,4 +1335,73 @@ fn a_bot_sees_them_again_once_the_smoke_clears() {
     assert!(!game.world.entities.of::<Bot>(bot).sight.sees, "nobody to see through the smoke");
     stand(&mut game, human, &mut seq, 8.0);
     assert!(game.world.entities.of::<Bot>(bot).sight.sees, "the smoke thinned away and there they are");
+}
+
+/// The grenades in the air: where each is.
+fn grenades(game: &Game) -> Vec<[f32; 3]> {
+    grenade::live(&game.world).into_iter().map(|(at, _)| at).collect()
+}
+
+/// Where the grenade bursts that a bot at the origin throws at someone who walks in behind a wall 3 m tall, 14 m off, if it throws one. Somebody of
+/// its own side stands at `friend`.
+fn thrown_over_a_wall(friend: [f32; 2]) -> Option<[f32; 3]> {
+    let mut game = walled([10, -6, 11, 6], 3);
+    let bot = guard(&mut game, 0.5);
+    game.world.entities.of_mut::<Bot>(bot).toss.wait = 0;
+    let human = join(&mut game);
+    disarm(&mut game, human);
+    let own = join(&mut game);
+    game.world.entities.of_mut::<Player>(own).team = TEAM_BOTS;
+    put(&mut game, own, friend);
+    // It sees them by the end of the wall, and then they go in behind it.
+    let mut z = -14.0;
+    let mut last = None;
+    for _ in 0..8 * TICK_RATE {
+        if game.world.entities.of::<Bot>(bot).sight.target == Some(human) {
+            z = f32::min(z + 4.0 / TICK_RATE as f32, -4.0);
+        }
+        put(&mut game, human, [14.0, z]);
+        // Where it stands it stays.
+        put(&mut game, bot, [0.0, 0.0]);
+        keep_alive(&mut game, human, TICK_DT);
+        match grenades(&game).first() {
+            Some(&at) => last = Some(at),
+            None if last.is_some() => break,
+            None => {}
+        }
+    }
+    last
+}
+
+#[test]
+fn a_bot_throws_a_grenade_over_the_wall_at_someone_who_has_just_gone_behind_it() {
+    let [x, _, z] = thrown_over_a_wall([-20.0, 0.0]).expect("it threw none");
+    assert!(x > 11.0 && (x - 14.0).hypot(z + 4.0) < shared::items::GRENADE_BLAST_RADIUS, "it burst at {x}, {z}");
+}
+
+#[test]
+fn a_bot_throws_no_grenade_where_it_would_hurt_one_of_its_own() {
+    assert_eq!(thrown_over_a_wall([17.0, -6.0]), None);
+}
+
+#[test]
+fn bots_run_from_a_grenade_that_comes_down_by_them() {
+    use shared::items::{GRENADE_BLAST_RADIUS, GRENADE_FUSE_TICKS};
+    let mut game = game(false);
+    let bots = [[0.0, 0.0], [2.0, 1.0], [-2.0, 2.0]].map(|at| {
+        let id = guard(&mut game, 0.5);
+        put(&mut game, id, at);
+        id
+    });
+    let id = game.world.alloc_id();
+    let owner = join(&mut game);
+    let at = [0.5, 0.2, -2.0];
+    game.world.launch_as(id, crate::mechanics::for_tests::Flying { kind: PROJECTILE_GRENADE, owner, source: 0, position: at, velocity: [0.0; 3], ttl: GRENADE_FUSE_TICKS, item: 0, back: 0, flown: 0.0, hits: None });
+    while !grenades(&game).is_empty() {
+        game.step();
+    }
+    for bot in bots {
+        let off = distance_2d(feet(&game, bot), at);
+        assert!(off > GRENADE_BLAST_RADIUS && game.world.entities.of::<crate::entities::Health>(bot).hp == PLAYER_MAX_HP, "one was {off} m from it");
+    }
 }

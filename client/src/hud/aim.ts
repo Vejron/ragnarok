@@ -3,9 +3,13 @@ import type { HudStats } from '@/hud'
 import type { MarkerView } from '@/feedback'
 import { aimsReticle } from '@/seathints'
 import { miniSize } from './map'
-import { CanvasSprite, canvas2d, hudTexture, type Painter } from './paint'
+import { CanvasSprite, canvas2d, hudTexture, type Painter, type TextStyle } from './paint'
 
 const backOut = (t: number) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2
+/** The mark of a live grenade near the player, so far over it; and on a ring this wide round the crosshair when it is out of view, layout pixels. */
+const GRENADE_MARK: TextStyle = { size: 18, weight: 900, color: '#fff' }
+const GRENADE_OVER = 28
+const GRENADE_RING = 150
 /** On for the first half of every `period` ms: CSS's `steps(2)` blink. */
 const blink = (now: number, period: number) => (now % period) < period / 2
 
@@ -183,6 +187,13 @@ export class AimMarks {
     }
     for (const arc of s.hurtArcs) {
       p.image(this.arc, cx + Math.sin(arc.angle) * 192 - 80, cy - Math.cos(arc.angle) * 192 - 8, 160, 16, arc.alpha, 0xffffff, undefined, arc.angle)
+    }
+    for (const { at, angle, alpha } of s.grenades ?? []) {
+      // One out of view is marked on a ring round the crosshair, towards it.
+      const [x, y] = at ? [at.x * p.width, at.y * p.height - GRENADE_OVER] : [cx + Math.sin(angle) * GRENADE_RING, cy - Math.cos(angle) * GRENADE_RING]
+      p.dot(x, y, 15, 0xffffff, alpha)
+      p.dot(x, y, 12.5, 0xe0281a, alpha)
+      p.label('!', x, y, GRENADE_MARK, 'center', alpha)
     }
     if (s.hitMarker) {
       this.marker.update(`${s.hitMarker.progress}|${s.hitMarker.kill}`, (g) => drawMarker(g, s.hitMarker!), p.scale)

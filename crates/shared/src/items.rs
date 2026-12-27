@@ -681,7 +681,7 @@ pub fn hotbar_index(slot: u8) -> Option<usize> {
 pub const BANDAGE_TICKS: u32 = 2 * TICK_RATE;
 
 /// Grenades: thrown along the look direction, they fall, bounce, and burst when the fuse runs out.
-pub const GRENADE_SPEED: f32 = 16.0;
+pub const GRENADE_SPEED: f32 = 21.0;
 pub const GRENADE_FUSE_TICKS: u32 = 3 * TICK_RATE;
 pub const GRENADE_BLAST_RADIUS: f32 = 5.0;
 pub const GRENADE_DAMAGE: f32 = 100.0;
@@ -694,10 +694,10 @@ pub const GRENADE_LOFT: f32 = 0.15;
 pub const GRENADE_MUZZLE: f32 = 0.6;
 /// The fastest a grenade leaves a hand that throws it (a headset's, `ClientAim::speed`), m/s: a
 /// little more than a throw along the look, for an arm swung hard.
-pub const GRENADE_THROW_MAX: f32 = 20.0;
+pub const GRENADE_THROW_MAX: f32 = 26.0;
 /// Collision radius of a grenade, metres.
 pub const GRENADE_RADIUS: f32 = 0.1;
-/// Grenades in flight at once, which bounds the projectile list.
+/// Grenades in flight at once, which bounds the projectile list: no other projectile counts towards it.
 pub const MAX_GRENADES: usize = 16;
 
 /// Flares: fired `FLARE_LOFT` radians above the look direction at `FLARE_SPEED` (the on-foot look

@@ -721,6 +721,23 @@ fn a_grenade_arcs_falls_and_bursts_when_the_fuse_is_out() {
     assert!(game.world.shots.iter().any(|s| s.weapon == WEAPON_GRENADE) || game.world.entities.of::<crate::entities::Health>(target).hp <= PLAYER_MAX_HP);
 }
 
+#[test]
+fn a_grenade_can_be_thrown_however_many_shells_are_in_the_air() {
+    let thrown_among = |kind: u8| {
+        let (mut game, shooter, _, mut seq, _) = duel();
+        give(&mut game, shooter, 2, ITEM_GRENADE, 2);
+        for n in 0..MAX_ROCKETS + MAX_GRENADES {
+            let id = game.world.alloc_id();
+            // High above them all.
+            game.world.launch_as(id, Flying { kind, owner: shooter, source: 0, position: [80.0 + 2.0 * n as f32, 80.0, 0.0], velocity: [0.0; 3], ttl: 10 * TICK_RATE, item: 0, back: 0, flown: 0.0, hits: None });
+        }
+        hold_slot(&mut game, shooter, &mut seq, BUTTON_FIRE, 2, 1);
+        game.world.entities.of::<Player>(shooter).hands.hotbar[2].count == 1
+    };
+    assert!(thrown_among(shared::protocol::PROJECTILE_SHELL));
+    assert!(!thrown_among(PROJECTILE_GRENADE), "but so many grenades are enough");
+}
+
 /// Throws a grenade from the hand `hand` says (a headset's), looking straight ahead all the while,
 /// and answers the grenade as it was the tick it left.
 fn throw_from_the_hand(hand: ClientAim) -> Flying {

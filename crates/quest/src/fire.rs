@@ -9,6 +9,7 @@ use anyhow::Result;
 use client_core::mounted::Mounted;
 use client_core::others::InFlight;
 use client_core::rounds::{Leaving, Rounds};
+use shared::consts::TICK_RATE;
 use shared::protocol::*;
 use crate::figures::Kick;
 use crate::sound::Launch;
@@ -17,7 +18,7 @@ use vkengine::arena::Vertex;
 use vkengine::effects::{self, Blast};
 use vkengine::engine::{Body, Finish, Engine, MeshData, ShapeId};
 use vkengine::particles::{Particle, Pool, Shape};
-use looks::tracers::{self, tracer_of};
+use looks::tracers::{self, LIVE_GRENADE, tracer_of};
 use vkengine::streaks::Streaks;
 
 /// How far the point of light a shell just fired is drawn as reaches from its middle, metres.
@@ -471,6 +472,11 @@ impl Fire {
                 (Seen::Streak, Some(_)) => {}
                 // One just fired has no heading yet: a point of light where it is.
                 (Seen::Streak, None) => bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale: SPARK, glow: GLOW, finish: Finish::PLAIN }),
+                // A grenade blinks until it goes off: lit it is a ball of red light.
+                (Seen::Ball(_), _) if shot.kind == PROJECTILE_GRENADE && LIVE_GRENADE.on(tick / f64::from(TICK_RATE)) => {
+                    bodies.push(self.mark(shot.position, LIVE_GRENADE.size / 2.0, true));
+                    effects::halo(particles, shot.position, LIVE_GRENADE.size, seconds.max(1.0 / 240.0) * 2.0, LIVE_GRENADE.colour, LIVE_GRENADE.glow);
+                }
                 (Seen::Ball(scale), _) => bodies.push(Body { shape: self.iron, position: shot.position, orientation: UPRIGHT, scale, glow: 0.0, finish: Finish::PLAIN }),
                 (Seen::Light(scale), _) => {
                     bodies.push(Body { shape: self.light, position: shot.position, orientation: UPRIGHT, scale, glow: GLOW, finish: Finish::PLAIN });

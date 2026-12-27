@@ -202,7 +202,7 @@ impl Transport {
             && let Some(account) = accounts.check(&token, crate::accounts::now())
         {
             let stats = accounts.load(&account).await;
-            profile.account = Some((account, stats));
+            profile.account = Some((account, Box::new(stats)));
         }
         let session = req.web_transport_mut().await?;
 

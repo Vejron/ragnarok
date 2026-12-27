@@ -360,7 +360,7 @@ impl Client {
             ServerMessage::Cratered(cratered) => {
                 // A joiner's craters are marked only: their ground comes in `Dug`.
                 for crater in cratered.craters.iter().filter(|_| cratered.live) {
-                    self.world.crater(Bowl { x: crater.x, z: crater.z, radius: crater.radius, depth: crater.depth });
+                    self.world.crater(Bowl::from(crater));
                 }
                 self.events.push(ServerMessage::Cratered(cratered));
             }

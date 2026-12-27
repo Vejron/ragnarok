@@ -93,7 +93,7 @@ A squad's bots are each written as `lat`, `lon` and an optional `route` ([BOTS.m
 | `team` | `1` | Bots on the same team ignore and cannot hurt each other. Squads on the same team are on the same side; squads on different teams fight each other as well as you. |
 | `skill` | `0.5` | How good a shot its bots are, from 0 (a raw recruit) to 1 (a marksman): reaction time and aim error scale with it. 0.3 is a pushover, 0.8 is not. |
 | `temper` | rolled per bot | `{ "courage", "aggression", "patience" }`, each 0 to 1, missing ones 0.5 ([BOTS.md](BOTS.md#nerve-and-temper)). |
-| `loadout` | the standard one | Item names, one a slot, up to five: `revolver`, `ak5`, `grenade`, `bandage`, `sniper`, `golden egg`, `shotgun`, `fpv drone`. Guns come loaded and stacks full. Bots fight only with the guns. |
+| `loadout` | the standard one | Item names, one a slot, up to five: `revolver`, `ak5`, `grenade`, `bandage`, `sniper`, `golden egg`, `shotgun`, `fpv drone`. Guns come loaded and stacks full. Bots fight with the guns and the grenades. |
 | `respawn` | `false` | Whether its bots come back at home after dying, with the same loadout. A squad that does not respawn leaves the game once its fallen would have got up (3 s). One that does is cleared only while all of its bots are down at once. |
 | `tanks` | none | Tanks, each crewed by two of the squad's bots ([BOTS.md](BOTS.md#tank-crews)). A tank is written like a bot, `lat`, `lon` and an optional `route`, which it drives in straight lines between waypoints; with none it drives along the nearest road. Its crew are numbered after the squad's bots, and count towards `cleared` and `enter` with `by` like the rest. |
 
@@ -168,13 +168,24 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 ### Ranks
 
-Everyone in a battle, bots as well, starts as a menig and rises through the Swedish army's 21 ranks to general by **merit**, so much for each of the enemy's they kill or destroy:
+Everyone in a battle, bots as well, starts as a menig and rises through the Swedish army's 21 ranks to general by **merit**. There is so much for each of the enemy's they kill or destroy:
 
 | Bot | Person | RG-32 | PBV 302 | AMV | Triplane, Spitfire, Huey | Strf 90, HIMARS | Tank |
 |---|---|---|---|---|---|---|---|
 | 1 | 3 | 4 | 5 | 6 | 8 | 8 | 10 |
 
-- **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. The crew that goes up with a vehicle counts as well, each by themselves.
+And so much for what they do for their side:
+
+| For | Merit |
+|---|---|
+| Being in the circle when their side takes a point | 5 |
+| The same for the enemy's base | 10 |
+| Being in a place of their side's when an attack on it is beaten off | 3 |
+| Helping: taking a quarter of the health of someone or something that another of their side finishes within 20 s | half its worth, rounded down |
+| Spotting, for people only: having been alone in having a vehicle in sight that another of their side destroys while it is still marked | 2 |
+
+- **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. The crew that goes up with a vehicle counts as well, each by themselves. Those in aircraft and ambulances do not count in a circle.
+- **An attack** counts as one once it has got a quarter of the way, or four of the enemy's fighters have been in the circle at once (a squad, or two tanks). It is beaten off when none of them is left there and what they had gained is gone.
 - **Healing** is worth 1 for a limb put back and 1 for every 100 health, to whoever is at the wheel of the [ambulance](#the-ambulance), but not for healing themselves. An ambulance and its crew are worth nothing to whoever destroys them.
 - **What the ranks take** rises from 2 for a vicekorpral over 20 for a sergeant and 78 for a fänrik to 300 for a general. In a battle of bots alone the best ends about a förvaltare or a fänrik.
 - **What a side has lost** is every one of its soldiers killed and army vehicles destroyed, whatever did it, so a crash counts though it is nobody's doing. FPV drones do not count.
@@ -217,7 +228,7 @@ Each side has a [Huey](VEHICLE-KINDS.md#huey) with a pilot, a door gunner and fo
 
 A bar at the top has the clock, the points in their owners' colours with how far the next is taken, and the kills. The minimap and the full map draw the points, your side's vehicles, however far off, and the enemy's that your side has in sight. An ambulance on the maps is a red cross on white, edged in its side's colour. In the view friends have a dot over them, and the enemy's vehicles in sight an arrowhead. Every mark, your own arrow on the map as well, is in the colour of the side it is on, whichever side you are on: blue is Blue and red is Red. On the Quest the bar and the map are on the wrist, and nothing is marked in the view.
 
-Your rank is at the top left with its insignia and a bar for how far the next one is, and a notice says when you are promoted. While Tab is held, and for the 20 s after the battle, a table has what each side has lost, vehicles by kind and men, with how many of them were your doing. The scoreboard has the insignia of everyone's rank by their names. On the Quest the rank and the table are on the wrist.
+Your rank is at the top left with its insignia and a bar for how far the next one is, and a notice says when you are promoted. Under it stands what you have just earned and what for ("+5 Junction taken"), for five seconds. The Quest shows that before your eyes for a moment, but for what is worth only 1, as a bot killed. While Tab is held, and for the 20 s after the battle, a table has what each side has lost, vehicles by kind and men, with how many of them were your doing. The scoreboard has the insignia of everyone's rank by their names. On the Quest the rank and the table are on the wrist.
 
 A flagpole, 8 m tall, stands at every point and in both bases, flying the flag of the side that holds the place. While a held point is being taken its flag comes down the pole for the first half and the taker's goes up for the second. At a point nobody holds the taker's goes up for the whole of it, and until someone starts on it the pole is bare. The armies' vehicles wear their side's emblem on both flanks, a plane on its wings as well. It says which army a vehicle belongs to, not who sits in it, and a wreck has none.
 
@@ -252,9 +263,11 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
 
 ### How the armies fight
 
-`Director` (`crates/server/src/battle/director.rs`) gives each bot a post, with a vehicle and a seat or on foot, and tells it where to go; the platoons are in `director/platoon.rs`, the ambulance and the wounded in `director/aid.rs`, and the Huey in `director/lift.rs`. How a crew drives and a pilot flies is in [BOTS.md](BOTS.md#in-a-battle).
+`Director` (`crates/server/src/battle/director.rs`) gives each bot a post, with a vehicle and a seat or on foot, and tells it where to go; the platoons are in `director/platoon.rs`, the squads on foot in `director/squad.rs`, the ambulance and the wounded in `director/aid.rs`, and the Huey in `director/lift.rs`. How a crew drives and a pilot flies is in [BOTS.md](BOTS.md#in-a-battle).
 
-- **Platoons.** A platoon makes ready together at the rally, and one at a time they set out, 20 s apart. It drives in a column, 20 m between vehicles, and the first waits for the last. 150 m from where it is going, or 300 m once a gunner sees the enemy, it leaves the road for a line with 27 m between vehicles, and the troops get out and go on beside their carrier. With the enemy in sight half the platoon stands and fires while the other half drives, turn and turn about. When one vehicle is left it goes back, or stays where it stands if it cannot get there, and the platoon makes ready again. What was lost waits for the next platoon to leave, and never drives out alone.
+- **Platoons.** A platoon makes ready together at the rally, and one at a time they set out, 20 s apart. It drives in a column, 20 m between vehicles, and the first waits for the last. 150 m from where it is going, or 300 m once a gunner sees the enemy, it leaves the road for a line with 27 m between vehicles, and the troops get out and go in behind their carrier. Whoever is furthest along leads the column, and each takes the place in the line nearest where it is, so that nobody crosses in front of another. With the enemy in sight half the platoon stands and fires while the other half drives, turn and turn about. When one vehicle is left it throws smoke towards the enemy, if it is a tank, and goes back, or stays where it stands if it cannot get there, and the platoon makes ready again. What was lost waits for the next platoon to leave, and never drives out alone.
+- **Vehicles that go no further.** One with its engine, transmission or a track shot out, or stuck fast for a minute, is left by its troops at once and by its crew after 20 s with no enemy in sight, unless a person is in it. It comes back whole with what the side has lost.
+- **Squads.** The troops of a carrier, the Huey's four and those who walk from the base, in fours, are each a squad with one place. While their carrier is in the fight that is 8 m behind it. Without one it is in the circle: on the near side of a point to be taken and the far side of one to be held, with the squads 14 m apart. The men stand 5 m from each other, facing the enemy. How they cover each other is in [BOTS.md](BOTS.md#in-a-battle).
 - **Mortars.** A platoon of AMVs is a battery. It sets out once another platoon is out, and stands beside the road 240 m short of the place being fought over, or of the point its side defends, 100 m and more behind the others. There it fires over them at whoever its side sees ([BOTS.md](BOTS.md#in-a-battle)), until the front moves. It goes back when nobody is ahead of it or an enemy's vehicle comes within 100 m, and stays in the base when that is all its side has left.
 - **Drone operators** stand a little further off the road than the mortars, as far back, and move up when the front does. From there, and on the way when no enemy is known within 150 m, they fly FPV drones at whoever their side sees up to 375 m off, mostly at people on foot ([BOTS.md](BOTS.md#in-a-battle)). The drone can be heard coming and one shot brings it down, running or a roof may save you, and any harm to the operator, who kneels in the open meanwhile, cuts the link. With only the base left they fly from there.
 - **Flanks.** The first platoon sent to a point comes at it from the front, the next from one side and the third from the other; which side is first is by chance. They go in together if they are near enough each other. Where water, a steep bank or houses are in the way round, the platoon takes the front instead.
@@ -267,7 +280,7 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
 - **Server.** `Battle` (`crates/server/src/battle.rs`) is the rules alone: who holds what, the clock and the outcome. `Game::start_battle` puts it in `World::battle` with a `Director`, and `Game::step` runs both. A soldier's side is their team, `TEAM_BLUE` or `TEAM_RED`, so friendly fire and whom a bot shoots at need nothing of their own; an army's vehicle carries `Enlisted`. `ghosts` asks `Battle::may_return`.
 - **Wire.** `front` holds the points, the clock, the kills, the outcome, one's own side's vehicles and the enemy's it has in sight, twice a second and when a point changes hands. The side asked for is `side=` when joining ([NETWORKING.md](NETWORKING.md)). An army's vehicle has the `side` component.
 - **Client.** The browser's `client/src/front.ts` keeps the last `front`, and `hud/panels.ts` (`frontBar`) and `hud/map.ts` draw it; `game.ts` (`foesMarked`) puts the marks over the enemy's vehicles. The Quest's is in `quest/wrist.rs`, and the side in `quest/menu.rs`.
-- **Ranks.** `shared::ranks` has the ranks and what everything is worth. `battle/merit.rs` counts each tick's `Died` and `Damaged`, a vehicle for the side it is `Enlisted` in, and keeps what someone has done in their `Merit`. `toll` tells each player the losses and their own share twice a second, `promoted` tells everyone of a new rank, and `scores` has the ranks for a joiner. `looks::ranks` describes each insignia as strokes on a shoulder slide, after the Armed Forces' own but simplified to read when small, and both clients draw those (`Painter.insignia` in `hud/paint.ts`, `draw_insignia` in `quest/wrist.rs`). A kind added to what an army may have needs a row in `LOSSES`.
+- **Ranks.** `shared::ranks` has the ranks and what everything is worth. `battle/merit.rs` counts each tick's `Died` and `Damaged`, a vehicle for the side it is `Enlisted` in, and keeps what someone has done in their `Merit`. Who has hurt someone or something lately is kept with whoever was hurt (`Hurt`), `Battle::step` says what came of each place (`Feat`), and `Spotted` has who found a vehicle. `earned` tells a player what they have earned, and what for. For those signed in it all goes into their statistics as well ([ACCOUNTS.md](ACCOUNTS.md)). `toll` tells each player the losses and their own share twice a second, `promoted` tells everyone of a new rank, and `scores` has the ranks for a joiner. `looks::ranks` describes each insignia as strokes on a shoulder slide, after the Armed Forces' own but simplified to read when small, and both clients draw those (`Painter.insignia` in `hud/paint.ts`, `draw_insignia` in `quest/wrist.rs`). A kind added to what an army may have needs a row in `LOSSES`.
 - **Healing.** `mechanics/aid.rs` heals whoever is beside or in an ambulance and sends a `Treated` for it, which `merit.rs` counts. Whom bots leave alone is `aid::protected`.
 - **Clearing.** `Director::muster` takes the trees out of the bases before anything is parked, and `enlist` those of the lane once the Spitfire stands (`World::clear_trees`), then parks the HIMARS at the back of the base, off the roads, where nobody who sets out has to pass it. The world's files keep them: a client hears of them as of any felled tree, in the `destroyed` it is sent on joining ([DESTRUCTION.md](DESTRUCTION.md#regrowth)).
 - **Flags.** Once the armies are parked `Battle::plant` finds each pole the open ground nearest the middle of its place that is beside the roads and clear of the vehicles, and of trees that would hide the flag. Poles are not solid. `client_core::flag` works out for both clients which flag is up, how far, and how its eight strips ripple in the wind; `render/flags.ts` and `quest/colours.rs` draw it, from 250 m off as one flat piece.
@@ -276,7 +289,7 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
 
 ### Trying the balance
 
-`a_battle_of_the_armies_alone`, ignored, plays a whole battle with no people in it, many times faster than real time, and prints when the points changed hands, who won, what each side lost, what the ambulances and the Hueys did, the ranks reached and what a tick took. `SEED` and `MINUTES` set which and how long:
+`a_battle_of_the_armies_alone`, ignored, plays a whole battle with no people in it, many times faster than real time, and prints when the points changed hands, who won, what each side lost, how the vehicles drove and the squads kept together, what came of the grenades, what the ambulances and the Hueys did, the ranks reached and what a tick took. `SEED` and `MINUTES` set which and how long:
 
 ```sh
 SEED=1 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone
@@ -284,7 +297,7 @@ SEED=1 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p
 
 ### Not done
 
-People cannot give the bots orders or choose what is in an army, and there is nothing to earn between matches. The ambulance does not heal the crews of other vehicles where they sit, nor mend vehicles. Since bots leave everyone in it alone, a person can drive healthy friends up to the front in it unshot; they are fired at like anyone once they get out.
+People cannot give the bots orders or choose what is in an army, and what they have earned over their battles ([ACCOUNTS.md](ACCOUNTS.md)) unlocks nothing. The ambulance does not heal the crews of other vehicles where they sit, nor mend vehicles. Since bots leave everyone in it alone, a person can drive healthy friends up to the front in it unshot; they are fired at like anyone once they get out.
 
 ## The backpack
 

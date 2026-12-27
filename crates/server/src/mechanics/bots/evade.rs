@@ -1,7 +1,8 @@
 //! Keeping out of the way of vehicles, and away from what a bot cannot fight (BOTS.md).
 //!
 //! - **Dodging.** A vehicle coming at a bot on foot fast enough to run it down, whose path passes
-//!   near it, has it sprint off the vehicle's line for a moment, whatever else it was doing.
+//!   near it, has it sprint off the vehicle's line for a moment, whatever else it was doing. A Titan
+//!   walks over it, so it gets out from under the feet as well.
 //! - **Evading.** A bot that sees a tank and has nothing that can hurt one, or one that has broken and
 //!   found no cover, gets away: to a spot the threat cannot see if there is one close by, and else
 //!   off in long runs until it is far enough. Then it keeps down and watches, and once it has not
@@ -20,6 +21,9 @@ const DODGE_SPEED: f32 = 6.0;
 const DODGE_WITHIN: f32 = 30.0;
 const DODGE_NEAR: f32 = 4.0;
 const DODGE_AHEAD: f32 = 3.0;
+/// A Titan's path is this much wider than a vehicle's, metres either side: its feet are that far out,
+/// and a soldier close to one is crushed.
+const DODGE_FEET: f32 = TITAN_FOOT_HALF;
 /// How long a dodge is run for, seconds.
 const DODGE_FOR: f32 = 1.2;
 /// How long a bot evades a tank for after it last saw it, seconds; and one that has broken, from
@@ -44,8 +48,13 @@ const OFFICER_MARGIN: f32 = 5.0;
 const OFFICER_HARASS_FIRE: [f32; 2] = [2.0, 4.0];
 const OFFICER_HARASS_WAIT: [f32; 2] = [1.0, 2.0];
 
-/// A vehicle on the move: its id, where it is and how fast it goes which way, m/s.
-pub(super) type Mover = (u32, [f32; 3], [f32; 3]);
+/// A vehicle on the move: where it is, a Titan where its feet are; how fast it goes which way, m/s;
+/// and how near its path it is dodged, metres.
+pub(super) struct Mover {
+    at: [f32; 3],
+    velocity: [f32; 3],
+    near: f32,
+}
 
 /// The vehicles going fast enough to run someone down, as the tick begins.
 pub(super) fn movers(world: &World) -> Vec<Mover> {
@@ -56,7 +65,17 @@ pub(super) fn movers(world: &World) -> Vec<Mover> {
         .filter_map(|vid| {
             let pose = world.physics.car_pose(vid)?;
             let (sin, cos) = pose.yaw().sin_cos();
-            (pose.forward_speed.abs() > DODGE_SPEED).then(|| (vid, pose.position, [-sin * pose.forward_speed, 0.0, -cos * pose.forward_speed]))
+            if pose.forward_speed.abs() <= DODGE_SPEED {
+                return None;
+            }
+            let [x, y, z] = pose.position;
+            // A Titan's hull is far over a soldier's head: it is its feet that they meet.
+            let feet = world.physics.limbs(vid).map(|limbs| limbs.planted[0][1].min(limbs.planted[1][1]) + STAND_CENTRE);
+            Some(Mover {
+                at: [x, feet.unwrap_or(y), z],
+                velocity: [-sin * pose.forward_speed, 0.0, -cos * pose.forward_speed],
+                near: DODGE_NEAR + if feet.is_some() { DODGE_FEET } else { 0.0 },
+            })
         })
         .collect()
 }
@@ -64,7 +83,7 @@ pub(super) fn movers(world: &World) -> Vec<Mover> {
 /// Which way bot at `at` should run to get out of the way of one of `movers`, as a heading: off the
 /// vehicle's line, on the side of it the bot is already on. `None` when nothing is coming at it.
 pub(super) fn dodge(at: [f32; 3], movers: &[Mover]) -> Option<f32> {
-    movers.iter().find_map(|&(_, p, v)| {
+    movers.iter().find_map(|&Mover { at: p, velocity: v, near }| {
         let rel = [at[0] - p[0], at[2] - p[2]];
         if rel[0].hypot(rel[1]) > DODGE_WITHIN || (at[1] - p[1]).abs() > 3.0 {
             return None;
@@ -76,7 +95,7 @@ pub(super) fn dodge(at: [f32; 3], movers: &[Mover]) -> Option<f32> {
             return None;
         }
         let miss = [rel[0] - v[0] * t, rel[1] - v[2] * t];
-        if miss[0].hypot(miss[1]) > DODGE_NEAR {
+        if miss[0].hypot(miss[1]) > near {
             return None;
         }
         // Square off its line, on the side the bot is on, or the left of it when right on it.

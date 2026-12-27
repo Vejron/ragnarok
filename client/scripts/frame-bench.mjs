@@ -260,7 +260,7 @@ await evaluate(`(() => {
         const a = next() * Math.PI * 2, d = Math.sqrt(next()) * reach
         // Mostly autocannon and grenades, now and then a shell.
         const radius = next() < 0.2 ? 5.6 : next() < 0.5 ? 3.5 : 2
-        return { x: Math.round((x0 + Math.sin(a) * d) * 100), z: Math.round((z0 + Math.cos(a) * d) * 100), radius: Math.round(radius * 100), depth: Math.round(radius * 18), yaw: 0, dip: 0, contact: 0, solid: false, age: 0 }
+        return { x: Math.round((x0 + Math.sin(a) * d) * 100), z: Math.round((z0 + Math.cos(a) * d) * 100), radius: Math.round(radius * 100), depth: Math.round(radius * 18), yaw: 0, dip: 0, contact: 0, solid: false, print: false, age: 0 }
       }
       // In batches, as a barrage comes, so no one message digs for seconds.
       for (let done = 0; done < craters; done += 50) {

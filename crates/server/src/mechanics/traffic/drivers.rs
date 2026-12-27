@@ -12,7 +12,7 @@
 use super::{LOOK_EVERY, PULL_OVER_FOR, Traffic, sound, ticks};
 use crate::entities::{Component, Health, HurtBy, Hurtbox, NetKind, Transform};
 use crate::game::{Noise, Player, World};
-use crate::mechanics::bots::HEAR_BLAST;
+use crate::mechanics::bots::HEAR_STOMP;
 use crate::mechanics::bots::clear_line;
 use crate::mechanics::combat::look;
 use crate::mechanics::vehicles::exit_position;
@@ -478,9 +478,9 @@ impl Traffic {
                 let to = [p[0] - noise.at[0], p[1] - noise.at[1], p[2] - noise.at[2]];
                 let off = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
                 match noise.line {
-                    // A blast: something to get away from, or right by them.
-                    None if noise.reach >= HEAR_BLAST && off < BLAST_NEAR => fright = Some((noise.by, noise.at, Fright::Blast)),
-                    None if noise.reach >= HEAR_BLAST && off < noise.reach => hurry = hurry.max(ticks(HURRY_BLAST)),
+                    // A blast or a Titan's foot: something to get away from, or right by them.
+                    None if noise.reach >= HEAR_STOMP && off < BLAST_NEAR => fright = Some((noise.by, noise.at, Fright::Blast)),
+                    None if noise.reach >= HEAR_STOMP && off < noise.reach => hurry = hurry.max(ticks(HURRY_BLAST)),
                     None => {}
                     // A shot: how near the car its round goes by, if it goes by it at all.
                     Some(line) => {

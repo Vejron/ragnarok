@@ -198,6 +198,14 @@ const BOUNDARY_HEIGHT: f32 = shared::consts::MAX_RELIEF + 1000.0;
 /// touches, so it drives through such a trunk (felling it, see `plow_trees`) instead of stopping on it.
 pub const TREE_GROUP: Group = Group::GROUP_2;
 
+/// Whom something in the way stops: no vehicle, only those too light to break it (a trunk, a wall), or every one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stops {
+    Nothing,
+    Light,
+    Every,
+}
+
 /// What a vehicle too heavy to be stopped by a tree touches: everything but felled-able trunks.
 pub fn plows_trees() -> InteractionGroups {
     InteractionGroups::new(Group::ALL, Group::ALL.difference(TREE_GROUP), InteractionTestMode::And)
@@ -960,6 +968,37 @@ impl Physics {
     /// Whether a box of half extents `half` centred at `centre`, unturned, touches the static world.
     pub fn box_touches_static(&self, centre: [f32; 3], half: [f32; 3]) -> bool {
         self.touches_static(&Cuboid::new(Vector::from(half)), Pose::from_translation(Vector::from(centre)))
+    }
+
+    /// What of the static world in a box of half extents `half` centred at `centre`, unturned, stops a vehicle: the
+    /// ground itself, whose slope is another matter, and fences do not.
+    pub fn box_stops_vehicles(&self, centre: [f32; 3], half: [f32; 3]) -> Stops {
+        let not_ground = |_: ColliderHandle, collider: &Collider| collider.shape().as_heightfield().is_none();
+        let filter = QueryFilter::exclude_dynamic().groups(past_fences()).predicate(&not_ground);
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
+        let mut stops = Stops::Nothing;
+        for (_, collider) in queries.intersect_shape(Pose::from_translation(Vector::from(centre)), &Cuboid::new(Vector::from(half))) {
+            if collider.collision_groups().memberships != TREE_GROUP {
+                return Stops::Every;
+            }
+            stops = Stops::Light;
+        }
+        stops
+    }
+
+    /// Whether a vehicle's hull of half extents `half`, centred at `centre`, facing `yaw` and with its nose up by `pitch`, would stand in
+    /// something that stops it: not the ground itself nor a fence, nor a trunk or a wall if it `breaks` those.
+    pub fn hull_is_stopped(&self, centre: [f32; 3], half: [f32; 3], [yaw, pitch]: [f32; 2], breaks: bool) -> bool {
+        let not_ground = |_: ColliderHandle, collider: &Collider| collider.shape().as_heightfield().is_none();
+        let filter = QueryFilter::exclude_dynamic().groups(if breaks { plows_trees() } else { past_fences() }).predicate(&not_ground);
+        let turned = Rotation::from_rotation_y(yaw) * Rotation::from_rotation_x(pitch);
+        self.touches(&Cuboid::new(Vector::from(half)), Pose::from_parts(Vector::from(centre), turned), filter)
+    }
+
+    /// As [`Self::cast_ray_static`], and past the trunks and walls a heavy vehicle breaks.
+    pub fn cast_ray_unbroken(&self, origin: [f32; 3], dir: [f32; 3], max: f32) -> Option<f32> {
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::exclude_dynamic().groups(plows_trees()));
+        queries.cast_ray(&Ray::new(Vector::from(origin), Vector::from(dir)), max, true).map(|(_, distance)| distance)
     }
 
     /// The ground under the static colliders that have changed since the last call; see `changed`.

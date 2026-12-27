@@ -1070,11 +1070,16 @@ impl Sound {
     }
 
     /// Something heavy landed at `at` after falling at `fall` m/s: nothing under 3 m/s, and louder
-    /// up to 15 (the browser's `landingThud`). A Titan's foot comes down as from 12 m/s.
+    /// up to 15 (the browser's `landingThud`).
     pub fn thud(&mut self, at: [f64; 3], fall: f32) {
         if fall >= THUD_FROM {
             self.play("thud", Some(at), ((fall - THUD_FROM) / THUD_SPAN).clamp(0.0, 1.0) * THUD_RISE + THUD_LEAST, 1.0, HEARING);
         }
+    }
+
+    /// A Titan's foot came down at `at`.
+    pub fn titan_step(&mut self, at: [f64; 3]) {
+        self.play("titan_step", Some(at), 1.0, 1.0, looks::footfall::STEP_HEARD);
     }
 
     /// Something went off at `at` as a vehicle blowing up does: a Titan come down hard out of the air.

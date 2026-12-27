@@ -2,6 +2,7 @@
 
 use crate::blasts::{AFTERGLOW, BLASTS, Blast, BlastLight, FLASH, SIZE_BOUNDS, SIZE_RADIUS, WEAPON_BLASTS};
 use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, LIE_BACK, pick};
+use crate::footfall::{PAD_ROUND, PADS, STEP_DUST, STEP_FELT, STEP_HEARD, STEP_SHAKE};
 use crate::engines::{ChopFilter, Drive, KINDS as SOUNDS, SynthSpec};
 use crate::effects::{BLOOD, BOLT_GREEN, BLOOD_THIN, CROWD, CROWD_SHARES, DUST, EARTH, GROUND_THROWN, HALO, HAZE_SHARE, MIST, SPLASH_DROPS, SPLASH_RANGE, SPRAY, THRUSTER_RATE, WATER_THROWN, WRECK_HAZE, WRECK_THROWN};
 use crate::ground::{Ground, STEP_FLOOR, STEP_WADE, SURFACES, ground_of, wetness};
@@ -18,7 +19,7 @@ use crate::ragdolls::HEAD_LENGTH;
 use crate::ranks::{SLIDE_CORNER, SLIDE_WIDTH, insignia};
 use crate::tyres::{CLOD_RATE, CLOD_SPAN, CLOD_SPEED, CLODS, DOWNWASH_HEIGHT, DUST as TYRE_DUST, GRASS, GRASS_DUST, GRAVEL_FROM, GRAVEL_RATE, JUMP, Kick, MARK_JUMP, MARK_LIFE, MARK_LIFT, MARK_RANGE, MARK_STEP, MARKS, MARKS_KEPT, Marked, PLOUGHED, RUT, SLIP, SLIP_CASES, SNOW, SPRAY_RATE, SPRAY_SPEED, STONES, TYRE_PARTICLES, TYRE_SMOKE, tyre_slip};
 use crate::trees::{BARK_REPEAT, BIRCH_BARK, BIRCH_BOW, LEAF_SPRAY, BIRCH_LEADER, CARVINGS, FOOT, HASH_CASES, LEAFY, LEAVES, PINE, PINE_BARK, PINE_SPRAY, Part, ROCK_LEVELS, SINK, SPRUCE, SPRUCE_SPRAY, STONE_SHADE, STONES as ROCK_STONES, TREE_FADE, TREE_LEVELS, TREES, TRUNK_BARK, TRUNK_BIRCH, TURN_CASES, hash_at, tree_turn};
-use crate::tracers::{DISC_DRIVER, DISC_PUTTER, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
+use crate::tracers::{DISC_DRIVER, DISC_PUTTER, LIVE_GRENADE, Ribbon, SHEATH_GLOW, SHEATH_WIDTH, TRACER_OF, TRACERS};
 
 fn list<T>(items: impl IntoIterator<Item = T>, each: impl Fn(T) -> String) -> String {
     items.into_iter().map(each).collect::<Vec<_>>().join(", ")
@@ -330,6 +331,16 @@ fn effects_json() -> String {
         format!("\"discs\": {{\"driver\": {DISC_DRIVER}, \"putter\": {DISC_PUTTER}}}"),
         format!("\"sheath\": {{\"width\": {SHEATH_WIDTH}, \"glow\": {SHEATH_GLOW}}}"),
         format!("\"tracers\": {{\n    {}\n  }}", TRACERS.iter().map(|t| format!("\"{}\": [{}]", t.name, list(t.ribbons, ribbon))).collect::<Vec<_>>().join(",\n    ")),
+        format!("\"liveGrenade\": {{\"every\": {}, \"lit\": {}, \"color\": {}, \"glow\": {}, \"size\": {}}}", LIVE_GRENADE.every, LIVE_GRENADE.lit, LIVE_GRENADE.colour, LIVE_GRENADE.glow, LIVE_GRENADE.size),
+        {
+            let (d, range) = (STEP_DUST, |[least, most]: [f32; 2]| format!("[{least}, {most}]"));
+            let dust = format!(
+                "\"puffs\": {}, \"from\": {}, \"out\": {}, \"up\": {}, \"life\": {}, \"size\": [{}, {}, {}], \"alpha\": {}, \"drag\": {}",
+                d.puffs.browser, range(d.from), range(d.out), range(d.up), range(d.life), d.size[0], d.size[1], d.size[2], d.alpha, d.drag
+            );
+            let pads = list(PADS, |pad| format!("[{}, {}, {}, {}]", pad.at[0], pad.at[1], pad.half[0], pad.half[1]));
+            format!("\"footfall\": {{\"pads\": [{pads}], \"round\": {PAD_ROUND}, \"dust\": {{{dust}}}, \"heard\": {STEP_HEARD}, \"felt\": {STEP_FELT}, \"shake\": {}}}", STEP_SHAKE.browser)
+        },
         format!("\"tyres\": {}", tyres_json()),
         format!("\"figure\": {}", figure_json()),
         format!("\"ragdolls\": {}", ragdolls_json()),

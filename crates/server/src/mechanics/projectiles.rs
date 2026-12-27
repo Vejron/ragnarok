@@ -19,7 +19,7 @@ use crate::entities::{Component, Transform, With};
 use crate::game::{Player, Strike, World};
 use shared::armor::Pen;
 use shared::consts::*;
-use shared::items::{Disc, disc, disc_of_projectile, FLARE_DRAG, FLARE_RADIUS, FLARE_SINK, Falloff, GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_DAMAGE, GRENADE_KNOCK, GRENADE_RADIUS, def};
+use shared::items::{Disc, disc, disc_of_projectile, FLARE_DRAG, FLARE_RADIUS, FLARE_SINK, Falloff, GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_DAMAGE, GRENADE_FUSE_TICKS, GRENADE_KNOCK, GRENADE_RADIUS, MAX_GRENADES, def};
 use shared::protocol::{PROJECTILE_AMV_BOMB, PROJECTILE_GOLF_BALL, PROJECTILE_BOMB, PROJECTILE_BULLET, PROJECTILE_CANNON, PROJECTILE_CANNON_AP, PROJECTILE_DISC_DRIVER, PROJECTILE_DISC_PUTTER, PROJECTILE_EGG, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_HE, PROJECTILE_MORTAR, PROJECTILE_ROCKET, PROJECTILE_ROTARY, PROJECTILE_SHELL, PROJECTILE_SMOKE, PROJECTILE_TORPEDO, ShotEvent, WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_BULLET, WEAPON_EGG, WEAPON_GRENADE, WEAPON_MORTAR, WEAPON_RIFLE, WEAPON_ROCKET, WEAPON_ROTARY, WEAPON_SHELL, WEAPON_SPLASH, WEAPON_TORPEDO};
 use shared::quant::to_cm;
 use std::collections::BTreeMap;
@@ -315,7 +315,7 @@ fn prefab(kind: u8, round: Round, entity: &mut bevy_ecs::world::EntityWorldMut) 
             entity.insert((Gravity(1.0), SHELL, GunStage));
         }
         PROJECTILE_GRENADE => {
-            entity.insert((Gravity(1.0), Bounces { radius: GRENADE_RADIUS, keep: GRENADE_BOUNCE, smash: None }));
+            entity.insert((Gravity(1.0), GRENADE_BOUNCES));
         }
         PROJECTILE_EGG => {
             entity.insert((Gravity(1.0), Bounces { radius: HEN_EGG_RADIUS, keep: HEN_EGG_BOUNCE, smash: Some(HEN_EGG_SMASH_SPEED) }));
@@ -394,6 +394,11 @@ impl World {
 /// player is borrowed.
 pub fn count(entities: &crate::entities::Entities, kind: Option<u8>) -> usize {
     entities.scan::<&Projectile, (), _>(|flying| flying.filter(|p| kind.map_or(!matches!(p.kind, PROJECTILE_GOLF_BALL | PROJECTILE_BULLET | PROJECTILE_DISC_DRIVER | PROJECTILE_DISC_PUTTER | PROJECTILE_SMOKE), |kind| p.kind == kind)).count()).unwrap_or(0)
+}
+
+/// How many more grenades there may be in the air, whatever else is.
+pub fn grenades_left(entities: &crate::entities::Entities) -> usize {
+    MAX_GRENADES.saturating_sub(count(entities, Some(PROJECTILE_GRENADE)))
 }
 
 /// Moves every projectile of `stage` one tick, in id order, and carries out what each meets.
@@ -494,7 +499,7 @@ fn set_off(world: &mut World, burst: Burst, owner: u32, point: [f32; 3], dir: [f
         punch(world, point, dir, burst.hole);
     }
     // After the blast, so a building it bit has stood on the old ground when it fell.
-    world.dig_crater(point, burst.crater[0], burst.crater[1], Strike { dir, direct: direct.is_some(), solid: burst.solid });
+    world.dig_crater(point, burst.crater[0], burst.crater[1], Strike { dir, direct: direct.is_some(), solid: burst.solid, print: false });
 }
 
 /// A solid shot going along `dir` punches the walls and placed cubes it struck at `point` out `radius`
@@ -642,45 +647,86 @@ fn step_striking(world: &mut World, id: u32, dt: f32, strikes: Strikes) {
 /// A grenade or an egg: falls and bounces, and bursts when its fuse runs out (or an egg on landing hard).
 fn step_bouncing(world: &mut World, id: u32, dt: f32, bounces: Bounces) {
     let Some(mut s) = read(world, id) else { return };
-    let mut smashed = false;
     s.ttl = s.ttl.saturating_sub(1);
     fly(world, id, &mut s, dt);
-    let mut remaining = dt;
-    // It can meet a surface more than once in a tick in a corner; three is plenty.
-    for _ in 0..3 {
-        let speed = length(s.velocity);
-        if speed < 1e-3 {
-            break;
-        }
-        let dir = s.velocity.map(|v| v / speed);
-        let step = speed * remaining;
-        match world.physics.cast_ray_normal(s.position, dir, step + bounces.radius) {
-            Some((t, normal)) => {
-                let travel = (t - bounces.radius).clamp(0.0, step);
-                s.position = vec3::along(s.position, dir, travel);
-                // Reflect, keeping some of the speed, and rolling to rest on a floor.
-                let along: f32 = vec3::dot(s.velocity, normal);
-                if bounces.smash.is_some_and(|smash| -along > smash) {
-                    smashed = true;
-                    break;
-                }
-                s.velocity = std::array::from_fn(|i| (s.velocity[i] - 2.0 * along * normal[i]) * bounces.keep);
-                if s.velocity.iter().map(|v| v * v).sum::<f32>() < 0.5 {
-                    s.velocity = [0.0; 3];
-                }
-                remaining *= 1.0 - travel / step.max(1e-6);
-            }
-            None => {
-                s.position = vec3::along(s.position, dir, step);
-                break;
-            }
-        }
-    }
+    let smashed = bounce(world, &mut s.position, &mut s.velocity, dt, bounces);
     if smashed || s.ttl == 0 || s.position[1] < KILL_Y {
         burst(world, id, s.owner, s.position, [0.0, 1.0, 0.0], None);
     } else {
         write(world, id, &s);
     }
+}
+
+/// Moves something that `bounces` from `position` for `dt` seconds, off whatever it meets, and says whether it smashed on that.
+fn bounce(world: &World, position: &mut [f32; 3], velocity: &mut [f32; 3], dt: f32, bounces: Bounces) -> bool {
+    let mut remaining = dt;
+    // It can meet a surface more than once in a tick in a corner; three is plenty.
+    for _ in 0..3 {
+        let speed = length(*velocity);
+        if speed < 1e-3 {
+            break;
+        }
+        let dir = velocity.map(|v| v / speed);
+        let step = speed * remaining;
+        match world.physics.cast_ray_normal(*position, dir, step + bounces.radius) {
+            Some((t, normal)) => {
+                let travel = (t - bounces.radius).clamp(0.0, step);
+                *position = vec3::along(*position, dir, travel);
+                // Reflect, keeping some of the speed, and rolling to rest on a floor.
+                let along: f32 = vec3::dot(*velocity, normal);
+                if bounces.smash.is_some_and(|smash| -along > smash) {
+                    return true;
+                }
+                *velocity = std::array::from_fn(|i| (velocity[i] - 2.0 * along * normal[i]) * bounces.keep);
+                if velocity.iter().map(|v| v * v).sum::<f32>() < 0.5 {
+                    *velocity = [0.0; 3];
+                }
+                remaining *= 1.0 - travel / step.max(1e-6);
+            }
+            None => {
+                *position = vec3::along(*position, dir, step);
+                break;
+            }
+        }
+    }
+    false
+}
+
+/// How a grenade bounces.
+const GRENADE_BOUNCES: Bounces = Bounces { radius: GRENADE_RADIUS, keep: GRENADE_BOUNCE, smash: None };
+
+/// Where a grenade that leaves a hand at `position` with `velocity` bursts, stepped as it will be when it is thrown. It takes one of `rays` for
+/// every time it looks what is in the way: `None` when they run out.
+pub fn bursts_at(world: &World, mut position: [f32; 3], mut velocity: [f32; 3], rays: &mut usize) -> Option<[f32; 3]> {
+    /// Ticks in the air looked at in one go: over so few its way is as good as straight.
+    const STRIDE: u32 = 4;
+    let (dt, mut left) = (TICK_DT, GRENADE_FUSE_TICKS);
+    while left > 0 {
+        *rays = rays.checked_sub(1)?;
+        let stride = STRIDE.min(left);
+        // Where it is after that many ticks if it meets nothing: gravity takes hold of it before it moves, every tick.
+        let n = stride as f32;
+        let mut next: [f32; 3] = vec3::along(position, velocity, n * dt);
+        next[1] -= GRAVITY * dt * dt * n * (n + 1.0) / 2.0;
+        let way = vec3::sub(next, position);
+        let long = length(way);
+        if long > 1e-3 && world.physics.cast_ray(position, way.map(|v| v / long), long + GRENADE_RADIUS, 0).is_none() {
+            (position, left) = (next, left - stride);
+            velocity[1] -= GRAVITY * dt * n;
+            continue;
+        }
+        for _ in 0..stride {
+            *rays = rays.checked_sub(1)?;
+            left -= 1;
+            velocity[1] -= GRAVITY * dt;
+            bounce(world, &mut position, &mut velocity, dt, GRENADE_BOUNCES);
+            // Come to rest, it lies there.
+            if velocity == [0.0; 3] {
+                return Some(position);
+            }
+        }
+    }
+    Some(position)
 }
 
 /// Slower into a surface than this (m/s), a golf ball stays on it and rolls rather than bouncing.

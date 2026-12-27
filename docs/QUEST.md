@@ -366,7 +366,8 @@ the aim pose.
   controller's velocity at the fastest of the last `SWING_WINDOW` (0.15 s), not the last frames,
   because a hand lets go as the arm slows; scaled by `THROW_GAIN` (3.9, since nothing weighs in a
   controller), sent as `aim` with its `speed`, the hand sent on for `LATCHED` (0.2 s) since the press
-  is acted on a couple of ticks later.
+  is acted on a couple of ticks later. The server throws none faster than `GRENADE_THROW_MAX`
+  (26 m/s), which lands about 36 m off.
 
 ## Scopes
 
@@ -493,7 +494,7 @@ A Titan ([TITAN.md](TITAN.md)) is boarded from between its feet, and the pilot's
   nothing of the headset. A soldier in a fist is drawn moved by the gap between the predicted fist and
   the server's, so they stay in the hand.
 - **A missile** turns to the look while the play area stays put, or the world would chase the look.
-- **Footfalls and landings are felt in the hands**; the view does not shake. A headset taken off and
+- **Footfalls and landings are felt in the hands**, a footfall by anyone near as well as the pilot; the view does not shake. A headset taken off and
   put down is a ducked head, so the Titan crouches.
 
 ## Being hit, blood and dying
@@ -520,7 +521,8 @@ from square on), so nothing is fixed in the view. It shows the body coloured by 
 part, the health, kills and deaths, what is in hand, the hotbar with the browser's icons, the seat's
 vehicle and gun, the link's trouble, the last kills, who speaks on the voice channel, and death or the
 ghost. In a battle it also has one's rank with its insignia, the front, and under that what each side has
-lost. **The map** is a disc showing 480 m round the player, held to the world (`wrist::north`) so
+lost; what one has just earned comes before the eyes for a moment (`notice.rs`), as "+5 Junction taken".
+**The map** is a disc showing 480 m round the player, held to the world (`wrist::north`) so
 left on the map is left in the world.
 
 The panel is one instanced draw of the engine's `hud`, its plates, bars and strokes worked out per

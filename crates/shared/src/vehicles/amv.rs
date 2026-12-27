@@ -158,7 +158,9 @@ pub(super) const AMV: VehicleDef = VehicleDef {
         slide: 0.0,
         roll: 0.0,
         nose: 0.0,
-        sweep: Spec::FLAT,
+        // Its belly rises to the waist at the nose and to the foot of the rear door, as it is drawn: it climbs out of a
+        // ditch that a square edge would dig into.
+        sweep: 1.0,
         steer_time: 0.0,
         steer_fade: STEER_FADE,
         skim: None,

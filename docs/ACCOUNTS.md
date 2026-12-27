@@ -9,7 +9,9 @@ statistics kept from match to match:
 - kills by weapon;
 - deaths, headshots, road kills;
 - the longest run of kills in one life;
-- time played.
+- time played;
+- their battles ([GAME-MODES.md](GAME-MODES.md#the-battle)): how many, how many won, all the merit they
+  have earned and the most in one, which the highest rank shown follows from, points taken and assists.
 
 Signed-in players keep the name they choose in Settings. Their Google name and address are never
 stored or shown.
@@ -68,6 +70,8 @@ Each account has one JSON file, `<data>/stats/<account>.json`:
 - A file is written beside the old one and then renamed over it, so it is always whole.
 - The counts are kept under names, never numbers: what was killed (`player`, `bot`, …), the vehicle
   kind's `VehicleDef::name`, and the weapon's name (`weapon_name` in `mechanics/stats.rs`).
+- A count that a file does not have is none. A new one can therefore be added to `Stats` without anyone
+  losing the others: unlike the game's other files, these cannot be made again.
 
 Deleting the data directory forgets every account and signs everyone out.
 
@@ -93,7 +97,12 @@ Deleting the data directory forgets every account and signs everyone out.
 - **A tree felled** goes to whoever brought it down: the shooter of a round, or the owner of a blast;
   the driver of a vehicle that drove it down; the pilot of a Titan that punched or stepped on it.
   Events do not say who felled a tree, so `combat::damage_object` is told, and counts it the moment
-  the tree falls (`stats::felled_tree`).
+  the tree falls (`stats::credit`).
+- **A battle** counts for everyone signed in who is on a side as it ends, and as won for those of the
+  side that won. Leaving before the end leaves it out, but not the merit earned in it. The merit, the
+  points taken (the enemy's base among them) and the assists are counted by `battle/merit.rs` as they
+  are earned. An assist counts even where it is worth no merit, as with a bot another finishes.
+- **The Quest app has no sign-in,** so nothing is counted there.
 - **Traffic drivers are not counted.** Civilians and crews who drive the traffic and the emergency
   cars are taken away with a destroyed car, without a `Died` event. They count only as part of the
   vehicle.

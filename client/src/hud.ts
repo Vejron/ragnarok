@@ -190,6 +190,8 @@ export interface HudStats {
   friends?: readonly { x: number; y: number; alpha: number }[]
   /** The same for the enemy's vehicles that the player's side has in sight. */
   foes?: readonly { x: number; y: number; alpha: number }[]
+  /** Live grenades near the player: where each is in view, as fractions of the screen, and else the screen angle it lies at, clockwise from ahead; and how strongly to mark it. */
+  grenades?: readonly { at: { x: number; y: number } | null; angle: number; alpha: number }[]
   /** The delivery phone is up, with the mouse free to tap it. */
   phoneUp: boolean
 }

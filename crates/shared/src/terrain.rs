@@ -130,13 +130,21 @@ impl Ground {
 }
 
 /// A crater as it is dug: its middle on the ground plane, how wide it is and how deep at the middle,
-/// whole centimetres (`Ground::dig`).
+/// whole centimetres (`Ground::dig`). A Titan's footprint also has the way its toes point (`yaw`,
+/// milliradians), by which it is marked; it is dug as any crater.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bowl {
     pub x: i32,
     pub z: i32,
     pub radius: i32,
     pub depth: i32,
+    pub print: Option<i16>,
+}
+
+impl From<&crate::protocol::CraterEntry> for Bowl {
+    fn from(crater: &crate::protocol::CraterEntry) -> Self {
+        Bowl { x: crater.x, z: crater.z, radius: crater.radius, depth: crater.depth, print: crater.print.then_some(crater.yaw) }
+    }
 }
 
 /// One tile's own grid of the ground: where its sample `(0, 0)` is and how far apart and how many a
@@ -274,7 +282,7 @@ mod tests {
     fn a_crater_over_a_seam_dug_a_tile_at_a_time_leaves_the_ground_the_whole_worlds_dig_does() {
         // A world of two tiles of 5 samples a side, 100 cm apart, sharing the column at x = 400.
         let whole = Ground { origin: 0, cell: 100, side: 9, heights: (0..81).map(|at| 1000 + (at % 7) * 13).collect() };
-        let bowl = Bowl { x: 410, z: 190, radius: 260, depth: 900 };
+        let bowl = Bowl { x: 410, z: 190, radius: 260, depth: 900, print: None };
         let cap = 500;
         let mut dug = whole.clone();
         let pristine = whole.heights.clone();
@@ -300,11 +308,11 @@ mod tests {
         dents.dug(0, 0, vec![1, 2, -30, -40]);
         assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), Some(vec![500, 470, 460, 500, 500, 500, 500, 500, 500]));
         assert_eq!(dents.ground(1, 0, &Patch { x0: 200, ..patch }, &pristine, 400), None, "another tile is as its file has it");
-        dents.crater(Bowl { x: 100, z: 100, radius: 50, depth: 100 });
+        dents.crater(Bowl { x: 100, z: 100, radius: 50, depth: 100, print: None });
         assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), Some(vec![500, 470, 460, 500, 400, 500, 500, 500, 500]));
         dents.healed(0, 0);
         assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), None);
-        dents.crater(Bowl { x: 0, z: 0, radius: 50, depth: 20 });
+        dents.crater(Bowl { x: 0, z: 0, radius: 50, depth: 20, print: None });
         assert_eq!(dents.ground(0, 0, &patch, &pristine, 400), Some(vec![480, 500, 500, 500, 500, 500, 500, 500, 500]));
     }
 

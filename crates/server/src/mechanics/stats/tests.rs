@@ -19,7 +19,7 @@ fn join_as(game: &mut Game, account: Option<&str>) -> u32 {
     let (outbox, inbox) = mpsc::channel(4096);
     std::mem::forget(inbox);
     let (reply, mut response) = oneshot::channel();
-    let profile = Profile { account: account.map(|sub| (account_of(sub), Stats::default())), ..Default::default() };
+    let profile = Profile { account: account.map(|sub| (account_of(sub), Box::default())), ..Default::default() };
     game.handle(Command::Join { outbox, reply, profile });
     response.try_recv().unwrap().unwrap()
 }

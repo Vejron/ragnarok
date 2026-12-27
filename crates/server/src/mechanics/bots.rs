@@ -16,20 +16,24 @@
 mod cover;
 mod crew;
 mod evade;
+mod grenade;
 mod lob;
 mod march;
 mod operator;
 mod pilot;
 mod nerve;
 mod rotor;
+mod screen;
 mod senses;
 mod tokens;
 mod wounded;
 
 pub use crew::road_route;
+pub use grenade::Toss;
 pub use operator::Operator;
 pub use pilot::Sortie;
 pub use rotor::{Course, Flight, glide, skids_over};
+pub use screen::Screen;
 pub(crate) use senses::darkness;
 pub(crate) use crew::in_the_open;
 pub use crew::{DRIVER, GUNNER, gunner_seat, lobs, nearest_waypoint};
@@ -42,7 +46,7 @@ use crate::entities::With;
 use super::combat::same_team;
 use super::life::open_ground;
 use super::npcs::turn_towards;
-use crate::game::{Bot, BotMode, Damaged, Noise, Player, Role, Threat, Walk, World};
+use crate::game::{Bot, BotMode, Damaged, Noise, Player, Role, Squad, Threat, Walk, World};
 use shared::consts::*;
 use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
 use shared::vehicles::vehicle_def;
@@ -79,6 +83,8 @@ const REACHED: f32 = 1.2;
 /// A goal it has not got `PROGRESS` metres closer to in `STALL_TICKS` is given up.
 const PROGRESS: f32 = 0.5;
 const STALL_TICKS: u32 = 3 * TICK_RATE;
+/// Under orders it then runs a few steps this far off its way, radians, before it goes on.
+const TRIES_ASIDE: f32 = 1.8;
 /// A wall this near ahead, metres, sends it sidestepping.
 const WALL_AHEAD: f32 = 1.2;
 /// The headings tried, in turn, when the way ahead is blocked: radians off straight.
@@ -102,6 +108,9 @@ const ROUTE_LINE_Y: f32 = 1.0;
 /// How far a gunshot carries, metres, and a blast or a cannon firing.
 pub const HEAR_SHOT: f32 = 80.0;
 pub const HEAR_BLAST: f32 = 150.0;
+/// How far a Titan's foot coming down is heard, metres. It frightens as a blast does, but its own side
+/// know what it is and do not go to look.
+pub const HEAR_STOMP: f32 = 120.0;
 /// Already going to look somewhere, it goes to a noise instead only if that is this much nearer,
 /// metres: in a busy fight the nearest shot jumps about from tick to tick.
 const NEARER_NOISE: f32 = 10.0;
@@ -148,6 +157,15 @@ const COWARD: f32 = 0.35;
 const BOUND_FROM: f32 = 8.0;
 const BOUND_RUN: [f32; 2] = [3.0, 5.0];
 const BOUND_FIRE: [f32; 2] = [2.0, 3.0];
+/// In a squad one half runs while the other is down and fires, and they change over this often, ticks: each squad this much later than the one
+/// before it.
+const HALF_BOUND: u32 = 7 * TICK_RATE / 2;
+const OUT_OF_STEP: u32 = 77;
+/// How fast one of a squad walks while the others catch up, as an axis value.
+const EASY_PACE: i8 = 80;
+/// In its place a squad watches the way the enemy comes from: each man this far to either side of it, radians, and back over so long, seconds.
+const WATCHES: f32 = 0.8;
+const WATCHES_OVER: f32 = 7.0;
 /// Standing off, it moves to another spot every `SHIFT_EVERY` seconds: this far round whom it
 /// fights, metres, giving up the move after `SHIFT_FOR` seconds.
 const SHIFT_EVERY: [f32; 2] = [5.0, 9.0];
@@ -523,6 +541,11 @@ pub(super) fn follow(world: &mut World, walk: &mut Walk, at: [f32; 3], goal: [f3
     [x, at[1], z]
 }
 
+/// Whether it is the turn of someone's half of their `squad` to run on tick `tick`, rather than to be down and fire.
+fn runs(squad: Squad, tick: u32) -> bool {
+    (tick.wrapping_add(squad.id.wrapping_mul(OUT_OF_STEP)) / HALF_BOUND) % 2 == squad.half
+}
+
 /// Notes how much nearer `distance` is than the best so far; true once it has stopped getting nearer.
 fn stalled(bot: &mut Bot, distance: f32) -> bool {
     stalled_by(bot, distance, PROGRESS, STALL_TICKS)
@@ -693,9 +716,16 @@ fn reload(world: &World, id: u32, bot: &Bot, mut input: InputFrame) -> InputFram
     input
 }
 
+/// What there is to get out of the way of as the tick begins: vehicles on the move, and live grenades.
+#[derive(Default)]
+struct Dangers {
+    movers: Vec<evade::Mover>,
+    grenades: Vec<grenade::Live>,
+}
+
 /// One tick of bot `id`'s thinking: what it does now, as the input a player would send.
 #[allow(clippy::too_many_arguments)]
-fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], crowd: &[(u32, [f32; 2])], movers: &[evade::Mover], budget: &mut usize, rays: &mut usize) -> InputFrame {
+fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], crowd: &[(u32, [f32; 2])], dangers: &Dangers, budget: &mut usize, rays: &mut usize, throws: &mut usize) -> InputFrame {
     let idle = InputFrame { yaw: to_mrad(bot.yaw), pitch: to_mrad(bot.pitch), view: world.tick as u16, slot: bot.slot, ..Default::default() };
     let Some(player) = world.entities.get::<Player>(id) else { return idle };
     if !world.entities.alive(id) {
@@ -720,6 +750,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         bot.pause_left = 0;
         bot.sight.aware = 0.0;
         bot.dodge = 0;
+        bot.toss = Toss { last: bot.toss.last, ..Toss::fresh(id) };
         if let Some(operator) = &mut bot.operator {
             operator.target = None;
         }
@@ -748,9 +779,17 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         && !bot.waits
         && !matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead)
         && (world.tick + id).is_multiple_of(LOOK_EVERY)
-        && let Some(yaw) = evade::dodge(at, movers)
+        && let Some(yaw) = evade::dodge(at, &dangers.movers)
     {
         evade::start_dodge(bot, yaw);
+    }
+    // And away from a grenade.
+    if bot.dodge == 0
+        && !bot.waits
+        && !matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead)
+        && let Some(input) = grenade::escape(world, bot, at, &dangers.grenades, idle)
+    {
+        return input;
     }
     if bot.dodge > 0 {
         bot.dodge -= 1;
@@ -843,7 +882,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     }
     let Some(player) = world.entities.get::<Player>(id) else { return idle };
     let fighting = bot.mode == BotMode::Pursue && bot.sight.sees;
-    if !fighting {
+    if !fighting && bot.toss.throw.is_none() {
         bot.pitch = turn_towards(bot.pitch, 0.0, TURN_RATE * dt);
     }
     let distance = if fighting { distance_2d(at, bot.sight.last_seen) } else { PATROL_DISTANCE };
@@ -858,6 +897,10 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         bot.slot = slot;
     }
     let idle = InputFrame { slot: bot.slot, ..idle };
+    if let Some(input) = grenade::throw(world, id, bot, at, shot_at, dt, throws, idle) {
+        return input;
+    }
+    let Some(player) = world.entities.get::<Player>(id) else { return idle };
     let out_of_rounds = fighting && player.hands.hotbar[bot.slot as usize].ammo == 0 && def(player.hands.hotbar[bot.slot as usize].item).is_some_and(|d| d.kind == ItemKind::Gun);
     // Hit by someone it cannot see: it gets its head down first and finds them after.
     let blind = shot_at && !bot.sight.sees;
@@ -906,6 +949,13 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 bot.yaw = turn_towards(bot.yaw, heading(at, bot.sight.last_seen), TURN_RATE * dt);
                 return InputFrame { yaw: to_mrad(bot.yaw), ..idle };
             }
+            if let Some(squad) = bot.squad.filter(|_| bot.march && bot.next + 1 >= bot.route.len() && distance_2d(at, goal) < REACHED) {
+                // In place with its squad: it kneels and keeps its eyes on the way the enemy comes from.
+                let round = world.tick.wrapping_add(id.wrapping_mul(97)) as f32 / (WATCHES_OVER * TICK_RATE as f32) * TAU;
+                bot.yaw = turn_towards(bot.yaw, squad.facing + WATCHES * round.sin(), LOOK_ABOUT_RATE * dt);
+                new_goal(bot);
+                return InputFrame { yaw: to_mrad(bot.yaw), buttons: BUTTON_CROUCH, ..idle };
+            }
             if bot.pause_left > 0 {
                 bot.pause_left -= 1;
                 let swing = if (bot.pause_left / TICK_RATE).is_multiple_of(2) { 1.0 } else { -1.0 };
@@ -933,7 +983,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 new_goal(bot);
                 return idle;
             }
-            (goal, bot.march)
+            (goal, bot.march && !bot.squad.is_some_and(|squad| squad.eases))
         }
         BotMode::Pursue => {
             let goal = bot.sight.last_seen;
@@ -943,7 +993,13 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 resume_patrol(bot, at);
                 return idle;
             }
+            let turn = bot.squad.map(|squad| runs(squad, world.tick));
             if let Some(point) = tokens::flank_goal(bot, at) {
+                if turn == Some(false) && bot.sight.sees && !nerve::broken(bot) && let Some(slot) = gun {
+                    // While the other half of its squad runs it covers them, and its time to get round the side stands still.
+                    bot.flank_left += 1;
+                    return fight(world, id, bot, eye, slot, distance, dt, away, false);
+                }
                 break 'plan (point, true);
             }
             if bot.role == Role::Holder && !bot.sight.sees && distance < tokens::HOLD_OFF {
@@ -955,13 +1011,14 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 let item = world.entities.get::<Player>(id).map_or(0, |player| player.hands.hotbar[slot as usize].item);
                 let far = distance > stand_off(bot, item);
                 // Far off: it closes in bounds, running a few seconds by the way round things, then
-                // down to fire a few, and on again.
+                // down to fire a few, and on again. A squad does that by halves.
                 if far && distance > BOUND_FROM && bot.role == Role::Attacker && !nerve::broken(bot) {
                     bot.shift = None;
                     bot.bound = bot.bound.saturating_sub(1);
-                    if bot.bound == 0 {
-                        bot.bounding = !bot.bounding;
-                        bot.bound = ticks_between(world, if bot.bounding { BOUND_RUN } else { BOUND_FIRE });
+                    let runs = turn.unwrap_or(bot.bounding != (bot.bound == 0));
+                    if runs != bot.bounding {
+                        bot.bounding = runs;
+                        bot.bound = ticks_between(world, if runs { BOUND_RUN } else { BOUND_FIRE });
                         new_goal(bot);
                     }
                     if bot.bounding {
@@ -1071,8 +1128,13 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         // Stuck: on patrol it moves on to the next waypoint, and in a pursuit it looks round here.
         bot.walk.path.clear();
         new_goal(bot);
-        if bot.mode == BotMode::Patrol {
-            bot.next = if bot.march { (bot.next + 1).min(bot.route.len() - 1) } else { (bot.next + 1) % bot.route.len() };
+        if bot.mode == BotMode::Patrol && bot.march {
+            // Something stands there that its way does not know of, such as a parked vehicle: it tries further to one side.
+            bot.next = (bot.next + 1).min(bot.route.len() - 1);
+            let side = if world.rng.next_f64() < 0.5 { 1.0 } else { -1.0 };
+            evade::start_dodge(bot, heading(at, toward) + side * TRIES_ASIDE);
+        } else if bot.mode == BotMode::Patrol {
+            bot.next = (bot.next + 1) % bot.route.len();
         } else {
             bot.mode = BotMode::Search;
             bot.mode_left = SEARCH_TICKS;
@@ -1083,7 +1145,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     bot.yaw = turn_towards(bot.yaw, want, TURN_RATE * dt);
     let facing = (turn_towards(bot.yaw, want, PI) - bot.yaw).abs() < WALK_WITHIN;
     InputFrame {
-        forward: if !facing { 0 } else if run { 127 } else { bot.pace },
+        forward: if !facing { 0 } else if run { 127 } else if bot.squad.is_some_and(|squad| squad.eases) { EASY_PACE } else { bot.pace },
         buttons: if run { BUTTON_RUN } else { 0 },
         ..InputFrame { yaw: to_mrad(bot.yaw), ..idle }
     }
@@ -1096,20 +1158,24 @@ impl Mechanic for Bots {
 
     /// A bot hurt, or in a vehicle that was, turns to where it came from.
     fn react(&mut self, world: &mut World) {
-        let hurt: Vec<(u32, [f32; 3], u8)> = world
+        let hurt: Vec<(u32, [f32; 3], u8, Option<u32>)> = world
             .happened::<Damaged>()
             .filter_map(|damaged| Some((damaged, damaged.from?)))
-            .flat_map(|(damaged, from)| std::iter::once(damaged.victim).chain(damaged.aboard.iter().copied()).map(move |id| (id, from, damaged.lost)))
+            .flat_map(|(damaged, from)| std::iter::once((damaged.victim, None)).chain(damaged.aboard.iter().map(|&id| (id, Some(damaged.victim)))).map(move |(id, ridden)| (id, from, damaged.lost, ridden)))
             .collect();
-        for (id, from, lost) in hurt {
+        for (id, from, lost, ridden) in hurt {
             // An officer turns only to their suspect's fire.
             let suspect = world.entities.get::<super::Officer>(id).map(|officer| officer.suspect);
             if suspect.is_some() && !world.happened::<Damaged>().any(|damaged| (damaged.victim == id || damaged.aboard.contains(&id)) && damaged.attacker == suspect) {
                 continue;
             }
+            let hard = world.battle.is_some() && ridden.is_some_and(|vid| screen::hit_hard(world, vid, lost));
             if let Some(mut bot) = world.entities.get_mut::<Bot>(id) {
                 bot.hit_from = Some(from);
                 nerve::shake(&mut bot, nerve::hit_shock(lost));
+                if hard && bot.crew.is_some_and(|crew| crew.seat == GUNNER) {
+                    bot.screen = Some(Screen::against(Some(from)));
+                }
             }
         }
         // A soldier killed shakes the rest of its side nearby.
@@ -1129,12 +1195,14 @@ impl Mechanic for Bots {
     fn on_tick(&mut self, world: &mut World, dt: f32) {
         for area in world.physics.take_changed() {
             world.nav.forget(area);
+            world.tracks.forget(area);
         }
         let noises: Vec<Noise> = self.heard.read(world.events::<Noise>()).copied().collect();
         let mut budget = SEARCH_PER_TICK;
         let mut rays = cover::RAYS_PER_TICK;
         let ids = world.entities.ids::<With<Bot>>();
-        let movers = if ids.is_empty() { Vec::new() } else { evade::movers(world) };
+        let dangers = if ids.is_empty() { Dangers::default() } else { Dangers { movers: evade::movers(world), grenades: grenade::live(world) } };
+        let mut throws = grenade::PER_TICK;
         if world.tick.is_multiple_of(tokens::ASSIGN_EVERY) {
             tokens::assign(world, &ids);
         }
@@ -1153,7 +1221,7 @@ impl Mechanic for Bots {
             }
             let Some(mut mind) = world.entities.get_mut::<Bot>(id) else { continue };
             let mut bot = std::mem::replace(&mut *mind, Bot::new([0.0; 2], Vec::new()));
-            let input = think(world, id, &mut bot, dt, &noises, &crowd, &movers, &mut budget, &mut rays);
+            let input = think(world, id, &mut bot, dt, &noises, &crowd, &dangers, &mut budget, &mut rays, &mut throws);
             let input = if matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead) { input } else { reload(world, id, &bot, input) };
             *world.entities.of_mut::<Bot>(id) = bot;
             if let Some(mut player) = world.entities.get_mut::<Player>(id) {

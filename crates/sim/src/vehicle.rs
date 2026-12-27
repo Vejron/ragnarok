@@ -1136,6 +1136,13 @@ impl Physics {
         self.cars.get(&id).is_some_and(|car| car.rails)
     }
 
+    /// Whether vehicle `id` stands or rolls on something: any of its wheels, of either car of one built
+    /// of two, was on the ground in the last step.
+    pub fn car_grounded(&self, id: u32) -> bool {
+        let Some(car) = self.cars.get(&id) else { return false };
+        car.controller.wheels().iter().any(|wheel| wheel.raycast_info().is_in_contact) || car.rear.as_ref().is_some_and(|rear| rear.grounded())
+    }
+
     /// Where a car on rails is to be after the next step: its chassis centre, metres, and its
     /// rotation as a unit quaternion `[x, y, z, w]`. It moves there at whatever speed that takes.
     pub fn place_car(&mut self, id: u32, position: [f32; 3], rotation: [f32; 4]) {

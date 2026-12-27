@@ -33,8 +33,10 @@ const KEYS_RETRY: Duration = Duration::from_secs(60);
 /// How far a clock may be off when an ID token's expiry is checked, seconds.
 const CLOCK_SLACK: u64 = 60;
 
-/// What a signed-in player has done, kept across sessions in `<data>/stats/<account>.json`.
+/// What a signed-in player has done, kept across sessions in `<data>/stats/<account>.json`. A count that a
+/// file does not have yet is none so far: unlike the rest of the game's files, this one cannot be made again.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
 pub struct Stats {
     /// Kills by what was killed: `player`, `bot`, `police`, `medic`, `civilian`, `zombie` or `animal`.
     pub kills: BTreeMap<String, u32>,
@@ -51,6 +53,16 @@ pub struct Stats {
     pub roadkills: u32,
     /// The most kills in one life.
     pub best_streak: u32,
+    /// Battles they were in as it ended, and how many of them their side won.
+    pub battles: u32,
+    pub battles_won: u32,
+    /// Merit earned in battles, all of it and the most in one, which their highest rank follows from (`shared::ranks`).
+    pub merit: u32,
+    pub best_merit: u32,
+    /// Points and bases they were in as their side took them.
+    pub points_taken: u32,
+    /// How often another of their side has finished what they had hurt.
+    pub assists: u32,
     /// Time spent in the game, seconds.
     pub play_seconds: u64,
     /// When the account first and last played, Unix seconds.
@@ -425,6 +437,15 @@ mod tests {
         let forger = KeyPair::generate(KeySize::Rsa2048).unwrap();
         let forged = id_token(&forger, "k1", claims("ours", "accounts.google.com", 2000));
         assert_eq!(check_id_token(&forged, &keys, "ours", 1000), Err(Refused::BadSignature));
+    }
+
+    #[tokio::test]
+    async fn a_file_from_before_a_count_was_kept_still_has_the_others() {
+        let dir = scratch("older");
+        let accounts = Accounts::open(&dir, None).unwrap();
+        tokio::fs::write(stats_path(&dir, &account()), r#"{"kills":{"bot":7},"deaths":3}"#).await.unwrap();
+        let stats = accounts.load(&account()).await;
+        assert_eq!((stats.kills["bot"], stats.deaths, stats.battles), (7, 3, 0));
     }
 
     #[tokio::test]

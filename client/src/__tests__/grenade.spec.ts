@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dropTrajectory, throwTrajectory, type RayCaster } from '@/sim/grenade'
+import { danger, dropTrajectory, throwTrajectory, type RayCaster } from '@/sim/grenade'
 import { GRAVITY } from '@/sim/consts'
 import { GRENADE_FUSE_TICKS } from '@/sim/items'
 
@@ -59,6 +59,19 @@ describe('throwTrajectory', () => {
     }
     const t = throwTrajectory(wall, [0, 1.5, 0], 0, 0)
     expect(t.points[0]![2]).toBeGreaterThan(-0.2)
+  })
+})
+
+describe('danger', () => {
+  it('warns of a grenade that lies near or comes nearer, and not of one just thrown away', () => {
+    const you = [0, 1, 0] as const
+    expect(danger([3, 0, 0], [0, 0, 0], [...you])).toBe(1)
+    const further = danger([8, 0, 0], [0, 0, 0], [...you])
+    expect(further).toBeGreaterThan(0)
+    expect(further).toBeLessThan(1)
+    expect(danger([11, 0, 0], [0, 0, 0], [...you])).toBe(0)
+    expect(danger([4, 1, 0], [-15, 0, 0], [...you])).toBe(1)
+    expect(danger([4, 1, 0], [15, 0, 0], [...you])).toBe(0)
   })
 })
 

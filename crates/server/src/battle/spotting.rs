@@ -22,6 +22,8 @@ const OVER_THE_ROOF: f32 = 1.0;
 pub struct Spotted {
     by: usize,
     until: u32,
+    /// The person who found it, when nobody else of their side had it in sight.
+    pub finder: Option<u32>,
 }
 
 impl Spotted {
@@ -57,23 +59,29 @@ pub fn look(world: &mut World) {
         })
         .collect();
     // Where the people of each side look from, and the vehicle they are in.
-    let eyes: Vec<(usize, [f32; 3], u32)> = world
+    let eyes: Vec<(u32, usize, [f32; 3], u32)> = world
         .entities
         .all::<Player>()
         .filter(|&(id, _)| human(world, id) && world.entities.alive(id) && !world.entities.has::<Ghost>(id))
-        .filter_map(|(_, player)| {
+        .filter_map(|(id, player)| {
             let side = side_of(player.team)?;
-            let Some(seat) = player.seat.filter(|seat| !seat.remote) else { return Some((side, player.eye(), 0)) };
+            let Some(seat) = player.seat.filter(|seat| !seat.remote) else { return Some((id, side, player.eye(), 0)) };
             let roof = vehicle_def(world.entities.get::<Vehicle>(seat.vehicle)?.kind).spec.half_extents[1] + OVER_THE_ROOF;
-            Some((side, world.physics.car_pose(seat.vehicle)?.world_point([0.0, roof, 0.0]), seat.vehicle))
+            Some((id, side, world.physics.car_pose(seat.vehicle)?.world_point([0.0, roof, 0.0]), seat.vehicle))
         })
         .collect();
     let until = world.tick + KEPT * TICK_RATE;
     for (vid, theirs, at) in foes {
         let by = 1 - theirs;
-        let seen = found.contains(&(by, vid)) || eyes.iter().any(|&(side, eye, own)| side == by && shared::vec3::distance(eye, at) < SEES && in_the_open(world, eye, own, vid, at));
-        if seen {
-            world.entities.insert(vid, Spotted { by, until });
+        let mut people = eyes.iter().filter(|&&(_, side, eye, own)| side == by && shared::vec3::distance(eye, at) < SEES && in_the_open(world, eye, own, vid, at)).map(|&(id, ..)| id);
+        let by_a_bot = found.contains(&(by, vid));
+        let person = if by_a_bot { None } else { people.next() };
+        if !by_a_bot && person.is_none() {
+            continue;
         }
+        // Whoever found it has it to their credit for as long as it stays marked.
+        let marked = world.entities.get::<Spotted>(vid).filter(|spotted| spotted.marked(by, world.tick)).map(|spotted| spotted.finder);
+        let finder = marked.unwrap_or_else(|| person.filter(|_| people.next().is_none()));
+        world.entities.insert(vid, Spotted { by, until, finder });
     }
 }

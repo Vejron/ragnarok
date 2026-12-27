@@ -17,7 +17,7 @@ use crate::mechanics;
 const LYING_ABOVE: f32 = 1.0;
 
 /// How a burst struck where it dug: what its crater's marks are painted from (`CraterEntry`'s `yaw`,
-/// `dip`, `contact` and `solid`). The hole it digs is the same however it struck.
+/// `dip`, `contact`, `solid` and `print`). The hole it digs is the same however it struck.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Strike {
     /// The way the shell was going. Straight up or down leaves a round mark with no heading.
@@ -26,11 +26,18 @@ pub struct Strike {
     pub direct: bool,
     /// Whether it was a solid shot (`Burst::solid`).
     pub solid: bool,
+    /// Whether it was no shell but a Titan's foot, its toes along `dir`.
+    pub print: bool,
 }
 
 impl Strike {
     /// A charge that went off where it lay or fell straight down: a round, burnt mark.
-    pub const DOWN: Strike = Strike { dir: [0.0, -1.0, 0.0], direct: false, solid: false };
+    pub const DOWN: Strike = Strike { dir: [0.0, -1.0, 0.0], direct: false, solid: false, print: false };
+
+    /// A Titan's foot set down with its toes along `yaw`: pressed in, so nothing is burnt.
+    pub fn print(yaw: f32) -> Strike {
+        Strike { dir: [-yaw.sin(), 0.0, -yaw.cos()], direct: false, solid: true, print: true }
+    }
 
     /// A shell going along `dir`, as the wire says it (`CraterEntry`, `ShotEvent`): the `yaw` of its
     /// heading over the ground (`look`'s convention: 0 faces -Z) and its `dip`, the share of its way
@@ -82,6 +89,7 @@ impl World {
             dip,
             contact: to_byte(contact),
             solid: strike.solid,
+            print: strike.print,
             age: 0,
         };
         let lying = self.lying_in(point, radius);

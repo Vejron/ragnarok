@@ -305,11 +305,11 @@ dent is there either way.
 
 ### Strike
 
-The server says how the shell struck (`CraterEntry`'s `yaw`, `dip`, `contact` and `solid`, from `Strike`
+The server says how the shell struck (`CraterEntry`'s `yaw`, `dip`, `contact`, `solid` and `print`, from `Strike`
 in `crates/server/src/game/craters.rs`), and the marks are painted from it; the hole is the same however
 it struck. The client keeps it in a crater's slot (`CraterStrike`): the **lean**, a vector on the ground
 the way the shell flew, as long as the share of its flight that lay along the ground; and the
-**contact**, with 2 added for a solid shot.
+**contact**, with 2 added for a solid shot and 4 for a footprint.
 
 - **Direction.** The rays crowd into a fan the way the shell was going and reach further there, the ring
   of soil lies ahead, and the black heart sits a little on from the middle. A shell that skimmed in
@@ -320,6 +320,11 @@ the way the shell flew, as long as the share of its flight that lay along the gr
   patch of soot with no soil ring and no rim line.
 - **Solid shot** (`Burst::solid`: AP shells and autocannon AP rounds) burns nothing: bare earth, streaks of soil
   for char, the furrow, and no embers or smoke.
+- **A Titan's footprint** (`print`, its toes along `yaw`) is no burst: `footprint` in `craters.wgsl.ts`
+  marks the pads of its sole pressed into a shallow dip, their walls shaded by the sun, bars across
+  them, bare earth under them and a little soil squeezed up round them. The pads are `PADS` in
+  `crates/looks/src/footfall.rs`, and the Quest bares the earth under the same ones. Only the grass
+  under the pads goes, and nothing smokes.
 - **Variety.** Four numbers from the crater's position set the size of its heart, how many rays it
   throws, how wide its soil lies and how ragged its edge is.
 

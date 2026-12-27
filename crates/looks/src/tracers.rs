@@ -209,6 +209,28 @@ pub const GRENADE: Tracer = Tracer {
     name: "grenade",
     ribbons: &[Ribbon { colour: 0x909090, colour_end: 0xb0b0b0, alpha: 0.22, life: 0.7, width: 0.08, taper: 2.0, step: 0.4, ..Ribbon::PLAIN }],
 };
+/// The light a live grenade blinks with until it goes off, for those near it to see it by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blink {
+    /// It is lit for `lit` of every `every` seconds.
+    pub every: f32,
+    pub lit: f32,
+    /// 0xRRGGBB, and how many times brighter than paint it is.
+    pub colour: u32,
+    pub glow: f32,
+    /// How far across the light is, metres. It has a glow round it (`effects::HALO`).
+    pub size: f32,
+}
+
+impl Blink {
+    /// Whether it is lit at `seconds`, by any clock.
+    pub fn on(&self, seconds: f64) -> bool {
+        seconds.rem_euclid(self.every.into()) < self.lit.into()
+    }
+}
+
+pub const LIVE_GRENADE: Blink = Blink { every: 0.36, lit: 0.16, colour: 0xff2414, glow: 5.0, size: 0.2 };
+
 /// A smoke canister's arc: a white streak that hangs a moment, the screen's first smoke.
 pub const SMOKE: Tracer = Tracer {
     name: "smoke",

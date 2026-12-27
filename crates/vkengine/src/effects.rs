@@ -9,6 +9,7 @@ use crate::lamps::Lamp;
 use crate::particles::{Particle, Pool, Shape};
 use looks::blasts::{AFTERGLOW, BlastLight, FLASH};
 use looks::effects::{BLOOD, BLOOD_THIN, DUST, HALO, HAZE_SHARE, MIST, SPLASH_DROPS, SPLASH_RANGE, SPRAY, WATER_THROWN, WRECK_HAZE, WRECK_THROWN, blend};
+use looks::footfall::STEP_DUST;
 use looks::muzzles::Muzzle;
 use looks::tracers::Ribbon;
 use looks::tyres::{CLODS, STONES};
@@ -729,6 +730,36 @@ pub fn slam(pool: &mut Pool, at: [f64; 3], radius: f32) {
             alpha: 0.5,
             drag: 1.6,
             gravity: 2.0,
+            wind: 1.0,
+            shape: Shape::Puff,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// The dust a Titan's foot drives out from under it as it comes down at `at` (its underside, metres),
+/// the browser's `stepDust`: a low ring rolling out along the ground, in `colour`
+/// (`looks::footfall::step_dust`).
+pub fn tread(pool: &mut Pool, at: [f64; 3], colour: u32) {
+    let puffs = (STEP_DUST.puffs.quest as f32 * room(pool.alive())).round() as usize;
+    let within = |pool: &mut Pool, [least, most]: [f32; 2]| pool.roll(least, most);
+    for i in 0..puffs {
+        let heading = (i as f32 + pool.roll(-0.4, 0.4)) / puffs as f32 * TAU;
+        let (sin, cos) = heading.sin_cos();
+        let start = within(pool, STEP_DUST.from);
+        let speed = within(pool, STEP_DUST.out);
+        let born = Particle {
+            position: moved(at, [cos * start, pool.roll(0.2, 0.9), sin * start]),
+            velocity: [cos * speed, within(pool, STEP_DUST.up), sin * speed],
+            life: within(pool, STEP_DUST.life),
+            size: [STEP_DUST.size[0], pool.roll(STEP_DUST.size[1], STEP_DUST.size[2])],
+            colour,
+            colour_end: colour,
+            alpha: STEP_DUST.alpha,
+            drag: STEP_DUST.drag,
+            gravity: -0.3,
+            turbulence: 0.6,
             wind: 1.0,
             shape: Shape::Puff,
             ..Particle::PLAIN

@@ -78,6 +78,19 @@ function layDug(ground: TileGround, pristine: Float32Array, runs: ArrayLike<numb
   }
 }
 
+/**
+ * The rounds of ground `crater` keeps bare of what grows, metres: its bowl, or for a Titan's footprint
+ * two under its toes and one under its heel, so the grass stands on either side of the foot.
+ */
+function bared(crater: CraterEntry): { x: number; z: number; radius: number }[] {
+  const [x, z, radius] = [crater.x / 100, crater.z / 100, crater.radius / 100]
+  if (!crater.print) return [{ x, z, radius }]
+  return PRINT_ROUNDS.map(([ahead, share]) => ({ x: x - Math.sin(crater.yaw) * ahead * radius, z: z - Math.cos(crater.yaw) * ahead * radius, radius: share * radius }))
+}
+
+/** Each round a footprint keeps bare: how far ahead of its middle, and its size, in radii of the print. */
+const PRINT_ROUNDS = [[0.62, 0.5], [0.2, 0.6], [-0.7, 0.44]] as const
+
 /** Whether `crater` reaches `ground`'s tile (its edge samples included). */
 function reaches(ground: TileGround, crater: CraterEntry): boolean {
   const size = ground.cell * (ground.side - 1) * 100
@@ -617,15 +630,16 @@ export class WorldView {
     const gone = (x: number, z: number) => keys.has(tileKey(tileAt(x), tileAt(z)))
     for (let i = this.marked.length - 1; i >= 0; i--) {
       const crater = this.marked[i]!
-      const [x, z, radius] = [crater.x / 100, crater.z / 100, crater.radius / 100]
-      if (!gone(x, z)) continue
+      if (!gone(crater.x / 100, crater.z / 100)) continue
       this.marked.splice(i, 1)
-      this.grass?.heal(x, z, radius)
-      this.crops?.heal(x, z, radius)
-      this.cropLid?.heal(x, z, radius)
-      this.stones?.heal(x, z, radius)
-      this.forestFloor?.heal(x, z, radius)
-      this.gardens?.heal(x, z, radius)
+      for (const { x, z, radius } of bared(crater)) {
+        this.grass?.heal(x, z, radius)
+        this.crops?.heal(x, z, radius)
+        this.cropLid?.heal(x, z, radius)
+        this.stones?.heal(x, z, radius)
+        this.forestFloor?.heal(x, z, radius)
+        this.gardens?.heal(x, z, radius)
+      }
     }
     this.scene.craters.forget(gone)
   }
@@ -642,12 +656,14 @@ export class WorldView {
     const now = performance.now() / 1000
     for (const crater of craters) {
       this.marked.push(crater)
-      this.grass?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-      this.crops?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-      this.cropLid?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-      this.stones?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-      this.forestFloor?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-      this.gardens?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
+      for (const { x, z, radius } of bared(crater)) {
+        this.grass?.dent(x, z, radius)
+        this.crops?.dent(x, z, radius)
+        this.cropLid?.dent(x, z, radius)
+        this.stones?.dent(x, z, radius)
+        this.forestFloor?.dent(x, z, radius)
+        this.gardens?.dent(x, z, radius)
+      }
       // Marked on the ground by its shader (DESTRUCTION.md#scorch), fading with its age.
       this.scene.craters.add(crater.x / 100, crater.z / 100, crater.radius / 100, crater.depth / 100, now - crater.age, crater)
       if (live) {
@@ -658,6 +674,8 @@ export class WorldView {
           const ground = this.terrain?.get(col, row)
           if (ground && reaches(ground, crater) && digInto(ground, loaded.tile.ground, crater)) dented.add(key)
         }
+        // A foot's dust is made as it comes down (`stepDust`), and it leaves nothing smoking.
+        if (crater.print) continue
         const [x, z] = [crater.x / 100, crater.z / 100]
         const y = this.terrain?.heightAt(x, z) ?? 0
         this.dusted.push([x, y + 0.5, z])
@@ -762,9 +780,11 @@ export class WorldView {
     if (ground) {
       for (const crater of this.marked) {
         if (!reaches(ground, crater)) continue
-        this.grass?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-        this.crops?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
-        this.cropLid?.dent(crater.x / 100, crater.z / 100, crater.radius / 100)
+        for (const { x, z, radius } of bared(crater)) {
+          this.grass?.dent(x, z, radius)
+          this.crops?.dent(x, z, radius)
+          this.cropLid?.dent(x, z, radius)
+        }
       }
     }
     this.waters?.set(ref, ground, tile.water, tile.reach, tile.flow)

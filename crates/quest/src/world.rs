@@ -56,6 +56,8 @@ use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGT
 use shared::items::{HOTBAR_SLOTS, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
 use shared::protocol::{is_drone, DAMAGE_FRONT, LIMB_ALL, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
+use looks::footfall::{STEP_FELT, STEP_SHAKE, step_dust};
+use worldmesh::ground::surface::SURFACE_GRASS;
 use shared::terrain::Bowl;
 use vkengine::effects;
 use shared::quant::from_mrad;
@@ -129,9 +131,12 @@ const PUSHED: f32 = 0.7;
 /// How long the view takes to sink as one dies, seconds, from the ape's height to an eye over the
 /// ground where its body lies: `APE_CENTRE` lower.
 const DYING: f32 = 1.2;
-/// What a Titan's pilot feels in both hands as a foot comes down, and as it lands out of the air at
-/// the least, seconds and how strong: up to full strength for the hardest landing.
-const FOOTFALL: (f32, f32) = (0.05, 0.25);
+/// How long both hands feel a Titan's foot come down, seconds: its pilot's and those of anyone near
+/// (`STEP_SHAKE`, less with the distance). Weaker than `FAINT` it is not felt.
+const FOOTFALL: f32 = 0.07;
+const FAINT: f32 = 0.04;
+/// What a Titan's pilot feels in both hands as it lands out of the air at the least, seconds and how
+/// strong: up to full strength for the hardest landing.
 const SLAM: (f32, f32) = (0.3, 0.5);
 /// How far below a folding machine that goes up the ground its parts come down on is looked for,
 /// metres: as far as it can fly.
@@ -140,10 +145,6 @@ const WRECK_FALL: f32 = 1000.0;
 /// speed, m/s (the browser's `SKUA_FOOTFALL` and `SKUA_FOLD_CLANK`).
 const SKUA_FOOTFALL: f32 = 5.0;
 const SKUA_FOLD_CLANK: f32 = 7.0;
-
-/// How hard a Titan's foot comes down, heard as something landing at this speed, m/s (the browser's
-/// `TITAN_FOOTFALL`).
-const TITAN_FOOTFALL: f32 = 12.0;
 /// The tick in the right hand as it lets a grenade go: seconds and how strong.
 const THROWN: (f32, f32) = (0.03, 0.5);
 /// The tick in the left hand as it closes on a helicopter's lever or the throttle, or lets go of
@@ -1143,8 +1144,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
         let mut scoped: Option<vkengine::engine::Scope> = None;
         // How far off what the sight the player looks through is laid on is, metres.
         let mut ranged = None;
-        // Where a Titan's foot came down this frame, and how fast it was falling if it landed out of
-        // the air, to be heard.
+        // Where a Titan's foot came down this frame, and how fast it was falling if it slammed down out
+        // of the air, to be heard.
         let mut stomped: Vec<([f64; 3], Option<f32>)> = Vec::new();
         // Where a Skua's foot came down this frame, or its fold began.
         let mut trod: Vec<([f64; 3], f32)> = Vec::new();
@@ -1677,6 +1678,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let _ = if shake.both { thump.apply_feedback(&session, oxr::Path::NULL, &felt) } else { kick.apply_feedback(&session, oxr::Path::NULL, &felt) };
                         tally.hits += 1;
                     }
+                    // What is worth only 1, as a bot killed, would be before the eyes all the time: it counts on the wrist alone.
+                    ServerMessage::Earned(earned) if earned.merit > 1 => notice.add(&format!("+{} {}", earned.merit, earned.what), now),
                     ServerMessage::Marks(marks) => hull_marks.told(&marks.marks),
                     ServerMessage::Kill(kill) => {
                         harm.killed(&kill);
@@ -1724,7 +1727,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     // A joiner's craters are marked only: their ground comes in `Dug`.
                     ServerMessage::Cratered(cratered) if cratered.live => {
                         for crater in &cratered.craters {
-                            streamer.crater(Bowl { x: crater.x, z: crater.z, radius: crater.radius, depth: crater.depth });
+                            streamer.crater(Bowl::from(crater));
                         }
                         tally.gone += cratered.craters.len();
                     }
@@ -2393,7 +2396,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 ground: if afloat {
                                     client_core::audible::Ground::Water
                                 } else {
-                                    crate::steps::ground_of(streamer.surface_at(x, z).unwrap_or(worldmesh::ground::surface::SURFACE_GRASS), winter, iced)
+                                    crate::steps::ground_of(streamer.surface_at(x, z).unwrap_or(SURFACE_GRASS), winter, iced)
                                 },
                                 wheeled: tyres.wheeled(shown.kind),
                                 touching: tyres.touching(shown.id),
@@ -2726,19 +2729,27 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             let stomp = frame.stomp;
                             let soles: [[f64; 3]; 2] = frame.soles.map(|sole| std::array::from_fn(|k| position[k] + f64::from(sole[k])));
                             let felt = |seconds: f32, amplitude: f32| oxr::HapticVibration::new().duration(oxr::Duration::from_nanos((seconds * 1e9) as i64)).amplitude(amplitude).frequency(oxr::FREQUENCY_UNSPECIFIED);
-                            for foot in (0..2).filter(|&foot| stomp.feet[foot]) {
-                                stomped.push((soles[foot], None));
-                                if own.is_some() {
-                                    let _ = thump.apply_feedback(&session, oxr::Path::NULL, &felt(FOOTFALL.0, FOOTFALL.1));
+                            let between: [f64; 3] = std::array::from_fn(|k| (soles[0][k] + soles[1][k]) * 0.5);
+                            // Its weight comes down where a foot is put down, and between them as it is
+                            // set down gently out of the air: a boom, dust, and a tremor in the hands.
+                            let set_down = stomp.landed.filter(|&fall| fall < TITAN_SLAM_SPEED).map(|_| between);
+                            for at in (0..2).filter(|&foot| stomp.feet[foot]).map(|foot| soles[foot]).chain(set_down) {
+                                stomped.push((at, None));
+                                let surface = streamer.surface_at(at[0], at[2]).unwrap_or(SURFACE_GRASS);
+                                if let Some(dust) = step_dust(surface, winter) {
+                                    effects::tread(&mut engine.particles, at, dust);
+                                }
+                                let off = (0..3).map(|k| (at[k] - floor[k] - f64::from(head[k])).powi(2)).sum::<f64>().sqrt() as f32;
+                                let strength = STEP_SHAKE.quest * (1.0 - off / STEP_FELT);
+                                if strength > FAINT {
+                                    let _ = thump.apply_feedback(&session, oxr::Path::NULL, &felt(FOOTFALL, strength));
                                 }
                             }
-                            if let Some(fall) = stomp.landed {
-                                let at = std::array::from_fn(|k| (soles[0][k] + soles[1][k]) * 0.5);
+                            if let Some(fall) = stomp.landed.filter(|&fall| fall >= TITAN_SLAM_SPEED) {
+                                let at = between;
                                 stomped.push((at, Some(fall)));
                                 let power = ((fall - TITAN_SLAM_SPEED) / (TITAN_SLAM_FULL - TITAN_SLAM_SPEED)).clamp(0.0, 1.0);
-                                if fall >= TITAN_SLAM_SPEED {
-                                    effects::slam(&mut engine.particles, at, TITAN_SLAM_RADIUS + (TITAN_SLAM_RADIUS_FULL - TITAN_SLAM_RADIUS) * power);
-                                }
+                                effects::slam(&mut engine.particles, at, TITAN_SLAM_RADIUS + (TITAN_SLAM_RADIUS_FULL - TITAN_SLAM_RADIUS) * power);
                                 if own.is_some() {
                                     let _ = thump.apply_feedback(&session, oxr::Path::NULL, &felt(SLAM.0, SLAM.1 + (1.0 - SLAM.1) * power));
                                 }
@@ -3184,19 +3195,18 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             for &(at, panes) in &heard.glass {
                 sound.glass(at, panes);
             }
-            // A Titan's foot comes down like something dropped from a height, and come down hard out of
-            // the air it booms.
+            // A Titan's foot comes down with a boom, and come down hard out of the air it goes off as a
+            // vehicle blowing up does.
             for (at, fall) in trod {
                 sound.thud(at, fall);
             }
             for (at, landed) in stomped {
                 match landed {
-                    None => sound.thud(at, TITAN_FOOTFALL),
-                    Some(fall) if fall >= TITAN_SLAM_SPEED => {
+                    None => sound.titan_step(at),
+                    Some(fall) => {
                         sound.thud(at, 3.0 * fall);
                         sound.boom(at);
                     }
-                    Some(_) => sound.thud(at, 2.0 * TITAN_FOOTFALL),
                 }
             }
         }

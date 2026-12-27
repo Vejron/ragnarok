@@ -3,7 +3,8 @@ import { orbit, setup, statsOverlay } from '../common'
 import { SKY } from '../shared/layout'
 
 // Ground marked by the scene's craters, as the game's terrain is: a tank shell's, a mortar round's and a
-// bomb's, a cluster of overlapping ones, one on the road, a fresh one still glowing, and a new one every two seconds.
+// bomb's, a cluster of overlapping ones, one on the road, a fresh one still glowing, a Titan's footprints, and a new
+// one every two seconds.
 const params = new URLSearchParams(location.search)
 const { canvas, renderer, camera } = await setup()
 const scene = new Scene()
@@ -49,14 +50,17 @@ scene.craters.add(10, 40, ...MORTAR, now())
 // toward +X; then the same shell burst half in the ground and well above it; then a solid shot skimming in.
 const east = -Math.PI / 2
 const STRIKES = [
-  { yaw: 0, dip: 1, contact: 1, solid: false },
-  { yaw: east, dip: 0.3, contact: 1, solid: false },
-  { yaw: east, dip: 0.03, contact: 1, solid: false },
-  { yaw: east, dip: 0.3, contact: 0.5, solid: false },
-  { yaw: east, dip: 0.3, contact: 0.1, solid: false },
-  { yaw: east, dip: 0.03, contact: 1, solid: true },
+  { yaw: 0, dip: 1, contact: 1, solid: false, print: false },
+  { yaw: east, dip: 0.3, contact: 1, solid: false, print: false },
+  { yaw: east, dip: 0.03, contact: 1, solid: false, print: false },
+  { yaw: east, dip: 0.3, contact: 0.5, solid: false, print: false },
+  { yaw: east, dip: 0.3, contact: 0.1, solid: false, print: false },
+  { yaw: east, dip: 0.03, contact: 1, solid: true, print: false },
 ]
 STRIKES.forEach((strike, i) => scene.craters.add(-50 + i * 17, 62, ...SHELL, params.has('hot') ? now() : now() - 60, strike))
+// A Titan walked past toward +X: its left feet's prints and its right's, 14 m apart, the first of them weathered.
+const PRINT = [7.8, 0.45] as const
+for (let i = 0; i < 5; i++) scene.craters.add(-45 + i * 18, i % 2 ? -46 : -60, ...PRINT, now() - (i ? 5 : CRATER_FADE * 0.6), { yaw: east, dip: 0, contact: 1, solid: true, print: true })
 // Weathered: an hour's worth of rain on it, its soot thin and the grass coming in from the rim.
 scene.craters.add(-45, 5, ...MORTAR, now() - CRATER_FADE * 0.6, STRIKES[1])
 // Old: its marks half faded (they go over the last 30% of CRATER_FADE).
@@ -70,7 +74,7 @@ const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
 let struck = 11
 const chance = () => ((struck = (struck * 16807) % 2147483647) - 1) / 2147483646
 /** A shell from anywhere, at any angle, mostly into the ground. */
-const anyStrike = (): CraterStrike => ({ yaw: chance() * Math.PI * 2, dip: chance(), contact: Math.min(1, chance() * 1.6), solid: chance() < 0.15 })
+const anyStrike = (): CraterStrike => ({ yaw: chance() * Math.PI * 2, dip: chance(), contact: Math.min(1, chance() * 1.6), solid: chance() < 0.15, print: false })
 for (let i = 0; i < Number(params.get('n') ?? 0); i++) {
   const [radius, depth] = [SHELL, MORTAR, BOMB][Math.floor(random() * 3)]!
   scene.craters.add((random() - 0.5) * 150, (random() - 0.5) * 150, radius, depth, params.has('hot') ? now() : now() - 60, anyStrike())

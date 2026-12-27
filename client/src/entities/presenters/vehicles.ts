@@ -8,7 +8,8 @@ import type { Rocking } from '@/render/rocking'
 import { HenModel } from '@/render/hen'
 import { PlaneModel } from '@/render/plane'
 import { RotorModel } from '@/render/rotor'
-import { VehicleFx, slamDust, type FxWorld } from '@/render/tyres'
+import { FOOTFALL } from '@/render/looks'
+import { VehicleFx, slamDust, stepDust, type FxWorld } from '@/render/tyres'
 import { kindView } from '@/kinds'
 import { missileLaunch, tubeSmoke } from '@/render/launch'
 import { HimarsModel, TUBE_SMOKES as HIMARS_TUBE_SMOKES } from '@/render/himars'
@@ -35,8 +36,6 @@ import type { Arms, Entity, Pintle, Sub, Turret } from '../units'
 import type { Others } from '@/sim/wasm/sim'
 import type { Seating } from './seating'
 
-/** How hard a Titan's footfall is heard: as a landing at this many m/s. */
-const TITAN_FOOTFALL = 12
 /** How far round a Titan's sole is in the water, metres: about half its 6.4 by 8.2 m. */
 const TITAN_SOLE = 3.5
 /** How fast a Titan's foot comes down into the water, m/s, for the height of its splash. */
@@ -161,8 +160,8 @@ export interface VehicleWorld {
   listen: () => void
   /** The local player's gun went off. */
   ownShot: () => void
-  /** Something heavy came down at `at`: shakes the view by up to `strength` if it is within a few `radius` of it. */
-  shake?: (at: readonly [number, number, number], radius: number, strength: number) => void
+  /** Something heavy came down at `at`: shakes the view by up to `strength`, the less the further off, out to `reach` metres. */
+  shake?: (at: readonly [number, number, number], reach: number, strength: number) => void
   /** Vehicles rocking from the rounds that strike them, as drawn. */
   flinch?: Rocking
 }
@@ -197,6 +196,13 @@ export class Vehicles implements Presenter<Frame> {
     splash(fx, { x: at[0], y: level, z: at[2] }, size, speed)
     // How deep it plunges, up to its own size: a Titan's foot shoves a wall of water out.
     fx.waves?.splash(at[0], at[2], size, Math.min(size * 0.4, level - at[1], 1.5), 1)
+  }
+
+  /** A Titan's weight comes down on the ground at `at`: a boom, dust driven out from under it, and a tremor. */
+  private tread(at: readonly [number, number, number]) {
+    this.world.sounds.titanStep(at)
+    stepDust(this.world.fx(), at)
+    this.world.shake?.(at, FOOTFALL.felt, FOOTFALL.shake)
   }
 
   /**
@@ -420,10 +426,9 @@ export class Vehicles implements Presenter<Frame> {
       }
       if (model.takeFold()) this.world.sounds.thud([x, y, z], SKUA_FOLD_CLANK)
     }
-    // A Titan's foot comes down like something dropped from a height.
     if (model instanceof TitanModel) {
       for (const step of model.takeSteps()) {
-        this.world.sounds.thud(step.at, TITAN_FOOTFALL)
+        this.tread(step.at)
         this.stepIn(step.at, TITAN_SOLE, TITAN_STOMP)
       }
       this.wade(id, model, frame.dt)
@@ -437,8 +442,8 @@ export class Vehicles implements Presenter<Frame> {
         this.world.sounds.thud(slam.at, 3 * slam.speed)
         this.world.sounds.explosion(slam.at)
         slamDust(this.world.fx(), slam.at, radius)
-        this.world.shake?.(slam.at, radius, 0.3 + 0.5 * power)
-      } else if (slam) this.world.sounds.thud(slam.at, 2 * TITAN_FOOTFALL)
+        this.world.shake?.(slam.at, radius * 4, 0.3 + 0.5 * power)
+      } else if (slam) this.tread(slam.at)
     }
     if (model instanceof HenModel) {
       const { beats, leapt, eggs } = model.takeEvents()

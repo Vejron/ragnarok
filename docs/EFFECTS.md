@@ -496,6 +496,6 @@ light are not where the time is; a billow costs for being half as wide again as 
 - **Heat haze** at a muzzle or a blast needs a copy of the scene's colour every frame.
 - **Smoke at night** is darkened by the ground light when it is born, so a lamp lights it grey whatever
   its colour.
-- **Smoke screens:** bots never throw smoke, a crew does not back away behind its own, the HUD does not
+- **Smoke screens:** a crew does not back away behind its own but with its platoon, the HUD does not
   count the salvos left (the mount is hidden from the snapshot), the dischargers are not modelled on the
   turrets, and the screen does not drift with the wind.

@@ -324,6 +324,15 @@ impl Physics {
         limbs.stance = Stance { step, weight: weight.clamp(0.0, 1.0), impact: 0.0 };
     }
 
+    /// Lowers the planted foot `foot` (0 left, 1 right) of giant `id` by `by` metres: the ground gave
+    /// under it, and the leg over it comes down after it.
+    pub fn sink_foot(&mut self, id: u32, foot: usize, by: f32) {
+        let planted = self.cars.get_mut(&id).and_then(|car| car.limbs.as_mut()).and_then(|limbs| limbs.feet.as_mut()).and_then(|feet| feet.get_mut(foot));
+        if let Some(planted) = planted {
+            planted.at.y -= by;
+        }
+    }
+
     /// Knocks hand `hand` (0 left, 1 right) of giant `id` by `dv` m/s in the world, as a blow on its arm
     /// does: it swings away and comes back to where it is held.
     pub fn knock_fist(&mut self, id: u32, hand: usize, dv: [f32; 3]) {

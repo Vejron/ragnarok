@@ -85,6 +85,21 @@ fn a_civilian_runs_from_a_soldier_round_a_house_and_never_through_it() {
 }
 
 #[test]
+fn a_civilian_runs_from_a_titan_with_a_pilot_aboard() {
+    let mut game = game();
+    let pilot = join(&mut game);
+    let titan = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_TITAN, [-60.0, TITAN_RIDE_HEIGHT, -50.0], 0.0);
+    run(&mut game, 1.0);
+    assert!(crate::mechanics::seat(&mut game.world, pilot, titan, 0));
+    // Frightened from the other side, they would run towards it but for seeing it.
+    let id = get_out(&mut game, [-20.0, -50.0], [0.0, -50.0], 0);
+    run(&mut game, 6.0);
+    let [x, _, z] = at(&game, id);
+    let off = (x + 60.0).hypot(z + 50.0);
+    assert!(off > 50.0, "they ran from it, to {off} m off from 40");
+}
+
+#[test]
 fn a_civilian_with_their_hands_up_stands_there_and_then_runs() {
     let mut game = game();
     let soldier = join(&mut game);

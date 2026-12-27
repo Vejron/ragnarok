@@ -457,10 +457,10 @@ pub(crate) fn road_graph(world: &World) -> Graph {
     Graph::build(&map.roads, |p| map.is_inside((p[0] * 100.0) as i32, (p[1] * 100.0) as i32), |x, z, carried| if carried { deck_at(world, x, z) } else { map.ground.height_at(x, z) })
 }
 
-/// The quickest way by road from `from` to `to` (`[x, y, z]`, metres): points `[x, z]` on the lanes
+/// The quickest way by road from `from` to `to` (`[x, y, z]`, metres): points on the surface of the lanes
 /// driven, at most `apart` metres from each other, from the road nearest the one to the road nearest the
 /// other. `None` when either is too far from a road or there is no way.
-pub(crate) fn road_way(graph: &Graph, from: [f32; 3], to: [f32; 3], apart: f32) -> Option<Vec<[f32; 2]>> {
+pub(crate) fn road_way(graph: &Graph, from: [f32; 3], to: [f32; 3], apart: f32) -> Option<Vec<[f32; 3]>> {
     const REACH: f32 = 250.0;
     const LONGEST: f32 = 3_600.0;
     let (start, end) = (graph.locate(from, REACH)?, graph.locate(to, REACH)?);
@@ -478,8 +478,8 @@ pub(crate) fn road_way(graph: &Graph, from: [f32; 3], to: [f32; 3], apart: f32) 
         for step in 0..=steps {
             let (p, _) = graph.pose(n.checked_sub(1).map(|n| all[n]), way, all.get(n + 1).copied(), first + (last - first) * step as f32 / steps as f32);
             // Where two ways meet, the end of the one is the start of the other.
-            if points.last().is_none_or(|q: &[f32; 2]| (q[0] - p[0]).hypot(q[1] - p[2]) > apart * 0.3) {
-                points.push([p[0], p[2]]);
+            if points.last().is_none_or(|q: &[f32; 3]| (q[0] - p[0]).hypot(q[2] - p[2]) > apart * 0.3) {
+                points.push(p);
             }
         }
     }

@@ -26,7 +26,7 @@ pub struct Profile {
     pub ape: bool,
     /// The signed-in account and its statistics so far, when the player came with a good session token
     /// (`accounts`). Filled in by the session, never from the query itself.
-    pub account: Option<(String, crate::accounts::Stats)>,
+    pub account: Option<(String, Box<crate::accounts::Stats>)>,
 }
 
 /// Characters in a voice channel code.

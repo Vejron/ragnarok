@@ -68,7 +68,7 @@ export const SLOT_NONE = 255
 export const STANDARD_LOADOUT = [ITEM_AK5, ITEM_SNIPER, ITEM_FLARE, ITEM_DRONE, ITEM_BRICKS] as const
 
 /** Grenades: thrown along the look direction, they fall, bounce, and burst when the fuse runs out. */
-export const GRENADE_SPEED = 16.0
+export const GRENADE_SPEED = 21.0
 export const GRENADE_BLAST_RADIUS = 5.0
 export const GRENADE_DAMAGE = 100.0
 export const GRENADE_KNOCK = 12.0
@@ -87,12 +87,12 @@ export const GRENADE_MUZZLE = 0.6
  * The fastest a grenade leaves a hand that throws it (a headset's, `ClientAim::speed`), m/s: a
  * little more than a throw along the look, for an arm swung hard.
  */
-export const GRENADE_THROW_MAX = 20.0
+export const GRENADE_THROW_MAX = 26.0
 
 /** Collision radius of a grenade, metres. */
 export const GRENADE_RADIUS = 0.1
 
-/** Grenades in flight at once, which bounds the projectile list. */
+/** Grenades in flight at once, which bounds the projectile list: no other projectile counts towards it. */
 export const MAX_GRENADES = 16
 
 /**

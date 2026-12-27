@@ -57,6 +57,7 @@ pub const S_SOLD: u8 = 26;
 pub const S_FRONT: u8 = 27;
 pub const S_PROMOTED: u8 = 28;
 pub const S_TOLL: u8 = 29;
+pub const S_EARNED: u8 = 30;
 
 /// `Hit` roles: whose feedback it is.
 /// You hurt something.
@@ -583,8 +584,10 @@ messages! {
     /// ground (`look`'s convention: 0 faces -Z), `dip` how steeply (0 skimming the ground, 1 straight
     /// down or with no heading at all), `contact` how squarely it burst on the ground (1 in it, towards
     /// 0 as it burst above it or on a vehicle), and `solid` for a solid shot, which burns nothing.
+    /// A `print` is no blast's: a Titan's foot pressed it, its toes along `yaw`, and it is marked with
+    /// the shape of the sole.
     #[derive(Copy, Eq)]
-    [] CraterEntry { x: i32, z: i32, radius: i32, depth: i32, yaw: i16 as mrad, dip: u8 as byte, contact: u8 as byte, solid: bool, age: u16 }
+    [] CraterEntry { x: i32, z: i32, radius: i32, depth: i32, yaw: i16 as mrad, dip: u8 as byte, contact: u8 as byte, solid: bool, print: bool, age: u16 }
 
     /// Sent on a reliable stream: to everyone when blasts dig craters, to be dug into the ground and
     /// marked; and to a player who just joined with the craters of the last `CRATER_FADE_SECONDS`, in
@@ -677,6 +680,11 @@ messages! {
     /// `ranks::RANKS`.
     #[derive(Copy, Eq)]
     [S_PROMOTED] Promoted { id: u32, rank: u8 }
+
+    /// Sent on a reliable stream to a player who has earned `merit` in a battle, with `what` for in words, as
+    /// "Junction taken".
+    #[derive(Eq)]
+    [S_EARNED] Earned { merit: u16, what: String }
 
     /// How many of `kind` each side of a battle has lost, `KIND_SOLDIER` for its soldiers, and how many of the
     /// enemy's the player it is sent to has killed or destroyed.

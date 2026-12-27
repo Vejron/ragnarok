@@ -139,10 +139,14 @@ export class Panels {
       }
     }
     if (s.front && s.toll) pillsBottom = rankPill(p, s.toll, pillsBottom + 8)
+    const rankBottom = pillsBottom
     // On a wide screen the front has the top to itself, between the pills and the map. The scoreboard covers it, and
     // on a low screen what an ended battle cost takes its room.
     const low = p.height < LOW
     if (s.front && !s.board.length && !(over && low)) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, p.width > WIDE ? 12 : pillsBottom + 10))
+    // What was just earned goes under the rank, or on a narrow screen under the front, whose room it is once the battle is over.
+    const wide = p.width > WIDE
+    const earnedBottom = wide || !over ? earnings(p, s.notices.earned, (wide ? rankBottom : pillsBottom) + 6) : pillsBottom
     if (s.prompt) {
       const text = s.touch ? touchPrompt(s.prompt) : s.prompt
       const style: TextStyle = { size: 16, weight: 800, color: INK }
@@ -172,7 +176,7 @@ export class Panels {
     }
     if (over && !s.board.length) summary(p, over.front, over.toll, s.notices.outcome, low ? 8 : pillsBottom + 16)
     // On a touch screen the minimap's corner is the gauges', so the feed goes under the pills.
-    feed(p, s, s.touch ? pillsBottom + 10 : miniBottom(p.width, p.height) + 10)
+    feed(p, s, s.touch ? Math.max(pillsBottom, earnedBottom) + 10 : miniBottom(p.width, p.height) + 10)
     if (s.board.length) board(p, s)
   }
 
@@ -372,6 +376,22 @@ function rankPill(p: Painter, toll: Toll, top: number): number {
   p.round(44, top + 29, w - 44, 4, 2, INK_LINE, 0.15)
   p.round(44, top + 29, (w - 44) * towardsNext(toll.merit), 4, 2, 0xc99700)
   return top + 42
+}
+
+/** What the player has just earned in a battle and what for, `top` down. Returns where it ends. */
+function earnings(p: Painter, earned: HudStats['notices']['earned'], top: number): number {
+  const merit: TextStyle = { size: TEXT.md, weight: 900, color: GREEN_CSS }
+  const style: TextStyle = { size: TEXT.sm, weight: 700, color: INK }
+  let y = top
+  for (const line of earned) {
+    const number = `+${line.merit}`
+    const from = 22 + p.measure(number, merit) + 6
+    p.pill(12, y, from + p.measure(line.what, style) + 10 - 12, 24, 0xffffff, 0.85 * line.alpha)
+    p.label(number, 22, y + 12, merit, 'left', line.alpha)
+    p.label(line.what, from, y + 12, style, 'left', line.alpha)
+    y += 28
+  }
+  return earned.length ? y - 4 : top
 }
 
 /** What a side has lost is counted by: a kind of vehicle, or its soldiers. */

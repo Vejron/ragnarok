@@ -75,6 +75,26 @@ Each foot is solid. Where one comes down, soldiers close under it are crushed an
 thrown off their feet unhurt; a vehicle under it is flattened, and buildings, cubes and trees are
 rammed or felled. A swinging foot does not kick: it hurts only where it comes down.
 
+What is round it feels the weight (`stomp` in `titans.rs`):
+
+- **The ground keeps the print** (`press`). It is dug as a crater is (`World::dig_crater`,
+  `TITAN_PRINT_RADIUS` and `TITAN_PRINT_DEPTH`) about the middle of the sole, which is
+  `TITAN_SOLE_AHEAD` ahead of the ankle, and the foot goes down with the ground (`Physics::sink_foot`).
+  It is marked with the shape of the sole and heals as craters do
+  ([DESTRUCTION.md](DESTRUCTION.md#strike)). A roof, a bridge and water take none.
+- **Vehicles standing near are jolted** (`jolt`): one within `TITAN_JOLT_RADIUS` with a wheel on the
+  ground goes up off its springs, the side nearer the foot first, and a heavy one the less. Traffic on
+  its rails is not.
+- **It is heard** by the server's minds as a noise of `HEAR_STOMP`: drivers close by flee and those in earshot hurry,
+  animals bolt, zombies and the other side's bots come to look, and its own side's do not.
+- **People get out of its way.** A bot on foot dodges the feet of a Titan walking at it as it does a
+  vehicle, from further to either side, and civilians run from one with a pilot aboard within 70 m.
+- **On the clients** each foot that comes down, and a landing too soft to be a slam, booms
+  (`titan_step`), drives a ring of dust out along the ground and shakes what is near: the browser's
+  view, and both hands of a Quest player, on foot as well as piloting. The numbers are
+  `crates/looks/src/footfall.rs`; `Vehicles.tread` in the browser and `effects::tread` on the Quest
+  draw it. The server sends nothing for it but the print.
+
 ## Flying and the slam
 
 - **Thrusters** on its back and calves (`TITAN_JETS`, its `Gait::jets`). Space on the ground leaps about 10 m up
@@ -87,7 +107,7 @@ rammed or felled. A swinging foot does not kick: it hurts only where it comes do
 - **Off the ground** is a fourth `Step`, `Airborne`, from when the torso is lifted clear of every foot
   that carried it (a leap or a blast). The feet hang under the hips; when one meets the ground both are
   planted there, and `LimbsPose::impact` is how fast it was falling. The leg springs take the landing.
-- **The slam.** Falling slower than `TITAN_SLAM_SPEED` it sets down with two footfalls. Faster, it is
+- **The slam.** Falling slower than `TITAN_SLAM_SPEED` it sets down as a footfall. Faster, it is
   a slam (`slam` in `titans.rs`): a blast without fire under it, through `blast_sparing`, which leaves
   out the Titan and whoever it holds. Its reach and harm grow with the fall's speed, up to
   `TITAN_SLAM_FULL` (a fall of about 60 m). Soldiers are hurt and thrown, and knocked off their feet
@@ -278,9 +298,8 @@ toed feet. Every Titan is painted the same.
 
 - **The browser's pilot sees their fists a round trip late**, since it draws them where the server has
   them rather than where the prediction does.
-- **Nothing jolts when a foot comes down** beyond the thud and the torso's rise and fall, and the arms
-  do not swing with the walk.
+- **The arms do not swing with the walk.**
 - **In the air** its fists do nothing special, and do not hit harder for the fall.
 - **It walks over houses**, standing on a roof as on a hill, until its feet bring the house down.
-- **Bots do not pilot it**, and do not know to run from it.
+- **Bots do not pilot it**, and only get out from under its feet: they do not keep away from it.
 - **Not tuned by play.** Its damage, toughness and speed are first guesses held by tests.

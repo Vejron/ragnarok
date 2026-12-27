@@ -40,6 +40,7 @@ export const S_SOLD = 26
 export const S_FRONT = 27
 export const S_PROMOTED = 28
 export const S_TOLL = 29
+export const S_EARNED = 30
 
 export interface BulletSpawn {
   id: number
@@ -282,6 +283,7 @@ export interface CraterEntry {
   dip: number
   contact: number
   solid: boolean
+  print: boolean
   age: number
 }
 
@@ -404,6 +406,12 @@ export interface Promoted {
   rank: number
 }
 
+export interface Earned {
+  type: 'earned'
+  merit: number
+  what: string
+}
+
 export interface Loss {
   kind: number
   blue: number
@@ -483,7 +491,7 @@ export interface Rtc {
   json: string
 }
 
-export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Front | Promoted | Toll | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
+export type ServerMessage = Welcome | Pong | Leave | Kill | Scores | Profiles | Notice | Destroyed | Damaged | Carved | Built | Gates | Cratered | Dug | Regrown | Healed | Marks | Backpack | Jobs | Front | Promoted | Earned | Toll | Washed | Ordered | Sold | Delivered | Armor | Hit | Rtc
 
 function decodeHullMark(r: unknown): HullMark | undefined {
   if (!Array.isArray(r) || r.length !== 8) return undefined
@@ -590,7 +598,7 @@ function decodeGateState(r: unknown): GateState | undefined {
 }
 
 function decodeCraterEntry(r: unknown): CraterEntry | undefined {
-  if (!Array.isArray(r) || r.length !== 9) return undefined
+  if (!Array.isArray(r) || r.length !== 10) return undefined
   const x = w.int(r[0])
   const z = w.int(r[1])
   const radius = w.int(r[2])
@@ -599,9 +607,10 @@ function decodeCraterEntry(r: unknown): CraterEntry | undefined {
   const dip = w.int(r[5])
   const contact = w.int(r[6])
   const solid = w.bool(r[7])
-  const age = w.int(r[8])
-  if (x === undefined || z === undefined || radius === undefined || depth === undefined || yaw === undefined || dip === undefined || contact === undefined || solid === undefined || age === undefined) return undefined
-  return { x, z, radius, depth, yaw: yaw / 1000, dip: dip / 255, contact: contact / 255, solid, age }
+  const print = w.bool(r[8])
+  const age = w.int(r[9])
+  if (x === undefined || z === undefined || radius === undefined || depth === undefined || yaw === undefined || dip === undefined || contact === undefined || solid === undefined || print === undefined || age === undefined) return undefined
+  return { x, z, radius, depth, yaw: yaw / 1000, dip: dip / 255, contact: contact / 255, solid, print, age }
 }
 
 function decodeDugTile(r: unknown): DugTile | undefined {
@@ -875,6 +884,14 @@ function decodePromoted(r: readonly unknown[]): Promoted | undefined {
   return { type: 'promoted', id, rank }
 }
 
+function decodeEarned(r: readonly unknown[]): Earned | undefined {
+  if (r.length !== 3) return undefined
+  const merit = w.int(r[1])
+  const what = w.text(r[2])
+  if (merit === undefined || what === undefined) return undefined
+  return { type: 'earned', merit, what }
+}
+
 function decodeToll(r: readonly unknown[]): Toll | undefined {
   if (r.length !== 3) return undefined
   const losses = w.list(r[1], decodeLoss)
@@ -1008,6 +1025,8 @@ export function decodeMessage(r: readonly unknown[]): ServerMessage | undefined 
       return decodeFront(r)
     case S_PROMOTED:
       return decodePromoted(r)
+    case S_EARNED:
+      return decodeEarned(r)
     case S_TOLL:
       return decodeToll(r)
     case S_WASHED:

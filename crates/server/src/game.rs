@@ -166,6 +166,7 @@ impl Game {
                 map,
                 entities: Default::default(),
                 nav: Default::default(),
+                tracks: crate::navigation::NavGrid::driven(),
                 next_id: first_id,
                 // A test's world is the same every run, so a test that fails does so every time.
                 rng: if cfg!(test) { Rng::from_seed(0x9e37_79b9_7f4a_7c15) } else { Rng::from_time() },
@@ -274,7 +275,7 @@ impl Game {
         self.world.entities.spawn(id, player);
         self.world.entities.insert(id, soldier_life());
         if let Some((account, stats)) = account {
-            self.world.entities.insert(id, crate::mechanics::Account::new(account, stats, self.world.tick));
+            self.world.entities.insert(id, crate::mechanics::Account::new(account, *stats, self.world.tick));
         }
         for message in self.catch_up() {
             send_reliable(&outbox, id, &Bytes::from(message), &mut self.stalled);
@@ -473,6 +474,13 @@ impl Game {
         }
     }
 
+    /// Player `id` has earned `merit` in the battle for `what`: they are told so.
+    pub fn earned(&mut self, id: u32, merit: u16, what: String) {
+        if let Some(outbox) = self.outboxes.get(&id) {
+            send_reliable(outbox, id, &Bytes::from(encode(&Earned { tag: S_EARNED, merit, what })), &mut self.stalled);
+        }
+    }
+
     /// Player `id` has risen to `rank` (`shared::ranks::RANKS`) in the battle: everyone is told, and they in words.
     pub fn promote(&mut self, id: u32, rank: usize) {
         self.broadcast(encode(&Promoted { tag: S_PROMOTED, id, rank: rank as u8 }));
@@ -509,10 +517,10 @@ impl Game {
         let color = crate::battle::side_of(team).map_or(team.wrapping_mul(5) % PLAYER_COLOR_COUNT, crate::battle::outfit);
         // One in `ANTI_TANK_ONE_IN` carries a Carl Gustaf, for the tanks: by its id, so a squad's are
         // spread through it and nothing else's dice change.
-        let hotbar = if (id + 1).is_multiple_of(ANTI_TANK_ONE_IN) { anti_tank_hotbar() } else { starting_hotbar() };
+        let hotbar = if (id + 1).is_multiple_of(ANTI_TANK_ONE_IN) { anti_tank_hotbar() } else { rifle_hotbar() };
         self.world.entities.spawn(id, Player::new(name, color, team, vec![home.map(to_cm)], hotbar));
         let temper = Temper::rolled(|| self.world.rng.next_f64() as f32);
-        self.world.entities.insert(id, (soldier_life(), Bot { temper, ..Bot::new(home, route) }));
+        self.world.entities.insert(id, (soldier_life(), Bot { temper, toss: crate::mechanics::Toss::fresh(id), ..Bot::new(home, route) }));
         for mechanic in &mut self.mechanics {
             mechanic.on_join(&mut self.world, id);
         }
@@ -1229,7 +1237,7 @@ mod tests {
         let told = cratered(drain(&mut first));
         assert_eq!(told.len(), 1);
         assert!(told[0].0, "news to the ones already here");
-        assert_eq!(told[0].1, vec![CraterEntry { x: 0, z: 0, radius: 560, depth: 100, yaw: 0, dip: 255, contact: 221, solid: false, age: 0 }]);
+        assert_eq!(told[0].1, vec![CraterEntry { x: 0, z: 0, radius: 560, depth: 100, yaw: 0, dip: 255, contact: 221, solid: false, print: false, age: 0 }]);
         // Nothing is told twice.
         game.step();
         assert!(cratered(drain(&mut first)).is_empty());
@@ -1410,7 +1418,7 @@ mod tests {
     #[test]
     fn a_burst_above_the_ground_or_on_a_vehicle_marks_a_crater_less_in_the_ground() {
         let mut game = hilly_game();
-        let strike = Strike { dir: [1.0, -1.0, 0.0], direct: false, solid: false };
+        let strike = Strike { dir: [1.0, -1.0, 0.0], direct: false, solid: false, print: false };
         assert!(game.world.dig_crater([0.0, 3.0, 0.0], 5.6, 1.0, strike));
         assert!(game.world.dig_crater([40.0, 3.0 + CRATER_REACH / 2.0, 0.0], 5.6, 1.0, strike));
         assert!(game.world.dig_crater([-40.0, 3.0, 0.0], 5.6, 1.0, Strike { direct: true, ..strike }));

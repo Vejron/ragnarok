@@ -2,7 +2,7 @@
 export const CRATER_CAPACITY = 4096
 /**
  * Floats per crater: `x, z, radius, depth` (metres), then birth time (seconds, the renderer's clock), the
- * lean's x and z, and the contact, plus 2 for a solid shot (`CraterStrike`).
+ * lean's x and z, and the contact, plus 2 for a solid shot and 4 for a footprint (`CraterStrike`).
  */
 export const CRATER_FLOATS = 8
 /** Side of a cell of the grid over the ground, metres. */
@@ -13,6 +13,16 @@ export const CRATER_BUCKETS = 4096
 export const CRATER_SLOTS = 16
 /** How far a crater's marks reach from its middle, in radii (the shader's `CRATER_REACH`). */
 export const CRATER_REACH = 1.6
+/** How far a footprint's marks reach from its middle, in radii: its pads and the soil squeezed up round them. */
+export const PRINT_REACH = 1.2
+/**
+ * The pads of a Titan's sole that a footprint is marked with, in radii of the print: `[across, ahead]`
+ * of the middle and half the size the same way, each with another like it on the other side (`PADS` in
+ * `crates/looks/src/footfall.rs`).
+ */
+export const PRINT_PADS: readonly (readonly [number, number, number, number])[] = [[0.212, 0.442, 0.18, 0.513], [0.36, 0.218, 0.153, 0.282], [0, -0.699, 0.333, 0.264]]
+/** How round the pads' corners are, in radii of the print (`PAD_ROUND`). */
+export const PRINT_ROUND = 0.09
 /** Seconds a fresh crater's embers glow, from its birth. */
 export const CRATER_EMBER_LIFE = 20
 /** Seconds a crater's marks last, from its birth, fading out over the last 30% (the server's `CRATER_FADE_SECONDS`). */
@@ -33,10 +43,12 @@ export interface CraterStrike {
   contact: number
   /** A solid shot, which throws earth and burns nothing. */
   solid: boolean
+  /** No shell but a Titan's foot, its toes along `yaw`: marked with the shape of its sole. */
+  print: boolean
 }
 
 /** A charge that went off in the ground from straight above: a round, burnt crater. */
-export const CRATER_PLUMB: CraterStrike = { yaw: 0, dip: 1, contact: 1, solid: false }
+export const CRATER_PLUMB: CraterStrike = { yaw: 0, dip: 1, contact: 1, solid: false, print: false }
 
 /** The bucket of grid cell `(cx, cz)`, as the shader hashes it. */
 export function craterBucket(cx: number, cz: number): number {
@@ -90,7 +102,7 @@ export class Craters {
     const o = slot * CRATER_FLOATS
     const lean = 1 - Math.min(Math.max(strike.dip, 0), 1)
     const contact = Math.min(Math.max(strike.contact, 0), 1)
-    this.data.set([x, z, radius, depth, birth, -Math.sin(strike.yaw) * lean, -Math.cos(strike.yaw) * lean, contact + (strike.solid ? 2 : 0)], o)
+    this.data.set([x, z, radius, depth, birth, -Math.sin(strike.yaw) * lean, -Math.cos(strike.yaw) * lean, contact + (strike.solid ? 2 : 0) + (strike.print ? 4 : 0)], o)
     this.order[slot] = this.added++
     this.eachBucket(slot, (bucket) => this.list(bucket, slot))
     this.dirtySlots.add(slot)
@@ -159,7 +171,7 @@ export class Craters {
     const o = slot * CRATER_FLOATS
     const x = this.data[o]!
     const z = this.data[o + 1]!
-    const reach = this.data[o + 2]! * CRATER_REACH
+    const reach = this.data[o + 2]! * (this.data[o + 7]! >= 4 ? PRINT_REACH : CRATER_REACH)
     const seen = new Set<number>()
     for (let cz = Math.floor((z - reach) / CRATER_CELL); cz <= Math.floor((z + reach) / CRATER_CELL); cz++) {
       for (let cx = Math.floor((x - reach) / CRATER_CELL); cx <= Math.floor((x + reach) / CRATER_CELL); cx++) {

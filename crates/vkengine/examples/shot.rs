@@ -12,7 +12,7 @@
 //! `<file.glb>#<node>+<node>@<clip>:<seconds>` poses one or two skinned nodes of it by a clip of its, that far into it
 //! (`player.glb#body_soldier_man+weapon_ak5@run_fwd:0.2`). `@=<file>` in a clip's place poses them by joint
 //! matrices worked out elsewhere, 12 little-endian floats each, standing on the ground under the eyes: the headset's own arms
-//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres. `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <name>` (a tracer of `looks::tracers` with a streak: bullet, cannon, shell, rocket, bolt, torpedo or flare) draws that round's light six times as it goes 280 m/s, or `--tracer <name>:<speed>` that many m/s: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
+//! (`cargo run -p quest --example arms`). `--hurt strength:bearing` lays a hit taken over the view (0 to 1, from that many degrees clockwise of straight ahead), `--dead seconds` the dark of the dead with the count to rising, `--marker right,up` the mark of a hit where a gun that many degrees right of and above the look points, and `--ghost blocked` a ghost's veil (0 to 1 of the red that forbids taking shape). `--crater x,z:radius:depth`, as often as wanted, is a crater dug into the ground, metres, and `--crater x,z:radius:depth:yaw` a Titan's footprint with its toes toward `yaw` (degrees, the server's). `--fell x,z:yaw` fells the tree nearest there toward `yaw` (degrees, the server's), and it lies; `--fell x,z:yaw:seconds` pictures it that long after it was felled. `--strike x,y,z:radius`, as often as wanted, is a shell that burst there on a building and broke its wall that far round, metres; `--strike x,y,z:radius:seconds` breaks it once the tiles are in and pictures what it threw that long after. `--pane x,y,z`, as often as wanted, breaks the window nearest there as a round from the eyes would (`--pane ahead` the first straight ahead), and `--pane x,y,z:seconds` pictures its glass flying that long after. `--chip x,y,z:damage`, as often as wanted, is a round of one's own of that many hit points that ended on a wall there once the tiles are in, which chips it. `--skid <colour>:<seconds>` lays two tyres' marks of that colour (0xRRGGBB) curving away ahead, that long ago, with the smoke off their ends. `--tracer <name>` (a tracer of `looks::tracers` with a streak: bullet, cannon, shell, rocket, bolt, torpedo or flare) draws that round's light six times as it goes 280 m/s, or `--tracer <name>:<speed>` that many m/s: across the view 8, 30 and 120 m off, going away from beside the eyes, coming nearly straight at them, and as one's own shot going away from a gun low on the right. `--blast <radius>:<seconds>` is a shell's blast of that many
 //! metres on the ground 14 m ahead, that long after it went off, with a gun's muzzle flash 2 m ahead
 //! and a round landing 5 m ahead when it is under 0.05 s old. `--samples 4` draws at four samples a pixel in place of two. `--far off` leaves the far shadows out. `--clouds off` leaves the clouds out, `--clouds plain` only their shadows on the ground, and `--clock <seconds>` is how far into the server's clock the clouds are drawn. `--water under` draws it as seen from under the water's surface, in its murk. `--glass <share>` makes the models' window panes that much seen through. `--outfit 0xrrggbb` tints the posed models' outfits as a player's colour does, and `--skin skin_<tone>_<sex>` is the skin the posed people wear (`skin_light_man` unless given). `--lamp ahead,up`, as often as wanted, is a lamp that many metres ahead of the eyes and over the ground there, shining every way; `--lamp ahead,up,beam` a headlight there shining ahead (with `--time 0` to see it at night). `--scope <zoom>` holds a scope's lens 0.4 m before the eyes, showing what is straight ahead that many times larger, drawn by a pass of its own. `--panel <file>` hangs a panel of lines 0.4 m before the eyes, as one's wrist is held up to be read: what `cargo run -p quest --example wrist` writes, its map drawn from the world's map tiles. `VK_VALIDATE=0` leaves the validation layers out; with them, anything
 //! they complain of fails the run.
@@ -60,7 +60,7 @@ struct Args {
     /// How long ago the strikes happened, seconds, to see what they threw; `None` for long ago.
     struck: Option<f32>,
     /// Craters dug into the ground: each one's middle, how wide it is and how deep, metres.
-    craters: Vec<[f64; 4]>,
+    craters: Vec<([f64; 4], Option<i16>)>,
     /// A tree felled: the place it stands nearest, metres, the way it falls, degrees as the server's
     /// yaw, and how long ago it was felled, seconds, or `None` for one that already lies.
     fell: Option<([f64; 2], f32, Option<f32>)>,
@@ -214,8 +214,12 @@ fn args() -> Result<Args> {
             }
             "--crater" => {
                 let numbers: Vec<f64> = value.split([',', ':']).map(str::parse).collect::<Result<_, _>>()?;
-                let [x, z, radius, depth] = numbers[..] else { bail!("--crater takes x,z:radius:depth") };
-                args.craters.push([x, z, radius, depth]);
+                let (bowl, print) = match numbers[..] {
+                    [x, z, radius, depth] => ([x, z, radius, depth], None),
+                    [x, z, radius, depth, yaw] => ([x, z, radius, depth], Some(shared::quant::to_mrad(yaw.to_radians() as f32))),
+                    _ => bail!("--crater takes x,z:radius:depth or x,z:radius:depth:yaw"),
+                };
+                args.craters.push((bowl, print));
             }
             "--scarred" => args.scarred = Some(value.parse()?),
             "--panel" => args.panel = vkengine::hud::read_lines(&std::fs::read(&value).with_context(|| format!("no panel at {value}"))?),
@@ -265,9 +269,9 @@ fn main() -> Result<()> {
     let world = args.world.clone();
     let mut streamer = Streamer::new(&manifest, Box::new(move |path| Ok(std::fs::read(world.join(path))?)));
 
-    for crater in &args.craters {
+    for (crater, print) in &args.craters {
         let [x, z, radius, depth] = crater.map(|metres| (metres * 100.0).round() as i32);
-        streamer.crater(Bowl { x, z, radius, depth });
+        streamer.crater(Bowl { x, z, radius, depth, print: *print });
     }
     // Each strike takes out of the buildings of its tile the cells a blast there breaks, as the server
     // would: long ago now, or once the tiles are in, so what it breaks is seen thrown.

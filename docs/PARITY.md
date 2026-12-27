@@ -99,6 +99,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | A battle's flags and emblems | `render/flags.ts`, `presenters/emblems.ts` | `quest/colours.rs` | Which flag is up, how far and how it ripples is `client_core::flag`, one copy; where the emblems are is `looks::emblems`; both draw `battle.glb`. The drawing by hand |
 | A battle's front: the bar, the maps' points and vehicles, the side picked | `front.ts`, `hud/panels.ts`, `hud/map.ts`, `App.vue` | `quest/wrist.rs`, `menu.rs` | Hand; what they draw is the `front` message |
 | A battle's losses, ranks and insignia | `scoreboard.ts`, `hud/panels.ts`, `hud/paint.ts` | `quest/wrist.rs` | The ranks are `shared::ranks` and the insignia `looks::ranks`, one copy each; the table and the drawing by hand |
+| What has just been earned in a battle | `notices.ts`, `hud/panels.ts` | `quest/world.rs`, `notice.rs` | Hand: the browser lists it under the rank, the Quest shows it before the eyes, but for what is worth only 1, as a bot killed. The words are the server's (`earned`) |
 | HUD, minimap | `hud/`, `blips.ts` | `quest/wrist.rs` | Hand |
 | Settings | `profile.ts`, `settings/` | `quest/menu.rs` | The player colours are checked, and the wrist's outfits are the same list |
 | Engine sound | `sound/enginesynth.ts`, `gritsynth.ts` | `quest/synth.rs` | The kinds' engines are one table, `looks::engines`; the synths held by checks generated from the browser's |
@@ -112,6 +113,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | What | Browser | Quest | Why |
 |---|---|---|---|
 | The vehicle the player is in, struck | Rocked, but for the Titan its pilot looks out of | Never rocked, though its spring moves on, so it rocks once they leave | On purpose: a rocked hull would shake the view and swing the cabin, the controls in the hands and the gun's sight off the player (`world.rs` `drawn`) |
+| A Titan's foot coming down near the player | The view shakes (`Chase.kick`) | Both hands feel it | On purpose: a shaken view makes a headset's wearer sick |
 | The listener's velocity, for Doppler (`Audible::hear`) | Their seat's vehicle's, none on foot | How the head moves (`audible::Follow`) | On purpose: the browser's ear is the camera, whose swing round the player is not the listener's motion; the Quest's ear is the head |
 | The limbs of the Titan the player pilots | The server's, blended between snapshots, under the predicted hull | Predicted with the hull (`Driver::limbs`) | Drawing the predicted fists changes the gun's sight (`titanSight`), which wants trying in play |
 | Camouflage (Strv 104, Strv S, Strv 122, Strf 90, CB 90) | M90 splinters over a base coat (`render/camo.ts`) | One coat, as modelled | The Quest paints one coat |
@@ -168,11 +170,12 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 - **The scoreboard:** the Quest has no list of players, so in a battle only one's own rank is shown, and not how far the next one is.
 - **Blasts:** the tumbling chunks and the fragments that trail smoke (`Blast::chunks`), the shockwave over the ground, and the earth, sparks and fire thrown ahead the way the shell flew (`lean`).
 - **In a battle:** the marks in the view over friends and over the enemy's vehicles in sight; the wrist's map has the vehicles.
+- **A live grenade:** the red mark over one within 10 m, or towards it when it is out of view (`hud/aim.ts`). Both clients draw its red blink (`looks::tracers::LIVE_GRENADE`).
 - **In the air:** a golf ball's and a disc's flight and their faint streaks.
 - **Guns:** the flash's cards from the baked book, its star and the glow on the screen (`MuzzleFlashes`, `Muzzle::star`), sparks as lines of light and the embers (`embers`), a muzzle's tongue of flame, the brake's jets, the dust it lifts, and the barrel smoking after (`Muzzle::flame`, `brake`, `dust`, `linger`); a blaster's green flash is its light and glow alone.
 - **Destruction:**
   - Placed cubes are not drawn.
-  - A crater has no scorch, and what stands by it stays at the old ground.
+  - A crater has no scorch, and what stands by it stays at the old ground. A Titan's footprint is bare earth in the shape of its sole, without the browser's pressed walls, bars and squeezed soil.
   - Seams at dug tiles.
 - **Buildings:** what is fitted to them (`Finish::Full` in `worldmesh::buildings`: window bars and sills, gutters and downpipes, parapets, ridge caps, balconies, roof boxes, shop signs, canopies and steps), the soft shade under eaves and in inner corners, and the baked relief of boards, brick and tiles (`worldmesh::surfaces::walls`). The Quest asks for `Finish::Plain` and works its patterns out as flat lines (`walls_look`).
 - **The ground:** its grain (`worldmesh::surfaces`: tufts, soil and stones at any distance), of which the Quest has only strokes of grass near the eye; road dust; turf blades and sedge; the forest floor's plants and timber; the gardens' plants and flower beds; wheat stalks and the crop lid; rock detail near the eye.

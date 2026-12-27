@@ -26,6 +26,7 @@ import { VehicleDriver, type DrivenPose, type Feet, type Fists, type Swing } fro
 import { carried } from './sim/rear'
 import { Predictor } from './sim/predict'
 import type { Vec3 } from './sim/motor'
+import { danger } from './sim/grenade'
 import { Effects } from './render/effects'
 import { setTreeWind } from './render/trees'
 import { smallArmsOf } from './render/gunfire'
@@ -353,6 +354,7 @@ export class Game {
   /** Everyone else on foot, and the creatures, where the contact shadows are gathered. */
   private readonly people = new Presenters<Frame>()
   private readonly soldiers: Soldiers
+  private readonly shots: Projectiles
   private readonly riders: Riders
   private readonly liftRiders: LiftRiders
   /** The vehicles and what they carry, first in the frame: the camera follows them. */
@@ -711,9 +713,9 @@ export class Game {
       listen: () => this.listen(),
       ownShot: () => (this.lastShotAt = performance.now()),
       flinch: this.flinch,
-      shake: (at, radius, strength) => {
+      shake: (at, reach, strength) => {
         const distance = this.scene.camera.position.distanceTo(new Vector3(at[0], at[1], at[2]))
-        if (distance < radius * 4) this.chase.kick(strength * (1 - distance / (radius * 4)))
+        if (distance < reach) this.chase.kick(strength * (1 - distance / reach))
       },
     }
     this.surroundings = new Surroundings(this.scene, () => this.fxWorld)
@@ -750,7 +752,7 @@ export class Game {
     this.machines.add(new Turrets(world, this.vehicles))
     this.machines.add(new PlaneGuns(world, this.vehicles))
     this.machines.add(new RoofGuns(world, this.vehicles))
-    this.flying.add(new Projectiles({
+    this.shots = this.flying.add(new Projectiles({
       models: this.rocketModels, trails: this.trails, glow: this.glow, screens: this.screens, lights: this.scene.scene.lights, fx: () => this.fxWorld, blips: this.blips, sounds: this.sounds,
       carry: (id, x, y, z) => this.others.carryShell(id, x, y, z, this.shellHull), gone: (id) => this.others.shellGone(id),
     }))
@@ -1155,6 +1157,9 @@ export class Game {
         break
       case 'promoted':
         this.board.promoted(message.id, message.rank)
+        break
+      case 'earned':
+        this.notices.earned(message.merit, message.what, now)
         break
       case 'armor':
         this.callouts.receive(message, now, this.vehicles.placed.get(message.vehicle)?.kind)
@@ -2200,6 +2205,7 @@ export class Game {
       toll: this.toll,
       friends: this.front ? this.friendsMarked() : [],
       foes: this.front ? this.foesMarked() : [],
+      grenades: player.alive && !seated ? this.grenadesMarked(position) : [],
       phoneUp: this.input.phone !== null,
       netStats: this.scene.look.netStats,
     }
@@ -2265,6 +2271,15 @@ export class Game {
     if (far > reach) return null
     const point = new Vector3(x, y, z)
     return this.scene.camera.project(point) ? { x: (point.x + 1) / 2, y: (1 - point.y) / 2, alpha: 1 - (1 - faintest) * (far / reach) } : null
+  }
+
+  /** The live grenades that endanger the player on foot at `position`, marked where they are or, out of view, towards them. */
+  private grenadesMarked(position: Vec3): NonNullable<HudStats['grenades']> {
+    return [...this.shots.grenades.values()].flatMap(({ at, velocity }) => {
+      const near = danger(at, velocity, position)
+      const angle = this.input.yaw - Math.atan2(position[0] - at[0], position[2] - at[2])
+      return near > 0 ? [{ at: this.markAt(...at, Infinity, 1), angle, alpha: 0.35 + 0.65 * near }] : []
+    })
   }
 
   /** Where the enemy's vehicles that the player's side has in sight are marked, over their roofs. */

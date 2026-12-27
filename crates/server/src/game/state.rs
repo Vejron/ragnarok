@@ -90,9 +90,16 @@ pub fn starting_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     hotbar_of(STANDARD_LOADOUT)
 }
 
+/// What a bot carries: hand grenades in place of the drone, which only an operator flies.
+const BOT_LOADOUT: [u8; HOTBAR_SLOTS] = [shared::items::ITEM_AK5, shared::items::ITEM_SNIPER, shared::items::ITEM_FLARE, shared::items::ITEM_GRENADE, shared::items::ITEM_BRICKS];
+
+pub fn rifle_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
+    hotbar_of(BOT_LOADOUT)
+}
+
 /// The same for a bot that is to fight tanks: a Carl Gustaf in place of the flare gun.
 pub fn anti_tank_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
-    hotbar_of(STANDARD_LOADOUT.map(|item| if item == shared::items::ITEM_FLARE { shared::items::ITEM_CARL_GUSTAF } else { item }))
+    hotbar_of(BOT_LOADOUT.map(|item| if item == shared::items::ITEM_FLARE { shared::items::ITEM_CARL_GUSTAF } else { item }))
 }
 
 /// The same for the crew of an ambulance, who are unarmed.
@@ -304,6 +311,8 @@ pub struct Bot {
     pub march: bool,
     /// Under orders at the wheel: how to go down the route.
     pub drill: Drill,
+    /// Under orders on foot: the squad it fights in.
+    pub squad: Option<Squad>,
     /// At the stick of a plane: whom it is after, and for how long yet.
     pub sortie: crate::mechanics::Sortie,
     /// At the stick of a helicopter: where to, and what it is doing.
@@ -353,6 +362,25 @@ pub struct Bot {
     /// Driving: the side it last steered round something on (`steering::avoid`), and what it last felt ahead.
     pub lean: f32,
     pub felt: Option<crate::mechanics::Felt>,
+    /// Ticks the vehicle it drives has stood still.
+    pub stood: u32,
+    /// At the gun of a vehicle with smoke: the smoke it is to throw.
+    pub screen: Option<crate::mechanics::Screen>,
+    /// Its hand grenades, and anyone else's it has to get away from.
+    pub toss: crate::mechanics::Toss,
+}
+
+/// What a soldier in a battle knows of their squad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Squad {
+    /// Which squad it is: no other in the battle has the same.
+    pub id: u32,
+    /// Which half of it they are in, 0 or 1: one runs while the other fires.
+    pub half: u32,
+    /// The heading it looks along once it is in place, radians.
+    pub facing: f32,
+    /// Whether they are ahead of the others on the way, and walk for those to catch up.
+    pub eases: bool,
 }
 
 /// What someone a bot sees is to it: a soldier, someone in a vehicle a rifle can reach (through its
@@ -399,8 +427,10 @@ pub struct Walk {
     pub path: Vec<[f32; 2]>,
     pub path_to: [f32; 2],
     pub replan_in: u32,
-    /// A driver backing out of being stuck: ticks left of it, and how often it has tried on the way
-    /// to this goal.
+    /// A driver getting out of where it is stuck: the moves it turns about by, the next first, and whether something is in the way of that;
+    /// or ticks left of backing straight out; and how often it has tried on the way to this goal.
+    pub moves: Vec<crate::mechanics::Move>,
+    pub blocked: bool,
     pub reverse_left: u32,
     pub tries: u32,
 }
@@ -408,7 +438,12 @@ pub struct Walk {
 impl Walk {
     /// Nowhere to go yet.
     pub fn new() -> Self {
-        Walk { best: f32::MAX, stalled: 0, path: Vec::new(), path_to: [0.0; 2], replan_in: 0, reverse_left: 0, tries: 0 }
+        Walk { best: f32::MAX, stalled: 0, path: Vec::new(), path_to: [0.0; 2], replan_in: 0, moves: Vec::new(), blocked: false, reverse_left: 0, tries: 0 }
+    }
+
+    /// A driver who is backing, or about to.
+    pub fn backs(&self) -> bool {
+        self.reverse_left > 0 || self.moves.first().is_some_and(|made| made.back)
     }
 }
 
@@ -482,6 +517,7 @@ impl Bot {
             hit_from: None,
             march: false,
             drill: Drill::default(),
+            squad: None,
             sortie: Default::default(),
             flight: Default::default(),
             operator: None,
@@ -510,6 +546,9 @@ impl Bot {
             shift_wait: 0,
             lean: 0.0,
             felt: None,
+            stood: 0,
+            screen: None,
+            toss: Default::default(),
         }
     }
 }
@@ -932,6 +971,8 @@ pub struct World {
     pub entities: crate::entities::Entities,
     /// Where a soldier can walk, built as the bots look for ways round things.
     pub nav: crate::navigation::NavGrid,
+    /// Where an army's vehicles can go across country.
+    pub tracks: crate::navigation::NavGrid,
     pub(super) next_id: u32,
     pub rng: Rng,
     /// Rifle shots since the last snapshot, for drawing tracers. Drained when snapshots go out.

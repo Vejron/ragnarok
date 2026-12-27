@@ -3,8 +3,8 @@
 //! so they run, fall, are thrown, lose limbs and die exactly as a soldier does.
 //!
 //! A civilian who gave their car up stands with their hands up a moment, and then runs. They run
-//! from the nearest soldier within `SCARED_WITHIN`, or from whatever frightened them, by the way
-//! `navigation` finds round buildings, each a little off straight away and pushed apart from the
+//! from a Titan somebody pilots, from the nearest soldier within `SCARED_WITHIN`, or from whatever
+//! frightened them, by the way `navigation` finds round buildings, each a little off straight away and pushed apart from the
 //! others. Out of reach of anyone they slow to a walk. Knocked down, they lie there for longer the
 //! worse they are hurt, and a while more by chance, then get up where they are before running on. They are gone once no player is near enough to see them,
 //! and the dead after a while.
@@ -70,6 +70,8 @@ const TURN_RATE: f32 = 7.0;
 const RUN_WITHIN: f32 = 1.2;
 /// A soldier within this of them, metres, is someone to run from.
 const SCARED_WITHIN: f32 = 45.0;
+/// A Titan somebody pilots, fifty metres high, is run from this far off, metres.
+const TITAN_SCARED_WITHIN: f32 = 70.0;
 /// How far each leg of their run goes, metres, and how near its end counts as there.
 const LEG: f32 = 30.0;
 const THERE: f32 = 4.0;
@@ -107,9 +109,12 @@ fn distance_2d(a: [f32; 3], b: [f32; 3]) -> f32 {
     (b[0] - a[0]).hypot(b[2] - a[2])
 }
 
-/// The nearest soldier on their feet within `SCARED_WITHIN` of `at`: anyone alive and armed or not,
-/// who is not a civilian.
+/// A Titan on its feet within `TITAN_SCARED_WITHIN` of `at`, or else the nearest soldier on theirs
+/// within `SCARED_WITHIN`: anyone alive and armed or not, who is not a civilian.
 fn scariest(world: &World, at: [f32; 3]) -> Option<[f32; 3]> {
+    if let Some(titan) = super::titans::nearest(world, at, TITAN_SCARED_WITHIN) {
+        return Some(titan);
+    }
     world
         .entities
         .all::<Player>()

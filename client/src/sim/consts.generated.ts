@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 137
+export const PROTOCOL_VERSION = 139
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -5594,6 +5594,25 @@ export const TITAN_STOMP_KNOCK = 9.0
 
 /** What a foot coming down takes off a vehicle under it. */
 export const TITAN_STOMP_VEHICLE_DAMAGE = 120.0
+
+/**
+ * The print a foot presses into the ground: a bowl this wide about the middle of its sole and this
+ * deep there, metres (`World::dig_crater`), marked with the sole's shape (`CraterEntry::print`).
+ */
+export const TITAN_PRINT_RADIUS = 7.8
+export const TITAN_PRINT_DEPTH = 0.45
+
+/** How far ahead of its ankle, which stands over where the foot is planted, the middle of the sole is, metres. */
+export const TITAN_SOLE_AHEAD = 2.4
+
+/**
+ * How far from a foot coming down the vehicles standing on the ground are jolted, metres, and how
+ * fast one right beside it goes up, m/s. A vehicle heavier than `TITAN_JOLT_MASS`, kilograms, goes up
+ * the less, by the root of how many times heavier it is.
+ */
+export const TITAN_JOLT_RADIUS = 25.0
+export const TITAN_JOLT = 3.0
+export const TITAN_JOLT_MASS = 2500.0
 
 /**
  * Titan against Titan. A fist is stopped where it meets another Titan. A closed one landing on its body

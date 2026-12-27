@@ -5,6 +5,8 @@ use vkengine::hud::{Align, Line, Sheet, rgb};
 
 /// How long a notice is shown, seconds.
 pub const NOTICE: f64 = 1.5;
+/// How many that have come one after the other are shown at once.
+const MOST: usize = 3;
 /// How long before its end it starts to fade, seconds.
 const FADE: f64 = 0.5;
 /// How far ahead of the eyes it hangs, level with the ground, metres.
@@ -21,6 +23,8 @@ const INK: u32 = 0xE8_F0_F4;
 #[derive(Default)]
 pub struct Notice {
     sheet: Sheet,
+    /// What it says, a line each.
+    lines: Vec<String>,
     /// When it was shown, seconds of the app's clock.
     shown: Option<f64>,
 }
@@ -32,10 +36,26 @@ pub type Hung<'a> = ([f32; 3], [f32; 4], f32, &'a [Line]);
 impl Notice {
     /// Shows `text` from `now` on, in place of whatever was shown.
     pub fn show(&mut self, text: &str, now: f64) {
+        self.lines.clear();
+        self.add(text, now);
+    }
+
+    /// Shows `text` from `now` on, under whatever still is.
+    pub fn add(&mut self, text: &str, now: f64) {
+        if self.shown.is_none_or(|shown| now - shown >= NOTICE) {
+            self.lines.clear();
+        }
+        self.lines.push(text.to_owned());
+        let surplus = self.lines.len().saturating_sub(MOST);
+        self.lines.drain(..surplus);
+        let width = self.lines.iter().map(|line| vkengine::hud::width_of(line, LETTER)).fold(0.0, f32::max);
+        let (row, rows) = (LETTER * 1.6, self.lines.len() as f32);
         self.sheet.clear();
-        let width = vkengine::hud::width_of(text, LETTER);
-        self.sheet.plate([0.0, 0.0], [width + 0.05, LETTER * 2.6], LETTER, 0.0, rgb(PLATE, 0.8));
-        self.sheet.text([0.0, -LETTER * 0.5], LETTER, rgb(INK, 1.0), text, Align::Centre);
+        self.sheet.plate([0.0, 0.0], [width + 0.05, LETTER + row * rows], LETTER, 0.0, rgb(PLATE, 0.8));
+        for (n, line) in self.lines.iter().enumerate() {
+            let middle = row * ((rows - 1.0) * 0.5 - n as f32);
+            self.sheet.text([0.0, middle - LETTER * 0.5], LETTER, rgb(INK, 1.0), line, Align::Centre);
+        }
         self.shown = Some(now);
     }
 
@@ -127,6 +147,16 @@ mod tests {
         let fade = notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.0 + NOTICE - FADE * 0.5).unwrap().2;
         assert!((fade - 0.5).abs() < 1e-3);
         assert!(notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.0 + NOTICE).is_none());
+    }
+
+    #[test]
+    fn what_comes_while_a_notice_is_shown_goes_under_it() {
+        let mut notice = Notice::default();
+        notice.add("+10 Tank destroyed", 1.0);
+        notice.add("+5 Junction taken", 1.2);
+        assert!(notice.said().contains("Tank") && notice.said().contains("Junction"), "{}", notice.said());
+        notice.add("+3 Junction held", 1.2 + NOTICE);
+        assert_eq!(notice.said().trim(), "+3 Junction held");
     }
 
     #[test]

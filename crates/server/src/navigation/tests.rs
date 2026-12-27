@@ -1,4 +1,5 @@
 use super::*;
+use shared::consts::{KIND_AMV, KIND_TANK};
 use shared::world::{CollisionMesh, WORLD_VERSION};
 
 /// A flat 200 m square with 10 m tall boxes on it, each `[x0, z0, x1, z1]` in whole metres.
@@ -24,6 +25,11 @@ fn blocks(boxes: &[[i32; 5]]) -> (WorldFile, Physics) {
     map.collision = CollisionMesh { vertices, triangles };
     let physics = Physics::new(&map).unwrap();
     (map, physics)
+}
+
+/// The soldiers' cell `[x, z]` is in.
+fn cell_of(at: [f32; 2]) -> Cell {
+    NavGrid::default().cell_of(at)
 }
 
 /// Feet on the flat ground at `[x, z]`.
@@ -233,7 +239,7 @@ fn chunk_cost_in_cells() {
         let started = Instant::now();
         for (di, dj) in (-3..=3).flat_map(|di| (-3..=3).map(move |dj| (di, dj))) {
             let key = (ci.div_euclid(CHUNK) + di, cj.div_euclid(CHUNK) + dj);
-            grid.chunks.insert(key, build_chunk(physics, map, key));
+            grid.chunks.insert(key, build_chunk(&ON_FOOT, physics, map, key));
             chunks += 1;
         }
         building += started.elapsed();
@@ -251,4 +257,51 @@ fn chunk_cost_in_cells() {
     }
     let (chunk, cell) = (building / chunks, looking.as_secs_f64() / cells.max(1) as f64);
     println!("a chunk {chunk:?}, a cell {:.0} ns: a chunk is {:.0} cells", cell * 1e9, chunk.as_secs_f64() / cell);
+}
+
+#[test]
+fn a_vehicle_on_wheels_goes_round_a_ditch_by_the_crossing_and_one_on_tracks_straight_over_it() {
+    // A ditch 1.2 m deep along z = 0, filled in for 8 m at x = 24.
+    let side = 257;
+    let heights = (0..side * side)
+        .map(|at| {
+            let [x, z] = [at % side, at / side].map(|v| (v - 128) as f32);
+            if (x - 24.0).abs() < 4.0 { 300 } else { 300 - ((1.0 - (z.abs() - 0.5) / 2.0).clamp(0.0, 1.0) * 120.0) as i32 }
+        })
+        .collect();
+    let ground = shared::terrain::Ground { origin: -12_800, cell: 100, side: side as u32, heights };
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 10_000, tile_size: 12_800, ground, ..Default::default() };
+    let physics = Physics::new(&map).unwrap();
+    let way = |kind: u8, x: f32| NavGrid::driven().find_way(&physics, &map, [x, 3.0, -20.0], [x, 3.0, 20.0], kind, &mut plenty()).unwrap();
+    assert_eq!(way(KIND_TANK, 0.0), [[0.0, 20.0]], "straight over it");
+    let round = way(KIND_AMV, 0.0);
+    assert!(round.iter().any(|&[x, z]| (x - 24.0).abs() < 4.5 && z.abs() < 8.0), "by the crossing: {round:?}");
+    // Where that is far off it goes over the ditch after all.
+    let over = way(KIND_AMV, -80.0);
+    assert!(over.iter().all(|&[x, _]| x < -60.0), "over it there: {over:?}");
+}
+
+#[test]
+fn a_vehicle_gets_onto_a_bridge_by_its_end_and_not_over_its_side() {
+    // A dip 5 m deep along z = -20 with a deck 10 m wide over it, level with the ground at both its ends.
+    let side = 257;
+    let heights = (0..side * side).map(|at| 500 - (20 - (at / side - 108i32).abs()).max(0) * 25).collect();
+    let v = |x: i32, z: i32| [x * 100, 510, z * 100];
+    let collision = CollisionMesh { vertices: vec![v(-5, -42), v(5, -42), v(5, 2), v(-5, 2)], triangles: vec![[0, 2, 1], [0, 3, 2]] };
+    let ground = shared::terrain::Ground { origin: -12_800, cell: 100, side: side as u32, heights };
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 10_000, tile_size: 12_800, ground, collision, ..Default::default() };
+    let physics = Physics::new(&map).unwrap();
+    // It stands beside it, half a metre lower, and wants to be out on it.
+    let from = [14.0, map.ground.height_at(14.0, -2.0), -2.0];
+    let way = NavGrid::driven().find_way(&physics, &map, from, [0.0, 5.1, -20.0], KIND_AMV, &mut plenty()).unwrap();
+    let mut last = [from[0], from[2]];
+    for next in way {
+        for n in 0..=20 {
+            let [x, z] = std::array::from_fn(|i| last[i] + (next[i] - last[i]) * n as f32 / 20.0);
+            let edge = (x - 5.0).abs() < 1.0;
+            assert!(!edge || z > -1.5, "over its side at {x}, {z}");
+        }
+        last = next;
+    }
+    assert_eq!(last, [0.0, -20.0]);
 }

@@ -125,6 +125,18 @@ pub const TITAN_STOMP_RADIUS: f32 = 14.0;
 pub const TITAN_STOMP_KNOCK: f32 = 9.0;
 /// What a foot coming down takes off a vehicle under it.
 pub const TITAN_STOMP_VEHICLE_DAMAGE: f32 = 120.0;
+/// The print a foot presses into the ground: a bowl this wide about the middle of its sole and this
+/// deep there, metres (`World::dig_crater`), marked with the sole's shape (`CraterEntry::print`).
+pub const TITAN_PRINT_RADIUS: f32 = 7.8;
+pub const TITAN_PRINT_DEPTH: f32 = 0.45;
+/// How far ahead of its ankle, which stands over where the foot is planted, the middle of the sole is, metres.
+pub const TITAN_SOLE_AHEAD: f32 = 2.4;
+/// How far from a foot coming down the vehicles standing on the ground are jolted, metres, and how
+/// fast one right beside it goes up, m/s. A vehicle heavier than `TITAN_JOLT_MASS`, kilograms, goes up
+/// the less, by the root of how many times heavier it is.
+pub const TITAN_JOLT_RADIUS: f32 = 25.0;
+pub const TITAN_JOLT: f32 = 3.0;
+pub const TITAN_JOLT_MASS: f32 = 2_500.0;
 /// Titan against Titan. A fist is stopped where it meets another Titan. A closed one landing on its body
 /// or legs gives it this share of the fist's speed as a shove, m/s per m/s, pushed where it lands, so it
 /// rocks back as well as stepping back; the puncher is pushed back by `TITAN_PUNCH_RECOIL` of that.

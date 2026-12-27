@@ -33,6 +33,8 @@ const FLANK_REACH: [f32; 2] = [12.0, 8.0];
 const FLANK_REACHED: f32 = 2.0;
 /// One with no token and no sight of the target stops this far from where it was last seen, metres.
 pub(super) const HOLD_OFF: f32 = 20.0;
+/// One of a squad joins in the fight of another of it who is this near, metres.
+const STANDS_BY: f32 = 40.0;
 
 /// A bot in a fight, as it stands.
 struct Member {
@@ -79,9 +81,36 @@ pub(super) fn send_flanking(world: &World, bot: &mut Bot, target: [f32; 3], yaw:
     true
 }
 
+/// Those of `ids` who are on their way with their squad turn to the fight that one of it near them is in. One who has nothing against armour leaves
+/// a tank to those who have.
+fn stand_by(world: &mut World, ids: &[u32]) {
+    let on_foot = |world: &World, id: u32| world.entities.get::<Player>(id).filter(|player| player.seat.is_none() && world.entities.alive(id)).map(|player| player.character.position);
+    let fights: Vec<(u32, [f32; 3], crate::game::Sight)> = ids
+        .iter()
+        .filter_map(|&id| {
+            let bot = world.entities.get::<Bot>(id).filter(|bot| bot.mode == BotMode::Pursue && bot.sight.sees)?;
+            Some((bot.squad?.id, on_foot(world, id)?, bot.sight.clone()))
+        })
+        .collect();
+    if fights.is_empty() {
+        return;
+    }
+    for &id in ids {
+        let Some(squad) = world.entities.get::<Bot>(id).filter(|bot| bot.mode == BotMode::Patrol && bot.march && bot.crew.is_none() && !bot.waits).and_then(|bot| bot.squad) else { continue };
+        let Some(at) = on_foot(world, id) else { continue };
+        let launcher = world.entities.of::<Player>(id).hands.hotbar.iter().any(anti_tank);
+        let near = fights.iter().filter(|(of, there, sight)| *of == squad.id && distance_2d(*there, at) < STANDS_BY && (sight.threat != Threat::Armour || launcher));
+        let Some((_, _, sight)) = near.min_by(|a, b| distance_2d(a.1, at).total_cmp(&distance_2d(b.1, at))) else { continue };
+        let Some(mut bot) = world.entities.get_mut::<Bot>(id) else { continue };
+        (bot.mode, bot.sight) = (BotMode::Pursue, crate::game::Sight { sees: false, ..sight.clone() });
+        new_goal(&mut bot);
+    }
+}
+
 /// Hands out the roles in the fights `ids` are in. A bot in none is an attacker with nothing kept,
 /// which is how one on its own has always fought.
 pub(super) fn assign(world: &mut World, ids: &[u32]) {
+    stand_by(world, ids);
     let mut fights: Vec<(u32, Vec<Member>)> = Vec::new();
     let mut freed: Vec<u32> = Vec::new();
     for &id in ids {

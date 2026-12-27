@@ -33,7 +33,7 @@ export { simplifyIndices, simplifyParts, type SimplifyOptions } from './scene/si
 export { AnimationClip, sampleTrack, type Track, type TrackPath, type Interpolation } from './animation/clip'
 export { Animator, Action } from './animation/animator'
 export { parseGlb, loadGlb, loadTextures, reloadTextures, type Gltf, type GltfImage } from './assets/gltf'
-export { Craters, CRATER_CAPACITY, CRATER_EMBER_LIFE, CRATER_FADE, CRATER_PLUMB, type CraterStrike } from './scene/craters'
+export { Craters, CRATER_CAPACITY, CRATER_EMBER_LIFE, CRATER_FADE, CRATER_PLUMB, PRINT_PADS, PRINT_ROUND, type CraterStrike } from './scene/craters'
 export { Scars, SCAR_BLOOD, SCAR_COOL, SCAR_CRACK, SCAR_DENT, SCAR_GOUGE, SCAR_HOLE, SCAR_HOT, SCAR_POINTS, SCAR_SLOTS, SCAR_SOOT, type Scar } from './scene/scars'
 export { HudLayer } from './hud/layer'
 export { MARK_FLOATS, PanelLayer } from './passes/panels'

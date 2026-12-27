@@ -281,7 +281,7 @@ mod tests {
         world.stream_around(x, z).unwrap();
         let ground = |world: &World| world.physics.ground_under([x, 0.0, z]).expect("ground at the spawn");
         let whole = ground(&world);
-        world.crater(Bowl { x: to_cm(x), z: to_cm(z), radius: 600, depth: 150 });
+        world.crater(Bowl { x: to_cm(x), z: to_cm(z), radius: 600, depth: 150, print: None });
         world.physics.refresh();
         let dug = ground(&world);
         assert!((0.5..=1.5).contains(&(whole - dug)), "{whole} m before and {dug} m after");
@@ -315,7 +315,7 @@ mod tests {
         };
         agrees(&world);
         let whole = world.ground_at(f64::from(x), f64::from(z)).unwrap();
-        world.crater(Bowl { x: to_cm(x), z: to_cm(z), radius: 600, depth: 150 });
+        world.crater(Bowl { x: to_cm(x), z: to_cm(z), radius: 600, depth: 150, print: None });
         world.physics.refresh();
         agrees(&world);
         let dug = world.ground_at(f64::from(x), f64::from(z)).unwrap();

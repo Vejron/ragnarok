@@ -173,6 +173,16 @@ const TREE_THUD: &[Layer] = &[ping(Sine, 90.0, 35.0, 0.35, 0.9), burst(Low, 700.
 /// Something heavy landing at its loudest.
 const THUD: &[Layer] = &[ping(Sine, 110.0, 45.0, 0.2, 0.7), burst(Low, 500.0, 120.0, 0.18, 0.5)];
 
+/// A Titan's foot coming down: a boom felt more than heard, the crunch of the ground under it, a second
+/// thump as the weight settles on it, and grit falling back.
+const TITAN_STEP: &[Layer] = &[
+    ping(Sine, 58.0, 24.0, 0.75, 1.0),
+    burst(Low, 420.0, 60.0, 0.5, 0.8),
+    burst(Band, 260.0, 120.0, 0.3, 0.4).after(0.02),
+    ping(Sine, 44.0, 26.0, 0.5, 0.5).after(0.18),
+    burst(High, 2600.0, 1800.0, 0.6, 0.07).after(0.12),
+];
+
 /// An Ion's or an Anvil's blaster bolt: a bright zap falling steeply, a voice an octave down chasing
 /// it, a crack at the front and a low thrum under it.
 const BLASTER: &[Layer] = &[ping(Saw, 1900.0, 170.0, 0.2, 0.5), ping(Square, 950.0, 95.0, 0.22, 0.25).after(0.008), ping(Sine, 3800.0, 600.0, 0.08, 0.3), burst(High, 5000.0, 3000.0, 0.03, 0.45), ping(Sine, 110.0, 55.0, 0.18, 0.5)];
@@ -261,6 +271,7 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { name: "tree_crack", seconds: 1.0, layers: TREE_CRACK },
     Recipe { name: "tree_thud", seconds: 1.2, layers: TREE_THUD },
     Recipe { name: "thud", seconds: 0.4, layers: THUD },
+    Recipe { name: "titan_step", seconds: 1.0, layers: TITAN_STEP },
     Recipe { name: "blaster", seconds: 0.35, layers: BLASTER },
     Recipe { name: "laser", seconds: 0.8, layers: LASER },
     Recipe { name: "launch_rocket", seconds: 0.6, layers: LAUNCH_ROCKET },

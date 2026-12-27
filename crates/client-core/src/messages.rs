@@ -37,6 +37,7 @@ pub enum ServerMessage {
     Sold(Sold),
     Front(Front),
     Promoted(Promoted),
+    Earned(Earned),
     Toll(Toll),
 }
 
@@ -44,7 +45,7 @@ pub enum ServerMessage {
 pub fn handles(tag: u8) -> bool {
     matches!(
         tag,
-        S_WELCOME | S_SNAPSHOT | S_PONG | S_LEAVE | S_KILL | S_SCORES | S_DESTROYED | S_DAMAGED | S_HIT | S_RTC | S_CARVED | S_PROFILES | S_NOTICE | S_BUILT | S_CRATERED | S_DUG | S_ARMOR | S_MARKS | S_BACKPACK | S_GATES | S_JOBS | S_DELIVERED | S_HEALED | S_REGROWN | S_WASHED | S_ORDERED | S_SOLD | S_FRONT | S_PROMOTED | S_TOLL
+        S_WELCOME | S_SNAPSHOT | S_PONG | S_LEAVE | S_KILL | S_SCORES | S_DESTROYED | S_DAMAGED | S_HIT | S_RTC | S_CARVED | S_PROFILES | S_NOTICE | S_BUILT | S_CRATERED | S_DUG | S_ARMOR | S_MARKS | S_BACKPACK | S_GATES | S_JOBS | S_DELIVERED | S_HEALED | S_REGROWN | S_WASHED | S_ORDERED | S_SOLD | S_FRONT | S_PROMOTED | S_EARNED | S_TOLL
     )
 }
 
@@ -81,6 +82,7 @@ pub fn decode_server(bytes: &[u8]) -> Option<ServerMessage> {
         S_SOLD => M::Sold(decode(bytes)?),
         S_FRONT => M::Front(decode(bytes)?),
         S_PROMOTED => M::Promoted(decode(bytes)?),
+        S_EARNED => M::Earned(decode(bytes)?),
         S_TOLL => M::Toll(decode(bytes)?),
         _ => return None,
     })

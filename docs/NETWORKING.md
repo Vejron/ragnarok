@@ -80,7 +80,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 11 | `profiles` | reliable | Names, outfit colours, teams and whether each player is a bot |
 | 12 | `notice` | reliable | What a world's scenario tells everyone: a message, the objective, or the scenario won or lost ([GAME-MODES.md](GAME-MODES.md)) |
 | 13 | `built` | reliable | Placed cubes added, removed and fallen |
-| 14 | `cratered` | reliable | Craters dug, in order, and how the shell that dug each struck |
+| 14 | `cratered` | reliable | Craters dug, in order, and how the shell that dug each struck, or that a Titan's foot did |
 | 15 | `dug` | reliable | To a joiner: each tile's ground as its difference from the tile file's heights |
 | 16 | `armor` | reliable | A round met a vehicle's armour: to whoever fired it and to its crew, what the armour made of it, the parts it hurt and the seats whose occupant it killed ([VEHICLES.md](VEHICLES.md)) |
 | 17 | `marks` | reliable | The marks rounds left on vehicles' armour since the last snapshot, in each vehicle's own frame, to the players within `INTEREST_RADIUS` of any (at most `MAX_HULL_MARKS`) |
@@ -96,6 +96,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
 | 28 | `promoted` | reliable | A player has risen to a rank ([GAME-MODES.md](GAME-MODES.md#ranks)), an index into `shared::ranks::RANKS`. To everyone |
 | 29 | `toll` | reliable | What a battle has cost: for each kind an army has, soldiers among them, how many blue and red have lost and how many of them were the player's own doing, and the player's merit. To each player with `front` |
+| 30 | `earned` | reliable | The player has earned so much merit in a battle, and what for in words, as "Junction taken" ([GAME-MODES.md](GAME-MODES.md#ranks)). To that player alone |
 
 ### The snapshot
 

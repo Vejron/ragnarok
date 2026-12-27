@@ -13,6 +13,7 @@ pub mod effects;
 pub mod emblems;
 pub mod engines;
 pub mod figure;
+pub mod footfall;
 pub mod gear;
 pub mod ground;
 pub mod hull;

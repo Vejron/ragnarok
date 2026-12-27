@@ -15,7 +15,7 @@ import { splash } from './splash'
 import { missileExhaust } from './launch'
 import type { Skidmarks } from './skidmarks'
 import type { Stir } from './waterwaves'
-import { markedOf, SPLASH, THRUSTER_RATE, TYRES, type Kick } from './looks'
+import { FOOTFALL, GROUND, blend, markedOf, SPLASH, thrownOf, THRUSTER_RATE, TYRES, type Kick } from './looks'
 
 /** What every vehicle's effects draw into and look things up in. */
 export interface FxWorld {
@@ -843,6 +843,32 @@ export function slamDust(world: FxWorld, at: readonly [number, number, number], 
       position: [at[0] + Math.cos(angle) * out, at[1] + rand(0, 2), at[2] + Math.sin(angle) * out],
       velocity: [Math.cos(angle) * rand(2, 8), rand(10, 28), Math.sin(angle) * rand(2, 8)],
       life: rand(1.5, 3), size: [3, rand(8, 14)], color: 0xa89d88, colorEnd: 0xcfc8b8, alpha: 0.5, drag: 1.6, gravity: 2, shape: 'puff',
+    })
+  }
+}
+
+/**
+ * The dust a Titan's foot drives out from under it as it comes down at `at` (its underside): a low ring
+ * rolling out over the ground, in the colour of its earth paled as a blast's haze is, or of the snow
+ * (`step_dust` in `crates/looks/src/footfall.rs`). In water there is none.
+ */
+export function stepDust(world: FxWorld, at: readonly [number, number, number]) {
+  const surface = world.surfaceAt(at[0], at[2])
+  if (surface === SURFACE_WATER) return
+  const color = winter && surface !== SURFACE_ASPHALT ? markedOf(surface, winter).cloud : blend(thrownOf(surface), GROUND.dust, GROUND.hazeShare)
+  const { puffs, from, out, up, life, size, alpha, drag } = FOOTFALL.dust
+  for (let i = 0; i < puffs; i++) {
+    const angle = ((i + rand(-0.4, 0.4)) / puffs) * Math.PI * 2
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+    const start = rand(...from)
+    const [x, z] = [at[0] + cos * start, at[2] + sin * start]
+    const speed = rand(...out)
+    // Along the ground, or level with the sole where that is on a roof or a bridge.
+    const ground = world.groundAt(x, z)
+    world.smoke.spawn({
+      position: [x, (Math.abs(ground - at[1]) < 3 ? ground : at[1]) + rand(0.2, 0.9), z],
+      velocity: [cos * speed, rand(...up), sin * speed],
+      life: rand(...life), size: [size[0], rand(size[1], size[2])], color, alpha, drag, gravity: -0.3, shape: 'puff',
     })
   }
 }

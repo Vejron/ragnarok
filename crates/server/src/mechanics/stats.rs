@@ -108,11 +108,11 @@ fn bump(map: &mut std::collections::BTreeMap<String, u32>, key: &str) {
     *map.entry(key.to_string()).or_default() += 1;
 }
 
-/// Player `by` felled a tree: one more on their count, if they are signed in. Called by
-/// `combat::damage_object` the moment it falls, as no event says who felled it.
-pub fn felled_tree(world: &mut World, by: u32) {
-    if let Some(mut account) = world.entities.get_mut::<Account>(by) {
-        account.stats.trees += 1;
+/// Adds to player `id`'s statistics as `add` does, if they are signed in: for what no event says who did, as a
+/// tree felled or a point taken.
+pub fn credit(world: &mut World, id: u32, add: impl FnOnce(&mut Stats)) {
+    if let Some(mut account) = world.entities.get_mut::<Account>(id) {
+        add(&mut account.stats);
         account.dirty = true;
     }
 }

@@ -89,6 +89,10 @@ pub type Source = Box<dyn Fn(&str) -> Result<Vec<u8>> + Send>;
 /// what grew there thins to it.
 const EARTH: u32 = 0x5d4c38;
 const SCAR_EDGE: f64 = 0.35;
+/// How far from its middle a Titan's footprint is looked for, and how wide the edge of its pads is, in
+/// radii of the print: about a texel.
+const PRINT_REACH: f64 = 1.05;
+const PRINT_EDGE: f64 = 0.07;
 /// Water where its surface is not drawn over the ground, and its ice in a winter world, sRGB.
 const WATER: u32 = 0x3f6f8f;
 const ICE: u32 = 0xd3dee9;
@@ -833,6 +837,19 @@ fn own_tinted(colour: u32, own: i32, kind: u8) -> u32 {
 /// shader's.
 pub const GROUND_TEXELS: f64 = looks::paint::TEXELS_PER_METRE.quest;
 
+/// How bare `bowl` leaves the ground `(dx, dz)` centimetres from its middle, 0 to 1: all earth in a
+/// crater's bowl and none at its rim, and all earth under the pads of a Titan's footprint.
+fn bared(bowl: &Bowl, dx: f64, dz: f64) -> f64 {
+    let radius = f64::from(bowl.radius.max(1));
+    let Some(yaw) = bowl.print else { return ((1.0 - dx.hypot(dz) / radius) / SCAR_EDGE).clamp(0.0, 1.0) };
+    if dx.abs().max(dz.abs()) > radius * PRINT_REACH {
+        return 0.0;
+    }
+    let (sin, cos) = f64::from(shared::quant::from_mrad(yaw)).sin_cos();
+    let (across, ahead) = ((dx * cos - dz * sin) / radius, (-dx * sin - dz * cos) / radius);
+    (0.5 - f64::from(looks::footfall::off_pads(across as f32, ahead as f32)) / PRINT_EDGE).clamp(0.0, 1.0)
+}
+
 /// A tile's ground from above, every mip level in turn, RGBA: its cover as `worldmesh` paints it
 /// (`paint_cover`), water where the tile's water stands over its bed, and in alpha half the tone
 /// `worldmesh::relief` bakes from the ground's shape there and round it. Inside each of `scars`, the
@@ -871,7 +888,7 @@ fn ground_of(grid: &Grid, corner: [f64; 2], loaded: &Loaded, around: &Around, sc
             let colour = if wet(cell_row, cell_column) { [16, 8, 0].map(|shift| ((water >> shift) & 0xff) as u8) } else { [painted[at], painted[at + 1], painted[at + 2]] };
             // How bare a crater has left the texel: all earth in its bowl, none at its rim.
             let (x, z) = ((corner[0] + (column as f64 + 0.5) * texel) * 100.0, (corner[1] + (row as f64 + 0.5) * texel) * 100.0);
-            let bare = scars.iter().map(|bowl| ((1.0 - (x - f64::from(bowl.x)).hypot(z - f64::from(bowl.z)) / f64::from(bowl.radius.max(1))) / SCAR_EDGE).clamp(0.0, 1.0)).fold(0.0, f64::max);
+            let bare = scars.iter().map(|bowl| bared(bowl, x - f64::from(bowl.x), z - f64::from(bowl.z))).fold(0.0, f64::max);
             let channel = |k: usize| {
                 let (grown, earth) = (f64::from(colour[k]), f64::from((EARTH >> (16 - 8 * k)) & 0xff));
                 (grown + (earth - grown) * bare).round() as u8
@@ -2422,6 +2439,17 @@ impl Streamer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_titans_footprint_bares_the_earth_under_its_toes_and_heel_and_not_beside_them() {
+        // A quarter turn to the left: its toes toward -x.
+        let print = Bowl { x: 0, z: 0, radius: 780, depth: 45, print: Some(shared::quant::to_mrad(std::f32::consts::FRAC_PI_2)) };
+        assert_eq!(bared(&print, -450.0, 150.0), 1.0, "under a toe");
+        assert_eq!(bared(&print, -450.0, -150.0), 1.0, "and the one beside it");
+        assert_eq!(bared(&print, 550.0, 0.0), 1.0, "under its heel");
+        assert_eq!(bared(&print, 0.0, 600.0), 0.0, "beside the foot the grass stands");
+        assert_eq!(bared(&Bowl { print: None, ..print }, 0.0, 400.0), 1.0, "where a crater as wide would have bared it");
+    }
 
     #[test]
     fn a_broken_pane_is_drawn_as_the_teeth_left_in_its_frame_clear_and_unlit_and_the_others_stay_whole() {

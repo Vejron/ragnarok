@@ -206,7 +206,7 @@ fn a_foot_coming_down_crushes_who_is_under_it_and_throws_those_around_it() {
     stand(&mut game, under, [foot[0] + 1.0, foot[2] - 1.0]);
     stand(&mut game, near, [foot[0] + 8.0, foot[2]]);
     stand(&mut game, far, [foot[0] + TITAN_STOMP_RADIUS + 3.0, foot[2]]);
-    stomp(&mut game.world, vid, foot, Some(pilot));
+    stomp(&mut game.world, vid, 0, foot, Some(pilot));
     assert!(!game.world.entities.alive(under), "crushed");
     let thrown = game.world.entities.of::<Player>(near).character;
     assert!(thrown.knock[0] > 3.0 && thrown.vy > 0.0 && !thrown.grounded, "thrown outwards: {thrown:?}");
@@ -224,8 +224,67 @@ fn a_foot_wrecks_a_jeep_it_comes_down_on() {
     for _ in 0..60 {
         game.step();
     }
-    stomp(&mut game.world, vid, [61.0, 0.0, 40.0], Some(pilot));
+    stomp(&mut game.world, vid, 0, [61.0, 0.0, 40.0], Some(pilot));
     assert!(game.world.entities.dead(jeep), "flattened: {} left", hp(&game, jeep));
+}
+
+#[test]
+fn a_walking_titans_feet_press_their_prints_into_the_ground_toes_first_and_stand_in_them() {
+    // Ground 3 m up, samples 2 m apart.
+    let ground = shared::terrain::Ground { origin: -20_000, cell: 200, side: 201, heights: vec![300; 201 * 201] };
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, spawns: vec![[15_000, 15_000]], tile_size: 40_000, ground, ..Default::default() };
+    let mut game = Game::new(map, 0).unwrap();
+    let pilot = join(&mut game);
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_TITAN, [0.0, 3.0 + TITAN_LEG_LENGTH + TITAN_HALF_EXTENTS[1], 0.0], 0.0);
+    for _ in 0..300 {
+        game.step();
+    }
+    assert!(crate::mechanics::seat(&mut game.world, pilot, vid, 0));
+    let settled = game.world.crater_marks().len();
+    let mut seq = 0;
+    for _ in 0..(8 * TICK_RATE) {
+        drive(&mut game, pilot, &mut seq, 0, 127);
+    }
+    let prints = game.world.crater_marks().split_off(settled);
+    assert!(prints.len() >= 3, "a print a step: {prints:?}");
+    for print in &prints {
+        assert!(print.print && print.solid, "a foot's print, with nothing burnt: {print:?}");
+        assert!(from_mrad(print.yaw).abs() < 0.1 && print.dip == 0, "its toes the way it walks: {print:?}");
+    }
+    let limbs = game.world.physics.limbs(vid).unwrap();
+    let standing = (0..2).filter(|&foot| limbs.step.swinging().is_none_or(|(swinging, _)| swinging != foot));
+    for foot in standing {
+        let [x, y, z] = limbs.planted[foot];
+        let ground = game.world.map.ground.height_at(x, z);
+        assert!(ground < 2.8 && (y - ground).abs() < 0.03, "the foot at {y} stands on the bottom of its print at {ground}");
+    }
+}
+
+#[test]
+fn a_foot_coming_down_jolts_a_jeep_near_it_a_tank_less_and_one_far_off_not_at_all() {
+    let mut game = game();
+    let pilot = join(&mut game);
+    let vid = titan(&mut game);
+    let near = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_JEEP, [69.0, 1.0, 40.0], 0.0);
+    let tank = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::protocol::KIND_TANK, [60.0, 1.5, 50.0], 0.0);
+    let far = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_JEEP, [60.0 + TITAN_JOLT_RADIUS + 5.0, 1.0, 40.0], 0.0);
+    for _ in 0..180 {
+        game.step();
+    }
+    let height = |game: &Game, car: u32| game.world.physics.car_pose(car).unwrap().position[1];
+    let stood = [near, tank, far].map(|car| height(&game, car));
+    stomp(&mut game.world, vid, 0, [60.0, 0.0, 40.0], Some(pilot));
+    let mut hopped = [0.0f32; 3];
+    for _ in 0..40 {
+        game.step();
+        for (most, (car, stood)) in hopped.iter_mut().zip([near, tank, far].into_iter().zip(stood)) {
+            *most = most.max(height(&game, car) - stood);
+        }
+    }
+    assert!(hopped[0] > 0.08, "the jeep near it hops: {hopped:?}");
+    assert!(hopped[1] < 0.5 * hopped[0], "the tank hardly stirs: {hopped:?}");
+    assert!(hopped[2] < 0.01, "the one far off stands still: {hopped:?}");
+    assert!(!game.world.entities.dead(near), "and none of them is hurt by it");
 }
 
 #[test]

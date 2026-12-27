@@ -10,7 +10,9 @@
 //!   and shoot, until it opens, and then fly off as fast as it was moving. One that closes on a vehicle
 //!   no heavier than `TITAN_LIFT_MASS` carries it off the same way.
 //! - **A step.** Where a foot comes down, soldiers under it are crushed and those around it are thrown
-//!   off their feet; vehicles, buildings, cubes and trees under it are hurt.
+//!   off their feet; vehicles, buildings, cubes and trees under it are hurt. The ground gives under
+//!   it and keeps its print, the vehicles standing near are jolted off their springs, and everyone in
+//!   `HEAR_STOMP` hears it.
 //! - **A slam.** Come down out of the air at `TITAN_SLAM_SPEED` or faster, it lands as a blast would,
 //!   wider and harder the faster it fell: soldiers are thrown and hurt, vehicles thrown and broken,
 //!   buildings bitten down and trees felled.
@@ -23,7 +25,7 @@
 use super::Mechanic;
 use super::life::{Harm, damage_entity};
 use crate::entities::{Component, With};
-use crate::game::{Fist, Player, Seats, Vehicle, World};
+use crate::game::{Fist, Player, Seats, Strike, Vehicle, World};
 use shared::consts::*;
 use shared::mounts::Muzzle;
 use shared::protocol::WEAPON_TITAN;
@@ -58,6 +60,8 @@ const CRUSH_RADIUS: f32 = 3.6;
 const CRUSH_HEIGHT: f32 = 4.0;
 /// How hard a foot coming down rams what is under it, m/s, as `ram_building` counts it.
 const STOMP_DV: f32 = 6.0;
+/// How far off its middle, towards the foot, a vehicle is pushed up as the ground jumps, metres.
+const JOLT_OFF: f32 = 0.4;
 /// Tree damage per m/s of a fist: any punch fells a tree.
 const TREE_DAMAGE_PER_SPEED: f32 = 60.0;
 /// The share of the speed a slam throws a vehicle outward with that it also throws it up with.
@@ -255,8 +259,53 @@ fn spar(world: &mut World, vid: u32, contact: Contact, closed: bool, pilot: Opti
     }
 }
 
-/// A foot of Titan `vid` comes down at `foot` (its underside).
-fn stomp(world: &mut World, vid: u32, foot: [f32; 3], pilot: Option<u32>) {
+/// The nearest Titan with a pilot aboard within `reach` metres of `at` across the ground: where it stands.
+pub fn nearest(world: &World, at: [f32; 3], reach: f32) -> Option<[f32; 3]> {
+    world
+        .entities
+        .all::<Vehicle>()
+        .filter(|(_, vehicle)| vehicle_def(vehicle.kind).spec.arms.is_some())
+        .filter(|&(vid, _)| !world.entities.dead(vid) && world.entities.get::<Seats>(vid).is_some_and(|seats| seats.rider(0).is_some()))
+        .filter_map(|(vid, _)| world.physics.car_pose(vid))
+        .map(|pose| ((pose.position[0] - at[0]).hypot(pose.position[2] - at[2]), pose.position))
+        .filter(|(distance, _)| *distance <= reach)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, position)| position)
+}
+
+/// The ground gives under foot `index` of Titan `vid`, which came down at `foot`: it keeps the print of
+/// the sole, and the foot goes down with it. On a roof, a bridge, water or a flat world's floor nothing does.
+fn press(world: &mut World, vid: u32, index: usize, foot: [f32; 3]) {
+    let Some(yaw) = world.physics.car_pose(vid).map(|pose| pose.yaw()) else { return };
+    let before = world.map.ground.height_at(foot[0], foot[2]);
+    let middle = [foot[0] - yaw.sin() * TITAN_SOLE_AHEAD, foot[1], foot[2] - yaw.cos() * TITAN_SOLE_AHEAD];
+    if world.dig_crater(middle, TITAN_PRINT_RADIUS, TITAN_PRINT_DEPTH, Strike::print(yaw)) {
+        world.physics.sink_foot(vid, index, before - world.map.ground.height_at(foot[0], foot[2]));
+    }
+}
+
+/// The ground jumps as a foot of Titan `vid` comes down at `foot`: every vehicle standing on it within
+/// `TITAN_JOLT_RADIUS` goes up off its springs, the side nearer the foot first.
+fn jolt(world: &mut World, vid: u32, foot: [f32; 3]) {
+    for car in world.physics.cars_touching_ball(foot, TITAN_JOLT_RADIUS, vid) {
+        let giant = world.entities.get::<Vehicle>(car).is_none_or(|vehicle| vehicle_def(vehicle.kind).spec.arms.is_some());
+        if giant || world.physics.car_on_rails(car) || !world.physics.car_grounded(car) {
+            continue;
+        }
+        let (Some(pose), Some(mass)) = (world.physics.car_pose(car), world.physics.car_mass(car)) else { continue };
+        let toward = [foot[0] - pose.position[0], foot[2] - pose.position[2]];
+        let distance = toward[0].hypot(toward[1]);
+        let near = 1.0 - ((distance - CRUSH_RADIUS) / (TITAN_JOLT_RADIUS - CRUSH_RADIUS)).clamp(0.0, 1.0);
+        let up = TITAN_JOLT * near * (TITAN_JOLT_MASS / mass.max(TITAN_JOLT_MASS)).sqrt();
+        // Pushed a little off its middle, towards the foot, it rocks as it goes up.
+        let off = JOLT_OFF / distance.max(JOLT_OFF);
+        let point = [pose.position[0] + toward[0] * off, pose.position[1], pose.position[2] + toward[1] * off];
+        world.physics.knock_car(car, [0.0, up, 0.0], point);
+    }
+}
+
+/// Foot `index` of Titan `vid` comes down at `foot` (its underside).
+fn stomp(world: &mut World, vid: u32, index: usize, foot: [f32; 3], pilot: Option<u32>) {
     let near = world.entities.ids_where::<Player>(|id, player| {
         let at = player.character.position;
         world.entities.alive(id) && player.embodied() && player.seat.is_none() && player.held.is_none() && (at[0] - foot[0]).hypot(at[2] - foot[2]) <= TITAN_STOMP_RADIUS && (at[1] - foot[1]).abs() <= CRUSH_HEIGHT
@@ -278,6 +327,9 @@ fn stomp(world: &mut World, vid: u32, foot: [f32; 3], pilot: Option<u32>) {
     }
     let middle = [foot[0], foot[1] + CRUSH_RADIUS * 0.5, foot[2]];
     strike(world, vid, middle, CRUSH_RADIUS, [0.0, -STOMP_DV, 0.0], TITAN_STOMP_VEHICLE_DAMAGE, pilot);
+    jolt(world, vid, foot);
+    press(world, vid, index, foot);
+    super::bots::make_noise(world, foot, pilot, super::bots::HEAR_STOMP);
 }
 
 /// Titan `vid` comes down between its `feet` at `impact` m/s, hard enough to be a slam: a blast without
@@ -358,7 +410,7 @@ impl Titans {
         }
         for foot in 0..2 {
             if limbs.landed[foot] && !wrecked {
-                stomp(world, vid, limbs.feet[foot], pilot);
+                stomp(world, vid, foot, limbs.feet[foot], pilot);
             }
         }
         if limbs.impact >= TITAN_SLAM_SPEED && !wrecked {

@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn only_the_wheeled_cars_have_a_swept_underside_and_it_leaves_a_flat_floor_between() {
         for def in VEHICLES {
-            let swept = [KIND_JEEP, KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_RG32, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN].contains(&def.kind);
+            let swept = [KIND_JEEP, KIND_SPORTS, KIND_ROADSTER, KIND_SCANNER, KIND_GOLF_CART, KIND_RG32, KIND_AMV, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN].contains(&def.kind);
             assert_eq!(def.spec.sweep > 0.0, swept, "{}", def.name);
             // A hull has one shape: a sweep goes with no outline, bow or nose of its own.
             assert!(!swept || (def.spec.profile.is_empty() && def.spec.bow == 0.0 && def.spec.nose == 0.0), "{}", def.name);

@@ -1,4 +1,4 @@
-import { CRATER_BUCKETS, CRATER_CELL, CRATER_DRY, CRATER_EMBER_LIFE, CRATER_EMBER_REACH, CRATER_FADE, CRATER_REACH, CRATER_SLOTS } from '../scene/craters'
+import { CRATER_BUCKETS, CRATER_CELL, CRATER_DRY, CRATER_EMBER_LIFE, CRATER_EMBER_REACH, CRATER_FADE, CRATER_REACH, CRATER_SLOTS, PRINT_PADS, PRINT_REACH, PRINT_ROUND } from '../scene/craters'
 
 /**
  * The craters' marks on the ground (DESTRUCTION.md#scorch), for any scene shader: the crater list and its hash
@@ -10,6 +10,14 @@ const CRATER_CELL = ${CRATER_CELL.toFixed(1)};
 const CRATER_BUCKETS = ${CRATER_BUCKETS}u;
 const CRATER_SLOTS = ${CRATER_SLOTS}u;
 const CRATER_REACH = ${CRATER_REACH.toFixed(2)};
+// How far a footprint's marks reach from its middle, in radii.
+const PRINT_REACH = ${PRINT_REACH.toFixed(2)};
+// How wide the walls of a footprint's pads are, in radii, and how deep they stand, as a share of its depth.
+const PRINT_WALL = 0.045;
+const PRINT_ROUND = ${PRINT_ROUND.toFixed(3)};
+const PRINT_DEEP = 0.8;
+// How far apart the bars across the pads are, metres.
+const PRINT_BAR = 0.85;
 // Seconds a fresh crater's embers take to go out.
 const CRATER_EMBER_LIFE = ${CRATER_EMBER_LIFE.toFixed(1)};
 // Seconds the earth a crater turned up stays dark and damp.
@@ -21,7 +29,7 @@ const CRATER_FADE = ${CRATER_FADE.toFixed(1)};
 
 // Two vec4s a crater: x, z, radius, depth (metres); then birth time (seconds), its lean (x, z: the way the
 // shell flew over the ground, as long as its share of the flight that lay along the ground) and its
-// contact with the ground (0 to 1, plus 2 for a solid shot). Marks fade with age.
+// contact with the ground (0 to 1, plus 2 for a solid shot and 4 for a footprint). Marks fade with age.
 @group(0) @binding(5) var<storage, read> craters: array<vec4f>;
 // Per bucket: a count, then that many crater indices.
 @group(0) @binding(6) var<storage, read> craterGrid: array<u32>;
@@ -114,8 +122,10 @@ struct CraterStrike {
   lean: vec2f,
   // How squarely it burst on the ground: 1 in it, towards 0 above it or on a vehicle.
   contact: f32,
-  // 1 for a charge that burns the ground, 0 for a solid shot.
+  // 1 for a charge that burns the ground, 0 for a solid shot or a footprint.
   burnt: f32,
+  // 1 for a Titan's footprint, whose \`lean\` is the way its toes point.
+  print: f32,
   // Four numbers 0 to 1 from the crater's seed: how big its heart is, how many rays it throws, how
   // wide its ring of soil lies and how ragged its edge is.
   vary: vec4f,
@@ -123,8 +133,25 @@ struct CraterStrike {
 
 fn craterStrike(index: u32, seed: vec2f) -> CraterStrike {
   let s = craters[index * 2u + 1u];
-  let shot = step(1.5, s.w);
-  return CraterStrike(s.yz, s.w - 2.0 * shot, 1.0 - shot, fract(vec4f(seed, seed.yx * 7.31)));
+  let print = step(3.5, s.w);
+  let shot = step(1.5, s.w - 4.0 * print);
+  return CraterStrike(s.yz, s.w - 4.0 * print - 2.0 * shot, 1.0 - shot, print, fract(vec4f(seed, seed.yx * 7.31)));
+}
+
+// How far \`at\` (across and ahead of the middle of a footprint, in its radii) is outside the nearest
+// pad of the sole, or, less than nothing, how far inside it.
+fn printPads(at: vec2f) -> f32 {
+  let p = vec2f(abs(at.x), at.y);
+  var off = 1e9;
+  var q = vec2f(0.0);
+${PRINT_PADS.map(([x, y, w, h]) => `  q = abs(p - vec2f(${x.toFixed(3)}, ${y.toFixed(3)})) - vec2f(${w.toFixed(3)}, ${h.toFixed(3)}) + PRINT_ROUND;
+  off = min(off, length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - PRINT_ROUND);`).join('\n')}
+  return off;
+}
+
+// A point \`off\` metres from the middle of a footprint \`r\` in radius, across and ahead of its toes' way, in radii.
+fn printAt(off: vec2f, r: f32, toes: vec2f) -> vec2f {
+  return vec2f(dot(off, vec2f(-toes.y, toes.x)), dot(off, toes)) / r;
 }
 
 // How far the rim is pushed in or out here, as a share of the radius: a ragged edge, not a circle.
@@ -195,11 +222,64 @@ fn craterGrass(root: vec2f) -> vec3f {
     }
     let dir = off / max(d, 1e-4);
     let seed = craterSeed(c);
+    if (craters[index * 2u + 1u].w > 3.5) {
+      // Round a foot the grass is pressed flat, away from the pads.
+      let out = printPads(printAt(off, c.z, craters[index * 2u + 1u].yz));
+      g += vec3f(dir * 1.3 * (1.0 - smoothstep(0.02, 0.16, out)) * fade, 0.0);
+      continue;
+    }
     g += vec3f(dir * 1.2 * smoothstep(0.7, 0.9, t) * (1.0 - smoothstep(0.95, 1.5, t)) * fade, 0.0);
     let k = craterStrike(index, seed);
     g.z = max(g.z, craterChar(off, seed, craterSplash(off, c.z, t, dir, seed, craterRagged(off, seed, k), k), k) * fade);
   }
   return g;
+}
+
+// The marks of a Titan's footprint \`c\` at \`off\` metres from its middle, \`t\` radii out along \`dir\`, added to
+// \`m\`: the shallow dip of the ground round it, and in it each pad pressed in with steep walls and bars
+// across it, bare earth under it and soil squeezed up at its edge.
+fn footprint(m: ptr<function, CraterMark>, c: vec4f, s: vec4f, off: vec2f, t: f32, dir: vec2f, seed: vec2f, pixel: f32, slope: f32, fade: f32) {
+  if (t >= PRINT_REACH) {
+    return;
+  }
+  let r = c.z;
+  if (t < 1.0) {
+    (*m).slope += dir * (slope * 4.0 * c.w * t * (1.0 - t * t) / r) * fade;
+  }
+  let toes = s.yz;
+  let right = vec2f(-toes.y, toes.x);
+  let at = printAt(off, r, toes);
+  let out = printPads(at) + (craterNoise(off * 2.3 + seed) - 0.5) * 0.03;
+  let age = frame.fog.w - s.x;
+  let weathered = smoothstep(0.25 * CRATER_FADE, 0.7 * CRATER_FADE, age);
+  let crisp = fade * (1.0 - 0.7 * weathered);
+  // The walls: which way they stand from how the distance to the pads grows.
+  let wall = 1.0 - smoothstep(0.5 * PRINT_WALL, PRINT_WALL, abs(out + 0.5 * PRINT_WALL));
+  if (wall > 0.0) {
+    let e = 0.01;
+    let grow = vec2f(printPads(at + vec2f(e, 0.0)) - printPads(at - vec2f(e, 0.0)), printPads(at + vec2f(0.0, e)) - printPads(at - vec2f(0.0, e)));
+    let away = grow / max(length(grow), 1e-4);
+    (*m).slope += (right * away.x + toes * away.y) * (slope * PRINT_DEEP * c.w / (1.5 * PRINT_WALL * r) * wall) * crisp;
+  }
+  let under = 1.0 - smoothstep(-0.02, 0.015, out);
+  // The wall on the sun's side shades the bottom as far as it stands high against the sun.
+  let sun = frame.sunDir.xyz;
+  let across = length(sun.xz);
+  if (under > 0.0 && sun.y > 0.0 && across > 1e-3) {
+    let shade = min(slope * PRINT_DEEP * c.w * across / sun.y, 0.6 * r);
+    let edge = off + sun.xz / across * shade;
+    let lit = 1.0 - smoothstep(-0.025, 0.025, printPads(printAt(edge, r, toes)) + (craterNoise(edge * 2.3 + seed) - 0.5) * 0.03);
+    (*m).sun = min((*m).sun, mix(1.0, lit, under * crisp));
+  }
+  // The bars, until they are finer than the pixels.
+  let bars = sin(at.y * r * (6.2832 / PRINT_BAR)) * under * (1.0 - smoothstep(0.15 * PRINT_BAR, 0.4 * PRINT_BAR, pixel));
+  (*m).slope += toes * (bars * 0.35 * crisp);
+  (*m).sky = min((*m).sky, 1.0 - 0.25 * under * crisp);
+  let earth = under * mix(1.0, 0.65, weathered) * fade;
+  (*m).earth = max((*m).earth, earth);
+  (*m).damp = max((*m).damp, earth * 0.6 * (1.0 - smoothstep(0.0, CRATER_DRY, age)));
+  let squeezed = smoothstep(0.0, 0.02, out) * (1.0 - smoothstep(0.03, 0.1, out + (craterNoise(off * 1.7 + seed.yx) - 0.5) * 0.08));
+  (*m).soil = max((*m).soil, squeezed * 0.8 * (1.0 - weathered) * fade);
 }
 
 // The marks at ground point \`xz\`, where a pixel spans \`pixel\` metres. Every crater listed in the
@@ -221,6 +301,11 @@ fn craterMarks(xz: vec2f, pixel: f32, slope: f32) -> CraterMark {
     let t = d / r;
     let dir = off / max(d, 1e-4);
     let seed = craterSeed(c);
+
+    if (craters[index * 2u + 1u].w > 3.5) {
+      footprint(&m, c, craters[index * 2u + 1u], off, t, dir, seed, pixel, slope, fade);
+      continue;
+    }
 
     // The bowl, depth (1 - t²)²: its slope down toward the middle.
     if (t < 1.0) {

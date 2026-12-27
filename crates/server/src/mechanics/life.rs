@@ -364,7 +364,7 @@ pub fn damage_entity(world: &mut World, id: u32, harm: Harm) -> bool {
         return false;
     }
     super::limbs::struck(world, id, part, lost, from, offset);
-    events::damaged(world, Damaged { victim: id, lost, attacker, weapon, from, at, head: part == PART_HEAD, killed, aboard: Vec::new() });
+    events::damaged(world, Damaged { victim: id, lost, attacker, weapon, from, at, head: part == PART_HEAD, killed, part: false, aboard: Vec::new() });
     if !killed {
         return false;
     }

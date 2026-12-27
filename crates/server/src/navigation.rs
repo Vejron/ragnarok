@@ -7,33 +7,72 @@
 //! body's head, touches anything static: a wall, a tree, a rock, the world's edge, or ground too
 //! steep to climb, or a fence runs through it. Buildings are hollow meshes, so the box test is what makes their walls, which are
 //! thin, block the cells they pass through. Two cells next to each other join only when their
-//! floors are within `MAX_RISE`, so a roof is an island of its own and a bridge joins the road at
+//! floors are within `Goer::rise`, so a roof is an island of its own and a bridge joins the road at
 //! its ends.
 //!
 //! The grid is built a chunk of 16 x 16 cells at a time, when a search first looks there, and a
 //! chunk is built again after a building in it is bitten or comes down (`forget`). That is dear, so a
 //! search over ground not yet looked at builds as much of it as its budget is good for and is cut
 //! short there (`cut_short`): asked again the next tick, it gets further.
+//!
+//! An army's vehicles go across country by a grid of the same kind (`NavGrid::driven`), with bigger cells
+//! that have room for a tank. Fences do not stop them, and nor does ground a soldier could step over, but
+//! deep water and banks do. A tree or a wall a heavy vehicle would break is ground it would rather go
+//! round, and shut to a light one. One on wheels would much rather go round a ditch, which it may stick in: tracks climb out of it.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sim::Physics;
+use sim::{Physics, Stops};
 use shared::consts::CAPSULE_RADIUS;
+use shared::terrain;
+use shared::vehicles::vehicle_def;
 use shared::world::WorldFile;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, VecDeque};
 
-/// The side of a cell, metres.
-pub const CELL: f32 = 1.0;
+/// Who gets about by a grid: how big its cells are and what shuts one, metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Goer {
+    /// The side of a cell.
+    cell: f32,
+    /// The box round the middle of a cell that has to be clear: half its width, and how far over the floor it starts
+    /// (anything lower is stepped or driven over) and ends.
+    half: f32,
+    from: f32,
+    top: f32,
+    /// How far to each side of a straight line cells have to be open as well.
+    side: f32,
+    /// The most two cells' floors may differ by and still join.
+    rise: f32,
+    /// A straight line is checked every this many metres along it.
+    line_step: f32,
+    /// Whether it is a vehicle.
+    drives: bool,
+}
+
+/// A soldier on foot, who walks up about 45 degrees.
+const ON_FOOT: Goer = Goer { cell: 1.0, half: 0.5, from: 0.5, top: 1.9, side: CAPSULE_RADIUS, rise: 1.0, line_step: 0.5, drives: false };
+/// A vehicle: the widest and the tallest an army has is a tank, 3.4 m and 2.8 m, and it needs a little room beside it and over it.
+const DRIVEN: Goer = Goer { cell: 2.0, half: 2.2, from: 0.7, top: 2.9, side: 0.0, rise: 0.8, line_step: 1.0, drives: true };
+/// Water deeper than this shuts a cell to a vehicle, metres.
+const WADE: f32 = 0.6;
+/// How much dearer a cell with a tree or a wall in it is to a vehicle that would break it, and one with a ditch in it to one on wheels.
+const ROUGH: i32 = 4;
+const DITCHED: i32 = 12;
+/// A ditch, or a hole, is where the ground lies `DITCH_DEEP` metres under that to both sides of it, which are so many metres off along the grid: a vehicle
+/// on wheels that goes down into one slowly puts its nose in the far side and sticks. It is in a cell whose middle is no more than `DITCH_BY` metres from its bottom.
+const DITCH_DEEP: f32 = 0.9;
+/// Its sides are short, so a vehicle gets up them where a bank as steep would be too much for it: the most two cells' floors differ by there and still join, metres.
+const DITCH_RISE: f32 = 1.2;
+const DITCH_SIDES: [[i32; 2]; 4] = [[3, 0], [0, 3], [2, 2], [2, -2]];
+const DITCH_BY: i32 = 1;
+/// A vehicle keeps a cell off a drop of more than this, metres. The floor of a bridge is more than `DECK` over the ground, and its sides are walls: a
+/// vehicle gets onto one, or off it, only where the two differ by no more than that.
+const LEDGE: f32 = 1.5;
+const DECK: f32 = 0.4;
+
 /// Cells along each side of a chunk.
 const CHUNK: i32 = 16;
-/// The blocking box runs from this far above the floor (anything lower is stepped over or walked
-/// up) to `BODY_TOP`, metres.
-const STEP_CLEAR: f32 = 0.5;
-const BODY_TOP: f32 = 1.9;
-/// The most two cells' floors may differ by and still join, metres: about the steepest slope a
-/// soldier walks up.
-const MAX_RISE: f32 = 1.0;
 /// A cell's floor is looked for from this far above the ground down to this far below it, metres.
 const FLOOR_FROM: f32 = 60.0;
 const FLOOR_BELOW: f32 = 20.0;
@@ -44,44 +83,75 @@ pub const MAX_SEARCH: usize = 6_000;
 /// whole of `MAX_SEARCH` for it.
 const ISLAND: usize = 400;
 /// How far round an end that is not open (someone standing against a wall) a search looks for an
-/// open cell to start or finish at, cells.
+/// open cell to start or finish at, cells, and how far its floor may be from the level the end is on, metres.
 const NEAR_OPEN: i32 = 2;
+const NEAR_LEVEL: f32 = 1.0;
 /// What building a chunk costs, counted in the cells a search looks at: about as long (`chunk_cost_in_cells`).
 const CHUNK_COST: usize = 4_000;
-/// A cell is shut when a fence or wall passes this near its middle, metres: over half a cell's
+/// A cell is shut to a soldier when a fence or wall passes this near its middle, metres: over half a cell's
 /// diagonal, so no step from cell to cell, straight or slanting, crosses one however thin it is.
 const FENCE_REACH: f32 = 0.75;
-/// A straight line is checked every this many metres along it.
-const LINE_STEP: f32 = 0.5;
 
 type Cell = (i32, i32);
+
+/// The ground in a cell: how high its floor is, NaN if it is shut; and to a vehicle, whether there is a tree or a wall on it that
+/// a heavy one would break, whether a ditch runs through it, and whether it is a bridge's.
+#[derive(Clone, Copy, Debug)]
+struct Ground {
+    floor: f32,
+    rough: bool,
+    ditch: bool,
+    deck: bool,
+}
+
+const SHUT: Ground = Ground { floor: f32::NAN, rough: false, ditch: false, deck: false };
 
 const SIDES: [Cell; 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 const AROUND: [Cell; 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
 
-/// The walking grid of a world, built as it is needed.
-#[derive(Default)]
+/// A grid of a world, built as it is needed: the soldiers' (`default`), or the vehicles' (`driven`).
 pub struct NavGrid {
-    /// Built chunks by chunk coordinates: each cell's floor height, row by row, NaN if blocked.
-    chunks: FxHashMap<Cell, Box<[f32]>>,
+    goer: Goer,
+    /// Built chunks by chunk coordinates: each cell's ground, row by row.
+    chunks: FxHashMap<Cell, Box<[Ground]>>,
     /// Chunks built so far, and how many there may be before the search under way is cut short.
     fresh: usize,
     most: Option<usize>,
     /// Whether the last search was.
     short: bool,
+    /// Whether the search under way is for a vehicle that breaks trees and walls, and for one on wheels, which sticks in ditches.
+    breaks: bool,
+    sticks: bool,
+    /// Chunks yet to be built before anyone asks for them (`plan`).
+    planned: VecDeque<Cell>,
 }
 
-/// The cell `[x, z]` (metres) is in.
-pub fn cell_of([x, z]: [f32; 2]) -> Cell {
-    ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
-}
-
-/// The middle of `cell`, metres.
-pub fn centre((i, j): Cell) -> [f32; 2] {
-    [(i as f32 + 0.5) * CELL, (j as f32 + 0.5) * CELL]
+impl Default for NavGrid {
+    fn default() -> Self {
+        Self::of(ON_FOOT)
+    }
 }
 
 impl NavGrid {
+    fn of(goer: Goer) -> Self {
+        Self { goer, chunks: FxHashMap::default(), fresh: 0, most: None, short: false, breaks: false, sticks: false, planned: VecDeque::new() }
+    }
+
+    /// The grid an army's vehicles go across country by.
+    pub fn driven() -> Self {
+        Self::of(DRIVEN)
+    }
+
+    /// The cell `[x, z]` (metres) is in.
+    pub fn cell_of(&self, [x, z]: [f32; 2]) -> Cell {
+        ((x / self.goer.cell).floor() as i32, (z / self.goer.cell).floor() as i32)
+    }
+
+    /// The middle of `cell`, metres.
+    fn centre(&self, (i, j): Cell) -> [f32; 2] {
+        [(i as f32 + 0.5) * self.goer.cell, (j as f32 + 0.5) * self.goer.cell]
+    }
+
     /// How many chunks have been built.
     #[cfg(test)]
     pub fn built(&self) -> usize {
@@ -94,23 +164,51 @@ impl NavGrid {
         self.short
     }
 
-    /// The height of `cell`'s floor, if a standing soldier can be there. A search that may build no more
-    /// ground is told there is none, and gives up (`short`).
-    pub fn floor(&mut self, physics: &Physics, map: &WorldFile, (i, j): Cell) -> Option<f32> {
+    /// The ground of `cell`. A search that may build no more ground is told it is shut, and gives up (`short`).
+    fn ground(&mut self, physics: &Physics, map: &WorldFile, (i, j): Cell) -> Ground {
         let key = (i.div_euclid(CHUNK), j.div_euclid(CHUNK));
         let cells = match self.chunks.entry(key) {
             Entry::Occupied(built) => built.into_mut(),
             Entry::Vacant(_) if self.most.is_some_and(|most| self.fresh >= most) => {
                 self.short = true;
-                return None;
+                return SHUT;
             }
             Entry::Vacant(unbuilt) => {
                 self.fresh += 1;
-                unbuilt.insert(build_chunk(physics, map, key))
+                unbuilt.insert(build_chunk(&self.goer, physics, map, key))
             }
         };
-        let floor = cells[(j.rem_euclid(CHUNK) * CHUNK + i.rem_euclid(CHUNK)) as usize];
-        (!floor.is_nan()).then_some(floor)
+        cells[(j.rem_euclid(CHUNK) * CHUNK + i.rem_euclid(CHUNK)) as usize]
+    }
+
+    /// The height of `cell`'s floor, if whoever goes by this grid can be there: a standing soldier, or a vehicle.
+    pub fn floor(&mut self, physics: &Physics, map: &WorldFile, cell: Cell) -> Option<f32> {
+        let ground = self.ground(physics, map, cell);
+        (!ground.floor.is_nan() && (!ground.rough || self.breaks)).then_some(ground.floor)
+    }
+
+    /// Whether there is room at `at` and `round` it (metres), with no tree, wall or ditch in the way.
+    pub fn room(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2], round: f32) -> bool {
+        // Its own box takes a cell some way past its edge.
+        let round = (round - self.goer.half).max(0.0);
+        let (lo, hi) = (self.cell_of(at.map(|v| v - round)), self.cell_of(at.map(|v| v + round)));
+        (lo.0..=hi.0).all(|i| (lo.1..=hi.1).all(|j| {
+            let ground = self.ground(physics, map, (i, j));
+            !ground.floor.is_nan() && !ground.rough && !ground.ditch
+        }))
+    }
+
+    /// Whether a ditch runs by `at`.
+    pub fn ditched(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2]) -> bool {
+        let cell = self.cell_of(at);
+        self.ground(physics, map, cell).ditch
+    }
+
+    /// How many times as dear as open ground `cell` is to whoever the search under way is for.
+    fn dear(&mut self, physics: &Physics, map: &WorldFile, cell: Cell) -> i32 {
+        let ground = self.ground(physics, map, cell);
+        let (rough, ditch) = (if self.breaks && ground.rough { ROUGH } else { 1 }, if self.sticks && ground.ditch { DITCHED } else { 1 });
+        rough.max(ditch)
     }
 
     /// Whether a standing soldier can be in `cell`.
@@ -118,18 +216,19 @@ impl NavGrid {
         self.floor(physics, map, cell).is_some()
     }
 
-    /// Whether a soldier can step from cell `a` to cell `b`: both open, and their floors near enough.
+    /// Whether whoever goes by this grid gets from cell `a` to cell `b`: both open, and their floors near enough.
     fn joins(&mut self, physics: &Physics, map: &WorldFile, a: Cell, b: Cell) -> bool {
-        match (self.floor(physics, map, a), self.floor(physics, map, b)) {
-            (Some(fa), Some(fb)) => (fa - fb).abs() <= MAX_RISE,
-            _ => false,
-        }
+        let (Some(fa), Some(fb)) = (self.floor(physics, map, a), self.floor(physics, map, b)) else { return false };
+        let (off, a, b) = ((fa - fb).abs(), self.ground(physics, map, a), self.ground(physics, map, b));
+        off <= if a.deck != b.deck { DECK } else if a.ditch || b.ditch { DITCH_RISE } else { self.goer.rise }
     }
 
     /// Forgets the chunks over `[min x, min z, max x, max z]` (metres), and a cell round it, so they
     /// are built again from the colliders as they are now.
     pub fn forget(&mut self, [x0, z0, x1, z1]: [f32; 4]) {
-        let (lo, hi) = (cell_of([x0 - CELL, z0 - CELL]), cell_of([x1 + CELL, z1 + CELL]));
+        // Something as far from a cell's middle as its box reaches counts there too.
+        let reach = self.goer.cell.max(self.goer.half);
+        let (lo, hi) = (self.cell_of([x0 - reach, z0 - reach]), self.cell_of([x1 + reach, z1 + reach]));
         let (lo, hi) = ((lo.0.div_euclid(CHUNK), lo.1.div_euclid(CHUNK)), (hi.0.div_euclid(CHUNK), hi.1.div_euclid(CHUNK)));
         self.chunks.retain(|&(ci, cj), _| ci < lo.0 || ci > hi.0 || cj < lo.1 || cj > hi.1);
     }
@@ -139,22 +238,23 @@ impl NavGrid {
     pub fn clear_line(&mut self, physics: &Physics, map: &WorldFile, from: [f32; 2], to: [f32; 2]) -> bool {
         let d = [to[0] - from[0], to[1] - from[1]];
         let length = d[0].hypot(d[1]);
-        let mut last = cell_of(from);
+        let mut last = self.cell_of(from);
         if length < 1e-3 {
             return self.open(physics, map, last);
         }
         // The body's two sides as well as its middle.
-        let side = [-d[1] / length * CAPSULE_RADIUS, d[0] / length * CAPSULE_RADIUS];
-        let steps = (length / LINE_STEP).ceil() as usize;
+        let side = [-d[1] / length * self.goer.side, d[0] / length * self.goer.side];
+        let steps = (length / self.goer.line_step).ceil() as usize;
         for n in 0..=steps {
             let t = n as f32 / steps as f32;
             let p = [from[0] + d[0] * t, from[1] + d[1] * t];
-            let middle = cell_of(p);
-            if !self.joins(physics, map, last, middle) {
+            let middle = self.cell_of(p);
+            // What would have to be broken or crossed on the way is gone round, or the search decides to go through it.
+            if self.dear(physics, map, middle) > 1 || !self.joins(physics, map, last, middle) {
                 return false;
             }
             for s in [1.0, -1.0] {
-                let beside = cell_of([p[0] + side[0] * s, p[1] + side[1] * s]);
+                let beside = self.cell_of([p[0] + side[0] * s, p[1] + side[1] * s]);
                 if !self.joins(physics, map, middle, beside) {
                     return false;
                 }
@@ -164,7 +264,7 @@ impl NavGrid {
         true
     }
 
-    /// The nearest open cell to `cell` with its floor within `MAX_RISE` of `level`, `cell` itself if
+    /// The nearest open cell to `cell` with its floor within `NEAR_LEVEL` of `level`, `cell` itself if
     /// it is one, within `NEAR_OPEN`.
     fn near_open(&mut self, physics: &Physics, map: &WorldFile, cell: Cell, level: f32) -> Option<Cell> {
         (0..=NEAR_OPEN).find_map(|ring| {
@@ -174,7 +274,7 @@ impl NavGrid {
                 .map(|(di, dj)| (cell.0 + di, cell.1 + dj))
                 .collect();
             around.sort_by_key(|&(i, j)| (i - cell.0).pow(2) + (j - cell.1).pow(2));
-            around.into_iter().find(|&c| self.floor(physics, map, c).is_some_and(|floor| (floor - level).abs() <= MAX_RISE))
+            around.into_iter().find(|&c| self.floor(physics, map, c).is_some_and(|floor| (floor - level).abs() <= NEAR_LEVEL))
         })
     }
 
@@ -221,14 +321,23 @@ impl NavGrid {
         found
     }
 
+    /// `find_path` for a vehicle of `kind`: a heavy one breaks trees and walls, and others have to go round them.
+    pub fn find_way(&mut self, physics: &Physics, map: &WorldFile, from: [f32; 3], to: [f32; 3], kind: u8, budget: &mut usize) -> Option<Vec<[f32; 2]>> {
+        let def = vehicle_def(kind);
+        (self.breaks, self.sticks) = (def.body.heavy, def.spec.steer_lock > 0.0);
+        let found = self.find_path(physics, map, from, to, budget);
+        (self.breaks, self.sticks) = (false, false);
+        found
+    }
+
     fn search(&mut self, physics: &Physics, map: &WorldFile, from: [f32; 3], to: [f32; 3], budget: &mut usize) -> Option<Vec<[f32; 2]>> {
         let (level_from, level_to) = (from[1], to[1]);
         let (from, to) = ([from[0], from[2]], [to[0], to[2]]);
         if self.clear_line(physics, map, from, to) {
             return Some(vec![to]);
         }
-        let start = self.near_open(physics, map, cell_of(from), level_from)?;
-        let goal = self.near_open(physics, map, cell_of(to), level_to)?;
+        let start = self.near_open(physics, map, self.cell_of(from), level_from)?;
+        let goal = self.near_open(physics, map, self.cell_of(to), level_to)?;
         if self.short {
             return None;
         }
@@ -271,7 +380,7 @@ impl NavGrid {
                 {
                     continue;
                 }
-                let reached = so_far + if diagonal { 14 } else { 10 };
+                let reached = so_far + if diagonal { 14 } else { 10 } * self.dear(physics, map, next);
                 if cost.get(&next).is_none_or(|&known| reached < known) {
                     cost.insert(next, reached);
                     came.insert(next, cell);
@@ -286,10 +395,29 @@ impl NavGrid {
     /// Builds the grid within `radius` metres of `at` now, where many are about to walk, so that no
     /// search has to: a chunk takes about half a millisecond.
     pub fn prepare(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2], radius: f32) {
-        let (from, to) = (cell_of(at.map(|v| v - radius)), cell_of(at.map(|v| v + radius)));
-        for ci in from.0.div_euclid(CHUNK)..=to.0.div_euclid(CHUNK) {
-            for cj in from.1.div_euclid(CHUNK)..=to.1.div_euclid(CHUNK) {
+        for (ci, cj) in self.chunks_round(at, radius) {
+            self.floor(physics, map, (ci * CHUNK, cj * CHUNK));
+        }
+    }
+
+    /// The chunks within `radius` metres of `at`, a square of them.
+    fn chunks_round(&self, at: [f32; 2], radius: f32) -> Vec<Cell> {
+        let (from, to) = (self.cell_of(at.map(|v| v - radius)), self.cell_of(at.map(|v| v + radius)));
+        (from.0.div_euclid(CHUNK)..=to.0.div_euclid(CHUNK)).flat_map(|ci| (from.1.div_euclid(CHUNK)..=to.1.div_euclid(CHUNK)).map(move |cj| (ci, cj))).collect()
+    }
+
+    /// Has the grid within `radius` metres of `at` built a little at a time (`build_planned`), those planned first first.
+    pub fn plan(&mut self, at: [f32; 2], radius: f32) {
+        let more = self.chunks_round(at, radius);
+        self.planned.extend(more);
+    }
+
+    /// Builds the next chunk that is planned and nobody has asked for yet, if there is one.
+    pub fn build_planned(&mut self, physics: &Physics, map: &WorldFile) {
+        while let Some((ci, cj)) = self.planned.pop_front() {
+            if !self.chunks.contains_key(&(ci, cj)) {
                 self.floor(physics, map, (ci * CHUNK, cj * CHUNK));
+                break;
             }
         }
     }
@@ -297,10 +425,10 @@ impl NavGrid {
     /// The cells of a found way cut down to its corners: from each corner, on to the furthest
     /// cell of the way still in a clear straight line.
     fn smooth(&mut self, physics: &Physics, map: &WorldFile, from: [f32; 2], to: [f32; 2], cells: Vec<Cell>) -> Vec<[f32; 2]> {
-        let mut points: Vec<[f32; 2]> = cells.into_iter().skip(1).map(centre).collect();
+        let mut points: Vec<[f32; 2]> = cells.into_iter().skip(1).map(|cell| self.centre(cell)).collect();
         // Finish where it was asked to, if that can be walked to from the last cell, or is just past
         // it: a cell is blocked when anything is in it, and against a wall there is still room to stand.
-        let reach = (NEAR_OPEN as f32 + 0.5) * CELL;
+        let reach = (NEAR_OPEN as f32 + 0.5) * self.goer.cell;
         match points.last().copied() {
             Some(last) if (to[0] - last[0]).hypot(to[1] - last[1]) < reach || self.clear_line(physics, map, last, to) => points.push(to),
             None => points.push(to),
@@ -335,25 +463,66 @@ fn trace(came: &FxHashMap<Cell, Cell>, start: Cell, goal: Cell) -> Vec<Cell> {
     cells
 }
 
-/// The floor of every cell of chunk `key`, NaN where it is blocked.
-fn build_chunk(physics: &Physics, map: &WorldFile, (ci, cj): Cell) -> Box<[f32]> {
-    let mut cells = vec![f32::NAN; (CHUNK * CHUNK) as usize].into_boxed_slice();
+/// Whether there is a ditch or a hole at `[x, z]` for a vehicle that comes over it along `dir`, one metre long.
+pub fn ditch(ground: &terrain::Ground, [x, z]: [f32; 2], [dx, dz]: [f32; 2]) -> bool {
+    let side = DITCH_SIDES[0][0] as f32;
+    let high = |along: f32| ground.height_at(x + dx * along, z + dz * along);
+    high(-side).min(high(side)) - high(0.0) > DITCH_DEEP
+}
+
+/// Whether a ditch or a hole runs through the ground round a point of the square of `size` metres that starts at `corner`, whole metres.
+fn ditches(ground: &terrain::Ground, corner: [i32; 2], size: i32) -> impl Fn([f32; 2]) -> bool {
+    let margin = DITCH_BY + DITCH_SIDES[0][0];
+    let (side, start) = (if ground.is_flat() { 0 } else { size + 2 * margin + 1 }, corner.map(|v| v - margin));
+    let heights: Vec<f32> = (0..side * side).map(|at| ground.height_at((start[0] + at % side) as f32, (start[1] + at / side) as f32)).collect();
+    let high = move |i: i32, j: i32| heights[(j * side + i) as usize];
+    let deep = move |i: i32, j: i32| DITCH_SIDES.iter().any(|&[di, dj]| high(i - di, j - dj).min(high(i + di, j + dj)) - high(i, j) > DITCH_DEEP);
+    move |[x, z]| {
+        let [i, j] = [x as i32 - start[0], z as i32 - start[1]];
+        side > 0 && (-DITCH_BY..=DITCH_BY).any(|di| (-DITCH_BY..=DITCH_BY).any(|dj| deep(i + di, j + dj)))
+    }
+}
+
+/// The ground of every cell of chunk `key` for `goer`.
+fn build_chunk(goer: &Goer, physics: &Physics, map: &WorldFile, (ci, cj): Cell) -> Box<[Ground]> {
+    let mut cells = vec![SHUT; (CHUNK * CHUNK) as usize].into_boxed_slice();
+    let across = CHUNK * goer.cell as i32;
+    let ditched = goer.drives.then(|| ditches(&map.ground, [ci * across, cj * across], across));
     for row in 0..CHUNK {
         for column in 0..CHUNK {
-            let [x, z] = centre((ci * CHUNK + column, cj * CHUNK + row));
+            let [x, z] = [(ci * CHUNK + column) as f32 + 0.5, (cj * CHUNK + row) as f32 + 0.5].map(|v| v * goer.cell);
             if !map.is_inside((x * 100.0) as i32, (z * 100.0) as i32) {
                 continue;
             }
-            let top = map.ground.height_at(x, z) + FLOOR_FROM;
-            let Some(down) = physics.cast_ray_static([x, top, z], [0.0, -1.0, 0.0], FLOOR_FROM + FLOOR_BELOW) else { continue };
+            let (top, reach) = (map.ground.height_at(x, z) + FLOOR_FROM, FLOOR_FROM + FLOOR_BELOW);
+            // A vehicle that breaks what stands there does not climb it.
+            let down = if goer.drives { physics.cast_ray_unbroken([x, top, z], [0.0, -1.0, 0.0], reach) } else { physics.cast_ray_static([x, top, z], [0.0, -1.0, 0.0], reach) };
+            let Some(down) = down else { continue };
             let floor = top - down;
-            let half = [CELL / 2.0, (BODY_TOP - STEP_CLEAR) / 2.0, CELL / 2.0];
+            let half = [goer.half, (goer.top - goer.from) / 2.0, goer.half];
+            let middle = [x, floor + (goer.top + goer.from) / 2.0, z];
+            let ground = &mut cells[(row * CHUNK + column) as usize];
+            if goer.drives {
+                let deep = physics.water_level(x, z).is_some_and(|level| level - floor > WADE);
+                let drops = |(di, dj): Cell| {
+                    let [x, z] = [x + di as f32 * goer.cell, z + dj as f32 * goer.cell];
+                    map.ground.height_at(x, z) < floor - LEDGE && physics.cast_ray_static([x, floor + goer.from, z], [0.0, -1.0, 0.0], goer.from + LEDGE).is_none()
+                };
+                let stops = if deep || SIDES.into_iter().any(drops) { Stops::Every } else { physics.box_stops_vehicles(middle, half) };
+                if stops != Stops::Every {
+                    let deck = floor - map.ground.height_at(x, z) > DECK;
+                    // A bridge goes over it.
+                    let ditch = !deck && ditched.as_ref().is_some_and(|ditched| ditched([x, z]));
+                    *ground = Ground { floor, rough: stops == Stops::Light, ditch, deck };
+                }
+                continue;
+            }
             // A fence or wall is thin enough to pass between two cells' boxes, corner to corner: a cell it
             // runs near is shut. (The floor's ray goes through a fence, and a wall's top is no floor
             // since the box below it meets the wall.)
             let fenced = || physics.objects_near([x, floor + FENCE_REACH, z], FENCE_REACH).iter().any(|object| matches!(object, sim::Obj::Line(_)));
-            if !physics.box_touches_static([x, floor + (BODY_TOP + STEP_CLEAR) / 2.0, z], half) && !fenced() {
-                cells[(row * CHUNK + column) as usize] = floor;
+            if !physics.box_touches_static(middle, half) && !fenced() {
+                ground.floor = floor;
             }
         }
     }

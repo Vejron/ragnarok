@@ -477,7 +477,7 @@ pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3]
     }
     world.felled.insert(object);
     if let (Obj::Tree(_), Some(by)) = (object, by) {
-        super::stats::felled_tree(world, by);
+        super::credit(world, by, |stats| stats.trees += 1);
     }
     // How hard it was hit, for the way it falls: a killing blow of its own health is 64, and
     // four times that or more is the most violent a client shows.
@@ -532,7 +532,7 @@ fn wear_vehicle(world: &mut World, vid: u32, amount: u8, attacker: Option<u32>, 
     let at = world.physics.car_pose(vid).map(|pose| pose.position);
     let from = attacker.and_then(|id| position_of(world, id));
     let struck = point.or_else(|| at.map(|p| [p[0], p[1] + 0.8, p[2]])).unwrap_or([0.0; 3]);
-    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: struck, head: false, killed: wrecked, aboard: seated });
+    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: struck, head: false, killed: wrecked, part: false, aboard: seated });
     if wrecked {
         // The way the blow went: from whoever struck it, or else from where it landed, to the hull.
         let away = at.and_then(|hull| {
@@ -562,7 +562,7 @@ pub fn part_struck(world: &mut World, vid: u32, lost: u8, attacker: Option<u32>,
     }
     let aboard = world.entities.get::<Seats>(vid).map(|seats| seats.riders().collect::<Vec<u32>>()).unwrap_or_default();
     let from = attacker.and_then(|id| position_of(world, id));
-    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: point, head: false, killed: false, aboard });
+    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: point, head: false, killed: false, part: true, aboard });
 }
 
 /// Vehicle `vid`'s ammunition goes up: it is a wreck at once, with nobody given the time to get out.
@@ -1163,15 +1163,25 @@ pub fn land(world: &mut World, flight: &Flight, met: &Strike, round: &Round) {
     }
 }
 
-/// Where a thing lobbed by player `id` starts and which way it goes: from their eye, `loft` radians above
-/// where they look and `muzzle` metres out, or at the wall if one is nearer, its `radius` clear of it.
+/// Where a thing lobbed by player `id` starts and which way it goes (`lob_from` their eye).
 fn lob(world: &World, id: u32, loft: f32, muzzle: f32, radius: f32) -> Option<([f32; 3], [f32; 3])> {
     let player = world.entities.get::<Player>(id)?;
     let input = player.input;
-    let dir = look(from_mrad(input.yaw), (from_mrad(input.pitch()) + loft).clamp(-MAX_PITCH, MAX_PITCH));
-    let eye = player.eye();
+    Some(lob_from(world, player.eye(), [from_mrad(input.yaw), from_mrad(input.pitch())], loft, muzzle, radius))
+}
+
+/// Where a thing lobbed from `eye` along the look `[yaw, pitch]` starts and which way it goes: `loft` radians above
+/// that look and `muzzle` metres out, or at the wall if one is nearer, its `radius` clear of it.
+fn lob_from(world: &World, eye: [f32; 3], [yaw, pitch]: [f32; 2], loft: f32, muzzle: f32, radius: f32) -> ([f32; 3], [f32; 3]) {
+    let dir = look(yaw, (pitch + loft).clamp(-MAX_PITCH, MAX_PITCH));
     let reach = world.physics.cast_ray(eye, dir, muzzle + radius, 0).map_or(muzzle, |t| (t - radius).max(0.0));
-    Some((vec3::along(eye, dir, reach), dir))
+    (vec3::along(eye, dir, reach), dir)
+}
+
+/// Where a grenade thrown from `eye` along the look `[yaw, pitch]` leaves the hand, and how fast it goes which way, m/s.
+pub(super) fn grenade_from(world: &World, eye: [f32; 3], look: [f32; 2]) -> ([f32; 3], [f32; 3]) {
+    let (position, dir) = lob_from(world, eye, look, GRENADE_LOFT, GRENADE_MUZZLE, GRENADE_RADIUS);
+    (position, dir.map(|v| v * GRENADE_SPEED))
 }
 
 /// Where a thing let go of from player `id`'s own hand (`Player::barrel`, a headset's) starts, which
@@ -1191,8 +1201,8 @@ fn throw_grenade(world: &mut World, id: u32) {
     let (position, velocity) = match from_the_hand(world, id) {
         Some((position, dir, speed)) => (position, dir.map(|v| v * speed.min(GRENADE_THROW_MAX))),
         None => {
-            let Some((position, dir)) = lob(world, id, GRENADE_LOFT, GRENADE_MUZZLE, GRENADE_RADIUS) else { return };
-            (position, dir.map(|v| v * GRENADE_SPEED))
+            let Some(player) = world.entities.get::<Player>(id) else { return };
+            grenade_from(world, player.eye(), [from_mrad(player.input.yaw), from_mrad(player.input.pitch())])
         }
     };
     world.launch(Flying::new(PROJECTILE_GRENADE, id, position, velocity, GRENADE_FUSE_TICKS));
@@ -1283,7 +1293,7 @@ fn use_item(world: &mut World, id: u32) {
         ItemKind::Grenade | ItemKind::Launcher | ItemKind::Flare => {
             let ready = fresh && player.hands.fire_cooldown == 0;
             let room = match item.kind {
-                ItemKind::Grenade => projectiles::count(&world.entities, None) < MAX_ROCKETS + MAX_GRENADES,
+                ItemKind::Grenade => projectiles::grenades_left(&world.entities) > 0,
                 ItemKind::Launcher => projectiles::count(&world.entities, Some(PROJECTILE_ROCKET)) < MAX_ROCKETS,
                 _ => projectiles::count(&world.entities, Some(PROJECTILE_FLARE)) < MAX_FLARES,
             };

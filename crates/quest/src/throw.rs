@@ -15,9 +15,8 @@ pub const SWING_FRAMES: usize = 3;
 pub const SWING_WINDOW: f64 = 0.15;
 /// How much faster a grenade leaves than the hand that throws it: nothing weighs in a controller,
 /// so a swing that feels hard is gentler than an arm throwing a real one. Measured on the headset, a
-/// hard overarm swing of an ape's arm reaches 6 to 7.5 m/s, which this makes 22 to 29 m/s, over the
-/// server's `GRENADE_THROW_MAX` of 20 (about 40 m): the player asked for three times the 1.3 first
-/// tried, whose hard throws went 5 to 9 m.
+/// hard overarm swing of an ape's arm reaches 6 to 7.5 m/s, which this makes 22 to 29 m/s. The server
+/// throws none faster than `GRENADE_THROW_MAX` of 26, which lands about 36 m off.
 pub const THROW_GAIN: f32 = 3.9;
 /// How long the hand as it let go is sent in place of where it is now, seconds: the press that
 /// throws is acted on a couple of ticks after the hand that went with it arrives (the server's jitter

@@ -162,8 +162,11 @@ impl Director {
 
     /// Sends ambulance `u`, which is at `here`, to `at`.
     fn go_to(&mut self, world: &mut World, side: usize, u: usize, here: [f32; 2], at: [f32; 2]) {
-        let from = [here[0], world.map.ground.height_at(here[0], here[1]), here[1]];
-        let way = platoon::across(world, here, at).unwrap_or_else(|| self.route(world, from, at, LEG));
+        let mut budget = platoon::LOOKED_AT;
+        let way = match platoon::across(world, self.units[side][u].kind, stands_on(world, self.units[side][u].vid).unwrap_or(on_ground(world, here)), on_ground(world, at), &mut budget) {
+            Some(way) => way,
+            None => self.way_to(world, side, u, at, &mut budget),
+        };
         self.units[side][u].wheel = self.driver(world, side, u);
         self.drive(world, side, u, way);
     }

@@ -74,7 +74,7 @@ pub(super) fn feel(world: &World, id: u32, bot: &mut Bot, at: [f32; 3], noises: 
         if noise.by == Some(id) || noise.by.is_some_and(|by| same_team(world, id, by)) {
             continue;
         }
-        if noise.reach >= HEAR_BLAST && vec3::distance(noise.at, at) < BLAST_NEAR {
+        if noise.reach >= HEAR_STOMP && vec3::distance(noise.at, at) < BLAST_NEAR {
             shake(bot, BLAST_SHOCK);
         }
         if passes_near(noise, at) {

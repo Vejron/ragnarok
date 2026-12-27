@@ -22,6 +22,7 @@ fn field(off: f32) -> Field {
     let place = |name: &str, x: f32| crate::battle::Place { name: name.into(), at: [x, 250.0], radius: 20.0 };
     game.world.battle = Some(crate::battle::Battle::new([place("a", -200.0), place("b", 200.0)], vec![place("c", 0.0)], 60.0));
     let operator = game.add_bot(STAND, TEAM_BLUE, vec![STAND]).unwrap();
+    game.world.entities.of_mut::<Player>(operator).hands.hotbar = crate::game::starting_hotbar();
     {
         let mut bot = game.world.entities.of_mut::<Bot>(operator);
         (bot.march, bot.aim.skill, bot.operator) = (true, 0.45, Some(Operator { stand: Some(STAND), ..Default::default() }));

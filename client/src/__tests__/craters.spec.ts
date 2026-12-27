@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import './blanktrees'
-import { Craters, Mesh } from '@ragnarok/engine'
+import { Craters, Mesh, PRINT_PADS, PRINT_ROUND } from '@ragnarok/engine'
 import { Grass, chunkBlades } from '@/render/grass'
+import { FOOTFALL } from '@/render/looks'
 import { Terrain } from '@/sim/terrain'
 import { WorldView } from '@/worldview'
 import { decodeManifest, decodeTile, type TileData, type TileRef } from '@/world'
@@ -28,7 +29,7 @@ function city() {
 }
 
 /** A crater centred on `(x, z)` metres, in the server's whole centimetres. */
-const crater = (x: number, z: number, radius = 600, depth = 150, age = 0) => ({ x: Math.round(x * 100), z: Math.round(z * 100), radius, depth, yaw: 0, dip: 1, contact: 1, solid: false, age })
+const crater = (x: number, z: number, radius = 600, depth = 150, age = 0) => ({ x: Math.round(x * 100), z: Math.round(z * 100), radius, depth, yaw: 0, dip: 1, contact: 1, solid: false, print: false, age })
 
 /** What the server sends a joiner of `view`'s ground (`Dug`): each dug tile's difference from its file, as runs. */
 function dugOf(view: WorldView, tiles: Map<TileRef, TileData>) {
@@ -88,6 +89,30 @@ describe('craters', () => {
     expect(leanZ).toBeCloseTo(0)
     // Its contact, and 2 on top for the solid shot.
     expect(contact).toBeCloseTo(2.5)
+  })
+
+  it('mark a Titan\'s footprint with the shape of its sole and clear only the grass under it, with no blast\'s dust', () => {
+    // The engine's sole is the Quest's (crates/looks/src/footfall.rs).
+    expect([PRINT_PADS, PRINT_ROUND]).toEqual([FOOTFALL.pads, FOOTFALL.round])
+    const { view, tiles, scene } = city()
+    for (const [ref, tile] of tiles) view.attachTile(ref, tile)
+    const bared: { x: number; z: number; radius: number }[] = []
+    view.grass = { dent: (x: number, z: number, radius: number) => bared.push({ x, z, radius }), heal: () => {} } as never
+    const [x, z] = [-50, 20]
+    const before = view.terrain!.heightAt(x, z)
+    // Its toes toward -X.
+    view.cratered([{ ...crater(x, z, 780, 45), yaw: Math.PI / 2, dip: 0, solid: true, print: true }], true)
+    expect(before - view.terrain!.heightAt(x, z), 'the ground is pressed in').toBeGreaterThan(0.2)
+    const [leanX, leanZ, contact] = scene.craters.data.subarray(5, 8)
+    expect(leanX).toBeCloseTo(-1)
+    expect(leanZ).toBeCloseTo(0)
+    // Its contact, 2 as nothing is burnt, and 4 for the print.
+    expect(contact).toBe(7)
+    const clear = (px: number, pz: number) => bared.some((round) => Math.hypot(px - round.x, pz - round.z) < round.radius * 0.8)
+    expect(clear(x - 5, z), 'under its toes').toBe(true)
+    expect(clear(x + 5.5, z), 'under its heel').toBe(true)
+    expect(clear(x, z + 6), 'beside the foot').toBe(false)
+    expect((view as unknown as { dusted: unknown[] }).dusted, 'the foot makes its own dust').toHaveLength(0)
   })
 
   it('are dug into a tile that streams in after them, as if it had been here', () => {

@@ -44,6 +44,8 @@ pub struct Damaged {
     pub head: bool,
     /// This took the last of its health.
     pub killed: bool,
+    /// It was a part of a vehicle that lost this, and the vehicle's own health is as it was.
+    pub part: bool,
     /// Whoever rode in it, for a vehicle: they feel the hit as well.
     pub aboard: Vec<u32>,
 }

@@ -1,5 +1,5 @@
 import { GRAVITY, TICK_DT } from './consts'
-import { GRENADE_BOUNCE, GRENADE_FUSE_TICKS, GRENADE_LOFT, GRENADE_MUZZLE, GRENADE_RADIUS, GRENADE_SPEED, MAX_AIM_PITCH } from './items'
+import { GRENADE_BLAST_RADIUS, GRENADE_BOUNCE, GRENADE_FUSE_TICKS, GRENADE_LOFT, GRENADE_MUZZLE, GRENADE_RADIUS, GRENADE_SPEED, MAX_AIM_PITCH } from './items'
 import type { Vec3 } from './motor'
 
 /** Casts a ray: how far it travels before it meets something, and that surface's normal. */
@@ -69,6 +69,22 @@ export function throwTrajectory(cast: RayCaster, eye: Vec3, yaw: number, pitch: 
     if (position[1] < KILL_Y) break
   }
   return { points, firstImpact, flying: flying === -1 ? points.length : flying, burst: position }
+}
+
+/** Someone is warned of a live grenade within this many times as far as its blast reaches. */
+const WARNED_WITHIN = 2
+/** One slower than this has as good as landed, m/s. */
+const LANDED = 4
+
+/**
+ * How near a live grenade at `at`, flying at `velocity`, is to hurting someone standing at `you`: 1 where its blast reaches, down to 0 at
+ * twice as far. One that flies away from them is no danger, as one they have just thrown.
+ */
+export function danger(at: Vec3, velocity: Vec3, you: Vec3): number {
+  const off: Vec3 = [you[0] - at[0], you[1] - at[1], you[2] - at[2]]
+  const leaves = velocity[0] * off[0] + velocity[1] * off[1] + velocity[2] * off[2] < 0
+  if (leaves && Math.hypot(...velocity) > LANDED) return 0
+  return Math.max(0, Math.min(1, (WARNED_WITHIN - Math.hypot(...off) / GRENADE_BLAST_RADIUS) / (WARNED_WITHIN - 1)))
 }
 
 /** How long a dropped bomb is followed, ticks: the server's `SHELL_TTL_TICKS * 2`. */
