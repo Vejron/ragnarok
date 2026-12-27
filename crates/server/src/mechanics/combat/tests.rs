@@ -1799,6 +1799,58 @@ fn a_new_life_has_every_limb() {
     assert_eq!(game.world.entities.of::<Player>(target).character.lost, 0);
 }
 
+/// What a shell of 120 damage over 10 m that bursts at `point` takes off `id`, and whether it throws them.
+fn shelled(game: &mut Game, id: u32, point: [f32; 3]) -> (u8, bool) {
+    let hp = |game: &Game| game.world.entities.of::<Health>(id).hp;
+    let before = hp(game);
+    blast(&mut game.world, Blast { point, radius: 10.0, damage: 120.0, knock: 12.0, dir: [0.0, -1.0, 0.0], attacker: None, weapon: WEAPON_GRENADE });
+    (before - hp(game), game.world.entities.of::<Player>(id).character.knock != [0.0, 0.0])
+}
+
+#[test]
+fn a_trench_shelters_who_crouches_in_it_from_a_shell_beside_it_but_not_from_one_in_it() {
+    // Level ground at 5 m with a trench along z, 1.4 m deep: its floor from x = 0 to 1, its sides a metre wide.
+    let side = 81;
+    let heights = (0..side * side).map(|k| if [40, 41].contains(&(k % side)) { 360 } else { 500 }).collect();
+    let ground = shared::terrain::Ground { origin: -4_000, cell: 100, side, heights };
+    let shell = |buttons: u32, x: f32, y: f32| {
+        let map = WorldFile { version: WORLD_VERSION, half_extent: 4_000, spawns: vec![[0, 0]], tile_size: 8_000, ground: ground.clone(), ..Default::default() };
+        let mut game = Game::new(map, 0).unwrap();
+        let (id, _inbox) = join(&mut game);
+        game.world.entities.get_mut::<Player>(id).unwrap().character.position = [0.5, 3.6 + STANDING_Y, 0.0];
+        hold(&mut game, id, &mut 0, 0.0, buttons, 5);
+        shelled(&mut game, id, [x, y, 0.0])
+    };
+    assert_eq!(shell(BUTTON_CROUCH, 5.0, 5.0), (0, false), "neither hurt nor thrown");
+    let (standing, thrown) = shell(0, 5.0, 5.0);
+    assert!(standing > 0 && standing < 40 && thrown, "their head is over the edge: {standing}");
+    let (inside, thrown) = shell(BUTTON_CROUCH, 0.9, 3.6);
+    assert!(inside > 80 && thrown, "{inside}");
+}
+
+#[test]
+fn bricks_shelter_from_a_blast_unless_it_is_near_enough_to_blow_them_open() {
+    let shell = |away: Option<f32>| {
+        let (mut game, _, target, _, _) = duel();
+        let [x, _, z] = game.world.entities.of::<Player>(target).character.position;
+        // The shell bursts 6 m off, and a wall 5 m wide and 2.9 m high stands `away` metres from it.
+        let from = [x - 6.0, 0.0, z];
+        if let Some(away) = away {
+            let [i, _, k] = shared::construct::cell_at([from[0] + away, 0.0, z]);
+            for (j, k) in (0..4).flat_map(|j| (k - 3..=k + 3).map(move |k| (j, k))) {
+                game.world.place_cube([i, j, k], shared::construct::Cube::default());
+            }
+            game.step();
+            game.step();
+        }
+        shelled(&mut game, target, from)
+    };
+    let open = shell(None);
+    assert!(open.0 > 30 && open.1, "{open:?}");
+    assert_eq!(shell(Some(4.7)), (0, false));
+    assert_eq!(shell(Some(1.5)), open, "the wall is gone before it can stop anything");
+}
+
 /// A blast with `knock` at its centre and no damage, `away` metres from `id` on the ground's level.
 fn shove(game: &mut Game, id: u32, away: f32, knock: f32) {
     let at = game.world.entities.of::<Player>(id).character.position;

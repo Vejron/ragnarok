@@ -6,7 +6,7 @@
 use shared::vec3;
 use super::Mechanic;
 use crate::battle::favour;
-use super::combat::{position_of, ray_capsule, same_team};
+use super::combat::{Blast, position_of, ray_capsule, same_team};
 use crate::entities::{DropOnDeath, Health, Home, Hurtbox, NetId, Posture, Respawn, Respawned, Trail, Transform, With};
 use crate::events;
 use crate::game::{Damaged, Died, Player, World};
@@ -248,16 +248,42 @@ pub fn mark(world: &World, id: u32) -> [f32; 3] {
     body(world, id, 0).map(|body| body.mark).or_else(|| position_of(world, id)).unwrap_or_default()
 }
 
+/// How far short of a point of a body something may be met and still not cover it, metres: the body
+/// leans on it, or lies in it.
+const COVER_SLACK: f32 = 0.2;
+
+/// How much of `body` a blast is open to that spreads from `from` (`Blast::heart`), 0 to 1: the share
+/// of four points of it, one at each end and one at each side of the middle, with no ground, building,
+/// placed cube, tree, rock or wall in the way. Vehicles and fences cover nobody, and nor does a wall
+/// near enough to be blown open (`Blast::breach`), unless it is a bridge's.
+pub fn exposure(world: &World, body: &Body, from: [f32; 3], breach: f32) -> f32 {
+    let across = vec3::cross(body.axis, vec3::sub(body.centre, from));
+    let wide = body.radius / vec3::length(across).max(1e-3);
+    let points = [(body.axis, body.half_height), (body.axis, -body.half_height), (across, wide), (across, -wide)];
+    let open = points.iter().filter(|&&(way, by)| {
+        let to = vec3::sub(vec3::along(body.centre, way, by), from);
+        let length = vec3::length(to);
+        length <= COVER_SLACK || !world.physics.covered(from, to.map(|v| v / length), length - COVER_SLACK, breach, |id| world.is_bridge(id))
+    });
+    open.count() as f32 / points.len() as f32
+}
+
 /// The living bodies out in the open (not in a seat: a vehicle takes the blast for its crew) within
-/// `radius` of `point`, measured to the capsule's centre, in id order, each with the damage that
-/// reaches it.
-pub fn blasted(world: &World, point: [f32; 3], radius: f32, damage: f32) -> Vec<(u32, u8)> {
+/// `blast`'s radius, measured to the capsule's centre, in id order, each with the damage that
+/// reaches it: less the further off it is, and only the share its cover leaves open (`exposure`).
+pub fn blasted(world: &World, blast: &Blast) -> Vec<(u32, u8)> {
+    let &Blast { point, radius, damage, .. } = blast;
+    let from = blast.heart(world);
     let mut reached = Vec::new();
     for id in world.entities.ids::<(With<Hurtbox>, With<Health>)>() {
         let Some(body) = body(world, id, 0).filter(|body| body.vehicle.is_none()) else { continue };
         let distance = vec3::distance(body.centre, point);
-        if distance < radius {
-            reached.push((id, (damage * (1.0 - distance / radius)).round().min(255.0) as u8));
+        if distance >= radius {
+            continue;
+        }
+        let exposed = exposure(world, &body, from, blast.breach());
+        if exposed > 0.0 {
+            reached.push((id, (damage * (1.0 - distance / radius) * exposed).round().min(255.0) as u8));
         }
     }
     reached

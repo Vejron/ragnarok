@@ -2,7 +2,7 @@ use shared::vec3;
 use super::Mechanic;
 use super::armor::Outcome;
 use super::bots::{HEAR_BLAST, make_noise, make_shot};
-use super::life::{Harm, blasted, body, damage_entity, first_hurtbox_hit};
+use super::life::{Harm, blasted, body, damage_entity, exposure, first_hurtbox_hit};
 use super::spawn;
 use crate::battle::favour;
 use super::projectiles::{self, Flying, Stage};
@@ -150,6 +150,31 @@ pub struct Blast {
     pub weapon: u8,
 }
 
+/// How far off the surface it struck a blast is taken to spread from, metres, and how far over that
+/// again, where there is room: a dip in the ground or a kerb is no cover.
+const BLAST_OFF_SURFACE: f32 = 0.1;
+const BLAST_LIFT: f32 = 0.3;
+
+impl Blast {
+    /// Where it spreads from, to what it can reach past cover (`life::exposure`): a little back the way
+    /// its shell came, clear of what that struck, or over where a charge lay (`dir` straight up), and up.
+    pub fn heart(&self, world: &World) -> [f32; 3] {
+        let back = if self.dir[1] >= 1.0 { BLAST_OFF_SURFACE } else { -BLAST_OFF_SURFACE };
+        let from = vec3::along(self.point, self.dir, back);
+        let up = [0.0, 1.0, 0.0];
+        let room = world.physics.cast_ray_static(from, up, BLAST_LIFT + BLAST_OFF_SURFACE).map_or(BLAST_LIFT, |t| (t - BLAST_OFF_SURFACE).max(0.0));
+        vec3::along(from, up, room)
+    }
+
+    /// How near a house's wall or a placed cube has to be for it to be blown open, metres, and so to
+    /// cover nobody: 0 for a blast too small to bite (`bite_building`).
+    pub fn breach(&self) -> f32 {
+        // Where the bite, which shrinks with the distance to the wall, is as big as that distance.
+        let reach = self.radius * CARVE_REACH / (1.0 + CARVE_REACH / 2.0);
+        if reach < CARVE_MIN_RADIUS { 0.0 } else { reach }
+    }
+}
+
 /// A vehicle the blast's shell struck directly: what it struck (`on`) takes `DIRECT_SHARE` of the
 /// damage times `scale` (what its armor made of the shot: nothing when the plate stopped it). Struck on
 /// the hull, that is instead of the damage its distance from the centre would give; struck on a turret
@@ -170,7 +195,8 @@ pub enum Struck {
     Part(usize),
 }
 
-/// Throws and hurts the standing players within `blast.radius`, and shoves and hurts the vehicles.
+/// Throws and hurts the people in reach, as far as their cover leaves them open to it
+/// (`life::exposure`), and shoves and hurts the vehicles.
 pub fn blast(world: &mut World, blast: Blast) {
     blast_at(world, blast, None);
 }
@@ -190,25 +216,32 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
     make_noise(world, blast.point, blast.attacker, HEAR_BLAST);
     let spared = |world: &World, id: u32| spare.is_some() && world.entities.get::<Player>(id).and_then(|player| player.held).map(|fist| fist.titan) == spare;
     // As they stood when it went off: being knocked flat by it does not bring them nearer.
-    let mut bodies = blasted(world, blast.point, blast.radius, blast.damage);
+    let mut bodies = blasted(world, &blast);
     bodies.retain(|&(id, _)| !spared(world, id));
+    let heart = blast.heart(world);
     // Soldiers are thrown; everything in the open is hurt, below.
     for id in world.entities.ids::<With<Player>>() {
         if !world.entities.alive(id) || spared(world, id) {
             continue;
         }
-        let mut player = world.entities.of_mut::<Player>(id);
+        let player = world.entities.of::<Player>(id);
         if !player.embodied() {
             continue;
         }
-        let c = &mut player.character;
-        let away: [f32; 3] = vec3::sub(c.position, blast.point);
+        let away: [f32; 3] = vec3::sub(player.character.position, blast.point);
         let distance = vec3::length(away);
         let reach = blast.radius * BLAST_PUSH_REACH;
         if distance >= reach || blast.knock <= 0.0 {
             continue;
         }
+        let exposed = body(world, id, 0).map_or(1.0, |body| exposure(world, &body, heart, blast.breach()));
+        if exposed <= 0.0 {
+            continue;
+        }
         let (power, falloff) = blast_push(blast.knock, reach, distance);
+        let (power, falloff) = (power * exposed, falloff * exposed);
+        let mut player = world.entities.of_mut::<Player>(id);
+        let c = &mut player.character;
         let flat = away[0].hypot(away[2]);
         // Right on the blast there is no "away": follow where it came from instead.
         let (dx, dz) = if flat > 0.1 { (away[0] / flat, away[2] / flat) } else { (blast.dir[0], blast.dir[2]) };

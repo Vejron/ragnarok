@@ -174,7 +174,7 @@ Remote entities are drawn in the past, at `renderTick = estServerTick − interp
 
 **Thrown and fired things** are projectile entities that burst on what they meet or when their fuse or life runs out. While a grenade is in hand the client draws its path, stepped exactly as the server steps it (`sim/grenade.ts`, `render/trajectory.ts`).
 
-**Blasts** (`combat::blast`) throw standing players away and hurt them, and shove and hurt vehicles, all falling off linearly to the radius. A hard enough throw knocks a soldier down.
+**Blasts** (`combat::blast`) throw standing players away and hurt them, and shove and hurt vehicles, all falling off linearly to the radius. Ground, buildings and the like between a blast and a person shelter them ([SOLDIER.md](SOLDIER.md)). A hard enough throw knocks a soldier down.
 
 **Vehicles** have health. At zero a vehicle is wrecked: everyone inside is thrown out and killed (credited to whoever last hurt it), it goes up in a blast that can take the next one with it, nobody can board it, and after `WRECK_TICKS` it is put back at its home with full health. Seated players take no direct damage unless a round finds them through the armour.
 

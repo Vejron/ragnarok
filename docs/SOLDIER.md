@@ -27,6 +27,13 @@ server. No dice are rolled: the same hit on the same part always does the same t
 - A blast hurts the limb nearest it, and then the torso as much: a leg when it goes off below the hips,
   an arm otherwise, on its side (`limbs::blasted`). The limb is hurt first, so a blast that kills still
   takes it off, and the ragdoll flies without it.
+- **Cover** stops a blast. What it does to a body, hurt and throw alike, is the share of four points of
+  the body (its two ends and its two sides) that it reaches with nothing in the way (`life::exposure`):
+  behind the ground, a building, bricks, a tree, a rock or a wall it does nothing, and with half the body
+  showing, half. It spreads from 0.3 m over where it burst (`Blast::heart`), so a dip in the ground is no
+  cover, but crouching in a trench or a deep crater is. A house's wall or bricks within 0.37 of its radius
+  are blown open and cover nobody (`Blast::breach`): 1.8 m for a grenade, 2.6 m for a tank's HE shell. A
+  bridge covers however near it is, and vehicles and fences never do.
 - A driver of the traffic at the wheel has a head too (`limbs::bodied`). Out of the car they are a
   civilian with every part ([TRAFFIC.md](TRAFFIC.md)), and keep what they lost at the wheel.
 - Seated players have no limbs to hit (their legs are inside), but their head can be hit. Creatures
@@ -132,7 +139,7 @@ stand still while they get up (`GETUP_TICKS`). An ape is knocked down as well
 - **A blast** throws every soldier out to twice the radius it hurts them in (`BLAST_PUSH_REACH`,
   `blast_at` and `blast_push` in `crates/server/src/mechanics/combat.rs`). The push is
   `knock × (1 − (distance / reach)²)`, at most `KNOCK_MAX_SPEED` (20 m/s), plus a hop, so it still knocks
-  soldiers down well outside where the blast hurts.
+  soldiers down well outside where the blast hurts. Cover takes its share off ([Body parts](#body-parts)).
 - **A push of at least `KNOCKDOWN_POWER`** (7 m/s) knocks them down (`shared::movement::knockdown_ticks`):
   for `KNOCKDOWN_MIN_TICKS` (48, 0.8 s) at 7 m/s, rising evenly to `KNOCKDOWN_MAX_TICKS` (150, 2.5 s) at
   20 m/s. The count only runs on the ground, so the flight comes on top. A weaker push only shoves.

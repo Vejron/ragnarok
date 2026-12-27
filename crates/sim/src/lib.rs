@@ -981,6 +981,25 @@ impl Physics {
         queries.cast_ray(&Ray::new(Vector::from(origin), Vector::from(dir)), max, true).map(|(_, distance)| distance)
     }
 
+    /// Whether something that never moves stands within `reach` metres of `origin` along the unit `dir`, to
+    /// stop a blast there. Fences and vehicles do not, a giant's limbs among them, and nor do placed cubes
+    /// and buildings nearer than `breach`, but for those that `hold`.
+    pub fn covered(&self, origin: [f32; 3], dir: [f32; 3], reach: f32, breach: f32, hold: impl Fn(ObjId) -> bool) -> bool {
+        let holds = |handle: ColliderHandle, _: &Collider| match self.objects.get(&handle) {
+            Some(&Obj::Building(id)) => hold(id),
+            Some(_) => true,
+            None => !self.construct_chunks.contains_key(&handle),
+        };
+        let fixed = QueryFilter::only_fixed().groups(past_fences());
+        let (origin, dir) = (Vector::from(origin), Vector::from(dir));
+        let met = |from: f32, to: f32, filter: QueryFilter| {
+            let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
+            queries.cast_ray(&Ray::new(origin + dir * from, dir), to - from, true).is_some()
+        };
+        let near = breach.min(reach);
+        met(0.0, near, fixed.predicate(&holds)) || (near < reach && met(near, reach, fixed))
+    }
+
     /// Whether a box of half extents `half` centred at `centre`, unturned, touches the static world.
     pub fn box_touches_static(&self, centre: [f32; 3], half: [f32; 3]) -> bool {
         self.touches_static(&Cuboid::new(Vector::from(half)), Pose::from_translation(Vector::from(centre)))

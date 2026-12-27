@@ -24,6 +24,11 @@ pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 #[inline]
+pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+#[inline]
 pub fn length(v: [f32; 3]) -> f32 {
     dot(v, v).sqrt()
 }

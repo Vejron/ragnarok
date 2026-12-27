@@ -116,6 +116,19 @@ fn a_tank_shell_bites_a_bridge_less_than_a_house() {
 }
 
 #[test]
+fn a_bridge_shelters_whoever_is_under_it_from_a_shell_on_its_deck() {
+    let (mut game, _, _) = game();
+    let (outbox, _inbox) = mpsc::channel(4096);
+    let (reply, mut response) = oneshot::channel();
+    game.handle(Command::Join { outbox, reply, profile: Default::default() });
+    let under = response.try_recv().unwrap().unwrap();
+    game.world.entities.get_mut::<Player>(under).unwrap().character.position = [5.0, STANDING_Y, 0.0];
+    // A house's roof this near would be blown open; a deck only loses a bite of its top.
+    blast(&mut game.world, shell(ON_DECK, EXPLOSION_RADIUS, EXPLOSION_DAMAGE, WEAPON_SHELL));
+    assert_eq!(game.world.entities.of::<Health>(under).hp, PLAYER_MAX_HP);
+}
+
+#[test]
 fn a_deck_cut_off_from_its_pier_falls_and_the_rest_stands() {
     let (mut game, _, bridge) = game();
     // A cut right across the deck 4 m from the pier.
