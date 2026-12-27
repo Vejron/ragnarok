@@ -1,6 +1,7 @@
 import { Group, Mesh, type Material, type Node, Matrix4, Quaternion, Vector3 } from '@ragnarok/engine'
-import { parseModel } from './models'
-import { GLASSY, PAINTED, litMaterial } from './lit'
+import { loadSurface, plainSurface } from './baked'
+import { parseModel, parsePaintedModel, type Surface } from './models'
+import { GLASSY, MATTE, PAINTED, litMaterial } from './lit'
 import { PLANE_BOMB_PIVOT, PLANE_BOMBS, PLANE_REAR_LENGTH, KIND_PLANE } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
@@ -19,6 +20,9 @@ const YAW_FULL = 0.8
 /** How quickly the surfaces follow the measured turn rates, per second. */
 const SURFACE_EASE = 10
 const GLASS_OPACITY = 0.45
+
+/** What the Camel's surface is baked into: plain until it has loaded. */
+export const PLANE_SURFACE = plainSurface()
 let asset: Node | null = null
 
 const fail = (name: string): never => {
@@ -26,11 +30,20 @@ const fail = (name: string): never => {
 }
 
 /**
- * Parses `plane.glb` (built by `tools/vehicles/build_plane.py`) for every `PlaneModel` to share. Its
- * materials become flat lit ones to match the rest of the scene; `paint` is replaced per plane.
+ * Parses `plane.glb` (built by `tools/vehicles/build_plane.py`) for every `PlaneModel` to share. Its `airframe` is
+ * painted from the model's picture, matt, over its baked surface.
  */
 export async function parsePlaneModel(data: ArrayBuffer) {
-  asset = parsePlaneAsset(data)
+  asset = await parsePictured(data, PLANE_SURFACE)
+}
+
+/** An aeroplane's `.glb` whose `airframe` is painted from its own picture, matt, over its baked `surface`; its glass see-through. */
+export function parsePictured(data: ArrayBuffer, surface: Surface): Promise<Node> {
+  return parsePaintedModel(
+    data,
+    (source) => planeGlass(source) ?? (source.map ? litMaterial({ color: source.color, name: source.name, map: source.map, ...MATTE }) : null),
+    { merge: true, surface },
+  )
 }
 
 /** An aeroplane's windscreen glass, see-through; nothing for its other materials. */
@@ -39,7 +52,7 @@ export function planeGlass(source: Material): Material | null {
   return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: GLASS_OPACITY, depthWrite: false, ...GLASSY })
 }
 
-/** An aeroplane's `.glb` as lit meshes, its windscreen glass see-through. */
+/** An aeroplane's `.glb` as flat lit meshes, its windscreen glass see-through; `paint` is replaced per plane. */
 export function parsePlaneAsset(data: ArrayBuffer): Node {
   return parseModel(data, planeGlass, { merge: true })
 }
@@ -54,11 +67,11 @@ export interface PlaneLook {
   bombPivot: readonly [number, number, number]
   /** How far ahead of their muzzles its forward guns cross its centre line, metres (`Aim::Converge`); left out for guns that point along the nose. */
   converge?: number
-  /** How long its ring gun is from its pivot to its muzzle, metres; left out for the triplane's. */
+  /** How long its ring gun is from its pivot to its muzzle, metres; left out for the usual (`PLANE_REAR_LENGTH`). */
   ringLength?: number
   /** Which way its ring gun points until the server says, radians from the nose; left out for ahead. */
   ringRest?: number
-  /** How many bombs it carries (`bomb_1` on, in the order they are let go last first); left out for the triplane's. */
+  /** How many bombs it carries (`bomb_1` on, in the order they are let go last first); left out for the Camel's four. */
   bombs?: number
   /** Its guns fire green blaster bolts (`WEAPON_BLASTER`), not rounds: an Ion's or an Anvil's. */
   blasters?: boolean
@@ -68,14 +81,15 @@ export async function loadPlaneModel(url = PLANE_MODEL_URL) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
   await parsePlaneModel(await response.arrayBuffer())
+  void loadSurface('plane', PLANE_SURFACE)
 }
 
 /**
- * A Fokker Dr.I stretched into a two-seater: the pilot behind the triplane's wings with two guns on the
- * cowling, a gunner on a ring behind, and four small bombs under the belly. Any aeroplane built with the
- * same named parts is drawn by it too (the seaplane, `SeaplaneModel`; the Pe-2, `Pe2Model`). The propeller spins while
- * seat 0 is taken and slows to a windmill on the blip switch; the ring and its gun follow the snapshot's
- * `Turret`; the control surfaces swing with how the plane is turning, so everyone sees them work.
+ * The Sopwith Camel: a pilot alone with two guns on the cowling and four small bombs under the belly. Any aeroplane
+ * built with the same named parts is drawn by it too, with a gunner's ring behind if it has one (the seaplane,
+ * `SeaplaneModel`; the Pe-2, `Pe2Model`). The propeller spins while seat 0 is taken and slows to a windmill on the blip
+ * switch; the ring and its gun follow the snapshot's `Turret`; the control surfaces swing with how the plane is
+ * turning, so everyone sees them work.
  */
 export class PlaneModel implements VehicleModel {
   readonly root = new Group()
@@ -88,9 +102,10 @@ export class PlaneModel implements VehicleModel {
   private readonly ringGunRest: number
   private readonly elevator: Node | undefined
   private readonly rudders: Node[]
-  private readonly ailerons: [Node, Node] | undefined
+  /** On the left and on the right: one, or a biplane's two. */
+  private readonly ailerons: [Node[], Node[]]
   private readonly bombs: Node[]
-  /** Its coat of paint, or null for one drawn in its model's own colours (the Spitfire). */
+  /** Its coat of paint, or null for one drawn in its model's own colours (the Camel, the Spitfire). */
   private readonly paint: Material | null
   /** How its propeller turns (`KindLook.prop`), or `null` for a kind drawn as a plane with none (the Ion, the Anvil). */
   private readonly propLook: Prop | null
@@ -162,8 +177,7 @@ export class PlaneModel implements VehicleModel {
     this.ringGunRest = this.ringGun?.position.z ?? 0
     this.elevator = part('elevator')
     this.rudders = found('rudder', 'rudder_L', 'rudder_R')
-    const [left, right] = [part('aileron_L'), part('aileron_R')]
-    this.ailerons = left && right ? [left, right] : undefined
+    this.ailerons = [found('aileron_L', 'aileron_L2'), found('aileron_R', 'aileron_R2')]
     this.bombs = found(...Array.from({ length: look.bombs ?? PLANE_BOMBS }, (_, k) => `bomb_${k + 1}`))
     this.cockpit = Cockpit.of(model)
     this.gear = lookOf(look.kind).gear
@@ -211,10 +225,9 @@ export class PlaneModel implements VehicleModel {
     if (this.elevator) this.elevator.rotation.x += (-throw_(this.rates.x, PITCH_FULL) - this.elevator.rotation.x) * ease
     for (const rudder of this.rudders) rudder.rotation.y += (-throw_(this.rates.y, YAW_FULL) - rudder.rotation.y) * ease
     const roll = throw_(this.rates.z, ROLL_FULL)
-    if (this.ailerons) {
-      this.ailerons[0].rotation.x += (-roll - this.ailerons[0].rotation.x) * ease
-      this.ailerons[1].rotation.x += (roll - this.ailerons[1].rotation.x) * ease
-    }
+    const [left, right] = this.ailerons
+    for (const aileron of left) aileron.rotation.x += (-roll - aileron.rotation.x) * ease
+    for (const aileron of right) aileron.rotation.x += (roll - aileron.rotation.x) * ease
 
     if (this.gear) this.fold(this.gear, dt)
 

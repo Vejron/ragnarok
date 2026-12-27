@@ -575,16 +575,16 @@ fn plane(game: &Game) -> u32 {
     game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_PLANE).expect("a plane is placed").0
 }
 
-/// A parked plane with a crewman in `seat`, settled, with their first frames queued looking along the nose.
-fn plane_crewed(index: usize) -> (Game, u32, u32, u32) {
+/// A parked Camel with its pilot aboard, settled, with their first frames queued looking along the nose.
+fn plane_crewed() -> (Game, u32, u32, u32) {
     let mut game = game();
-    let (crewman, _inbox) = join(&mut game);
+    let (pilot, _inbox) = join(&mut game);
     let vid = plane(&game);
-    seat(&mut game, crewman, vid, index);
+    seat(&mut game, pilot, vid, 0);
     let mut seq = 0;
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
-    aim_and_hold(&mut game, crewman, &mut seq, yaw, 0.0, 0, 90);
-    (game, crewman, vid, seq)
+    aim_and_hold(&mut game, pilot, &mut seq, yaw, 0.0, 0, 90);
+    (game, pilot, vid, seq)
 }
 
 /// The shot events of `weapon` seen while looking level along `yaw` and holding `buttons` for `ticks`.
@@ -599,7 +599,7 @@ fn hold_watching(game: &mut Game, id: u32, seq: &mut u32, yaw: f32, buttons: u32
 
 #[test]
 fn the_forward_guns_take_turns_and_hit_what_is_ahead_of_the_nose() {
-    let (mut game, pilot, vid, mut seq) = plane_crewed(0);
+    let (mut game, pilot, vid, mut seq) = plane_crewed();
     let (victim, _inbox) = join(&mut game);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let (muzzle, dir) = aim_from(&pose, PLANE_GUN_PIVOTS[0], 0.0, 0.0);
@@ -618,7 +618,7 @@ fn the_forward_guns_take_turns_and_hit_what_is_ahead_of_the_nose() {
 
 #[test]
 fn the_forward_guns_jam_when_hot_and_clear_when_cool() {
-    let (mut game, pilot, vid, mut seq) = plane_crewed(0);
+    let (mut game, pilot, vid, mut seq) = plane_crewed();
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
     let mut jammed_at = None;
     for tick in 0..60 * 8 {
@@ -642,7 +642,7 @@ fn the_forward_guns_jam_when_hot_and_clear_when_cool() {
 
 #[test]
 fn a_bomb_leaves_with_the_planes_speed_and_bursts_where_it_lands() {
-    let (mut game, pilot, vid, mut seq) = plane_crewed(0);
+    let (mut game, pilot, vid, mut seq) = plane_crewed();
     let pose = game.world.physics.car_pose(vid).unwrap();
     // Lift it up off the road and send it along at speed, then let one go.
     game.world.physics.reset_car(vid, [pose.position[0], 40.0, 60.0], pose.yaw());
@@ -666,7 +666,7 @@ fn a_bomb_leaves_with_the_planes_speed_and_bursts_where_it_lands() {
 
 #[test]
 fn the_rack_holds_four_bombs_and_gets_one_back_every_thirty_seconds_in_the_air_or_on_the_ground() {
-    let (mut game, pilot, vid, mut seq) = plane_crewed(0);
+    let (mut game, pilot, vid, mut seq) = plane_crewed();
     let pose = game.world.physics.car_pose(vid).unwrap();
     // On the ground the rack holds on to them.
     aim_and_hold(&mut game, pilot, &mut seq, pose.yaw(), 0.0, BUTTON_CROUCH, 60);
@@ -701,7 +701,7 @@ fn the_rack_holds_four_bombs_and_gets_one_back_every_thirty_seconds_in_the_air_o
 
 #[test]
 fn the_rear_gun_turns_all_the_way_round_but_never_fires_at_the_pilot() {
-    let (mut game, gunner, vid, mut seq) = plane_crewed(1);
+    let (mut game, gunner, vid, mut seq) = ashore_crewed(1);
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     // Looking ahead over the pilot's head: the ring follows, the trigger does nothing.
     aim_and_hold(&mut game, gunner, &mut seq, hull, 0.2, BUTTON_FIRE, 60);
@@ -719,14 +719,14 @@ fn the_rear_gun_turns_all_the_way_round_but_never_fires_at_the_pilot() {
 
 #[test]
 fn the_rear_gun_hits_a_soldier_behind_and_only_its_gunner_works_it() {
-    let (mut game, gunner, vid, mut seq) = plane_crewed(1);
+    let (mut game, gunner, vid, mut seq) = ashore_crewed(1);
     let (victim, _inbox) = join(&mut game);
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull + std::f32::consts::PI, 0.0, 0, 60);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let gun = turret(&game, vid);
-    let (ring, dir) = aim_from(&pose, PLANE_REAR_PIVOT, gun.yaw, gun.pitch);
-    // The plane sits tail down, so a level look sends the rounds over a standing soldier's head. The
+    let (ring, dir) = aim_from(&pose, SEAPLANE_REAR_PIVOT, gun.yaw, gun.pitch);
+    // The ring is high over the ground, so a level look sends the rounds over a standing soldier's head. The
     // victim is held up in the line of fire each tick, or they would fall out of it between rounds.
     let held = vec3::sub(vec3::along(ring, dir, 20.0), [0.0, 0.3, 0.0]);
     for _ in 0..30 {
@@ -740,7 +740,7 @@ fn the_rear_gun_hits_a_soldier_behind_and_only_its_gunner_works_it() {
     assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "hit somewhere");
 
     // A pilot alone works only the forward guns.
-    let (mut game, pilot, vid, mut seq) = plane_crewed(0);
+    let (mut game, pilot, vid, mut seq) = ashore_crewed(0);
     let yaw = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, pilot, &mut seq, yaw + std::f32::consts::PI, 0.0, BUTTON_FIRE, 30);
     assert_eq!(turret(&game, vid).shots, 0);
@@ -1268,9 +1268,19 @@ fn seaplanes(game: &Game) -> [u32; 2] {
 
 /// The seaplane afloat on `lake` with a crewman in seat `index`, settled, looking along the nose.
 fn seaplane_crewed(index: usize) -> (Game, u32, u32, u32) {
+    one_crewed(0, index)
+}
+
+/// The one ashore, likewise.
+fn ashore_crewed(index: usize) -> (Game, u32, u32, u32) {
+    one_crewed(1, index)
+}
+
+/// Seaplane `which` of `lake`, likewise.
+fn one_crewed(which: usize, index: usize) -> (Game, u32, u32, u32) {
     let mut game = lake();
     let (crewman, _inbox) = join(&mut game);
-    let [vid, _] = seaplanes(&game);
+    let vid = seaplanes(&game)[which];
     seat(&mut game, crewman, vid, index);
     let mut seq = 0;
     aim_and_hold(&mut game, crewman, &mut seq, 0.0, 0.0, 0, 90);

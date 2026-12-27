@@ -12,7 +12,7 @@ export const PE2: VehicleKind = {
   model: (id) => new Pe2Model(id),
   load: loadPe2Model,
   ride: {
-    // More than twice as wide as the triplane: far enough back to take in both wings.
+    // Twice as wide as the Camel: far enough back to take in both wings.
     distance: PLANE_DISTANCE + 9,
     // Its guns heat and jam rather than reload.
     reload: null,

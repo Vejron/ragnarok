@@ -14,7 +14,7 @@ use super::{Battle, Enlisted, Place, SIDES, count, merit, spotting};
 use crate::entities::{Respawn, With};
 use crate::game::{Bot, Crew, Drill, Game, Player, Seats, Vehicle, World, anti_tank_hotbar, medic_hotbar, rifle_hotbar, starting_hotbar};
 use crate::mechanics::{DRIVER, Graph, Screen, alight, disabled, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
-use shared::consts::{AMV_RANGE_MAX, BLUE_COLOR, KIND_AMV, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
+use shared::consts::{AMV_RANGE_MAX, BLUE_COLOR, KIND_AMV, KIND_ARMY_JEEP, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
 use shared::vec3;
@@ -155,7 +155,7 @@ const PARKING: f32 = 9.0;
 const PAD: f32 = 16.0;
 const PAD_VERGE: f32 = 7.0;
 const PAD_ON_FOOT: f32 = 10.5;
-/// How far the rocket launcher in the base keeps from the edge of a road, metres: about half its length.
+/// How far the rocket launcher and the jeep in the base keep from the edge of a road, metres: about half the launcher's length.
 const LAUNCHER_VERGE: f32 = 4.0;
 /// A platoon stands together in the base, and this far from the next, metres, where there is room.
 const BETWEEN: f32 = 30.0;
@@ -243,9 +243,9 @@ impl Unit {
     }
 
     /// Whether it belongs in the base and comes back there alone, wherever the front is: a plane or a helicopter, which needs the room
-    /// to take off, and the rocket launcher, which reaches the front from there.
+    /// to take off, the rocket launcher, which reaches the front from there, and the jeep, which people fetch there.
     fn based(&self) -> bool {
-        self.flies() || self.kind == KIND_HIMARS
+        self.flies() || matches!(self.kind, KIND_HIMARS | KIND_ARMY_JEEP)
     }
 }
 
@@ -553,16 +553,19 @@ impl Director {
             pilots.extend([post("pilot", DRIVER), post("gunner", gunner_seat(KIND_HUEY).unwrap_or(1))]);
             troops.extend((2..vehicle_def(KIND_HUEY).seats).map(|index| post("rifle", index)));
         }
-        // A rocket launcher for whoever wants it, which has no post either. It stands furthest back, off the roads,
-        // since nobody moves it out of the way of those who set out.
+        // A rocket launcher and a jeep for whoever wants them, which have no post either. They stand furthest back, off
+        // the roads, since nobody moves them out of the way of those who set out.
         let mut back: Vec<[f32; 2]> = ground.filter(|&spot| off_roads(&game.world.map, spot) > LAUNCHER_VERGE).collect();
         back.sort_by(|a, b| far(*b, enemy).total_cmp(&far(*a, enemy)));
-        if let Some((vid, spot)) = back.into_iter().find_map(|spot| Some((park(&mut game.world, KIND_HIMARS, spot, yaw)?, spot))) {
+        let mut back = back.into_iter();
+        for kind in [KIND_HIMARS, KIND_ARMY_JEEP] {
+            let Some((vid, spot)) = back.by_ref().find_map(|spot| Some((park(&mut game.world, kind, spot, yaw)?, spot))) else {
+                tracing::warn!(side, kind = vehicle_def(kind).name, "no room in the base");
+                continue;
+            };
             game.world.entities.insert(vid, Enlisted(team));
             stood.push(spot);
-            self.units[side].push(Unit::new(vid, KIND_HIMARS));
-        } else {
-            tracing::warn!(side, "no room in the base for its rocket launcher");
+            self.units[side].push(Unit::new(vid, kind));
         }
         let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0) && pads.iter().all(|&at| far(at, spot) > PAD_ON_FOOT)).take(self.army.infantry + self.army.drones).collect();
         let mut clear = clear.into_iter();

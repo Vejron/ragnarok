@@ -356,7 +356,7 @@ pub const KINDS: &[KindSound] = &[
         chop: Chop { kind: ChopFilter::Bandpass, hz: 800.0 },
         engine: Some(Motor { name: Drive::Flat, synth: ROCKET, idle: 0.0, redline: 6000.0, spin: 0.2, shifts: &[0.0], top: gmlrs::GMLRS_SPEED, level: 0.6, tracks: false }),
     },
-    // A radial turning slower than the triplane's rotary: a deeper drone, and the propeller beats low.
+    // A radial turning slower than the Camel's rotary: a deeper drone, and the propeller beats low.
     KindSound {
         kind: KIND_SEAPLANE,
         chop: Chop { kind: ChopFilter::Bandpass, hz: 180.0 },
@@ -532,7 +532,7 @@ pub const KINDS: &[KindSound] = &[
     },
     // On its legs its engines are shut: it is heard by its footfalls and its thrusters.
     KindSound { kind: KIND_SKUA_ROBOT, ..SILENT },
-    // The propeller beats lower than the triplane's, under its engine's roar.
+    // The propeller beats lower than the Camel's, under its engine's roar.
     KindSound {
         kind: KIND_SPITFIRE,
         chop: Chop { kind: ChopFilter::Bandpass, hz: 180.0 },
@@ -550,5 +550,11 @@ pub const KINDS: &[KindSound] = &[
         kind: KIND_PE2,
         chop: Chop { kind: ChopFilter::Bandpass, hz: 130.0 },
         engine: Some(Motor { name: Drive::Rotary, synth: TWIN_V12, idle: 600.0, redline: 2500.0, spin: 2.2, shifts: &[0.0], top: 48.0, level: 0.7, tracks: false }),
+    },
+    // A straight six that has pulled worse loads: revs freely, through four short gears.
+    KindSound {
+        kind: KIND_ARMY_JEEP,
+        chop: PLAIN_CHOP,
+        engine: Some(Motor { name: Drive::Gears, synth: SynthSpec { crackle: 0.2, ..PETROL_SIX }, idle: 650.0, redline: 4800.0, spin: 0.6, shifts: &[0.0, 0.2, 0.42, 0.7], top: army_jeep::ARMY_JEEP_MAX_SPEED, level: 0.4, tracks: false }),
     },
 ];

@@ -239,7 +239,7 @@ def bake(objects, finishes, size, samples=16):
     return image
 
 
-# A pixel font for the decals: each letter five wide and seven high, rows from the top.
+# A pixel font for the decals: each letter five wide (a full stop one) and seven high, rows from the top.
 FONT = {
     "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
     "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
@@ -260,6 +260,14 @@ FONT = {
     "0": ["01110", "10011", "10101", "10101", "11001", "10001", "01110"],
     "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
     "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
+    ".": ["0"] * 6 + ["1"],
     " ": ["00000"] * 7,
 }
 
@@ -300,6 +308,21 @@ def arrow(rgb, side=9):
     x, y = np.meshgrid(np.arange(side), np.arange(side))
     ink = (abs(x - (side - 1) / 2) <= y / 2).astype(np.float32)
     return paint(ink, rgb)
+
+
+def dials(rows, columns, seed, dots=28):
+    """A panel of round instruments, each a dark face with its marks and hand in a grey ring."""
+    rng = np.random.default_rng(seed)
+    v, u = np.mgrid[0 : rows * dots, 0 : columns * dots]
+    a, b = (u % dots + 0.5) / dots * 2 - 1, (v % dots + 0.5) / dots * 2 - 1
+    far, turn = np.hypot(a, b), np.arctan2(b, a)
+    hand = rng.uniform(-math.pi, math.pi, (rows, columns))[v // dots, u // dots]
+    picture = paint((far < 0.86).astype(np.float32), (0.3, 0.31, 0.31))
+    picture[far < 0.74, :3] = (0.03, 0.03, 0.035)
+    ticks = (far > 0.5) & (far < 0.68) & (np.abs((turn / (math.pi / 4) + 0.5) % 1.0 - 0.5) < 0.16)
+    needle = (far < 0.55) & (np.abs(np.angle(np.exp(1j * (turn - hand)))) * far < 0.1)
+    picture[ticks | needle, :3] = (0.8, 0.8, 0.74)
+    return picture
 
 
 class Picture:

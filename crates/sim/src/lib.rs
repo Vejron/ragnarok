@@ -39,7 +39,7 @@ pub const RULES: u32 = include!(concat!(env!("OUT_DIR"), "/rules.rs"));
 /// A collider of the static world, as `tree_collider` and `fences::piece_collider` build them.
 pub use rapier3d::prelude::Collider;
 pub use ragdoll::{PARTS as RAGDOLL_PARTS, POSE_FLOATS as RAGDOLL_POSE_FLOATS, Ragdolls, SEGMENT_FLOATS as RAGDOLL_SEGMENT_FLOATS};
-pub use vehicle::{Breach, CarCondition, CarControls, CarImpact, CarMotion, CarPose, Contact, Hand, LIMB_GROUP, LimbsPose, Strike, breach, breach_velocity, half_extents, hull_mass};
+pub use vehicle::{Breach, CarCondition, CarControls, CarImpact, CarMotion, CarPose, Contact, GiantPart, Hand, LIMB_GROUP, Limb, LimbsPose, Strike, breach, breach_velocity, half_extents, hull_mass};
 
 /// A destructible piece of the static world: a building, a tree or a piece of a fence or wall
 /// (`shared::world::line_pieces`), by tile and index.
@@ -197,6 +197,22 @@ const BOUNDARY_HEIGHT: f32 = shared::consts::MAX_RELIEF + 1000.0;
 /// The collision group of a tree that can be felled. A heavy vehicle's hull leaves this group out of what it
 /// touches, so it drives through such a trunk (felling it, see `plow_trees`) instead of stopping on it.
 pub const TREE_GROUP: Group = Group::GROUP_2;
+
+/// The collision group of a house, and of the cubes players place: what a giant goes through, breaking
+/// it (the server's `titans/smash.rs`). A bridge is not in it, nor a building that cannot be cut into cells.
+pub const HOUSE_GROUP: Group = Group::GROUP_6;
+
+/// A house's groups: in `HOUSE_GROUP`, and touching everything.
+pub(crate) fn house_groups() -> InteractionGroups {
+    InteractionGroups::new(HOUSE_GROUP, Group::ALL, InteractionTestMode::And)
+}
+
+/// The groups building `index` of `world` is in: a house's when blasts and giants can break it (it is no
+/// bridge and has cells), everything's when not.
+fn building_groups(world: &WorldFile, index: usize) -> InteractionGroups {
+    let gives = world.buildings.get(index).is_some_and(|building| building.kind != shared::world::BUILDING_BRIDGE && (!building.cells.solid.0.is_empty() || building_shell(world, index).is_some()));
+    if gives { house_groups() } else { InteractionGroups::default() }
+}
 
 /// Whom something in the way stops: no vehicle, only those too light to break it (a trunk, a wall), or every one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -372,7 +388,7 @@ fn object_colliders(world: &WorldFile) -> Result<Vec<(Collider, Option<Obj>)>> {
 /// when it has nothing to collide with.
 pub(crate) fn building_collider(world: &WorldFile, index: usize) -> Result<Option<Collider>> {
     if let Some(shape) = building_shape(world, index) {
-        return Ok(Some(ColliderBuilder::new(shape).build()));
+        return Ok(Some(ColliderBuilder::new(shape).collision_groups(building_groups(world, index)).build()));
     }
     let mesh = &world.collision;
     let Some(&[start, end]) = world.building_triangles.get(index) else { return Ok(None) };

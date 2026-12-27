@@ -11,7 +11,7 @@ export const ION: VehicleKind = {
   model: (id) => new IonModel(id),
   load: loadIonModel,
   ride: {
-    // As wide as the triplane, and a little further back to take in both wings.
+    // Its wings stand taller than the Camel's: a little further back to take in both.
     distance: PLANE_DISTANCE + 1,
     // Its blasters heat and jam rather than reload.
     reload: null,

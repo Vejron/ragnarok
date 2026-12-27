@@ -1,14 +1,14 @@
 import { Color, Group, Material, Mesh, type Node, Matrix4, Vector3 } from '@ragnarok/engine'
-import { parseModel, surfaced, unlitMaterial, type Surface } from './models'
+import { parsePaintedModel, surfaced, unlitMaterial, type Surface } from './models'
 import { loadSurface, plainSurface } from './baked'
 import { GLASSY, MATTE, PAINTED, litMaterial } from './lit'
 import {
   HIMARS_MAX_STEER, HIMARS_SEATS, HIMARS_WHEEL_RADIUS, AMV_MAX_STEER, AMV_SEATS, AMV_WHEEL_RADIUS, BUS_MAX_STEER, BUS_SEATS, BUS_WHEEL_RADIUS, EPA_MAX_STEER, EPA_SEATS, EPA_WHEEL_RADIUS, GOLF_CART_MAX_STEER, GOLF_CART_SEATS, GOLF_CART_WHEEL_RADIUS, RG32_MAX_STEER, RG32_SEATS, RG32_WHEEL_RADIUS, JEEP_MAX_STEER, JEEP_WHEEL_RADIUS, ROADSTER_MAX_STEER, ROADSTER_SEATS, ROADSTER_WHEEL_RADIUS, SCANNER_MAX_STEER, SCANNER_SEATS, SCANNER_WHEEL_RADIUS, SNOWMOBILE_MAX_STEER, SNOWMOBILE_SEATS, SNOWMOBILE_WHEEL_RADIUS, SNOWRACER_MAX_STEER, SNOWRACER_SEATS, SNOWRACER_WHEEL_RADIUS, SPORTS_MAX_STEER, SPORTS_SEATS,
   SPORTS_WHEEL_RADIUS, CAR_SEATS,
   SAAB_900_MAX_STEER, SAAB_900_SEATS, SAAB_900_WHEEL_RADIUS, SAAB_9000_MAX_STEER, SAAB_9000_SEATS, SAAB_9000_WHEEL_RADIUS, VOLVO_240_MAX_STEER, VOLVO_240_SEATS, VOLVO_240_WHEEL_RADIUS, VOLVO_740_MAX_STEER, VOLVO_740_SEATS, VOLVO_740_WHEEL_RADIUS, GTI_MAX_STEER, GTI_SEATS, GTI_WHEEL_RADIUS, TRANSPORTER_MAX_STEER, TRANSPORTER_SEATS, TRANSPORTER_WHEEL_RADIUS, KADETT_MAX_STEER, KADETT_SEATS, KADETT_WHEEL_RADIUS, OMEGA_MAX_STEER, OMEGA_SEATS, OMEGA_WHEEL_RADIUS, SIERRA_MAX_STEER, SIERRA_SEATS, SIERRA_WHEEL_RADIUS, ESCORT_MAX_STEER, ESCORT_SEATS, ESCORT_WHEEL_RADIUS,
-  POLICE_CAR_MAX_STEER, POLICE_CAR_SEATS, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_MAX_STEER, AMBULANCE_SEATS, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_MAX_STEER, POLICE_VAN_SEATS, POLICE_VAN_WHEEL_RADIUS,
+  ARMY_JEEP_MAX_STEER, ARMY_JEEP_SEATS, ARMY_JEEP_WHEEL_RADIUS, POLICE_CAR_MAX_STEER, POLICE_CAR_SEATS, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_MAX_STEER, AMBULANCE_SEATS, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_MAX_STEER, POLICE_VAN_SEATS, POLICE_VAN_WHEEL_RADIUS,
 } from '@/sim/consts'
-import { KIND_AMV, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMBULANCE, KIND_GOLF_CART, KIND_HIMARS, KIND_JEEP, KIND_RG32, KIND_ROADSTER, KIND_SCANNER, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
+import { KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_AMBULANCE, KIND_GOLF_CART, KIND_HIMARS, KIND_JEEP, KIND_RG32, KIND_ROADSTER, KIND_SCANNER, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
 import type { Arms, Turret } from '@/entities/units'
 import { CarWear } from './carwear'
 import { Dash } from './dash'
@@ -36,21 +36,25 @@ export interface VehicleModel {
   dispose(): void
 }
 
-export type CarKind = 'jeep' | 'sports' | 'roadster' | 'snowmobile' | 'golf_cart' | 'rg32' | 'snowracer' | 'bus' | 'amv' | 'himars' | 'epa' | 'saab_900' | 'saab_9000' | 'volvo_240' | 'volvo_740' | 'gti' | 'transporter' | 'kadett' | 'omega' | 'sierra' | 'escort' | 'police_car' | 'ambulance' | 'police_van' | 'scanner'
+export type CarKind = 'jeep' | 'army_jeep' | 'sports' | 'roadster' | 'snowmobile' | 'golf_cart' | 'rg32' | 'snowracer' | 'bus' | 'amv' | 'himars' | 'epa' | 'saab_900' | 'saab_9000' | 'volvo_240' | 'volvo_740' | 'gti' | 'transporter' | 'kadett' | 'omega' | 'sierra' | 'escort' | 'police_car' | 'ambulance' | 'police_van' | 'scanner'
 
-/** What the RG-32's, the AMV's and the HIMARS's surfaces are baked into: plain until they have loaded. */
+/** What the RG-32's, the AMV's, the HIMARS's and the army jeep's surfaces are baked into: plain until they have loaded. */
 export const RG32_SURFACE = plainSurface()
 export const AMV_SURFACE = plainSurface()
 export const HIMARS_SURFACE = plainSurface()
+export const ARMY_JEEP_SURFACE = plainSurface()
 
 /**
  * Per-body facts the model needs: its vehicle kind, whose look (`looks.ts`) gives the colours it is painted
  * in, where its mesh is, how big its wheels are and how far they steer (and how far its second axle steers,
- * for one that steers two), how opaque its glass is when it can be seen through, and what its surface is baked
- * into, for a kind that has one.
+ * for one that steers two), how opaque its glass is when it can be seen through, what its surface is baked
+ * into, for a kind that has one, and the colour that chips off one painted by its model's own picture, which its
+ * coat only tints.
  */
-const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; maxSteer: number; seats: number; secondSteer?: number; glass?: number; surface?: Surface }> = {
+const KINDS: Record<CarKind, { kind: number; url: string; wheelRadius: number; maxSteer: number; seats: number; secondSteer?: number; glass?: number; surface?: Surface; chips?: number }> = {
   jeep: { kind: KIND_JEEP, url: assetUrl('models/jeep.glb'), wheelRadius: JEEP_WHEEL_RADIUS, maxSteer: JEEP_MAX_STEER, seats: CAR_SEATS },
+  // Clear glass, so those behind its windscreen are seen; olive drab.
+  army_jeep: { kind: KIND_ARMY_JEEP, url: assetUrl('models/army_jeep.glb'), wheelRadius: ARMY_JEEP_WHEEL_RADIUS, maxSteer: ARMY_JEEP_MAX_STEER, seats: ARMY_JEEP_SEATS, glass: 0.4, surface: ARMY_JEEP_SURFACE, chips: 0x66664a },
   // Clear glass, so its four are seen.
   sports: { kind: KIND_SPORTS, url: assetUrl('models/sports.glb'), wheelRadius: SPORTS_WHEEL_RADIUS, maxSteer: SPORTS_MAX_STEER, seats: SPORTS_SEATS, glass: 0.4 },
   // Clear glass, so the two under its gull wings are seen.
@@ -112,15 +116,15 @@ const assets = new Map<CarKind, Node>()
 const CAR_KEEP = ['red', 'glass'] as const
 
 /**
- * Parses `jeep.glb`, `sports.glb`, `roadster.glb`, `snowmobile.glb`, `golf_cart.glb`, `rg32.glb`, `snowracer.glb`, `bus.glb`, `amv.glb`, `himars.glb`, `epa.glb` or one of the period cars' (built by `tools/vehicles/build_car.py`) for every `CarModel` of
+ * Parses `jeep.glb`, `sports.glb`, `roadster.glb`, `snowmobile.glb`, `golf_cart.glb`, `rg32.glb`, `snowracer.glb`, `bus.glb`, `amv.glb`, `himars.glb`, `army_jeep.glb`, `epa.glb` or one of the period cars' (built by `tools/vehicles/build_car.py`) for every `CarModel` of
  * that kind to share. Materials become flat lit ones to match the rest of the scene (`lamp` ones are
- * unlit, like a headlight); `paint` is replaced per car, and `glass` is see-through where the kind gives it an opacity.
+ * unlit, like a headlight); `paint` is replaced per car, keeping the picture it is painted from where it has one, and `glass` is see-through where the kind gives it an opacity.
  * Its plain parts are merged, a wheel's tyre and rim into one mesh and the body's trim into another, and
  * the wheels share one geometry a side, so a car is some ten meshes rather than twenty-five.
  */
-export function parseCarModel(kind: CarKind, data: ArrayBuffer) {
+export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
   const { glass, surface } = KINDS[kind]
-  assets.set(kind, parseModel(data, (source) => {
+  assets.set(kind, await parsePaintedModel(data, (source) => {
     if (source.name === 'lamp') return unlitMaterial(source)
     if (source.name === 'glass' && glass !== undefined) return litMaterial({ color: source.color, name: source.name, blend: 'alpha', opacity: glass, depthWrite: false, ...GLASSY })
     return null
@@ -133,7 +137,7 @@ export async function loadCarModels() {
       const { url, surface } = KINDS[kind]
       const response = await fetch(url)
       if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
-      parseCarModel(kind, await response.arrayBuffer())
+      await parseCarModel(kind, await response.arrayBuffer())
       if (surface) void loadSurface(kind, surface)
     }),
   )
@@ -218,6 +222,7 @@ export class CarModel implements VehicleModel {
   /** Each seat's head point in the car's frame, from the model's `seat_N` markers. */
   readonly seatMarkers: Vector3[] = []
   private readonly paint: Material
+  private readonly chips: number
   private readonly wheelRadius: number
   private readonly maxSteer: number
   private placed = false
@@ -250,15 +255,20 @@ export class CarModel implements VehicleModel {
   constructor(name: CarKind, id: number) {
     const asset = assets.get(name)
     if (!asset) throw new Error('loadCarModels() must finish before cars are created')
-    const { kind, wheelRadius, maxSteer, seats, secondSteer, surface } = KINDS[name]
+    const { kind, wheelRadius, maxSteer, seats, secondSteer, surface, chips } = KINDS[name]
     const { drive } = vehicleDef(kind)
     this.wheelRadius = wheelRadius
     this.maxSteer = maxSteer
     const model = asset.clone()
     this.root.add(model)
-    const paint = (this.paint = litMaterial({ color: pick(coatsOf(kind), id), ...(surface ? MATTE : PAINTED), ...surfaced(surface) }))
+    const painted: Mesh[] = []
     model.traverse((node) => {
-      if (node instanceof Mesh && node.material.name === 'paint') node.material = paint
+      if (node instanceof Mesh && node.material.name === 'paint') painted.push(node)
+    })
+    const paint = (this.paint = litMaterial({ color: pick(coatsOf(kind), id), map: painted[0]?.material.map ?? null, ...(surface ? MATTE : PAINTED), ...surfaced(surface) }))
+    this.chips = chips ?? paint.color.getHex()
+    for (const mesh of painted) mesh.material = paint
+    model.traverse((node) => {
       // An eight-wheeler's middle axles are `wheel_FL2` and so on.
       if (/^wheel_[FR][LR]2?$/.test(node.name)) {
         const front = node.name[6] === 'F'
@@ -460,7 +470,7 @@ export class CarModel implements VehicleModel {
 
   /** The colour it was painted, for flying chips of it. */
   get paintColor(): number {
-    return this.paint.color.getHex()
+    return this.chips
   }
 
   /** A crash at `world` (from the server's event): the dent it makes goes there. */

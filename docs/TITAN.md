@@ -14,7 +14,8 @@ other kinds in [VEHICLE-KINDS.md](VEHICLE-KINDS.md).
 ## In play
 
 - **Size.** Its torso's middle stands about 33 m up (`TITAN_RIDE_HEIGHT`) and its head near 50 m. Its
-  feet are about 14 m apart, so it wants open ground. Only the map editor places it.
+  feet are about 14 m apart. It goes through what stands in its way rather than round it
+  ([What it goes through](#what-it-goes-through)). Only the map editor places it.
 - **Boarding.** E on the ground between its feet climbs in, and E again sets the pilot down in front
   of them.
 - **Walking.** W and S walk it at up to about 40 km/h, half that backwards; A and D turn it. It takes a
@@ -71,17 +72,18 @@ What the fists do is decided by the server alone, in `crates/server/src/mechanic
 
 ## The feet
 
-Each foot is solid. Where one comes down, soldiers close under it are crushed and those further out
-thrown off their feet unhurt; a vehicle under it is flattened, and buildings, cubes and trees are
-rammed or felled. A swinging foot does not kick: it hurts only where it comes down.
+Each foot is solid, and stands on the ground, whatever is on it. Where one comes down, soldiers under
+the sole are crushed and those further out thrown off their feet unhurt, and a vehicle under it is
+crushed where it stands: the foot goes down over it (`Physics::tread`) rather than shoot it out from
+under the sole. A foot on its way there kicks what it meets.
 
 What is round it feels the weight (`stomp` in `titans.rs`):
 
 - **The ground keeps the print** (`press`). It is dug as a crater is (`World::dig_crater`,
   `TITAN_PRINT_RADIUS` and `TITAN_PRINT_DEPTH`) about the middle of the sole, which is
-  `TITAN_SOLE_AHEAD` ahead of the ankle, and the foot goes down with the ground (`Physics::sink_foot`).
-  It is marked with the shape of the sole and heals as craters do
-  ([DESTRUCTION.md](DESTRUCTION.md#strike)). A roof, a bridge and water take none.
+  `TITAN_SOLE_AHEAD` ahead of the ankle, and the foot goes down with the ground, as it does whenever the
+  ground under it gives way. It is marked with the shape of the sole and heals as craters do
+  ([DESTRUCTION.md](DESTRUCTION.md#strike)). A bridge and water take none.
 - **Vehicles standing near are jolted** (`jolt`): one within `TITAN_JOLT_RADIUS` with a wheel on the
   ground goes up off its springs, the side nearer the foot first, and a heavy one the less. Traffic on
   its rails is not.
@@ -94,6 +96,31 @@ What is round it feels the weight (`stomp` in `titans.rs`):
   view, and both hands of a Quest player, on foot as well as piloting. The numbers are
   `crates/looks/src/footfall.rs`; `Vehicles.tread` in the browser and `effects::tread` on the Quest
   draw it. The server sends nothing for it but the print.
+
+## What it goes through
+
+Its arms, legs and torso are solid, and nothing it can break holds it up or stops it.
+
+- **In the physics** its hull and feet leave houses, trees, fences and placed cubes out of what they
+  touch (`giant_groups` and `footing` in `crates/sim/src/vehicle/limbs.rs`; `HOUSE_GROUP` is the group of the
+  houses that can be cut and the cubes). So it walks on the ground through a house, and its pilot's
+  prediction meets none of it. The ground, a bridge, a rock, a mast and a building without cells
+  hold it as they do anything.
+- **The server breaks what is in the way** (`Smash` in `mechanics/titans/smash.rs`), ten times a second. Each
+  part (`Physics::giant_parts`: arms and fists, legs and soles, and `TITAN_TRUNK` for the torso) is a
+  capsule, swept to where it will be by the next look, so that a wall bursts as the part comes to it. A
+  building loses the cells in the capsule (`World::gouge`), what they held up comes down after them
+  ([DESTRUCTION.md](DESTRUCTION.md)), and what it throws goes the way the part does. Trees and fences fall that way too. A part
+  that hardly moves breaks nothing, so a Titan stands still in a ruin without bringing more of it down.
+- **A bridge is only walked on.** A fist bites it.
+- **A leg swinging low kicks**, from `TITAN_KICK_SPEED`: soldiers and animals in front of it are thrown the way
+  it goes and hurt by its speed. An arm does no such thing: an open hand can reach down among people.
+- **Vehicles meet its limbs as solids.** A car driven into a leg or a helicopter flown into an arm crashes on
+  it, and one a foot swings into is sent flying; how hard decides the damage, as in any crash
+  ([VEHICLES.md](VEHICLES.md)), and it is the Titan's pilot's doing.
+- **A wrecked Titan** breaks what it falls on in the same way.
+- **On the clients** the pieces fly as after any blast. A big enough hole also sends `WEAPON_SMASH`, which
+  is heard as masonry coming down (`SMASHED` in `crates/looks/src/footfall.rs`).
 
 ## Flying and the slam
 
@@ -208,8 +235,10 @@ works while it is fallen (`Need::Upright`) or while its pilot is away flying a m
   and `TITAN_FOREARM_LENGTH`) and outside the torso's box, at a capped acceleration; with nobody aboard,
   fallen or wrecked, it hangs. They shove any dynamic body they meet, but the Titan's own hull leaves
   their group (`LIMB_GROUP`) out of what it touches.
-- **The arms and legs between are only drawn**, by two-bone IK from the fists and feet. The thighs are
-  solids on the hull, short enough to clear the ground when it crouches.
+- **The arms and legs between** are bent to the fists and feet by two-bone IK, as they are drawn, with a
+  kinematic capsule along each bone (`Physics::bones`) in the same group. A vehicle in a fist does not
+  push against the forearm it lies along. The hull has thighs of its own besides, short enough to clear
+  the ground when it crouches.
 - **The hands.** The pilot's client sends where it wants the fists, in the hull frame, and which hands
   are closed, in a `ClientHands` message every tick while piloting.
 - **What everyone sees.** The `titan` component carries the fists, the feet, which hands are closed
@@ -238,6 +267,9 @@ The feet lead (`Gait::feet`, a `Feet`; `step_limbs` and the planted branch of `w
   holds the pelvis at `sqrt(length² − out²)` over a foot `out` away, so the torso rises over the
   planted foot; it sways towards the foot that carries it; and it goes slower straight over a foot
   than between two.
+- **Uneven ground.** The leg it stands on bends to let the other foot down, by up to `TITAN_STOOP`. Over a
+  deeper drop it has nothing to step on: it walks off the edge, falls, and lands on its feet, as a slam
+  when the fall is long enough.
 - **A foot points the way it was put down** while the torso turns over it; the client works this out
   again from `step` for the drawing.
 - The walker, the hen and the tupp have no `Feet`, and `walk` takes their simpler path.
@@ -300,6 +332,7 @@ toed feet. Every Titan is painted the same.
   them rather than where the prediction does.
 - **The arms do not swing with the walk.**
 - **In the air** its fists do nothing special, and do not hit harder for the fall.
-- **It walks over houses**, standing on a roof as on a hill, until its feet bring the house down.
+- **Another player's Titan has no limbs in a client's own physics**, only its hull: a soldier or a
+  helicopter one predicts goes into its leg or arm until the server puts it right.
 - **Bots do not pilot it**, and only get out from under its feet: they do not keep away from it.
 - **Not tuned by play.** Its damage, toughness and speed are first guesses held by tests.

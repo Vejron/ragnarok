@@ -1107,6 +1107,22 @@ impl World {
         self.finish_cut(id, at, cut)
     }
 
+    /// `carve` all along the line from `from` to `to`, metres, as something going through the building at `velocity`
+    /// takes it with it: the pieces fly the way it goes.
+    pub fn gouge(&mut self, id: ObjId, from: [f32; 3], to: [f32; 3], radius: f32, velocity: [f32; 3]) -> Option<Cut> {
+        let carving = self.carving(id)?;
+        let cut = carving.shell.gouge(&mut carving.removed, from.map(to_cm), to.map(to_cm), to_cm(radius));
+        // Thrown from a little behind the middle of what broke.
+        let count = cut.blasted.len().max(1) as i64;
+        let sum = cut.blasted.iter().fold([0i64; 3], |sum, &cell| {
+            let centre = carving.shell.centre(cell);
+            std::array::from_fn(|k| sum[k] + i64::from(centre[k]))
+        });
+        let speed = shared::vec3::length(velocity).max(1.0);
+        let at = std::array::from_fn(|k| (sum[k] / count) as i32 - to_cm(velocity[k] / speed * THROWN_FROM));
+        self.finish_cut(id, at, cut)
+    }
+
     /// A round of `damage` hits standing building `id` at `point`: the piece of wall there loses
     /// that much health and breaks out when it has none. As `carve` for what it returns.
     pub fn chip(&mut self, id: ObjId, point: [f32; 3], damage: u8) -> Option<Cut> {
@@ -1368,6 +1384,8 @@ pub const KEEP_FACES_TICKS: u32 = 60 * shared::consts::TICK_RATE;
 pub const STRAIN_DELAY: u32 = 30;
 /// Most buildings whose structure is checked in one tick.
 pub const STRAIN_PER_TICK: usize = 2;
+/// What something breaks going through a building is thrown from this far behind it, metres (`World::gouge`).
+const THROWN_FROM: f32 = 1.5;
 
 /// A column of cells falling from a building: where it comes down (metres), the height of its top and
 /// of the ground under it, how many cells are in it, and the tick it lands.

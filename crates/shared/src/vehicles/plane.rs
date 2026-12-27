@@ -1,30 +1,40 @@
-//! The triplane: everything the game knows about it.
+//! The Sopwith Camel: everything the game knows about it.
 
 use super::*;
 
-/// The triplane: a Fokker Dr.I stretched into a two-seater, flown by a pilot (seat 0) who also fires the
-/// two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a ring-mounted
-/// machine gun behind. It rolls on
-/// ray-cast wheels like a car, and in the air its wings hold it up once it is fast enough (see `wing` in
-/// `physics/vehicle.rs`). Same body axes as the car.
-pub const PLANE_SEATS: usize = 2;
-/// The fuselage box. The wings are a second, weightless box (`PLANE_WING_*`), centred in the hull frame,
-/// in three: the middle out to `PLANE_WING_ROOT` either side of the centre line, and each side's panels
-/// beyond it, which can be shot off (`PLANE_WING_HP`).
-pub const PLANE_HALF_EXTENTS: [f32; 3] = [0.5, 0.6, 2.8];
-pub const PLANE_WING_CENTRE: [f32; 3] = [0.0, 0.45, -1.1];
-pub const PLANE_WING_HALF_EXTENTS: [f32; 3] = [3.6, 0.85, 0.55];
+/// The Sopwith Camel at its real size, 8.53 m across: a biplane flown by a pilot alone in the open (seat 0), who fires
+/// the two forward 20 mm cannon (the PBV's) and drops the bombs. It rolls on ray-cast wheels like a car, and in the air
+/// its wings hold it up once it is fast enough (see `wing` in `crates/sim`). Same body axes as the car; the numbers
+/// are measured off its model (`tools/vehicles/build_plane.py`).
+pub const PLANE_SEATS: usize = 1;
+/// The fuselage box, from the cowling back to where the tail narrows. The tail, its fin and the wings are weightless
+/// boxes beside it, in the hull frame.
+pub const PLANE_HALF_EXTENTS: [f32; 3] = [0.45, 0.53, 1.45];
+pub const PLANE_TAIL_CENTRE: [f32; 3] = [0.0, 0.03, 2.42];
+pub const PLANE_TAIL_HALF_EXTENTS: [f32; 3] = [0.2, 0.28, 0.98];
+pub const PLANE_FIN_CENTRE: [f32; 3] = [0.0, 0.3, 3.38];
+pub const PLANE_FIN_HALF_EXTENTS: [f32; 3] = [0.05, 0.49, 0.58];
+/// Both wings and what is between them, one box that ends just ahead of the pilot's head, in three: the middle out to
+/// `PLANE_WING_ROOT` either side of the centre line, and each side's panels beyond it, which can be shot off
+/// (`PLANE_WING_HP`).
+pub const PLANE_WING_CENTRE: [f32; 3] = [0.0, 0.31, -0.33];
+pub const PLANE_WING_HALF_EXTENTS: [f32; 3] = [4.26, 0.81, 0.62];
 pub const PLANE_WING_ROOT: f32 = 0.5;
 /// What either side's wing panels take before they come off: four 20 mm rounds, or a dozen from a
 /// machine gun. Hurt (half of it gone), they lift less.
 pub const PLANE_WING_HP: u8 = 80;
-pub const PLANE_WHEEL_RADIUS: f32 = 0.35;
-pub const PLANE_TRACK_HALF: f32 = 0.8;
-/// The main gear ahead of the centre, the tail skid behind it. The front pair steers on the ground.
-pub const PLANE_AXLES_Z: [f32; 2] = [-1.5, 2.4];
-pub const PLANE_HARD_POINT_Y: f32 = -0.5;
+/// The main wheels under the nose, just ahead of its balance, and the tail skid, a pair of wheels in the physics, hung
+/// `PLANE_TAIL_UP` higher: on the ground it sits back on it with its nose up. The front pair steers.
+pub const PLANE_WHEEL_RADIUS: f32 = 0.335;
+pub const PLANE_TRACK_HALF: f32 = 0.79;
+pub const PLANE_AXLES_Z: [f32; 2] = [-0.688, 3.5];
+pub const PLANE_HARD_POINT_Y: f32 = -0.985;
+pub const PLANE_TAIL_UP: f32 = 1.175;
 pub const PLANE_SUSPENSION_REST: f32 = 0.3;
 pub const PLANE_MAX_STEER: f32 = 0.5;
+/// How far below the hull's middle its main wheels' and its tail skid's undersides are as it stands, metres.
+pub const PLANE_MAIN_FOOT: f32 = 1.48;
+pub const PLANE_TAIL_FOOT: f32 = 0.41;
 /// Acceleration the engine gives at full throttle, m/s². With the stick released it runs at
 /// `PLANE_CRUISE_THROTTLE` of that, and with the stick pulled back the blip switch cuts it to `PLANE_IDLE_THROTTLE`.
 pub const PLANE_THRUST: f32 = 7.8;
@@ -87,9 +97,9 @@ pub const PLANE_CEILING: f32 = 160.0;
 pub const PLANE_EDGE_MARGIN: f32 = 150.0;
 /// The two forward guns on the cowling, which fire in turn along the nose: the PBV's 20 mm automatic
 /// cannon (`PBV_CANNON_*`), ten rounds a second between them.
-pub const PLANE_GUN_PIVOTS: [[f32; 3]; 2] = [[-0.16, 0.72, -2.0], [0.16, 0.72, -2.0]];
-/// The rear ring gun's machine gun round: a hitscan out to `PLANE_GUN_RANGE`, metres, straying by up
-/// to `PLANE_GUN_SPREAD` radians.
+pub const PLANE_GUN_PIVOTS: [[f32; 3]; 2] = [[-0.14, 0.53, -1.333], [0.14, 0.53, -1.333]];
+/// The machine gun a two-seater's gunner has behind the pilot (the seaplane's and the Pe-2's), its round: a
+/// hitscan out to `PLANE_GUN_RANGE`, metres, straying by up to `PLANE_GUN_SPREAD` radians.
 pub const PLANE_GUN_RANGE: f32 = 300.0;
 pub const PLANE_GUN_SPREAD: f32 = 0.012;
 /// What a machine gun round does to a soldier, and to a vehicle: a plane is all canvas, anything else
@@ -97,10 +107,8 @@ pub const PLANE_GUN_SPREAD: f32 = 0.012;
 pub const PLANE_GUN_DAMAGE: u8 = 14;
 pub const PLANE_GUN_PLANE_DAMAGE: u8 = 7;
 pub const PLANE_GUN_VEHICLE_DAMAGE: u8 = 3;
-/// The gunner's ring mount behind the pilot: a pivot in the hull frame, the barrel's length, how far
-/// it lifts and dips, and its rate. It turns all the way round, but holds fire within
-/// `PLANE_REAR_DEAD_ZONE` of the nose, where the pilot sits.
-pub const PLANE_REAR_PIVOT: [f32; 3] = [0.0, 0.85, 0.7];
+/// Its ring mount: the barrel's length, how far it lifts and dips, and its rate. It turns all the way round, but
+/// holds fire within `PLANE_REAR_DEAD_ZONE` of the nose, where the pilot sits.
 pub const PLANE_REAR_LENGTH: f32 = 0.9;
 pub const PLANE_REAR_PITCH_MIN: f32 = -0.35;
 pub const PLANE_REAR_PITCH_MAX: f32 = 1.0;
@@ -114,18 +122,18 @@ pub const PLANE_REAR_HEAT: f32 = 16.5;
 /// bomb leaves with the plane's velocity and falls; it bursts on the first thing it meets. The
 /// rack gets one more every `PLANE_BOMB_REGROW_TICKS`, in the air or on the ground.
 pub const PLANE_BOMBS: u8 = 4;
-pub const PLANE_BOMB_PIVOT: [f32; 3] = [0.0, -0.85, -0.3];
+pub const PLANE_BOMB_PIVOT: [f32; 3] = [0.0, -0.78, 0.25];
 pub const PLANE_BOMB_COOLDOWN_TICKS: u32 = 30;
 /// The rack holds on to its bombs below this height above the ground, metres.
 pub const PLANE_BOMB_MIN_HEIGHT: f32 = 4.0;
 pub const PLANE_BOMB_REGROW_TICKS: u32 = 30 * TICK_RATE;
-/// The pilot behind the wings, the gunner standing in the ring.
-pub const PLANE_SEAT_HEADS: [[f32; 3]; 2] = [[0.0, 0.98, -0.45], [0.0, 1.15, 0.7]];
+/// The pilot under the bay cut in the back of the upper wing.
+pub const PLANE_SEAT_HEADS: [[f32; 3]; 1] = [[0.0, 0.815, 0.63]];
 
 /// The rear ring gun's 7.92 mm round.
 pub(super) const PLANE_GUN: Fire = Fire::Bullet { length: 0.0, damage: PLANE_GUN_DAMAGE, vehicle: PLANE_GUN_VEHICLE_DAMAGE, plane: PLANE_GUN_PLANE_DAMAGE, weapon: WEAPON_MG, range: PLANE_GUN_RANGE, pen: Pen::ball(10.0, 7.0, 300.0, 7.92) };
 
-/// How the triplane flies: light, quick and tight in a turn.
+/// How the Camel flies: light, quick and tight in a turn.
 const PLANE_AIRFRAME: Airframe = Airframe {
     thrust: PLANE_THRUST,
     drag: PLANE_DRAG,
@@ -139,16 +147,16 @@ const PLANE_AIRFRAME: Airframe = Airframe {
     floats: None,
 };
 
+const WING_SOLIDS: [Solid; 3] = wing_solids(PLANE_WING_CENTRE, PLANE_WING_HALF_EXTENTS, PLANE_WING_ROOT);
 const PLANE_WING_LEFT: Box3 = wing_panel(PLANE_WING_CENTRE, PLANE_WING_HALF_EXTENTS, PLANE_WING_ROOT, -1.0);
 const PLANE_WING_RIGHT: Box3 = wing_panel(PLANE_WING_CENTRE, PLANE_WING_HALF_EXTENTS, PLANE_WING_ROOT, 1.0);
 
-/// The engine in the nose and the fuel tank ahead of the cockpit, and the wings on either side; the crew
-/// are in the open.
+/// The engine in the nose and the fuel tank behind the cockpit, and the wings on either side; the pilot is in the open.
 const ARMOR: Armor = Armor {
     plates: SOFT.plates,
     modules: &[
-        Module::new(Part::Engine, [0.0, 0.1, -2.35], [0.35, 0.35, 0.45], 90),
-        Module::new(Part::Fuel, [0.0, 0.15, -1.5], [0.3, 0.25, 0.3], 70),
+        Module::new(Part::Engine, [0.0, -0.06, -1.15], [0.35, 0.35, 0.28], 90),
+        Module::new(Part::Fuel, [0.0, 0.0, 1.1], [0.28, 0.28, 0.25], 70),
         Module::new(Part::WingLeft, PLANE_WING_LEFT.centre, PLANE_WING_LEFT.half, PLANE_WING_HP),
         Module::new(Part::WingRight, PLANE_WING_RIGHT.centre, PLANE_WING_RIGHT.half, PLANE_WING_HP),
     ],
@@ -157,7 +165,7 @@ const ARMOR: Armor = Armor {
 
 pub(super) const PLANE: VehicleDef = VehicleDef {
     kind: KIND_PLANE,
-    name: "Triplane",
+    name: "Camel",
     hp: 120,
     seats: PLANE_SEATS,
     mounts: MOUNTS,
@@ -165,16 +173,17 @@ pub(super) const PLANE: VehicleDef = VehicleDef {
     crew: Exposure::Open,
     seat_heads: &PLANE_SEAT_HEADS,
     crew_guns: false,
-    body: WINGS,
+    // It stands higher than its hull box is deep, on its undercarriage.
+    body: Body { drop_y: PLANE_MAIN_FOOT + 0.07, ..WINGS },
     spec: Spec {
         half_extents: PLANE_HALF_EXTENTS,
-        // 6.7 m³ of fuselage is about 600 kg, a Dr.I fully loaded. The wings are a weightless second box.
-        density: 90.0,
+        // 2.8 m³ of fuselage is about 660 kg, the real one's loaded.
+        density: 239.0,
         wheel_radius: PLANE_WHEEL_RADIUS,
         track_half: PLANE_TRACK_HALF,
         axles: &PLANE_AXLES_Z,
         hard_point_y: PLANE_HARD_POINT_Y,
-        tail_up: 0.0,
+        tail_up: PLANE_TAIL_UP,
         suspension_rest: PLANE_SUSPENSION_REST,
         max_suspension_force: 30_000.0,
         // The wheels only roll and steer; the propeller is a force on the body.
@@ -193,7 +202,13 @@ pub(super) const PLANE: VehicleDef = VehicleDef {
         buttons: Buttons::Drive,
         boost: Spec::NO_BOOST,
         aims: true,
-        solids: &wing_solids(PLANE_WING_CENTRE, PLANE_WING_HALF_EXTENTS, PLANE_WING_ROOT),
+        solids: &[
+            WING_SOLIDS[0],
+            WING_SOLIDS[1],
+            WING_SOLIDS[2],
+            Solid { shape: Shape::Cuboid(PLANE_TAIL_HALF_EXTENTS), at: PLANE_TAIL_CENTRE, role: Role::Part },
+            Solid { shape: Shape::Cuboid(PLANE_FIN_HALF_EXTENTS), at: PLANE_FIN_CENTRE, role: Role::Part },
+        ],
         tongue: 0.0,
         slide: 0.0,
         roll: 0.0,
@@ -222,26 +237,8 @@ pub(super) const PLANE: VehicleDef = VehicleDef {
     folds: NO_FOLD,
 };
 
-/// The gunner's ring-mounted machine gun behind the cockpit, the pilot's two forward 20 mm cannon,
-/// which take turns, and the bomb rack, which drops on crouch.
+/// The pilot's two forward 20 mm cannon, which take turns, and the bomb rack, which drops on crouch.
 const MOUNTS: &[MountDef] = &[
-    MountDef {
-        seat: 1,
-        aim: Aim::Mount { centre: 0.0, yaw_limit: None, pitch: (PLANE_REAR_PITCH_MIN, PLANE_REAR_PITCH_MAX), slew: PLANE_REAR_SLEW },
-        muzzle: Muzzle::One(PLANE_REAR_PIVOT),
-        fire: PLANE_GUN.with_length(PLANE_REAR_LENGTH),
-        trigger: BUTTON_FIRE,
-        cooldown: PLANE_REAR_COOLDOWN_TICKS,
-        spread: PLANE_GUN_SPREAD,
-        recoil: 0.0,
-        heat: PLANE_REAR_HEAT,
-        ammo: None,
-        needs: &[Need::Clear(PLANE_REAR_DEAD_ZONE)],
-        show: Show::Turret,
-        eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
-        sight: false,
-        stand_in: None,
-    },
     MountDef {
         seat: 0,
         aim: Aim::Fixed,

@@ -1,8 +1,9 @@
 //! Where a side's emblem is painted on its army's vehicles (GAME-MODES.md#the-battle): a disc
 //! (`emblem_blue` and `emblem_red` of `battle.glb`, built by `tools/vehicles/build_battle.py`) laid on a flat
-//! plate of the model, on both sides of it. Every kind an army can have has a row.
+//! plate of the model, on both sides of it, or once on its middle line (the jeep's bonnet). Every kind an army
+//! can have has a row.
 
-use shared::consts::{KIND_AMV, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
+use shared::consts::{KIND_AMV, KIND_ARMY_JEEP, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
 
 /// What of a vehicle an emblem is on, and moves and comes off with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +15,7 @@ pub enum On {
     Wing,
 }
 
-/// An emblem on the right side of a kind; there is another opposite it on the left.
+/// An emblem on the right side of a kind; there is another opposite it on the left, unless it is on the middle line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Emblem {
     pub on: On,
@@ -41,10 +42,11 @@ pub struct Laid {
 
 const UP: [f32; 3] = [0.0, 1.0, 0.0];
 const AHEAD: [f32; 3] = [0.0, 0.0, -1.0];
+const BACK: [f32; 3] = [0.0, 0.0, 1.0];
 const RIGHT: [f32; 3] = [1.0, 0.0, 0.0];
 
 /// The emblems of each kind an army can have.
-pub const EMBLEMS: [(u8, &[Emblem]); 10] = [
+pub const EMBLEMS: [(u8, &[Emblem]); 11] = [
     // On the front plate of its skirts.
     (KIND_TANK, &[Emblem { on: On::Hull, at: [1.704, 0.07, -1.62], out: RIGHT, up: UP, size: 0.56 }]),
     (KIND_STRF, &[Emblem { on: On::Hull, at: [1.714, 0.25, 1.05], out: RIGHT, up: UP, size: 0.6 }]),
@@ -58,9 +60,11 @@ pub const EMBLEMS: [(u8, &[Emblem]); 10] = [
     (KIND_HIMARS, &[Emblem { on: On::Hull, at: [1.164, 0.78, -0.875], out: RIGHT, up: UP, size: 0.5 }]),
     // On the lower half of its cab's back doors.
     (KIND_BV206, &[Emblem { on: On::Hull, at: [0.916, -0.05, 0.5], out: RIGHT, up: UP, size: 0.42 }]),
+    // Where a Camel had its roundels: on the fuselage's sides, on its upper wing and under its lower one.
     (KIND_PLANE, &[
-        Emblem { on: On::Hull, at: [0.414, 0.3, -0.4], out: [0.995, 0.074, 0.06], up: UP, size: 0.4 },
-        Emblem { on: On::Wing, at: [1.7, 1.259, -1.2], out: UP, up: AHEAD, size: 0.8 },
+        Emblem { on: On::Hull, at: [0.368, -0.08, 1.37], out: [0.9949, 0.0, 0.1012], up: UP, size: 0.56 },
+        Emblem { on: On::Wing, at: [3.13, 1.092, -0.365], out: [0.0, 0.9948, 0.1023], up: AHEAD, size: 0.62 },
+        Emblem { on: On::Wing, at: [3.1, -0.306, 0.015], out: [0.0648, -0.997, -0.0428], up: AHEAD, size: 0.62 },
     ]),
     // Behind its code letters, as large as the round of its fuselage lets a flat disc be, and out on its wings.
     (KIND_SPITFIRE, &[
@@ -69,6 +73,8 @@ pub const EMBLEMS: [(u8, &[Emblem]); 10] = [
     ]),
     // On the cockpit door, under its window: its boom has the crowns and ARMÉN.
     (KIND_HUEY, &[Emblem { on: On::Hull, at: [1.167, 0.14, -1.45], out: [0.9924, 0.023, -0.121], up: UP, size: 0.42 }]),
+    // On its bonnet, upright to whoever stands before it.
+    (KIND_ARMY_JEEP, &[Emblem { on: On::Hull, at: [0.0, 0.45, -1.04], out: [0.0, 0.991, -0.134], up: BACK, size: 0.58 }]),
 ];
 
 impl Emblem {
@@ -86,9 +92,9 @@ impl Emblem {
     }
 }
 
-/// The emblems a vehicle of `kind` wears, on both its sides; none for a kind no army has.
+/// The emblems a vehicle of `kind` wears, on both its sides or once on its middle line; none for a kind no army has.
 pub fn emblems(kind: u8) -> impl Iterator<Item = Laid> {
-    EMBLEMS.iter().filter(move |(of, _)| *of == kind).flat_map(|(_, emblems)| emblems.iter()).flat_map(|emblem| [false, true].map(|left| emblem.laid(left)))
+    EMBLEMS.iter().filter(move |(of, _)| *of == kind).flat_map(|(_, emblems)| emblems.iter()).flat_map(|emblem| [false, true].into_iter().filter(|left| !left || emblem.at[0] != 0.0).map(|left| emblem.laid(left)))
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -102,10 +108,17 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
 
 /// The unit quaternion that turns the axes onto `x`, `y` and `z`, which are square to one another.
 fn turned(x: [f32; 3], y: [f32; 3], z: [f32; 3]) -> [f32; 4] {
-    let root = |v: f32| v.max(0.0).sqrt() / 2.0;
-    let w = root(1.0 + x[0] + y[1] + z[2]);
-    let q = [root(1.0 + x[0] - y[1] - z[2]).copysign(y[2] - z[1]), root(1.0 - x[0] + y[1] - z[2]).copysign(z[0] - x[2]), root(1.0 - x[0] - y[1] + z[2]).copysign(x[1] - y[0]), w];
-    let length = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+    // Each row is the quaternion times four of one of its own parts: the one of its largest part is the most exact,
+    // and the only one there is of a half turn, whose w is nought.
+    let rows = [
+        [1.0 + x[0] - y[1] - z[2], x[1] + y[0], z[0] + x[2], y[2] - z[1]],
+        [x[1] + y[0], 1.0 - x[0] + y[1] - z[2], y[2] + z[1], z[0] - x[2]],
+        [z[0] + x[2], y[2] + z[1], 1.0 - x[0] - y[1] + z[2], x[1] - y[0]],
+        [y[2] - z[1], z[0] - x[2], x[1] - y[0], 1.0 + x[0] + y[1] + z[2]],
+    ];
+    let most = (0..4).max_by(|&a, &b| rows[a][a].total_cmp(&rows[b][b])).unwrap_or(3);
+    let q = rows[most];
+    let length = q.iter().map(|c| c * c).sum::<f32>().sqrt().copysign(if q[3] < 0.0 { -1.0 } else { 1.0 });
     q.map(|c| c / length)
 }
 

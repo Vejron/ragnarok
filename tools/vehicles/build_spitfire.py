@@ -23,7 +23,7 @@ what this script changes is:
 Conventions
   * Blender: Z up, the nose points along +Y, the right hand side is +X. The glTF exporter turns that into Y up,
     nose along -Z, which is the game's vehicle frame. A game position [x, y, z] is Blender (x, -z, y).
-  * Nodes the game looks up by name are the triplane's (build_plane.py), but for its ring gun, and:
+  * Nodes the game looks up by name are the Camel's (build_plane.py), but for its lower wing's ailerons, and:
       `gear_L`, `gear_R`  a wheel with its leg, origin on the leg's hinge, a child of its side's wing: the game
                           folds it out into the wing (`looks::gear`)
     The guns are children of the wings too.
@@ -468,7 +468,7 @@ cockpit_objs = common.cockpit(Part, hull_obj, EYE, {"dark": DARK, "metal": METAL
 everything += cockpit_objs
 
 # --------------------------------------------------------------------------------------------------
-# The bombs: the triplane's, two by two on a rack under the belly
+# The bombs: four, two by two on a rack under the belly
 # --------------------------------------------------------------------------------------------------
 rack = Part("rack")
 rack.box((0.0, BOMB_PIVOT.y, BOMB_PIVOT.z + 0.17), (0.44, 0.8, 0.09), METAL)

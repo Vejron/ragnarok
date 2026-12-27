@@ -91,7 +91,7 @@ export interface RideView {
    */
   refill?: number
   seats: readonly SeatView[]
-  /** An aeroplane's stall speed, m/s, for its pilot's stall warning; the triplane's when left out. */
+  /** An aeroplane's stall speed, m/s, for its pilot's stall warning; the Camel's when left out. */
   stall?: number
   /** How many its pilot's rack holds, for the HUD's pips: an Anvil's torpedoes; four when left out. */
   rack?: number

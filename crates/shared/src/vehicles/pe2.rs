@@ -4,7 +4,7 @@ use super::*;
 
 /// The Petlyakov Pe-2 at its real size, 17.2 m across and 12.7 m long: a light bomber with two engines, whose
 /// pilot (seat 0) fires the two 20 mm cannon in its nose and drops its twelve bombs, and whose gunner (seat 1)
-/// sits behind them under a glass dome with a machine gun that covers its tail. It flies as the triplane does
+/// sits behind them under a glass dome with a machine gun that covers its tail. It flies as the Camel does
 /// (see `wing` in `crates/sim`) and about as fast, but turns and rolls far more slowly than the fighters and
 /// takes much more. Same body axes as the car; the numbers are measured off its model
 /// (`tools/vehicles/build_pe2.py`).
@@ -19,7 +19,7 @@ pub const PE2_FIN_CENTRE: [f32; 3] = [2.52, 0.8, 7.43];
 pub const PE2_FIN_HALF_EXTENTS: [f32; 3] = [0.07, 0.84, 0.7];
 pub const PE2_NACELLE_CENTRE: [f32; 3] = [2.36, -0.48, -0.15];
 pub const PE2_NACELLE_HALF_EXTENTS: [f32; 3] = [0.43, 0.62, 2.2];
-/// As the triplane's (`PLANE_WING_*`): the wings' box, and the middle of it, which stays whatever happens. The
+/// As the Camel's (`PLANE_WING_*`): the wings' box, and the middle of it, which stays whatever happens. The
 /// engines hang on the middle, so a wing shot off takes neither with it. Either side takes ten 20 mm rounds.
 pub const PE2_WING_CENTRE: [f32; 3] = [0.0, -0.05, 0.6];
 pub const PE2_WING_HALF_EXTENTS: [f32; 3] = [8.58, 0.5, 1.4];
@@ -56,7 +56,7 @@ pub const PE2_MAX_LIFT: f32 = 40.0;
 pub const PE2_GUN_PIVOTS: [[f32; 3]; 2] = [[-0.17, 0.12, -4.08], [0.17, 0.12, -4.08]];
 pub const PE2_GUN_COOLDOWN_TICKS: u32 = 8;
 pub const PE2_GUN_HEAT: f32 = 14.0;
-/// The gunner's machine gun under the dome, the triplane's ring gun with a longer barrel: its pivot in the hull
+/// The gunner's machine gun under the dome, the seaplane's ring gun with a longer barrel: its pivot in the hull
 /// frame, the barrel's length, how far it swings either side of straight astern, how far it dips and lifts, and its
 /// rate. It rests pointing astern, and stops short of the canopy ahead of it on either side.
 pub const PE2_REAR_PIVOT: [f32; 3] = [0.0, 0.88, -0.72];
@@ -64,9 +64,9 @@ pub const PE2_REAR_LENGTH: f32 = 1.0;
 pub const PE2_REAR_YAW_LIMIT: f32 = 2.1;
 pub const PE2_REAR_PITCH_MIN: f32 = -0.2;
 pub const PE2_REAR_PITCH_MAX: f32 = 1.0;
-/// The bombs, eight in the open bay in its belly and four under the wings' roots: the triplane's (`PLANE_BOMB*`),
+/// The bombs, eight in the open bay in its belly and four under the wings' roots: the Camel's (`PLANE_BOMB*`),
 /// let go from the middle of the bay, four a second while the pilot holds crouch. One is hung again every ten
-/// seconds, so it has all twelve back in the two minutes the triplane takes for its four.
+/// seconds, so it has all twelve back in the two minutes the Camel takes for its four.
 pub const PE2_BOMBS: u8 = 12;
 pub const PE2_BOMB_PIVOT: [f32; 3] = [0.0, -1.1, 0.5];
 pub const PE2_BOMB_COOLDOWN_TICKS: u32 = 15;

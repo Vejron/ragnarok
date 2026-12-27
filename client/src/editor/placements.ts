@@ -33,6 +33,8 @@ export interface Placements {
 /** The `KIND_*` ids of crates/shared/src/protocol.rs that are vehicles. */
 export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 1, name: 'Jeep', icon: 'J' },
+  // Every letter is taken: the slots of its grille.
+  { kind: 69, name: 'Army jeep', icon: '▥' },
   { kind: 4, name: 'Sports car', icon: 'S' },
   { kind: 10, name: 'Gullwing', icon: 'G' },
   { kind: 57, name: 'Sentinel', icon: 'R' },

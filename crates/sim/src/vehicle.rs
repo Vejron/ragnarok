@@ -39,7 +39,7 @@ use dive::dive;
 use floats::float;
 use water::{wade, water_under};
 pub use spec::half_extents;
-pub use limbs::{Contact, Hand, LIMB_GROUP, LimbsPose};
+pub use limbs::{Contact, GiantPart, Hand, LIMB_GROUP, Limb, LimbsPose};
 pub use rear::Bend;
 pub(crate) use rear::rear_pose;
 pub(super) use spec::{Airframe, Arms, Buttons, Drive, Floats, Gait, Lift, Role, Rotorcraft, Runners, Shape, Solid, Spec, spec};
@@ -1457,7 +1457,7 @@ impl Physics {
                 self.colliders.remove(old, &mut self.islands, &mut self.bodies, &mut self.soft_bodies, false);
             }
             if let Some(shape) = shape {
-                let handle = self.colliders.insert(ColliderBuilder::new(shape).build());
+                let handle = self.colliders.insert(ColliderBuilder::new(shape).collision_groups(super::house_groups()).build());
                 self.mark_changed(handle);
                 self.constructs.insert(chunk, handle);
                 self.construct_chunks.insert(handle, chunk);
@@ -1476,8 +1476,9 @@ impl Physics {
             };
             self.mark_changed(old);
             self.objects.remove(&old);
+            let groups = self.colliders.get(old).map(Collider::collision_groups).unwrap_or_default();
             self.colliders.remove(old, &mut self.islands, &mut self.bodies, &mut self.soft_bodies, false);
-            let handle = self.colliders.insert(ColliderBuilder::new(shape).build());
+            let handle = self.colliders.insert(ColliderBuilder::new(shape).collision_groups(groups).build());
             self.objects.insert(handle, object);
             self.handles.insert(object, handle);
         }

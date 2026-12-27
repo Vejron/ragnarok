@@ -333,8 +333,7 @@ fn blast_bridge(world: &mut World, id: shared::world::ObjId, blast: &Blast, fall
     }
 }
 
-/// The least speed, m/s, at which a Titan's fist bites a bridge: a punch, not a foot coming down
-/// (`titans::STOMP_DV`, 6) nor a hand laid on it.
+/// The least speed, m/s, at which a Titan's fist bites a bridge: a punch, not a hand laid on it.
 const BRIDGE_PUNCH_SPEED: f32 = 10.0;
 /// The bite a Titan's fist takes of a bridge at `BRIDGE_PUNCH_SPEED`, metres, and how much more for
 /// each m/s past it, up to the fist's own size: 1.8 m at 30 m/s.

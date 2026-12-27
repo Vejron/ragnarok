@@ -975,14 +975,14 @@ fn a_pilot_lets_its_bombs_go_over_the_enemys_armour_and_not_all_at_once() {
 
 /// Blue's vehicles that its bots man on the ground, with where they are.
 fn blues(game: &crate::game::Game) -> Vec<(u32, [f32; 2])> {
-    let mut all: Vec<(u32, [f32; 2])> = game.world.entities.all::<Enlisted>().filter(|&(vid, side)| side.0 == TEAM_BLUE && game.world.entities.of::<Vehicle>(vid).kind != shared::consts::KIND_HIMARS && !vehicle_def(game.world.entities.of::<Vehicle>(vid).kind).body.flies).map(|(vid, _)| vid).filter_map(|vid| game.world.physics.car_pose(vid).map(|pose| (vid, [pose.position[0], pose.position[2]]))).collect();
+    let mut all: Vec<(u32, [f32; 2])> = game.world.entities.all::<Enlisted>().filter(|&(vid, side)| side.0 == TEAM_BLUE && ![shared::consts::KIND_HIMARS, shared::consts::KIND_ARMY_JEEP].contains(&game.world.entities.of::<Vehicle>(vid).kind) && !vehicle_def(game.world.entities.of::<Vehicle>(vid).kind).body.flies).map(|(vid, _)| vid).filter_map(|vid| game.world.physics.car_pose(vid).map(|pose| (vid, [pose.position[0], pose.position[2]]))).collect();
     all.sort_by_key(|&(vid, _)| vid);
     all
 }
 
 #[test]
-fn a_rocket_launcher_for_people_stands_in_each_base_clear_of_the_planes_and_stays_there_as_the_front_moves() {
-    use shared::consts::{KIND_HIMARS, KIND_SPITFIRE};
+fn a_rocket_launcher_and_a_jeep_for_people_stand_in_each_base_clear_of_the_planes_and_stay_there_as_the_front_moves() {
+    use shared::consts::{KIND_ARMY_JEEP, KIND_HIMARS, KIND_SPITFIRE};
     let mut game = field_of(army_of(&[]), 600);
     let of = |game: &crate::game::Game, kind: u8| [0, 1].map(|side| {
         let mut all = game.world.entities.all::<Enlisted>().filter(|&(vid, team)| team.0 == SIDES[side] && game.world.entities.of::<Vehicle>(vid).kind == kind).filter_map(|(vid, _)| director::flat(&game.world, vid));
@@ -990,16 +990,16 @@ fn a_rocket_launcher_for_people_stands_in_each_base_clear_of_the_planes_and_stay
         assert!(all.next().is_none(), "and no more");
         one
     });
-    let (launchers, planes) = (of(&game, KIND_HIMARS), of(&game, KIND_SPITFIRE));
-    for (side, way) in [(0, 1.0), (1, -1.0)] {
-        let ([x, z], [from, lane]) = (launchers[side], planes[side]);
+    let ([launchers, jeeps], planes) = ([KIND_HIMARS, KIND_ARMY_JEEP].map(|kind| of(&game, kind)), of(&game, KIND_SPITFIRE));
+    for (side, way, stood) in [launchers, jeeps].into_iter().flat_map(|stood| [(0, 1.0, stood), (1, -1.0, stood)]) {
+        let ([x, z], [from, lane]) = (stood[side], planes[side]);
         assert!(game.world.battle.as_ref().unwrap().bases[side].holds([x, z]));
         assert!((x - from) * way < 0.0 || (z - lane).abs() > 15.0, "{side}: in the way of the plane at {:?}: {:?}", planes[side], [x, z]);
     }
     // Blue holds the point in the middle, where the rest of what it leaves standing would be taken.
     game.world.battle.as_mut().unwrap().held = [1, 0];
     steps(&mut game, 30.0);
-    for (was, is) in launchers.into_iter().zip(of(&game, KIND_HIMARS)) {
+    for (was, is) in launchers.into_iter().zip(of(&game, KIND_HIMARS)).chain(jeeps.into_iter().zip(of(&game, KIND_ARMY_JEEP))) {
         assert!((was[0] - is[0]).hypot(was[1] - is[1]) < 1.0, "from {was:?} to {is:?}");
     }
 }
@@ -1412,13 +1412,11 @@ fn an_enemys_vehicle_behind_a_hill_is_marked_only_when_a_friend_sees_it() {
     steps(&mut game, 1.1);
     assert!(!marked(&game, tanks[1], 0), "the ridge is in the way");
     let friend = game.add_bot([60.0, -60.0], TEAM_BLUE, vec![[60.0, -60.0]]).unwrap();
-    for _ in 0..TICK_RATE {
-        {
-            let mut bot = game.world.entities.of_mut::<crate::game::Bot>(friend);
-            (bot.sight.sees, bot.sight.target) = (true, Some(red));
-        }
-        game.step();
+    {
+        let mut bot = game.world.entities.of_mut::<crate::game::Bot>(friend);
+        (bot.sight.sees, bot.sight.target) = (true, Some(red));
     }
+    spotting::look(&mut game.world);
     assert!(marked(&game, tanks[1], 0));
 }
 

@@ -229,8 +229,8 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_HELI, Paint::Modelled).closed(EVERY).flying(Rotor { speed: 28.0, tail: 1.6 }, Searchlight::Nose { at: HELI_LAMP, ahead: 0.3, dip: 0.25 }),
     // Signal yellow, red, white, black and silver, as the Mantas came.
     plain(KIND_SPORTS, Paint::Coats(&[0xf0c419, 0xb3161c, 0xf0eee8, 0x151517, 0xa4a8ab])).marking(0.26).closed(EVERY),
-    // Richthofen's red, then a Jasta's yellow, so the two planes are told apart.
-    gunned(KIND_PLANE, Paint::Coats(&[0x8f1a14, 0xc99a1e, 0x2f4d7a, 0x3c5a2e]), Slide::gun(0.05, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.14).propelled(PLANE_PROP),
+    // The Camel's olive dope over bare linen, as it is painted in its model.
+    gunned(KIND_PLANE, Paint::Modelled, Slide::gun(0.05, 0.05)).marking(0.12).propelled(PLANE_PROP),
     plain(KIND_WALKER, Paint::Coats(&[0x7d8a8f, 0x8f8a7d, 0x6e7a73, 0x857c72])).firing(&muzzles::BEAM),
     // The Strv S has no turret: its driver aims the hull and fires.
     tank(KIND_STRV, TANK_CAMO, 0.5).marking(0.62).closed(EVERY).tracked(&tracks::CAST_STEEL),
@@ -321,6 +321,8 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_BV206, Paint::Coats(&[0x66755f])).marking(0.6).closed(EVERY).tracked(&tracks::RUBBER_BAND),
     // Painted by its model's own picture, green, tan and blue-black over light blue.
     gunned(KIND_PE2, Paint::Modelled, Slide::gun(0.04, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.24).closed(EVERY).propelled(PLANE_PROP).folding(PE2_GEAR),
+    // White over its model's own picture, which has its olive drab, its lettering and its wear.
+    plain(KIND_ARMY_JEEP, Paint::Coats(&[0xffffff])).marking(0.26),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.

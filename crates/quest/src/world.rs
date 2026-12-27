@@ -56,7 +56,7 @@ use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGT
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
 use shared::protocol::{is_drone, DAMAGE_FRONT, LIMB_ALL, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
-use looks::footfall::{STEP_FELT, STEP_SHAKE, step_dust};
+use looks::footfall::{SMASHED, STEP_FELT, STEP_SHAKE, step_dust};
 use worldmesh::ground::surface::SURFACE_GRASS;
 use shared::terrain::Bowl;
 use vkengine::effects;
@@ -2030,6 +2030,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             Heard::Scrape { vehicle } => engines.scrape(vehicle),
                             Heard::Launch { at, what } => sound.launch(at, what),
                             Heard::Splash { at } => sound.splash(at, 1.6, 22.0),
+                            Heard::Smash { at } => sound.debris(at, SMASHED),
                         }
                     }
                     // A door shuts as the player gets in or out, if they are alive to.

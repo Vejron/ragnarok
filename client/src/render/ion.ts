@@ -29,7 +29,7 @@ export async function loadIonModel(url = ION_MODEL_URL) {
 
 /**
  * The Ion: a ball cockpit between two dagger-shaped wings, a blaster at each of their four points. Its blasters
- * carry the triplane's gun names and it has nothing else of a plane's that moves, so it is drawn, armed and
+ * carry the Camel's gun names and it has nothing else of a plane's that moves, so it is drawn, armed and
  * flown from the cockpit as a `PlaneModel` is. Its two engine ports glow blue-white while someone flies it.
  */
 export class IonModel extends PlaneModel {

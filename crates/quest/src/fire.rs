@@ -73,6 +73,8 @@ pub enum Heard {
     Launch { at: [f64; 3], what: Launch },
     /// A round came down in open water: a tall column where it went in (`WEAPON_SPLASH`).
     Splash { at: [f64; 3] },
+    /// A Titan went through a wall there (`WEAPON_SMASH`).
+    Smash { at: [f64; 3] },
 }
 
 /// How a `PROJECTILE_*` new in the air is heard leaving, if it is: a helicopter's rocket pods, a
@@ -312,6 +314,7 @@ impl Fire {
             WEAPON_CRASH => Some(Heard::Crash { at, vehicle: shot.shooter }),
             WEAPON_SCRAPE => Some(Heard::Scrape { vehicle: shot.shooter }),
             WEAPON_SPLASH => Some(Heard::Splash { at }),
+            WEAPON_SMASH => Some(Heard::Smash { at }),
             _ => None,
         };
         if let Some(heard) = heard

@@ -1,7 +1,7 @@
 use super::*;
 use crate::entities::Health;
 use crate::game::{Command, Game};
-use shared::protocol::{ClientHands, HANDS_FULL_LEFT, HANDS_FULL_RIGHT, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT, InputFrame, KIND_JEEP, KIND_MISSILE, KIND_TITAN, PROJECTILE_CANNON_AP, PROJECTILE_ROTARY};
+use shared::protocol::{ClientHands, HANDS_FULL_LEFT, HANDS_FULL_RIGHT, HANDS_GRIP_LEFT, HANDS_GRIP_RIGHT, HANDS_REACH_LEFT, HANDS_REACH_RIGHT, InputFrame, KIND_JEEP, KIND_MISSILE, KIND_TANK, KIND_TITAN, PROJECTILE_CANNON_AP, PROJECTILE_ROTARY};
 use shared::quant::to_cm_i16;
 use shared::world::{WORLD_VERSION, WorldFile};
 use sim::Character;
@@ -206,7 +206,7 @@ fn a_foot_coming_down_crushes_who_is_under_it_and_throws_those_around_it() {
     stand(&mut game, under, [foot[0] + 1.0, foot[2] - 1.0]);
     stand(&mut game, near, [foot[0] + 8.0, foot[2]]);
     stand(&mut game, far, [foot[0] + TITAN_STOMP_RADIUS + 3.0, foot[2]]);
-    stomp(&mut game.world, vid, 0, foot, Some(pilot));
+    stomp(&mut game.world, vid, foot, Some(pilot));
     assert!(!game.world.entities.alive(under), "crushed");
     let thrown = game.world.entities.of::<Player>(near).character;
     assert!(thrown.knock[0] > 3.0 && thrown.vy > 0.0 && !thrown.grounded, "thrown outwards: {thrown:?}");
@@ -224,7 +224,7 @@ fn a_foot_wrecks_a_jeep_it_comes_down_on() {
     for _ in 0..60 {
         game.step();
     }
-    stomp(&mut game.world, vid, 0, [61.0, 0.0, 40.0], Some(pilot));
+    stomp(&mut game.world, vid, [61.0, 0.0, 40.0], Some(pilot));
     assert!(game.world.entities.dead(jeep), "flattened: {} left", hp(&game, jeep));
 }
 
@@ -273,7 +273,7 @@ fn a_foot_coming_down_jolts_a_jeep_near_it_a_tank_less_and_one_far_off_not_at_al
     }
     let height = |game: &Game, car: u32| game.world.physics.car_pose(car).unwrap().position[1];
     let stood = [near, tank, far].map(|car| height(&game, car));
-    stomp(&mut game.world, vid, 0, [60.0, 0.0, 40.0], Some(pilot));
+    stomp(&mut game.world, vid, [60.0, 0.0, 40.0], Some(pilot));
     let mut hopped = [0.0f32; 3];
     for _ in 0..40 {
         game.step();
@@ -332,14 +332,13 @@ fn a_fist_fells_a_tree_and_takes_a_bite_out_of_a_house() {
 }
 
 #[test]
-fn a_fist_bites_a_bridge_that_a_foot_set_down_on_it_does_not() {
+fn a_punch_bites_a_bridge_and_a_fist_set_down_on_it_does_not() {
     let (mut game, bridge) = with_house();
     game.world.map.buildings[0].kind = shared::world::BUILDING_BRIDGE;
     let vid = titan(&mut game);
     let lost = |game: &Game| game.world.carves.get(&bridge).map_or(0, |carving| carving.removed.iter().filter(|&&gone| gone).count());
-    // A foot coming down on it, as a stomp does.
     strike(&mut game.world, vid, [54.0, 3.0, 0.0], TITAN_FIST_RADIUS, [6.0, 0.0, 0.0], 80.0, None);
-    assert_eq!(lost(&game), 0, "a foot set down does nothing");
+    assert_eq!(lost(&game), 0, "a fist set down does nothing");
     strike(&mut game.world, vid, [54.0, 3.0, 0.0], TITAN_FIST_RADIUS, [30.0, 0.0, 0.0], 80.0, None);
     let punched = lost(&game);
     assert!(punched > 0, "a punch knocks a hole in it");
@@ -816,7 +815,8 @@ fn struck_down_from(ahead: f32) -> f32 {
             gone_up = Some((tick, game.world.physics.car_pose(vid).unwrap().up_y));
         }
     }
-    assert!(rise < 1.0, "it is not thrown up ({rise} m/s)");
+    // Its hull comes down hard on its hips and then its face, and bounces at 2 to 3.5 m/s.
+    assert!(rise < 5.0, "it is not thrown up ({rise} m/s)");
     let (tick, up) = gone_up.expect("it went up");
     assert!(tick < DOOM_TICKS + WRECK_TOPPLE_TICKS && up <= WRECK_LIES_UP, "once it lay on the ground: at tick {tick}, up {up}");
     let pose = game.world.physics.car_pose(vid).unwrap();
@@ -834,4 +834,146 @@ fn a_titan_struck_down_from_the_front_falls_on_its_back() {
 fn a_titan_struck_down_from_behind_falls_on_its_face() {
     let front = struck_down_from(-60.0);
     assert!(front < -0.5, "its front faces the ground ({front})");
+}
+
+/// A world with a house 14 m square and `height` metres high over the way of the left foot of a Titan walking
+/// from the origin, 40 to 54 m ahead, and a wood of pines 5 m apart beyond it.
+fn town(height: i32) -> (Game, shared::world::ObjId) {
+    use shared::world::{Building, CollisionMesh, ObjId, TREE_PINE, Tree};
+    let corners = [[-1_400, -5_400], [0, -5_400], [0, -4_000], [-1_400, -4_000]];
+    let vertices = [0, height * 100].into_iter().flat_map(|y| corners.map(|[x, z]| [x, y, z])).collect();
+    let triangles = vec![[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2]];
+    let house = Building { height: height * 100, footprint: corners.to_vec(), base: 0, first: 0, walls: 8, roof: 2, ..Default::default() };
+    let id = ObjId { col: 1, row: 1, index: 0 };
+    let trees: Vec<Tree> = (0..9).flat_map(|row| (0..13).map(move |column| Tree { x: (column - 6) * 500, z: -7_000 - row * 500, base: 0, height: 1_600, crown: 300, kind: TREE_PINE, solid: true })).collect();
+    let tree_ids = (0..trees.len() as u32).map(|index| ObjId { col: 2, row: 3, index }).collect();
+    let map = WorldFile {
+        version: WORLD_VERSION,
+        half_extent: 40_000,
+        spawns: vec![[30_000, 30_000]],
+        buildings: vec![house],
+        building_ids: vec![id],
+        building_triangles: vec![[0, 12]],
+        collision: CollisionMesh { vertices, triangles },
+        trees,
+        tree_ids,
+        ..Default::default()
+    };
+    (Game::new(map, 0).unwrap(), id)
+}
+
+/// The share of building `id` that is gone.
+fn gone(game: &Game, id: shared::world::ObjId) -> f32 {
+    game.world.carves.get(&id).map_or(0.0, |carving| 1.0 - carving.shell.standing(&carving.removed) as f32 / carving.shell.solid_count() as f32)
+}
+
+#[test]
+fn a_titan_walking_through_a_house_breaks_it_and_the_wood_behind_falls_before_its_legs() {
+    for height in [7, 45] {
+        let (mut game, house) = town(height);
+        let pilot = join(&mut game);
+        let vid = titan(&mut game);
+        assert!(crate::mechanics::seat(&mut game.world, pilot, vid, 0));
+        let mut seq = 0;
+        for _ in 0..840 {
+            drive(&mut game, pilot, &mut seq, 0, 127);
+            let planted = game.world.physics.limbs(vid).unwrap().planted;
+            assert!(planted.iter().all(|foot| foot[1] < 0.05), "its feet are on the ground: {planted:?}");
+        }
+        let pose = game.world.physics.car_pose(vid).unwrap();
+        let felled: Vec<_> = game.world.destroyed.iter().collect();
+        assert!(pose.position[2] < -90.0, "nothing stopped it: {pose:?}");
+        assert!(gone(&game, house) > 0.5, "most of the house has come down");
+        assert!((15..90).contains(&felled.len()), "what its legs met fell, and the rest stands: {}", felled.len());
+        assert!(felled.iter().all(|tree| from_mrad(tree.yaw).abs() < 1.2), "they fall the way it walks");
+    }
+}
+
+#[test]
+fn a_titan_standing_in_the_ruin_of_a_house_takes_no_more_of_it_down() {
+    let (mut game, house) = town(45);
+    let pilot = join(&mut game);
+    let vid = titan(&mut game);
+    assert!(crate::mechanics::seat(&mut game.world, pilot, vid, 0));
+    let mut seq = 0;
+    while game.world.physics.car_pose(vid).unwrap().position[2] > -44.0 {
+        drive(&mut game, pilot, &mut seq, 0, 127);
+        assert!(seq < 1_200, "it gets there");
+    }
+    for _ in 0..(5 * TICK_RATE) {
+        drive(&mut game, pilot, &mut seq, 0, 0);
+    }
+    let taken = gone(&game, house);
+    assert!((0.05..0.95).contains(&taken), "it stands in a part of it: {taken}");
+    for _ in 0..(5 * TICK_RATE) {
+        drive(&mut game, pilot, &mut seq, 0, 0);
+    }
+    assert_eq!(gone(&game, house), taken);
+}
+
+#[test]
+fn a_titan_walking_into_a_bridge_does_not_break_it() {
+    let (mut game, bridge) = town(7);
+    game.world.map.buildings[0].kind = shared::world::BUILDING_BRIDGE;
+    let pilot = join(&mut game);
+    let vid = titan(&mut game);
+    assert!(crate::mechanics::seat(&mut game.world, pilot, vid, 0));
+    let mut seq = 0;
+    for _ in 0..480 {
+        drive(&mut game, pilot, &mut seq, 0, 127);
+    }
+    assert!(!game.world.carves.contains_key(&bridge), "its legs leave it whole");
+}
+
+/// A Titan walks ten seconds ahead from the origin over vehicle `kind`, which stood at `at` (x, z): how far
+/// that ended up from there, the lowest it was, metres, the fastest it went, m/s, and what health it lost.
+fn walked_over(kind: u8, [x, z]: [f32; 2]) -> (f32, f32, f32, u8) {
+    let mut game = game();
+    let pilot = join(&mut game);
+    let vid = titan(&mut game);
+    let car = crate::mechanics::vehicles::add_vehicle(&mut game.world, kind, [x, 1.0, z], 0.4);
+    for _ in 0..60 {
+        game.step();
+    }
+    assert!(crate::mechanics::seat(&mut game.world, pilot, vid, 0));
+    let (start, whole) = (game.world.physics.car_pose(car).unwrap().position, hp(&game, car));
+    let (mut seq, mut lowest, mut fastest) = (0, f32::MAX, 0.0f32);
+    for _ in 0..(10 * TICK_RATE) {
+        drive(&mut game, pilot, &mut seq, 0, 127);
+        let pose = game.world.physics.car_pose(car).unwrap();
+        lowest = lowest.min(pose.position[1]);
+        fastest = fastest.max(vec3::length(pose.velocity));
+    }
+    (vec3::distance(game.world.physics.car_pose(car).unwrap().position, start), lowest, fastest, whole - hp(&game, car))
+}
+
+#[test]
+fn a_titan_treads_a_tank_down_where_it_stands_and_kicks_one_its_foot_swings_into() {
+    // In the way of its left foot, the first where that comes down.
+    let (moved, lowest, _, lost) = walked_over(KIND_TANK, [-7.0, -32.0]);
+    assert!(moved < 2.0 && lowest > 0.5, "under the sole it stays where it is, on the ground: moved {moved}, down to {lowest}");
+    assert!(lost >= 100, "crushed: {lost}");
+    let (moved, lowest, fastest, lost) = walked_over(KIND_TANK, [-7.0, -20.0]);
+    assert!(moved > 20.0 && lowest > 0.5 && lost > 0, "kicked: moved {moved}, down to {lowest}, lost {lost}");
+    assert!((10.0..40.0).contains(&fastest), "at the foot's speed, not shot out from under it: {fastest}");
+}
+
+#[test]
+fn a_leg_swinging_low_kicks_a_soldier_in_front_of_it_and_leaves_one_beside_it() {
+    let mut game = game();
+    let pilot = join(&mut game);
+    let vid = titan(&mut game);
+    assert!(crate::mechanics::seat(&mut game.world, pilot, vid, 0));
+    let (kicked, beside) = (join(&mut game), join(&mut game));
+    // The right foot steps first, and is low over this one just before it lands beyond them.
+    stand(&mut game, kicked, [7.0, -28.0]);
+    stand(&mut game, beside, [26.0, -28.0]);
+    let full = hp(&game, kicked);
+    let (mut seq, mut ahead) = (0, 0.0f32);
+    for _ in 0..(4 * TICK_RATE) {
+        drive(&mut game, pilot, &mut seq, 0, 127);
+        ahead = ahead.max(-28.0 - game.world.entities.of::<Player>(kicked).character.position[2]);
+    }
+    assert!((1..full).contains(&hp(&game, kicked)) && ahead > 5.0, "it sends them flying the way it goes: {ahead} m");
+    assert_eq!(hp(&game, beside), full);
 }

@@ -29,8 +29,8 @@ export async function loadAnvilModel(url = ANVIL_MODEL_URL) {
 
 /**
  * The Anvil: a long armoured head and spine between two engine nacelles on a crossbar, two blasters in its
- * nose and twin blasters in a dome behind the canopy. Its nose blasters carry the triplane's gun names
- * and its dome its ring gun's (`turret`, `gun`), so it is drawn, armed and flown from the cockpit as a
+ * nose and twin blasters in a dome behind the canopy. Its nose blasters carry the Camel's gun names
+ * and its dome the seaplane's ring gun's (`turret`, `gun`), so it is drawn, armed and flown from the cockpit as a
  * `PlaneModel` is; every gun fires green bolts. Its torpedoes leave from under its nose and are drawn in
  * flight on their own. The backs of its nacelles glow blue-white while someone flies it.
  */

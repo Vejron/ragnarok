@@ -6,14 +6,14 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { CarModel, parseCarModel } from '@/render/car'
 import { Debris } from '@/render/debris'
 import {
-CAR_DIAL_TOP, BUS_AXLE_Z, BUS_RIDE_HEIGHT, BUS_SEATS, BUS_TRACK_HALF, BUS_WHEEL_RADIUS, EPA_AXLE_Z, EPA_RIDE_HEIGHT, EPA_SEATS, EPA_TRACK_HALF, EPA_WHEEL_RADIUS,
+CAR_DIAL_TOP, ARMY_JEEP_AXLE_Z, ARMY_JEEP_RIDE_HEIGHT, ARMY_JEEP_SEATS, ARMY_JEEP_TRACK_HALF, ARMY_JEEP_WHEEL_RADIUS, BUS_AXLE_Z, BUS_RIDE_HEIGHT, BUS_SEATS, BUS_TRACK_HALF, BUS_WHEEL_RADIUS, EPA_AXLE_Z, EPA_RIDE_HEIGHT, EPA_SEATS, EPA_TRACK_HALF, EPA_WHEEL_RADIUS,
 JEEP_AXLE_Z, JEEP_RIDE_HEIGHT, JEEP_TRACK_HALF, JEEP_WHEEL_RADIUS, ROADSTER_AXLE_Z, ROADSTER_HALF_EXTENTS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS, ROADSTER_TRACK_HALF, SCANNER_AXLE_Z, SCANNER_HALF_EXTENTS, SCANNER_LAMPS, SCANNER_RIDE_HEIGHT, SCANNER_SEATS, SCANNER_TRACK_HALF, SCANNER_WHEEL_RADIUS,
 ROADSTER_WHEEL_RADIUS, SPORTS_AXLE_Z, SPORTS_RIDE_HEIGHT, SPORTS_SEATS, SPORTS_TRACK_HALF,
 SPORTS_WHEEL_RADIUS, RG32_AXLES_Z, RG32_RIDE_HEIGHT, RG32_SEATS, RG32_TRACK_HALF, RG32_WHEEL_RADIUS,
 SAAB_900_AXLE_Z, SAAB_900_RIDE_HEIGHT, SAAB_900_SEATS, SAAB_900_TRACK_HALF, SAAB_900_WHEEL_RADIUS, SAAB_9000_AXLE_Z, SAAB_9000_RIDE_HEIGHT, SAAB_9000_SEATS, SAAB_9000_TRACK_HALF, SAAB_9000_WHEEL_RADIUS, VOLVO_240_AXLE_Z, VOLVO_240_RIDE_HEIGHT, VOLVO_240_SEATS, VOLVO_240_TRACK_HALF, VOLVO_240_WHEEL_RADIUS, VOLVO_740_AXLE_Z, VOLVO_740_RIDE_HEIGHT, VOLVO_740_SEATS, VOLVO_740_TRACK_HALF, VOLVO_740_WHEEL_RADIUS, GTI_AXLE_Z, GTI_RIDE_HEIGHT, GTI_SEATS, GTI_TRACK_HALF, GTI_WHEEL_RADIUS, TRANSPORTER_AXLE_Z, TRANSPORTER_RIDE_HEIGHT, TRANSPORTER_SEATS, TRANSPORTER_TRACK_HALF, TRANSPORTER_WHEEL_RADIUS, KADETT_AXLE_Z, KADETT_RIDE_HEIGHT, KADETT_SEATS, KADETT_TRACK_HALF, KADETT_WHEEL_RADIUS, OMEGA_AXLE_Z, OMEGA_RIDE_HEIGHT, OMEGA_SEATS, OMEGA_TRACK_HALF, OMEGA_WHEEL_RADIUS, SIERRA_AXLE_Z, SIERRA_RIDE_HEIGHT, SIERRA_SEATS, SIERRA_TRACK_HALF, SIERRA_WHEEL_RADIUS, ESCORT_AXLE_Z, ESCORT_RIDE_HEIGHT, ESCORT_SEATS, ESCORT_TRACK_HALF, ESCORT_WHEEL_RADIUS,
 DOOR_SWING, POLICE_CAR_AXLE_Z, POLICE_CAR_RIDE_HEIGHT, POLICE_CAR_SEATS, POLICE_CAR_TRACK_HALF, POLICE_CAR_WHEEL_RADIUS, AMBULANCE_AXLE_Z, AMBULANCE_RIDE_HEIGHT, AMBULANCE_SEATS, AMBULANCE_TRACK_HALF, AMBULANCE_WHEEL_RADIUS, POLICE_VAN_AXLE_Z, POLICE_VAN_RIDE_HEIGHT, POLICE_VAN_SEATS, POLICE_VAN_TRACK_HALF, POLICE_VAN_WHEEL_RADIUS,
 } from '@/sim/consts'
-import { KIND_BUS, KIND_EPA, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_RG32, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
+import { KIND_ARMY_JEEP, KIND_BUS, KIND_EPA, KIND_JEEP, KIND_ROADSTER, KIND_SCANNER, KIND_SPORTS, KIND_RG32, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_POLICE_CAR, KIND_AMBULANCE, KIND_POLICE_VAN, THRUST_BOOST, THRUST_LIFT } from '@/net/codec'
 import { triangleCount } from './helpers'
 import { vehicleDef } from '@/sim/vehicles'
 
@@ -24,16 +24,17 @@ const IDENTITY: [number, number, number, number] = [0, 0, 0, 1]
 /** The period cars of the traffic (VEHICLE-KINDS.md#period-cars) besides the jeep and the sports car. */
 const PERIOD = ['saab_900', 'saab_9000', 'volvo_240', 'volvo_740', 'gti', 'transporter', 'kadett', 'omega', 'sierra', 'escort', 'police_car', 'ambulance', 'police_van'] as const
 
-async function load(kind: 'jeep' | 'sports' | 'roadster' | 'scanner' | 'rg32' | 'bus' | 'epa' | (typeof PERIOD)[number]) {
+async function load(kind: 'jeep' | 'army_jeep' | 'sports' | 'roadster' | 'scanner' | 'rg32' | 'bus' | 'epa' | (typeof PERIOD)[number]) {
   const bytes = readFileSync(resolve(process.cwd(), `public/models/${kind}.glb`))
   // A copy made here, so it is an ArrayBuffer of the realm the loader checks against.
   const copy = new Uint8Array(bytes.length)
   copy.set(bytes)
-  parseCarModel(kind, copy.buffer)
+  await parseCarModel(kind, copy.buffer)
 }
 
 beforeAll(async () => {
   await load('jeep')
+  await load('army_jeep')
   await load('sports')
   await load('roadster')
   await load('scanner')
@@ -47,6 +48,7 @@ const triangles = (car: CarModel) => triangleCount(car.root)
 
 describe.each([
   ['jeep', KIND_JEEP, JEEP_TRACK_HALF, [-JEEP_AXLE_Z, JEEP_AXLE_Z], JEEP_WHEEL_RADIUS, JEEP_RIDE_HEIGHT, 4],
+  ['army jeep', KIND_ARMY_JEEP, ARMY_JEEP_TRACK_HALF, [-ARMY_JEEP_AXLE_Z, ARMY_JEEP_AXLE_Z], ARMY_JEEP_WHEEL_RADIUS, ARMY_JEEP_RIDE_HEIGHT, ARMY_JEEP_SEATS],
   ['sports car', KIND_SPORTS, SPORTS_TRACK_HALF, [-SPORTS_AXLE_Z, SPORTS_AXLE_Z], SPORTS_WHEEL_RADIUS, SPORTS_RIDE_HEIGHT, SPORTS_SEATS],
   ['Roadster', KIND_ROADSTER, ROADSTER_TRACK_HALF, [-ROADSTER_AXLE_Z, ROADSTER_AXLE_Z], ROADSTER_WHEEL_RADIUS, ROADSTER_RIDE_HEIGHT, ROADSTER_SEATS],
   ['Sentinel', KIND_SCANNER, SCANNER_TRACK_HALF, [-SCANNER_AXLE_Z, SCANNER_AXLE_Z], SCANNER_WHEEL_RADIUS, SCANNER_RIDE_HEIGHT, SCANNER_SEATS],
@@ -194,8 +196,8 @@ describe.each([
     car.update([0, 0, 0], IDENTITY, 1)
     expect(car.root.getObjectByName('pivot_FL')!.rotation.y).toBeLessThan(-0.3)
     expect(car.root.getObjectByName('pivot_RL')!.rotation.y).toBe(0)
-    // The RG-32 has more to it than a car: its armour, five treaded wheels and the gun on its roof.
-    expect(triangles(car)).toBeLessThan(kind === KIND_RG32 ? 4600 : 2500)
+    // The RG-32 has more to it than a car: its armour, five treaded wheels and the gun on its roof. The army jeep's cage and seats are out in the open.
+    expect(triangles(car)).toBeLessThan(kind === KIND_RG32 ? 4600 : kind === KIND_ARMY_JEEP ? 3000 : 2500)
     car.dispose()
   })
 
@@ -309,7 +311,7 @@ describe('the inside of a car', () => {
     car.dispose()
   })
 
-  it.each([KIND_VOLVO_240, KIND_TRANSPORTER, KIND_JEEP, KIND_BUS, KIND_EPA, KIND_RG32])('has a steering wheel before the driver that turns with the front wheels (kind %i)', (kind) => {
+  it.each([KIND_VOLVO_240, KIND_TRANSPORTER, KIND_JEEP, KIND_ARMY_JEEP, KIND_BUS, KIND_EPA, KIND_RG32])('has a steering wheel before the driver that turns with the front wheels (kind %i)', (kind) => {
     const car = kindView(kind).model(1) as CarModel
     const wheel = car.root.getObjectByName('steering')!
     expect(wheel).toBeDefined()

@@ -12,7 +12,7 @@ import type { Blips } from '@/blips'
 import { HIT_DEER, HIT_KILL, HIT_ROOSTER, HIT_VEHICLE } from '@/feedback'
 import {
   PROJECTILE_BULLET, WEAPON_AUTOCANNON, WEAPON_BLASTER, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_BULLET, WEAPON_CRASH, WEAPON_DRONE, WEAPON_EGG, WEAPON_FLARE, WEAPON_GMLRS, WEAPON_GRENADE, WEAPON_LASER, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_MG, WEAPON_MISSILE, WEAPON_MORTAR,
-  KIND_TITAN, MARK_VITAL, WEAPON_AP, WEAPON_BASKET, WEAPON_CUP, WEAPON_DISC, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SNIPER, WEAPON_TORPEDO, WEAPON_TURRET, WEAPON_WRECK,
+  KIND_TITAN, MARK_VITAL, WEAPON_AP, WEAPON_BASKET, WEAPON_CUP, WEAPON_DISC, WEAPON_GLASS, WEAPON_GOLF, WEAPON_SPLASH, WEAPON_PELLET, WEAPON_RICOCHET, WEAPON_ROCKET, WEAPON_SCRAPE, WEAPON_SHELL, WEAPON_SHOTGUN, WEAPON_SMASH, WEAPON_SNIPER, WEAPON_TORPEDO, WEAPON_TURRET, WEAPON_WRECK,
   type BulletSpawn, type HullMark, type ShotEvent,
 } from '@/net/codec'
 import { CarModel } from '@/render/car'
@@ -25,7 +25,7 @@ import type { Scorchmarks } from '@/render/scorchmarks'
 import type { Rocking } from '@/render/rocking'
 import { locate, onGlass, type HullMarks, type MarkKind } from '@/render/hullmarks'
 import { explosion } from '@/render/explosion'
-import { BLASTS, COOK_OFFS, HULL, blastLights, blastOf, hullHit, sootCalibre, type ExplosionProfile } from '@/render/looks'
+import { BLASTS, COOK_OFFS, FOOTFALL, HULL, blastLights, blastOf, hullHit, sootCalibre, type ExplosionProfile } from '@/render/looks'
 import { LAUNCHER, PISTOL, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
 import type { Rockets } from '@/render/rockets'
 import { BOLT, type Rounds } from '@/render/rounds'
@@ -500,6 +500,9 @@ export class Events {
       // Felt hard by its driver, a little by anyone close by.
       if (this.world.driving() === shot.shooter) chase.kick(0.7)
       else if (to.distanceTo(scene.camera.position) < 20) chase.kick(0.15)
+    } else if (shot.weapon === WEAPON_SMASH) {
+      // A Titan going through a wall: a section of it comes down there.
+      sounds.debris([to.x, to.y, to.z], FOOTFALL.smashed)
     } else if (shot.weapon === WEAPON_SCRAPE) {
       scrapeSparks(this.world.fx(), to, vehicles.fx(shot.shooter)?.velocity ?? STILL)
       sounds.scrape(shot.shooter)

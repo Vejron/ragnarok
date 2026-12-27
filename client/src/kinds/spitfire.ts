@@ -1,4 +1,4 @@
-/** The Spitfire: a one-seat fighter with a cannon in each wing and the triplane's bombs. */
+/** The Spitfire: a one-seat fighter with a cannon in each wing and the Camel's bombs. */
 
 import { KIND_SPITFIRE } from '@/net/codec'
 import { PLANE_DISTANCE } from '@/render/scene'
@@ -12,7 +12,7 @@ export const SPITFIRE: VehicleKind = {
   model: (id) => new SpitfireModel(id),
   load: loadSpitfireModel,
   ride: {
-    // Half as wide again as the triplane: further back to take in both wings.
+    // A third as wide again as the Camel: further back to take in both wings.
     distance: PLANE_DISTANCE + 3,
     // Its guns heat and jam rather than reload.
     reload: null,

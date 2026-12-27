@@ -14,11 +14,11 @@ const named = (root: Node, name: string) => root.getObjectByName(name)!
 const pack = (yaw: number, pitch: number) => ({ yaw, pitch, shots: 0, range: 0, heat: 0, flags: 0 })
 const holding = (bombs: number) => ({ shots: 0, heat: 0, rear_heat: 0, bombs, flags: 0 })
 
-beforeAll(() => {
+beforeAll(async () => {
   const bytes = readFileSync(resolve(process.cwd(), 'public/models/himars.glb'))
   const copy = new Uint8Array(bytes.length)
   copy.set(bytes)
-  parseCarModel('himars', copy.buffer)
+  await parseCarModel('himars', copy.buffer)
 })
 
 describe('the HIMARS', () => {

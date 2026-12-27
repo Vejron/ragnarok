@@ -1,16 +1,22 @@
-//! A giant's limbs: the two fists its pilot moves, and its two solid feet.
+//! A giant's limbs: the two fists its pilot moves, its two solid feet, and the arms and legs between them
+//! and its hull.
 //!
 //! The hull (its torso) is a dynamic body on spring legs, as a walker's is. Its limbs are kinematic
 //! bodies of their own, which the hull does not feel: a fist goes where its pilot asks, within the arm's
 //! reach and no faster than the arm swings. Its feet are what it stands on (`Planted`, which `walk`
 //! reads): a planted foot does not move, and they step in turn, the weight going onto one while the
-//! other swings ahead to where the hull is going. They shove whatever dynamic body they meet (a car,
-//! a tank), and a vehicle a fist holds is joined to it. What they do to soldiers, buildings and trees is
-//! the server's `Titans` mechanic's business, which reads them with [`Physics::limbs`].
+//! other swings ahead to where the hull is going. Its arms and legs are bent to them as the clients draw
+//! them (`Physics::bones`). They all shove whatever dynamic body they meet (a car, a tank, a helicopter),
+//! and a vehicle a fist holds is joined to it.
+//!
+//! Nothing it can break holds a giant up or stops it: its hull and its feet go through houses, trees and
+//! placed cubes to the ground (`giant_groups`, `footing`). What becomes of those, and of soldiers, is the
+//! server's `Titans` mechanic's business, which reads the limbs with [`Physics::limbs`] and
+//! [`Physics::giant_parts`].
 
 use super::*;
-use crate::TREE_GROUP;
-use shared::vehicles::titan::{bend, gun_line};
+use crate::{FENCE_GROUP, HOUSE_GROUP, TREE_GROUP};
+use shared::vehicles::titan::{bend, gun_line, laid};
 use shared::vehicles::{Feet, Step};
 
 /// The collision group of a giant's limbs. A giant's own hull leaves this group out of what it touches,
@@ -22,9 +28,14 @@ fn limb_groups() -> InteractionGroups {
     InteractionGroups::new(LIMB_GROUP, Group::ALL.difference(LIMB_GROUP), InteractionTestMode::And)
 }
 
-/// What the hull of a kind with limbs touches: neither a limb nor a tree it goes through.
+/// What the hull of a kind with limbs touches: neither a limb nor what it goes through, breaking it.
 pub(super) fn giant_groups() -> InteractionGroups {
-    InteractionGroups::new(Group::ALL.difference(LIMB_GROUP), Group::ALL.difference(TREE_GROUP).difference(LIMB_GROUP), InteractionTestMode::And)
+    InteractionGroups::new(Group::ALL.difference(LIMB_GROUP), Group::ALL.difference(TREE_GROUP | HOUSE_GROUP | LIMB_GROUP), InteractionTestMode::And)
+}
+
+/// What holds a giant's foot up: the ground, a bridge, a rock, a mast, but nothing it can break.
+fn footing() -> InteractionGroups {
+    InteractionGroups::new(Group::ALL, Group::ALL.difference(TREE_GROUP | HOUSE_GROUP | FENCE_GROUP | LIMB_GROUP), InteractionTestMode::And)
 }
 
 /// Whether `collider` is some giant's limb.
@@ -49,8 +60,25 @@ const LIGHT: f32 = 0.02;
 const CARRIED_SPEED: f32 = 3.0;
 /// The stick is held past this.
 const WALKED: f32 = 0.1;
-/// How far above the hip, and below the leg's length, a foot looks for the ground, metres.
+/// How far above the hip a foot looks for the ground, and how far below the leg's length, metres: from
+/// as high as its thrusters take it.
 const GROUND_PROBE: f32 = 8.0;
+const DEEP_PROBE: f32 = 150.0;
+/// A foot whose ground has gone from under it goes down after it at this speed, m/s, once it is further off
+/// than `GIVEN`, metres.
+const FOOT_FALL: f32 = 12.0;
+const GIVEN: f32 = 0.02;
+/// A limb put this far from where it was in one tick, metres, was put there and did not swing there: it
+/// throws nothing in between.
+const PUT: f32 = 6.0;
+/// What of each bone is solid, as shares of its length from the end nearer the hull: the forearm stops short
+/// of its fist, and the shin where the column that stands on its foot begins.
+const FORE_SOLID: f32 = 0.78;
+const SHIN_SOLID: f32 = 0.45;
+/// How far under a sole that comes down a vehicle is one it treads on, metres, and how far over the sole it
+/// may stick up beside the shin.
+const UNDERFOOT: f32 = 4.0;
+const OVERFOOT: f32 = 2.0;
 
 /// Where a fist met another giant, the tick it first did.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,6 +115,24 @@ const SWEEP_STEP: f32 = 0.5;
 /// How far clear of another giant a fist that came to it must be drawn back, metres, before it can come
 /// to it again: following through behind one it shoved is one blow, not many.
 const DRAWN_BACK: f32 = 2.0;
+
+/// One of the solids a giant goes through things with, where it is now: a capsule in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GiantPart {
+    pub limb: Limb,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub radius: f32,
+}
+
+/// Which of a giant's limbs a `GiantPart` is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limb {
+    Arm,
+    Leg,
+    Sole,
+    Trunk,
+}
 
 /// What a pilot asks of one hand.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -147,18 +193,36 @@ struct Fist {
     /// It is against another giant, and what it met when it came to it (only that tick).
     touching: bool,
     contact: Option<Contact>,
-    /// The vehicle it holds, and the joint that holds it.
-    holds: Option<(u32, ImpulseJointHandle)>,
+    /// The vehicle it holds.
+    holds: Option<Hold>,
+}
+
+/// A vehicle in a fist.
+struct Hold {
+    car: u32,
+    /// The joint that holds it, and those that only keep it and the giant's own arms and legs from pushing
+    /// each other apart.
+    joint: ImpulseJointHandle,
+    apart: Vec<ImpulseJointHandle>,
+}
+
+/// The solid of one of its bones, on a body at the bone's end nearer the hull with its -y along the bone.
+struct Bone {
+    body: RigidBodyHandle,
+    collider: ColliderHandle,
 }
 
 struct Foot {
     body: RigidBodyHandle,
-    collider: ColliderHandle,
+    /// The shin's column and the sole.
+    colliders: [ColliderHandle; 2],
     /// Where it stands, or the ground it is over while it steps.
     at: Vector,
     /// The way it points, radians about +Y: as it was put down.
     yaw: f32,
     landed: bool,
+    /// The vehicles under it, and the joints that only keep it from pushing them.
+    treads: Vec<(u32, Vec<ImpulseJointHandle>)>,
 }
 
 /// How a giant stands on its feet.
@@ -185,18 +249,22 @@ pub(crate) struct Planted {
 pub(super) struct Limbs {
     fists: [Fist; 2],
     feet: Option<[Foot; 2]>,
+    /// Its arms and legs, in the order of `Physics::bones`.
+    bones: Vec<Bone>,
+    /// How far a foot reaches down below the one it stands on, metres (`Feet::stoop`).
+    stoop: f32,
     stance: Stance,
 }
 
 impl Limbs {
     /// Whether `collider` is one of these limbs.
     pub(super) fn owns(&self, collider: ColliderHandle) -> bool {
-        self.fists.iter().any(|fist| fist.collider == collider) || self.feet.as_ref().is_some_and(|feet| feet.iter().any(|foot| foot.collider == collider))
+        self.colliders().any(|own| own == collider) || self.bones.iter().any(|bone| bone.collider == collider)
     }
 
     /// Its fists' and feet's colliders.
     pub(super) fn colliders(&self) -> impl Iterator<Item = ColliderHandle> + '_ {
-        self.fists.iter().map(|fist| fist.collider).chain(self.feet.iter().flatten().map(|foot| foot.collider))
+        self.fists.iter().map(|fist| fist.collider).chain(self.feet.iter().flatten().flat_map(|foot| foot.colliders))
     }
 
     /// Whether it stands on its feet: they have been found under it, and it is not in the air.
@@ -210,13 +278,17 @@ impl Limbs {
         if feet.iter().any(|foot| foot.at.x == f32::MAX) {
             return None;
         }
+        let at = [feet[0].at, feet[1].at];
         let weight = match self.stance.step {
             Step::Airborne => [0.0, 0.0],
             Step::Swinging(0, _) => [0.0, 1.0],
             Step::Swinging(..) => [1.0, 0.0],
+            // One foot out over a drop: the other has all of it.
+            _ if at[0].y - at[1].y > self.stoop => [1.0, 0.0],
+            _ if at[1].y - at[0].y > self.stoop => [0.0, 1.0],
             _ => [self.stance.weight, 1.0 - self.stance.weight],
         };
-        Some(Planted { at: [feet[0].at, feet[1].at], weight })
+        Some(Planted { at, weight })
     }
 }
 
@@ -259,6 +331,22 @@ fn within_reach(spec: &Spec, arms: &Arms, shoulder: Vector, at: Vector) -> Vecto
     shoulder + arm * (length.clamp(arms.min_reach, arms.reach) / length)
 }
 
+/// Moves the kinematic body of a limb to `pose` by the next step, or puts it there if it is too far away to
+/// have swung there.
+fn swing(bodies: &mut RigidBodySet, body: RigidBodyHandle, pose: Pose) {
+    let Some(body) = bodies.get_mut(body) else { return };
+    if (body.translation() - pose.translation).length() > PUT {
+        body.set_position(pose, true);
+    }
+    body.set_next_kinematic_position(pose);
+}
+
+/// The pose of a bone's body: at `from`, hanging to `to`.
+fn along(from: Vector, to: Vector) -> Pose {
+    let [x, y, z, w] = laid(from.into(), to.into());
+    Pose::from_parts(from, Rotation::from_xyzw(x, y, z, w))
+}
+
 impl Physics {
     /// Gives vehicle `id` the limbs its kind has, where it stands. Called as it is added.
     pub(super) fn add_limbs(&mut self, id: u32) {
@@ -278,19 +366,37 @@ impl Physics {
                 let hip = pose * Vector::new(side(index) * gait.foot_half, -spec.half_extents[1], 0.0);
                 let at = Vector::new(hip.x, hip.y - gait.leg_length, hip.z);
                 let body = self.bodies.insert(RigidBodyBuilder::kinematic_position_based().pose(Pose::from_parts(at + Vector::new(0.0, hy, 0.0), pose.rotation)).build());
-                let collider = self.colliders.insert_with_parent(ColliderBuilder::cuboid(hx, hy, hz).collision_groups(limb_groups()).friction(0.8).build(), body, &mut self.bodies);
-                Foot { body, collider, at, yaw: 0.0, landed: false }
+                let [sx, sy, sz] = feet.sole;
+                let sole = ColliderBuilder::cuboid(sx, sy, sz).translation(Vector::new(0.0, sy - hy, -feet.sole_ahead));
+                let colliders = [ColliderBuilder::cuboid(hx, hy, hz), sole].map(|solid| self.colliders.insert_with_parent(solid.collision_groups(limb_groups()).friction(0.8).build(), body, &mut self.bodies));
+                Foot { body, colliders, at, yaw: 0.0, landed: false, treads: Vec::new() }
             })
         });
+        // Each bone's length, thickness and how much of it is solid, in the order of `bones`.
+        let arm = [(arms.upper, arms.upper_radius, 1.0), (arms.fore, arms.fore_radius, FORE_SOLID)];
+        let shape = spec.gait.and_then(|gait| gait.feet);
+        let leg = shape.map(|shape| [(shape.thigh, shape.thigh_radius, 1.0), (shape.shin, shape.shin_radius, SHIN_SOLID)]);
+        let bones = [Some(arm), Some(arm), leg, leg]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|(length, radius, solid)| {
+                let body = self.bodies.insert(RigidBodyBuilder::kinematic_position_based().pose(pose).build());
+                let end = Vector::new(0.0, -length * solid, 0.0);
+                let collider = ColliderBuilder::new(SharedShape::capsule(Vector::ZERO, end, radius)).collision_groups(limb_groups()).friction(0.8).build();
+                Bone { body, collider: self.colliders.insert_with_parent(collider, body, &mut self.bodies) }
+            })
+            .collect();
         if let Some(car) = self.cars.get_mut(&id) {
-            car.limbs = Some(Limbs { fists, feet, stance: Stance::LEVEL });
+            car.limbs = Some(Limbs { fists, feet, bones, stoop: shape.map_or(0.0, |shape| shape.stoop), stance: Stance::LEVEL });
         }
     }
 
     /// Takes a vehicle's limbs out of the world, letting go of what they held.
     pub(super) fn remove_limbs(&mut self, limbs: Limbs) {
         let feet = limbs.feet.into_iter().flatten().map(|foot| foot.body);
-        for body in limbs.fists.iter().map(|fist| fist.body).chain(feet) {
+        let bones = limbs.bones.iter().map(|bone| bone.body);
+        for body in limbs.fists.iter().map(|fist| fist.body).chain(feet).chain(bones) {
             self.bodies.remove(body, &mut self.islands, &mut self.colliders, &mut self.impulse_joints, &mut self.multibody_joints, &mut self.soft_bodies, true);
         }
     }
@@ -322,15 +428,6 @@ impl Physics {
             foot.at = Vector::from(at);
         }
         limbs.stance = Stance { step, weight: weight.clamp(0.0, 1.0), impact: 0.0 };
-    }
-
-    /// Lowers the planted foot `foot` (0 left, 1 right) of giant `id` by `by` metres: the ground gave
-    /// under it, and the leg over it comes down after it.
-    pub fn sink_foot(&mut self, id: u32, foot: usize, by: f32) {
-        let planted = self.cars.get_mut(&id).and_then(|car| car.limbs.as_mut()).and_then(|limbs| limbs.feet.as_mut()).and_then(|feet| feet.get_mut(foot));
-        if let Some(planted) = planted {
-            planted.at.y -= by;
-        }
     }
 
     /// Knocks hand `hand` (0 left, 1 right) of giant `id` by `dv` m/s in the world, as a blow on its arm
@@ -496,6 +593,46 @@ impl Physics {
         bones
     }
 
+    /// What giant `id` goes through things with: its arms with their fists, its legs with their soles, and its
+    /// torso, always in the same order. Empty for anything else, and until its feet have been found under it.
+    pub fn giant_parts(&self, id: u32) -> Vec<GiantPart> {
+        let Some(car) = self.cars.get(&id) else { return Vec::new() };
+        let (Some(limbs), Some(arms), Some(pose)) = (&car.limbs, car.spec.arms, self.bodies.get(car.body).map(|body| *body.position())) else { return Vec::new() };
+        let (Some(shape), Some(feet)) = (car.spec.gait.and_then(|gait| gait.feet), &limbs.feet) else { return Vec::new() };
+        let bones = self.bones(car);
+        if bones.len() != limbs.bones.len() {
+            return Vec::new();
+        }
+        let of = |limb: Limb, from: Vector, to: Vector, radius: f32| GiantPart { limb, from: from.into(), to: to.into(), radius };
+        // Two bones to an arm, and then the legs'.
+        let mut parts: Vec<GiantPart> = bones.into_iter().enumerate().map(|(index, (from, to, radius))| of(if index < 4 { Limb::Arm } else { Limb::Leg }, from, to, radius)).collect();
+        parts.extend(limbs.fists.iter().map(|fist| pose * fist.at).map(|at| of(Limb::Arm, at, at, arms.fist)));
+        parts.extend(feet.iter().enumerate().map(|(index, foot)| {
+            let up = match limbs.stance.step {
+                Step::Swinging(stepping, progress) if stepping == index => lifted(&shape, progress),
+                _ => 0.0,
+            };
+            let [sx, _, sz] = shape.sole;
+            let end = |along: f32| foot.at + Vector::new(0.0, up + sx, 0.0) + Rotation::from_rotation_y(foot.yaw) * Vector::new(0.0, 0.0, -shape.sole_ahead - along);
+            of(Limb::Sole, end(sx - sz), end(sz - sx), sx)
+        }));
+        parts.extend(shape.trunk.iter().map(|&(from, to, radius)| of(Limb::Trunk, pose * Vector::from(from), pose * Vector::from(to), radius)));
+        parts
+    }
+
+    /// What gives way in the capsule of `radius` from `from` to `to`: the buildings, trees and pieces of fences
+    /// and walls in it, and whether any placed cubes are.
+    pub fn standing_in(&self, from: [f32; 3], to: [f32; 3], radius: f32) -> (Vec<Obj>, bool) {
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::only_fixed());
+        let shape = Capsule::new(Vector::from(from), Vector::from(to), radius);
+        let (mut found, mut cubes) = (Vec::new(), false);
+        for (hit, _) in queries.intersect_shape(Pose::IDENTITY, &shape) {
+            cubes |= self.is_construct(hit);
+            found.extend(self.object_of(hit));
+        }
+        (found, cubes)
+    }
+
     /// The vehicles the ball of `radius` at `centre` overlaps, but for `but`: what a fist or a foot is on.
     pub fn cars_touching_ball(&self, centre: [f32; 3], radius: f32, but: u32) -> Vec<u32> {
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::only_dynamic());
@@ -547,9 +684,12 @@ impl Physics {
         // The vehicle stays where it is in the fist's frame.
         let frame = fist_body.position().inverse() * *held_body.position();
         let joint = FixedJointBuilder::new().local_frame1(frame).contacts_enabled(false).build();
-        let handle = self.impulse_joints.insert(fist.body, held.body, joint, true);
+        let joint = self.impulse_joints.insert(fist.body, held.body, joint, true);
+        // A tank in the fist lies along the forearm too: a joint that holds nothing keeps the two from pushing.
+        let free = GenericJointBuilder::new(JointAxesMask::empty()).contacts_enabled(false).build();
+        let apart = held.bodies().flat_map(|held| limbs.bones.iter().map(move |bone| (bone.body, held))).map(|(bone, held)| self.impulse_joints.insert(bone, held, free, true)).collect();
         if let Some(limbs) = self.cars.get_mut(&id).and_then(|giant| giant.limbs.as_mut()) {
-            limbs.fists[hand].holds = Some((car, handle));
+            limbs.fists[hand].holds = Some(Hold { car, joint, apart });
         }
         true
     }
@@ -558,9 +698,11 @@ impl Physics {
     /// going. Returns the vehicle.
     pub fn release_car(&mut self, id: u32, hand: usize) -> Option<u32> {
         let limbs = self.cars.get_mut(&id)?.limbs.as_mut()?;
-        let (car, handle) = limbs.fists[hand].holds.take()?;
+        let Hold { car, joint, apart } = limbs.fists[hand].holds.take()?;
         let velocity = limbs.fists[hand].world_velocity;
-        self.impulse_joints.remove(handle, true);
+        for joint in std::iter::once(joint).chain(apart) {
+            self.impulse_joints.remove(joint, true);
+        }
         for handle in self.cars.get(&car).into_iter().flat_map(Car::bodies) {
             if let Some(body) = self.bodies.get_mut(handle) {
                 body.set_linvel(velocity, true);
@@ -571,7 +713,7 @@ impl Physics {
 
     /// The vehicle hand `hand` of giant `id` holds.
     pub fn held_car(&self, id: u32, hand: usize) -> Option<u32> {
-        self.cars.get(&id)?.limbs.as_ref()?.fists[hand].holds.map(|(car, _)| car)
+        self.cars.get(&id)?.limbs.as_ref()?.fists[hand].holds.as_ref().map(|hold| hold.car)
     }
 
     /// Lets go of vehicle `car` wherever a fist holds it: it is leaving the world.
@@ -580,7 +722,7 @@ impl Physics {
             .cars
             .iter()
             .filter_map(|(&id, giant)| Some((id, giant.limbs.as_ref()?)))
-            .flat_map(|(id, limbs)| limbs.fists.iter().enumerate().filter(|(_, fist)| fist.holds.is_some_and(|(held, _)| held == car)).map(move |(hand, _)| (id, hand)))
+            .flat_map(|(id, limbs)| limbs.fists.iter().enumerate().filter(|(_, fist)| fist.holds.as_ref().is_some_and(|hold| hold.car == car)).map(move |(hand, _)| (id, hand)))
             .collect();
         for (id, hand) in holders {
             self.release_car(id, hand);
@@ -605,7 +747,10 @@ impl Physics {
             let able = car.flight.powered && car.condition.power > 0.5 && gait.is_none_or(|gait| up.y >= gait.fallen_up);
             // Where the ground is under each foot's hip and under where it would step to.
             let ground = |x: f32, z: f32, top: f32, reach: f32| {
-                let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::only_fixed().groups(crate::past_fences()));
+                // What a client keeps other vehicles as (`set_obstacle`) are fixed bodies: the world's own have none.
+                let world = |_: ColliderHandle, collider: &Collider| collider.parent().is_none();
+                let filter = QueryFilter::only_fixed().groups(footing()).predicate(&world);
+                let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
                 queries.cast_ray(&Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0)), reach, true).map(|(_, distance)| top - distance)
             };
             let nose = pose.rotation * Vector::new(0.0, 0.0, -1.0);
@@ -621,11 +766,21 @@ impl Physics {
             {
                 let hip_y = pose.translation.y - spec.half_extents[1];
                 let top = hip_y + GROUND_PROBE;
-                let reach = gait.leg_length + 2.0 * GROUND_PROBE;
+                let reach = gait.leg_length + GROUND_PROBE + DEEP_PROBE;
                 let centre = Vector::new(pose.translation.x, 0.0, pose.translation.z);
                 // Where the hip of foot `index` will be over in `ahead` seconds, on the ground plane.
                 let home = |index: usize, ahead: f32, turned: f32| centre + flat * ahead + Rotation::from_rotation_y(angvel.y * turned) * (right * (side(index) * gait.foot_half));
                 let mut at = [feet[0].at, feet[1].at];
+                // Under a foot that stands, the ground may have given way: a crater, a bridge brought down.
+                if limbs.stance.step != Step::Airborne {
+                    for (index, foot) in at.iter_mut().enumerate().filter(|(_, foot)| foot.x != f32::MAX) {
+                        if limbs.stance.step.swinging().is_none_or(|(stepping, _)| stepping != index)
+                            && let Some(gone) = ground(foot.x, foot.z, top, reach).map(|floor| floor - foot.y).filter(|gone| gone.abs() > GIVEN)
+                        {
+                            foot.y += gone.max(-FOOT_FALL * dt);
+                        }
+                    }
+                }
                 let mut stance = Stance { step: limbs.stance.step, weight: limbs.stance.weight, impact: 0.0 };
                 let mut landed = [false; 2];
                 let away = |index: usize, at: &[Vector; 2]| {
@@ -682,12 +837,15 @@ impl Physics {
                     let left = (1.0 - progress) * shape.step_time;
                     let to = home(index, left, left + 0.5 * cycle) + way * (0.5 * stride);
                     let share = (dt / left.max(dt)).min(1.0);
-                    let y = ground(to.x, to.z, top, reach).unwrap_or(at[index].y);
+                    // Down onto lower ground as far as the leg it stands on bends; over a deeper drop it
+                    // hangs there, and does not land.
+                    let floor = ground(to.x, to.z, top, reach).unwrap_or(at[index].y);
+                    let y = floor.max(at[1 - index].y - shape.stoop);
                     at[index] += (Vector::new(to.x, y, to.z) - at[index]) * share;
                     let progress = progress + dt / shape.step_time;
                     stance.step = if progress < 1.0 { Step::Swinging(index, progress) } else { Step::Planted };
                     stance.weight = if index == 0 { 0.0 } else { 1.0 };
-                    landed[index] = progress >= 1.0;
+                    landed[index] = progress >= 1.0 && y <= floor;
                 } else {
                     // On both feet. Walking, a foot is due to step once the hull has gone half a stride past
                     // it, or has no foot ahead to go onto; at rest, once it has been left out of place.
@@ -744,9 +902,7 @@ impl Physics {
                     if landed[index] {
                         foot.yaw = facing;
                     }
-                    if let Some(body) = self.bodies.get_mut(foot.body) {
-                        body.set_next_kinematic_position(Pose::from_parts(foot.at + Vector::new(0.0, shape.half[1] + up, 0.0), Rotation::from_rotation_y(foot.yaw)));
-                    }
+                    swing(&mut self.bodies, foot.body, Pose::from_parts(foot.at + Vector::new(0.0, shape.half[1] + up, 0.0), Rotation::from_rotation_y(foot.yaw)));
                 }
                 limbs.stance = stance;
             }
@@ -796,9 +952,75 @@ impl Physics {
                 // What the reach took off its travel is taken off its speed.
                 fist.velocity = (fist.at - before) / dt;
                 fist.world_velocity = linvel + angvel.cross(pose.rotation * fist.at) + pose.rotation * fist.velocity;
-                if let Some(body) = self.bodies.get_mut(fist.body) {
-                    body.set_next_kinematic_position(Pose::from_parts(pose * fist.at, pose.rotation));
+                swing(&mut self.bodies, fist.body, Pose::from_parts(pose * fist.at, pose.rotation));
+            }
+            // Its arms and legs follow, bent to where they now are.
+            let Some(car) = self.cars.get(&id) else { continue };
+            let bones = self.bones(car);
+            let solid = car.limbs.iter().flat_map(|limbs| &limbs.bones);
+            if bones.len() == solid.clone().count() {
+                let poses: Vec<_> = solid.zip(bones).map(|(bone, (from, to, _))| (bone.body, along(from, to))).collect();
+                for (body, pose) in poses {
+                    swing(&mut self.bodies, body, pose);
                 }
+            }
+            self.tread(id);
+        }
+    }
+
+    /// The feet of giant `id` go down over the vehicles they come down on, which stay where they are, crushed
+    /// (the server's `stomp`): pushed down, they would shoot out from under the sole or go through the ground.
+    /// A foot that swings into one from the side still sends it flying.
+    fn tread(&mut self, id: u32) {
+        let Some(car) = self.cars.get(&id) else { return };
+        let (Some(limbs), Some(shape)) = (&car.limbs, car.spec.gait.and_then(|gait| gait.feet)) else { return };
+        let falling = self.bodies.get(car.body).is_some_and(|hull| hull.linvel().y < 0.0);
+        let [sx, sy, sz] = shape.sole;
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::only_dynamic());
+        // For each foot, the vehicles about its sole, and whether it is coming down on them.
+        let about: Vec<(Vec<u32>, bool)> = limbs
+            .feet
+            .iter()
+            .flatten()
+            .enumerate()
+            .map(|(index, foot)| {
+                let (up, down) = match limbs.stance.step {
+                    Step::Swinging(stepping, progress) if stepping == index => (lifted(&shape, progress), progress > 0.5),
+                    Step::Airborne => (0.0, falling),
+                    _ => (0.0, false),
+                };
+                let turn = Rotation::from_rotation_y(foot.yaw);
+                let tall = sy + 0.5 * (UNDERFOOT + OVERFOOT);
+                let middle = foot.at + Vector::new(0.0, up - UNDERFOOT + tall, 0.0) + turn * Vector::new(0.0, 0.0, -shape.sole_ahead);
+                let mut cars: Vec<u32> = queries
+                    .intersect_shape(Pose::from_parts(middle, turn), &Cuboid::new(Vector::new(sx, tall, sz)))
+                    .filter_map(|(hit, _)| self.cars.iter().find(|(_, car)| car.owns(hit)).map(|(&id, _)| id))
+                    .filter(|other| self.cars.get(other).is_some_and(|car| car.limbs.is_none()))
+                    .collect();
+                cars.sort_unstable();
+                cars.dedup();
+                (cars, down)
+            })
+            .collect();
+        for (index, (cars, down)) in about.into_iter().enumerate() {
+            let Some(foot) = self.cars.get_mut(&id).and_then(|car| car.limbs.as_mut()).and_then(|limbs| limbs.feet.as_mut()).map(|feet| &mut feet[index]) else { continue };
+            let body = foot.body;
+            let mut treads = std::mem::take(&mut foot.treads);
+            for (_, joints) in treads.extract_if(.., |(car, _)| !cars.contains(car)) {
+                for joint in joints {
+                    self.impulse_joints.remove(joint, true);
+                }
+            }
+            for car in cars.into_iter().filter(|_| down) {
+                if treads.iter().any(|(trodden, _)| *trodden == car) {
+                    continue;
+                }
+                let Some(trodden) = self.cars.get(&car) else { continue };
+                let free = GenericJointBuilder::new(JointAxesMask::empty()).contacts_enabled(false).build();
+                treads.push((car, trodden.bodies().map(|part| self.impulse_joints.insert(body, part, free, true)).collect()));
+            }
+            if let Some(feet) = self.cars.get_mut(&id).and_then(|car| car.limbs.as_mut()).and_then(|limbs| limbs.feet.as_mut()) {
+                feet[index].treads = treads;
             }
         }
     }

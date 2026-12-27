@@ -122,6 +122,8 @@ const NOSE: f32 = 0.5;
 const FEELS_ALONG: usize = 4;
 /// A crewman on foot within this of its tank goes back to it, metres.
 const BOARD_RANGE: f32 = 60.0;
+/// It gets in from this far out from the vehicle's side, metres.
+const BESIDE_IT: f32 = 0.6;
 /// A route made along a road runs this far each way from the nearest point of it, metres, with
 /// waypoints at least `ROAD_SPACING` apart.
 const ROAD_REACH: f32 = 300.0;
@@ -332,7 +334,7 @@ pub fn nearest_waypoint(route: &[[f32; 2]], at: [f32; 2]) -> usize {
 pub(super) enum Boarding {
     /// It got in, this tick.
     Aboard,
-    /// It is on its way to it, which is here.
+    /// It is on its way to it, to here beside it.
     Walk([f32; 3]),
     /// It has no tank to go back to: wrecked, gone, too far, or someone else in its seat.
     No,
@@ -352,7 +354,11 @@ pub(super) fn board(world: &mut World, id: u32, crew: Crew, at: [f32; 3]) -> Boa
     if distance > BOARD_RANGE {
         return Boarding::No;
     }
-    Boarding::Walk(pose.position)
+    // To the nearer side: from behind or in front of a long one it would come up against the hull, too far from its middle to get in.
+    let Some(kind) = world.entities.get::<Vehicle>(crew.vehicle).map(|vehicle| vehicle.kind) else { return Boarding::No };
+    let out = vehicle_def(kind).spec.half_extents[0] + BESIDE_IT;
+    let [left, right] = [-out, out].map(|x| pose.world_point([x, 0.0, 0.0]));
+    Boarding::Walk(if vec3::distance(left, at) < vec3::distance(right, at) { left } else { right })
 }
 
 /// One tick of crewman `id`'s work in seat `index` of vehicle `vid`: driving or gunnery.

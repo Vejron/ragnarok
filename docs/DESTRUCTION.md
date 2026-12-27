@@ -38,6 +38,8 @@ in gone cells left out (`shared::facade::standing`), the same on the server and 
 - **The collider** is replaced by what is left, on the server at the next step and on each client when
   the `carved` message arrives (`carveBuilding` in the WASM), so a hole is a doorway for people,
   bullets and vehicles. Vehicles ramming a wall bite it too (`ram_building`).
+- **A Titan** walks through a building, its limbs taking the cells in their way with them (`World::gouge`,
+  [TITAN.md](TITAN.md#what-it-goes-through)).
 - **Health** is kept per building for its damage stages (`damage_stage`), which only change how it is
   drawn; a building never goes as a whole object, only its cells do.
 
@@ -58,7 +60,7 @@ whatever is left with nothing to hold it falls into the river. How the bridges a
 - **The 40 mm barely marks them:** about a dozen rounds on the same spot break one cell out.
 - **Shells, rockets and bombs bite**, much less than they bite a house. Cutting a deck across takes
   several tank shells, and felling a pier more.
-- **Driving into a bridge does nothing**, nor does a Titan's foot. A Titan's punch bites it.
+- **Driving into a bridge does nothing**, nor does a Titan walking into it. A Titan's punch bites it.
 
 ### Sections
 
@@ -120,7 +122,7 @@ The rules are in `combat.rs` (`blast_bridge`, `punch_bridge`, `hit_object`, `ram
 | `BRIDGE_SHRUG` | 20 | The part of a blast's damage, where it reaches the bridge, that does nothing. |
 | `BRIDGE_BITE_DAMAGE` | 60 | The least damage that bites. Below it, or when the bite would be under `CARVE_MIN_RADIUS` (0.8 m), the blast wears the nearest cell by its damage less `BRIDGE_SHRUG`. |
 | `BRIDGE_CARVE_REACH` | 0.2 | The share of the blast radius that bites. A house's is `CARVE_REACH`, 0.45. |
-| `BRIDGE_PUNCH_SPEED` | 10 m/s | The least speed a Titan's fist bites at: 0.8 m, and 0.05 m more for each m/s past it, up to the fist's 2.5 m. A foot comes down at 6 m/s. |
+| `BRIDGE_PUNCH_SPEED` | 10 m/s | The least speed a Titan's fist bites at: 0.8 m, and 0.05 m more for each m/s past it, up to the fist's 2.5 m. |
 
 A bridge has no health of its own and no damage stages. The 40 mm armour-piercing round's hole is not
 made in a bridge; its small charge wears it as any small blast does. At the middle of their blasts a

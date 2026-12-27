@@ -67,7 +67,7 @@ pub fn turret_gun(kind: u8) -> Option<(Bang, f32)> {
         KIND_MORTAR => (light, MORTAR_BARREL_LENGTH),
         KIND_PAK => (light, PAK_BARREL_LENGTH),
         // A plane's rear ring gun, which on an Ion or an Anvil is a blaster.
-        KIND_PLANE | KIND_SEAPLANE | KIND_PE2 => (Bang::MachineGun { rear: true }, 0.0),
+        KIND_SEAPLANE | KIND_PE2 => (Bang::MachineGun { rear: true }, 0.0),
         KIND_ION | KIND_ANVIL => (Bang::Blaster, 0.0),
         KIND_RG32 => (Bang::MachineGun { rear: false }, RG32_MG_LENGTH),
         KIND_HUEY => (Bang::MachineGun { rear: false }, HUEY_GUN_LENGTH),
@@ -177,7 +177,7 @@ mod tests {
         assert!(left < -1.5 && right == -left, "{left} {right}");
         let reach = shared::consts::SPITFIRE_GUN_CONVERGE / -way[2];
         assert!((left + way[0] * reach).abs() < 1e-3 && (up + way[1] * reach).abs() < 1e-3, "{way:?} from {front}");
-        assert_eq!(forward_round(KIND_PLANE, 1).unwrap().1, [0.0, 0.0, -1.0], "the triplane's point along its nose");
+        assert_eq!(forward_round(KIND_PLANE, 1).unwrap().1, [0.0, 0.0, -1.0], "the Camel's point along its nose");
     }
 
     #[test]
@@ -185,7 +185,8 @@ mod tests {
         use shared::vehicles::pbv::PBV_CANNON_RANGE;
         assert_eq!(bullets(KIND_PBV, Counter::Turret), Some((PBV_CANNON_RANGE, WEAPON_AUTOCANNON)), "a Pbv's 20 mm rounds are bullets");
         assert_eq!(bullets(KIND_HELI, Counter::Turret), None, "the gunship has only its rockets, which are sent");
-        assert!(bullets(KIND_PLANE, Counter::Forward).is_some() && bullets(KIND_PLANE, Counter::Turret).is_some(), "a plane's forward guns and its ring gun");
+        assert!(bullets(KIND_SEAPLANE, Counter::Forward).is_some() && bullets(KIND_SEAPLANE, Counter::Turret).is_some(), "a plane's forward guns and its ring gun");
+        assert_eq!(bullets(KIND_PLANE, Counter::Turret), None, "a Camel has no ring gun");
         assert!(bullets(KIND_TANK, Counter::Roof).is_some_and(|(range, weapon)| range > 100.0 && weapon == WEAPON_MG), "a tank's roof gun");
         assert_eq!(bullets(KIND_TANK, Counter::Turret), None, "its main gun's shells are sent");
         assert_eq!(bullets(KIND_STRF, Counter::Turret), None, "and so are a Strf 90's 40 mm rounds");

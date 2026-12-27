@@ -6,14 +6,14 @@ use super::*;
 /// fires the two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a
 /// ring-mounted machine gun behind.
 /// It is an amphibian: each pontoon carries a pair of small wheels, so it rolls on a road as the
-/// triplane does, and on open water the pontoons carry it (`floats` in `crates/sim`). Heavier and slower
-/// than the triplane, and tougher. Same body axes as the car.
+/// Camel does, and on open water the pontoons carry it (`floats` in `crates/sim`). Heavier and slower
+/// than the Camel, and tougher. Same body axes as the car.
 pub const SEAPLANE_SEATS: usize = 2;
 /// The fuselage box. The wings and the pontoons are weightless boxes beside it, in the hull frame.
 pub const SEAPLANE_HALF_EXTENTS: [f32; 3] = [0.5, 0.6, 3.0];
 pub const SEAPLANE_WING_CENTRE: [f32; 3] = [0.0, 0.45, -1.0];
 pub const SEAPLANE_WING_HALF_EXTENTS: [f32; 3] = [4.4, 0.85, 0.6];
-/// As the triplane's (`PLANE_WING_ROOT`, `PLANE_WING_HP`): the middle of the wings, and what either
+/// As the Camel's (`PLANE_WING_ROOT`, `PLANE_WING_HP`): the middle of the wings, and what either
 /// side's panels take before they come off, five 20 mm rounds.
 pub const SEAPLANE_WING_ROOT: f32 = 0.5;
 pub const SEAPLANE_WING_HP: u8 = 100;
@@ -33,7 +33,7 @@ pub const SEAPLANE_SUSPENSION_REST: f32 = 0.3;
 pub const SEAPLANE_MAX_STEER: f32 = 0.5;
 /// How high its chassis centre rides over a road on its wheels, metres (measured by the sim's tests).
 pub const SEAPLANE_RIDE_HEIGHT: f32 = 1.71;
-/// Acceleration the engine gives at full throttle, m/s²: less than the triplane's, for the weight of the pontoons.
+/// Acceleration the engine gives at full throttle, m/s²: less than the Camel's, for the weight of the pontoons.
 pub const SEAPLANE_THRUST: f32 = 6.6;
 /// Air drag per (m/s)², which tops a level flight out at about 46 m/s on full throttle and 35 at cruise.
 pub const SEAPLANE_DRAG: f32 = SEAPLANE_THRUST / (46.0 * 46.0);
@@ -41,15 +41,15 @@ pub const SEAPLANE_DRAG: f32 = SEAPLANE_THRUST / (46.0 * 46.0);
 pub const SEAPLANE_STALL_SPEED: f32 = 18.0;
 pub const SEAPLANE_LEVEL_SPEED: f32 = 25.0;
 pub const SEAPLANE_CRUISE_SPEED: f32 = 35.0;
-/// Turn rates at full deflection, rad/s: it rolls and pitches more slowly than the triplane.
+/// Turn rates at full deflection, rad/s: it rolls and pitches more slowly than the Camel.
 pub const SEAPLANE_PITCH_RATE: f32 = 1.45;
 pub const SEAPLANE_ROLL_RATE: f32 = 2.65;
 pub const SEAPLANE_YAW_RATE: f32 = 0.55;
 /// The most the wings can pull, m/s² (about 4.5 g).
 pub const SEAPLANE_MAX_LIFT: f32 = 44.0;
 /// The two forward guns on the cowling, the gunner's ring behind the pilot and the bomb rack between the
-/// pontoons: pivots in the hull frame. The guns, the ring and the rack work as the triplane's do
-/// (`PBV_CANNON_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).
+/// pontoons: pivots in the hull frame. The guns and the rack work as the Camel's do
+/// (`PBV_CANNON_*`, `PLANE_BOMB*`), and the ring is the two-seaters' (`PLANE_REAR_*`).
 pub const SEAPLANE_GUN_PIVOTS: [[f32; 3]; 2] = [[-0.16, 0.72, -2.2], [0.16, 0.72, -2.2]];
 pub const SEAPLANE_REAR_PIVOT: [f32; 3] = [0.0, 0.85, 0.9];
 pub const SEAPLANE_BOMB_PIVOT: [f32; 3] = [0.0, -0.85, -0.3];
@@ -102,7 +102,7 @@ pub(super) const SEAPLANE: VehicleDef = VehicleDef {
     crew: Exposure::Open,
     seat_heads: &SEAPLANE_SEAT_HEADS,
     crew_guns: false,
-    // It stands taller than the triplane, on its pontoons.
+    // It stands taller than the Camel, on its pontoons.
     body: Body { drop_y: SEAPLANE_RIDE_HEIGHT + 0.3, ..WINGS },
     spec: Spec {
         half_extents: SEAPLANE_HALF_EXTENTS,
@@ -166,8 +166,8 @@ pub(super) const SEAPLANE: VehicleDef = VehicleDef {
     folds: NO_FOLD,
 };
 
-/// The triplane's weapons on the seaplane's pivots: the gunner's ring-mounted machine gun behind the
-/// cockpit, the pilot's two forward 20 mm cannon, which take turns, and the bomb rack, which drops on crouch.
+/// The gunner's ring-mounted machine gun behind the cockpit, and the Camel's weapons on the seaplane's pivots: the
+/// pilot's two forward 20 mm cannon, which take turns, and the bomb rack, which drops on crouch.
 const MOUNTS: &[MountDef] = &[
     MountDef {
         seat: 1,

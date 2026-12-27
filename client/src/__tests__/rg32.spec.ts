@@ -19,7 +19,7 @@ beforeAll(async () => {
   const bytes = readFileSync(resolve(process.cwd(), 'public/models/rg32.glb'))
   const copy = new Uint8Array(bytes.length)
   copy.set(bytes)
-  parseCarModel('rg32', copy.buffer)
+  await parseCarModel('rg32', copy.buffer)
 })
 
 describe('the RG-32', () => {

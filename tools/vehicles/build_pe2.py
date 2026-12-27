@@ -51,7 +51,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
 import skin
 import surface
-from common import MATERIALS, arg, argv, convex, export, material
+from common import MATERIALS, Part, Skin, arg, argv, convex, export, material
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/pe2.glb")))
@@ -116,92 +116,6 @@ GREEN, TAN, BLACK, STEEL, WHITE, TYRE, HUB, INSIDE, BAY_GREY, BOMB, GLASS, DIAL,
 # What is not painted from the picture.
 CLEAR = {GLASS, DIAL, NEEDLE}
 SMOOTH = math.radians(75)  # edges that bend by less are shaded over
-
-
-class Part(common.Part):
-    def tube(self, points, radius, mat, sides=6, capped=True):
-        """A round tube bent through `points`, shaded round; `radius` is one for all of them or one each."""
-        points = [Vector(p) for p in points]
-        radii = radius if isinstance(radius, (list, tuple)) else [radius] * len(points)
-        rings, up = [], None
-        for i, (p, r) in enumerate(zip(points, radii)):
-            before = (p - points[i - 1]).normalized() if i else None
-            after = (points[i + 1] - p).normalized() if i + 1 < len(points) else None
-            along = ((before or after) + (after or before)).normalized()
-            up = (Vector((0.013, 0.021, 1.0)) if abs(along.z) < 0.9 else Vector((1.0, 0.0, 0.0))) if up is None else up
-            u = (up - along * up.dot(along)).normalized()
-            up, v = u, along.cross(u)
-            rings.append([p + (u * math.cos(a) + v * math.sin(a)) * r for a in (2 * math.pi * (k + 0.5) / sides for k in range(sides))])
-        self.rings(rings, mat, caps=(capped, capped))
-
-    def rings(self, rings, mat, caps=(True, True), smooth=True):
-        """A body through `rings`, each as many points, in order round it."""
-        rings = [[self.bm.verts.new(p) for p in ring] for ring in rings]
-        for a, b in zip(rings, rings[1:]):
-            for i in range(len(a)):
-                j = (i + 1) % len(a)
-                face = self.bm.faces.new((a[i], a[j], b[j], b[i]))
-                face.material_index, face.smooth = mat, smooth
-        for ring, cap in ((rings[0], caps[0]), (rings[-1], caps[1])):
-            if cap:
-                self.bm.faces.new(ring).material_index = mat
-
-    def turned(self, profile, mat, sides=10, at=(0.0, 0.0, 0.0)):
-        """A shape turned about the Y axis through `at`: `profile` its (y, radius) points, one on the axis a tip."""
-        at = Vector(at)
-        rings = [[at + Vector((r * math.cos(a), y, r * math.sin(a))) for a in (2 * math.pi * (k + 0.5) / sides for k in range(sides))] if r > 1e-5 else at + Vector((0, y, 0)) for y, r in profile]
-        for a, b in zip(rings, rings[1:]):
-            for i in range(sides):
-                j = (i + 1) % sides
-                points = [a] if isinstance(a, Vector) else [a[i], a[j]]
-                points += [b] if isinstance(b, Vector) else [b[j], b[i]]
-                face = self.bm.faces.new([self.bm.verts.new(p) for p in points])
-                face.material_index, face.smooth = mat, True
-
-
-class Skin(common.Part):
-    """Faces wound by hand, which `build` leaves as they are: an open shell has no outside to find."""
-
-    def face(self, points, mat, out):
-        """A face looking along `out`, whichever way round its points come."""
-        corners = []
-        for point in map(Vector, points):
-            if all((point - kept).length > 1e-5 for kept in corners):
-                corners.append(point)
-        if len(corners) < 3:
-            return
-        normal = Vector()
-        for k in range(1, len(corners) - 1):
-            normal += (corners[k] - corners[0]).cross(corners[k + 1] - corners[0])
-        if normal.dot(Vector(out)) < 0:
-            corners.reverse()
-        self.bm.faces.new([self.bm.verts.new(point - self.location) for point in corners]).material_index = mat
-
-    def both(self, points, mat, out):
-        """The same on the right and, mirrored, on the left."""
-        for side in (1, -1):
-            flip = Vector((side, 1, 1))
-            self.face([Vector(p) * flip for p in points], mat, Vector(out) * flip)
-
-    def strap(self, a, b, out, width, mat, off=0.006):
-        """A flat bar from `a` to `b` lying on a surface that looks along `out`, seen from either side of it."""
-        a, b, out = Vector(a), Vector(b), Vector(out).normalized()
-        aside = (b - a).cross(out).normalized() * width / 2
-        for side in (1, -1):
-            lift = out * off * side
-            self.face([a - aside + lift, a + aside + lift, b + aside + lift, b - aside + lift], mat, out * side)
-
-    def build(self):
-        bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-4)
-        mesh = bpy.data.meshes.new(self.name)
-        self.bm.to_mesh(mesh)
-        self.bm.free()
-        for m in MATERIALS:
-            mesh.materials.append(m)
-        obj = bpy.data.objects.new(self.name, mesh)
-        obj.location = self.location
-        scene.collection.objects.link(obj)
-        return obj
 
 
 def lerp(a, b, t):
@@ -823,7 +737,7 @@ for obj in (fixed_obj, seats_obj, turret_obj, rear_gun_obj, *legs, *nose_guns):
 
 # The pilot's cockpit (`common.cockpit`), seen only from the seat: the pilot's eye is PE2_SEAT_HEADS[0].
 EYE = (PILOT.x, PILOT.z, -PILOT.y)
-cockpit_objs = common.cockpit(common.Part, body_obj, EYE, {"dark": BLACK, "metal": STEEL, "dial": DIAL, "needle": NEEDLE})
+cockpit_objs = common.cockpit(Part, body_obj, EYE, {"dark": BLACK, "metal": STEEL, "dial": DIAL, "needle": NEEDLE})
 for index, at in enumerate(SEAT_HEADS):
     marker = bpy.data.objects.new(f"seat_{index}", None)
     marker.location = at
@@ -1068,21 +982,6 @@ def detail(r):
             seam(k, y[k] - at[1] - share_ * long, width=0.025, deep=0.004)
 
 
-def dials(rows, columns, seed, dots=28):
-    """A panel of round instruments, each a dark face with its marks and hand in a grey ring."""
-    rng = np.random.default_rng(seed)
-    v, u = np.mgrid[0 : rows * dots, 0 : columns * dots]
-    a, b = (u % dots + 0.5) / dots * 2 - 1, (v % dots + 0.5) / dots * 2 - 1
-    far, turn = np.hypot(a, b), np.arctan2(b, a)
-    hand = rng.uniform(-math.pi, math.pi, (rows, columns))[v // dots, u // dots]
-    picture = skin.paint((far < 0.86).astype(np.float32), (0.3, 0.31, 0.31))
-    picture[far < 0.74, :3] = (0.03, 0.03, 0.035)
-    ticks = (far > 0.5) & (far < 0.68) & (np.abs((turn / (math.pi / 4) + 0.5) % 1.0 - 0.5) < 0.16)
-    needle = (far < 0.55) & (np.abs(np.angle(np.exp(1j * (turn - hand)))) * far < 0.1)
-    picture[ticks | needle, :3] = (0.8, 0.8, 0.74)
-    return picture
-
-
 def inside_of(outline, x, y):
     """How far inside the smooth closed curve through `outline` each point is, metres; under nought outside it."""
     p = np.array(outline, dtype=np.float32)
@@ -1211,7 +1110,7 @@ def colours(coat):
         coat.lay(body_ * ramp(-soft, soft, inside), tint)
     # The instruments, seen from behind.
     panel = surface.Wall(None, lambda u, h: (u, 2.3, 0.3 + h), (0.0, 5.0, 0.3))
-    coat.mark(panel, 0.0, 0.0, 0.56, 0.28, dials(3, 6, 5), opacity=0.95)
+    coat.mark(panel, 0.0, 0.0, 0.56, 0.28, skin.dials(3, 6, 5), opacity=0.95)
 
     # Tyres brown with dust, the propellers' blades worn at their leading edges, and the bombs' dull paint.
     tyre = coat.of == TYRE

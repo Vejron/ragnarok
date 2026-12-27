@@ -259,6 +259,20 @@ fn a_crew_whose_own_guns_are_half_empty_stays_in_its_seats() {
 }
 
 #[test]
+fn a_crewman_straight_behind_or_before_a_long_carrier_walks_round_to_its_side_and_gets_in() {
+    for (n, off) in [-9.0, 9.0].into_iter().enumerate() {
+        let mut game = game(false, Vec::new());
+        let vid = crate::mechanics::park(&mut game.world, shared::consts::KIND_AMV, [0.0, 0.0], 0.0).unwrap();
+        run(&mut game, 1.0);
+        let driver = game.add_bot([0.0, off], TEAM_BOTS, vec![[0.0, off]]).unwrap();
+        put(&mut game, driver, [0.0, off]);
+        game.world.entities.of_mut::<Bot>(driver).crew = Some(Crew { vehicle: vid, seat: DRIVER });
+        run(&mut game, 8.0);
+        assert_eq!(seated(&game, driver), Some((vid, DRIVER)), "end {n}");
+    }
+}
+
+#[test]
 fn a_crewman_put_out_of_reach_of_its_tank_fights_on_foot() {
     let mut game = game(false, vec![]);
     let (vid, [driver, _]) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0]]);

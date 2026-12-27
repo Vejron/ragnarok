@@ -504,9 +504,10 @@ export const SHEATH = looks.sheath
 
 /**
  * A Titan's foot coming down: the pads of its sole and how round their corners are, the dust it drives out along the ground, how far it
- * is heard and felt, metres, and how hard it shakes the view right beside it (`crates/looks/src/footfall.rs`).
+ * is heard and felt, metres, how hard it shakes the view right beside it, and how big a piece of a wall a Titan goes through sounds,
+ * metres (`crates/looks/src/footfall.rs`).
  */
-export const FOOTFALL = looks.footfall as { pads: [number, number, number, number][]; round: number; dust: { puffs: number; from: [number, number]; out: [number, number]; up: [number, number]; life: [number, number]; size: [number, number, number]; alpha: number; drag: number }; heard: number; felt: number; shake: number }
+export const FOOTFALL = looks.footfall as { pads: [number, number, number, number][]; round: number; dust: { puffs: number; from: [number, number]; out: [number, number]; up: [number, number]; life: [number, number]; size: [number, number, number]; alpha: number; drag: number }; heard: number; smashed: number; felt: number; shake: number }
 
 /** The light a live grenade blinks with until it goes off: `size` metres across, lit for `lit` of every `every` seconds. */
 export const LIVE_GRENADE = looks.liveGrenade

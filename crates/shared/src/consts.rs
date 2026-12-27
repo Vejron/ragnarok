@@ -54,9 +54,10 @@ pub use crate::vehicles::skua::*;
 pub use crate::vehicles::himars::*;
 pub use crate::vehicles::gmlrs::*;
 pub use crate::vehicles::pe2::*;
+pub use crate::vehicles::army_jeep::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 140;
+pub const PROTOCOL_VERSION: u8 = 141;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -83,7 +84,7 @@ pub const KIND_JEEP: u8 = 1;
 pub const KIND_TANK: u8 = 2;
 pub const KIND_HELI: u8 = 3;
 pub const KIND_SPORTS: u8 = 4;
-/// The triplane. 5 is the rooster's.
+/// The Sopwith Camel: a one-seat biplane fighter. 5 is the rooster's.
 pub const KIND_PLANE: u8 = 6;
 /// The two-legged walker. 5 is the rooster's.
 pub const KIND_WALKER: u8 = 7;
@@ -125,7 +126,7 @@ pub const KIND_SUBMARINE: u8 = 25;
 /// A submarine's guided missile, flown from its nose by the officer who fired it, as a drone is.
 pub const KIND_MISSILE: u8 = 26;
 /// The seaplane: a two-seat biplane on pontoons that carry small wheels, which flies from water or a road.
-/// Armed as the triplane is.
+/// Armed as the Camel is, and with a gunner behind.
 pub const KIND_SEAPLANE: u8 = 27;
 /// The Strf 90: a tracked infantry fighting vehicle with a 40 mm autocannon in its turret and two
 /// troops in the back, who get out by the rear ramp.
@@ -221,8 +222,8 @@ pub const KIND_SKUA: u8 = 62;
 /// wings folded back as a cape and its engine pods swung out as arms. It walks, leaps on its thrusters
 /// and folds back into `KIND_SKUA`.
 pub const KIND_SKUA_ROBOT: u8 = 63;
-/// The Spitfire: a one-seat fighter that flies as the triplane does, faster and tougher, with a 20 mm cannon in
-/// each wing and the triplane's bombs.
+/// The Spitfire: a one-seat fighter that flies as the Camel does, faster and tougher, with a 20 mm cannon in
+/// each wing and the Camel's bombs.
 pub const KIND_SPITFIRE: u8 = 64;
 /// The Bv 206: a tracked carrier of two cars that bends at the joint between them, here a military ambulance. Not
 /// the ambulance of the emergency services (`KIND_AMBULANCE`).
@@ -233,6 +234,8 @@ pub const KIND_HIMARS: u8 = 66;
 pub const KIND_GMLRS: u8 = 67;
 /// The Pe-2: a light bomber with two engines, a crew of two and twelve bombs.
 pub const KIND_PE2: u8 = 68;
+/// The army jeep: a short, open four-by-four with a roll cage and four seats.
+pub const KIND_ARMY_JEEP: u8 = 69;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 

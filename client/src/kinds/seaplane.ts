@@ -1,4 +1,4 @@
-/** The seaplane: an amphibious biplane on pontoons, armed as the triplane is. */
+/** The seaplane: an amphibious biplane on pontoons, armed as the Camel is, with a gunner behind. */
 
 import { KIND_SEAPLANE } from '@/net/codec'
 import { loadSeaplaneModel, SeaplaneModel } from '@/render/seaplane'
@@ -12,7 +12,7 @@ export const SEAPLANE: VehicleKind = {
   model: (id) => new SeaplaneModel(id),
   load: loadSeaplaneModel,
   ride: {
-    // It is a little bigger than the triplane, and stands taller on its pontoons.
+    // It is a little bigger than the Camel, and stands taller on its pontoons.
     distance: PLANE_DISTANCE + 1.5,
     // Its guns heat and jam rather than reload.
     reload: null,

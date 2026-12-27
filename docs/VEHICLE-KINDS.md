@@ -42,6 +42,16 @@ roll bar, four seats in the open. Slow on the road, but it rides over kerbs and 
 rolls if thrown into a hard corner at speed. It is the reference car that the physics tests are
 measured against, so its numbers are kept as they are. Built by `build_jeep`.
 
+### Army jeep
+
+`army_jeep.rs`, `KIND_ARMY_JEEP`. A soldiers' open Wrangler: roll bars, a winch on its front bumper, a spare wheel
+and a jerrycan behind, and four seats in the open. It has no gun of its own and nothing stops a round, so it lives
+by its speed: it is quicker and nimbler than the Bronco, and low enough in its weight to stay on its wheels at full
+lock. In a [battle](GAME-MODES.md#the-battle) one stands in each base for people to take, with its side's emblem on
+the bonnet. Built by `tools/vehicles/build_army_jeep.py` in under 3,000 triangles: its louvres, bolts, seams, tread,
+stitching and dials are in a [baked surface](VEHICLES.md#baked-surfaces), and its paint, lettering and wear in a
+picture from the same bake.
+
 ### Sports car
 
 An Opel Manta GT/E: a low rear-drive coupé, the quickest car on the road away from a standstill, with
@@ -439,10 +449,10 @@ the front stops rounds aimed at the gunner from ahead; it does not turn with the
 Fixed-wing kinds fly on `Lift::Wing`, rotary ones on `Lift::Rotor` (the rotor model is in
 [VEHICLES.md](VEHICLES.md)). Their pilot's client predicts them with the same Rust through the WASM.
 
-### Triplane
+### Camel
 
-`plane.rs`, `KIND_PLANE`. A Fokker Dr.I stretched into a two-seater, in the open: a pilot who flies,
-fires the forward guns and drops bombs, and a gunner on a ring behind. Wood and canvas: its health
+`plane.rs`, `KIND_PLANE`. A Sopwith Camel F.1 at its real size, 8.5 m across: a one-seat fighter whose pilot
+sits in the open, flies, fires the forward guns and drops bombs. Wood and canvas: its health
 takes a few 20 mm rounds, and it takes 3.4 times a car's crash damage, so flying into anything at
 speed is the end of it, though a normal landing is not. Give it a straight, flat run of about 80 m to
 take off along.
@@ -458,14 +468,18 @@ take off along.
   (`Need::Height`). A bomb leaves with the plane's speed and bursts on what it meets. The pilot sees
   its fall as a ribbon ([VEHICLES.md](VEHICLES.md), the bomb sight). The rack holds four
   and gets one back every 30 s, in the air or on the ground (`Refill::Regrow`).
-- **Rear gun.** A 7.92 mm machine gun on a ring that turns all the way round but holds fire near the
-  nose, where the pilot's head is (`Need::Clear`).
+- **On the ground** it sits back on its tail skid with its nose up, as `Spec::tail_up` hangs the rear wheels
+  higher in the hull than the main pair.
 - **Sound.** A buzzy rotary whose note follows airspeed and throttle, a propeller beat, the wind in the
   wires, and the blip switch's cut.
 
-Model: `tools/vehicles/build_plane.py`, with `prop`, `gun_L`/`gun_R` on their muzzles, `turret` and
-`gun` for the ring, the control surfaces and `bomb_1..4`. `PlaneModel` (`client/src/render/plane.ts`)
-moves them all.
+Model: `tools/vehicles/build_plane.py`, built to numbers measured off a drawing, with a
+[baked surface](VEHICLES.md#baked-surfaces) and its paint in its picture of colours: olive over linen, bare
+metal round the engine and stripes on its rudder. It has no rings: in a battle its side's emblems lie on the
+top wing, under the lower one and on the fuselage (`looks::emblems`). Its nodes are `prop` (with the engine,
+which turns with it), `gun_L`/`gun_R` on their muzzles, `aileron_L`/`aileron_R` and `aileron_L2`/`aileron_R2` on
+the two wings, `elevator`, `rudder` and `bomb_1..4`. `PlaneModel` (`client/src/render/plane.ts`) moves them all,
+and a two-seater's ring gun, `turret` and `gun`.
 
 #### How a plane flies
 
@@ -492,7 +506,7 @@ constants: the autopilot, the throttle settings, the ceiling and the turn back f
 
 #### Loops
 
-The triplane, the Spitfire, the Pe-2, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by holding S.
+The Camel, the Spitfire, the Pe-2, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by holding S.
 
 - **The look is a frame of its own** (`aviator` in `client/src/cameras.ts`): the mouse turns it about
   the screen's own axes, so pulled back far enough it goes over the top, and its top leans after the
@@ -509,38 +523,37 @@ The triplane, the Spitfire, the Pe-2, the seaplane and the [Ion](#ion) loop, by 
 
 ### Spitfire
 
-`spitfire.rs`, `KIND_SPITFIRE`. A one-seat fighter at its real size, flown exactly as the triplane, faster
-and tougher. It pitches and rolls a little more slowly, so the triplane still turns inside it. Its pilot sits
+`spitfire.rs`, `KIND_SPITFIRE`. A one-seat fighter at its real size, flown exactly as the Camel, faster
+and tougher. It pitches and rolls a little more slowly, so the Camel still turns inside it. Its pilot sits
 behind glass, and it takes the same run of about 80 m to take off along. In a battle one stands in each base
 for people ([GAME-MODES.md](GAME-MODES.md)).
 
 - **Cannon.** One 20 mm in each wing, firing in turn, toed in to cross 100 m ahead of the nose
   (`Aim::Converge`, `SPITFIRE_GUN_CONVERGE`): closer or further than that its rounds pass either side of the
-  sights. They heat and jam as the triplane's do.
-- **Bombs.** The triplane's rack and sight, under the belly. It has no rear gun.
-- **On the ground** it sits back on its tail wheel with its nose up, as `Spec::tail_up` hangs the rear wheels
-  higher in the hull than the main pair.
+  sights. They heat and jam as the Camel's do.
+- **Bombs.** The Camel's rack and sight, under the belly.
+- **On the ground** it sits back on its tail wheel, as the Camel does on its skid.
 - **Its wheels fold away** outwards into the wings well clear of the ground and come down again for a landing
   (`looks::gear`). That is only drawn: the physics has them out all the time.
 - **Sound.** The Merlin's V12, with its supercharger's whine and a crackle as the throttle shuts.
 
 Model: `tools/vehicles/build_spitfire.py`, from a downloaded one (`CREDITS.md`), whose air force's rings and fin
 flash it paints over: outside a battle it is plain camouflage, and in one it wears its side's emblems
-(`looks::emblems`). Its nodes have the triplane's names, with `gear_L` and `gear_R` under the wings, hinged
+(`looks::emblems`). Its nodes have the Camel's names, with `gear_L` and `gear_R` under the wings, hinged
 where they fold; `SpitfireModel` extends `PlaneModel`.
 
 ### Pe-2
 
 `pe2.rs`, `KIND_PE2`. A Petlyakov Pe-2 at its real size, 17 m across: a light bomber with two engines, a pilot
-and a rear gunner. It flies as the other planes do, about as fast as the triplane flat out, but turns and rolls
+and a rear gunner. It flies as the other planes do, about as fast as the Camel flat out, but turns and rolls
 far more slowly than the Spitfire and takes much more to bring down. It wants about 20 m clear to stand in and a
 straight, flat run of 120 m to take off along.
 
-- **Bombs.** Twelve of the triplane's: four under the wing roots and eight in an open bay in the belly. Held, C
+- **Bombs.** Twelve of the Camel's: four under the wing roots and eight in an open bay in the belly. Held, C
   drops four a second, so a full load falls in a line some 130 m long at cruise. One comes back every 10 s, in the
-  air or on the ground. The bomb sight and the ribbon are the triplane's.
+  air or on the ground. The bomb sight and the ribbon are the Camel's.
 - **Nose guns.** Two 20 mm firing in turn straight ahead, more slowly than the fighters'.
-- **Rear gun.** The triplane's machine gun behind the canopy, which rests over the tail and swings 120 degrees to
+- **Rear gun.** The seaplane's machine gun behind the canopy, which rests over the tail and swings 120 degrees to
   either side of it (`PE2_REAR_YAW_LIMIT`), so never through the canopy. Its
   gunner sits facing the tail, their own rifle put away (`SeatView.astern`).
 - **Its engines** are one part in two places: what hurts either is felt in both, and either shot out stops the
@@ -553,16 +566,18 @@ straight, flat run of 120 m to take off along.
 
 Model: `tools/vehicles/build_pe2.py`, built to numbers measured off pictures, with a
 [baked surface](VEHICLES.md#baked-surfaces) and its camouflage in its picture of colours. Its nodes have the
-triplane's names, but `prop_L`/`prop_R` and `rudder_L`/`rudder_R` for its pairs, `bomb_1..12`, and `gear_L`,
+Camel's names, but `prop_L`/`prop_R` and `rudder_L`/`rudder_R` for its pairs, `bomb_1..12`, and `gear_L`,
 `gear_R`, `gear_tail` and their doors under the hull. `Pe2Model` extends `PlaneModel`.
 
 ### Seaplane
 
-`seaplane.rs`. A two-seat biplane of the 1920s on twin pontoons, armed and flown exactly as the
-triplane (the same three mount rows), heavier, slower, tougher and a little less agile. It is an
-amphibian: small wheels beside the pontoons let it use a road. Placed over open water it starts
-afloat, otherwise (or on ice) on its wheels.
+`seaplane.rs`. A two-seat biplane of the 1920s on twin pontoons, flown exactly as the Camel and with its
+guns and bombs, heavier, slower, tougher and a little less agile. It is an amphibian: small wheels beside
+the pontoons let it use a road. Placed over open water it starts afloat, otherwise (or on ice) on its
+wheels.
 
+- **Rear gun.** The gunner behind the pilot has a 7.92 mm machine gun on a ring that turns all the way round but
+  holds fire near the nose, where the pilot's head is (`Need::Clear`).
 - **On the water** (`float` in `crates/sim/src/vehicle/floats.rs`, run before `wing` over open water):
   the pontoons carry it at their draft and ride the swell; their drag grows with depth and speed until
   the wings lift them out, which makes the take-off run from water longer than from a road. A water
@@ -572,7 +587,7 @@ afloat, otherwise (or on ice) on its wheels.
   in. One that buries its fuselage or ends on its side fills and sinks.
 - **Shallows.** The wheels meet the bed, so it taxis up a beach.
 
-Model: `tools/vehicles/build_seaplane.py`, with the triplane's node names; `SeaplaneModel` extends
+Model: `tools/vehicles/build_seaplane.py`, with the Camel's node names and the ring gun's; `SeaplaneModel` extends
 `PlaneModel`. `KindFx::keel` tells the client how deep its pontoons reach for wakes and spray.
 
 ### Helicopter

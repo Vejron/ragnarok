@@ -463,6 +463,9 @@ pub struct Arms {
 pub struct Feet {
     /// Half extents of a shin's column, metres. It stands on the ground.
     pub half: [f32; 3],
+    /// Half extents of the sole it stands on, metres, and how far ahead of the ankle its middle is.
+    pub sole: [f32; 3],
+    pub sole_ahead: f32,
     /// The longest step, from where a foot lifts to where it lands as the hull sees it, metres, and the
     /// shortest it takes when it is walked.
     pub stride: f32,
@@ -470,6 +473,9 @@ pub struct Feet {
     /// How long a foot is in the air, seconds, and how high it lifts in the middle of that, metres.
     pub step_time: f32,
     pub lift: f32,
+    /// How far below the foot it stands on the other steps down onto lower ground, metres: the leg over the
+    /// first bends to let it. Over a deeper drop it steps off, and falls.
+    pub stoop: f32,
     /// How long the weight takes to go from one foot to the other, seconds: both are on the ground.
     pub shift_time: f32,
     /// How far towards the foot that carries it the hull moves, as a share of the way from the middle
@@ -493,6 +499,8 @@ pub struct Feet {
     pub shin_radius: f32,
     /// Which way the right knee bends (see `titan::bend`); the left mirrors it in X.
     pub knee_pole: [f32; 3],
+    /// The hull, for what it goes through: capsules in its frame, their two ends and their radius, metres.
+    pub trunk: &'static [([f32; 3], [f32; 3], f32)],
 }
 
 /// Thrusters in a legged kind's feet: it leaps from the ground, and they carry it up and about while

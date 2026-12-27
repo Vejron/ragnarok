@@ -713,12 +713,12 @@ fn gunfire_at_a_wheel_bends_it_and_a_second_round_takes_it_off_but_the_middle_is
 }
 
 #[test]
-fn a_pilot_and_a_gunner_take_a_plane_off_and_a_third_stays_behind() {
+fn a_pilot_takes_a_camel_off_alone_and_a_second_stays_behind() {
     let mut game = game();
     let (vid, _) = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == KIND_PLANE).expect("a plane is placed");
     let start = game.world.physics.car_pose(vid).unwrap();
     let mut crew = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..2 {
         let (id, inbox) = join(&mut game);
         crew.push((id, inbox, 0));
     }
@@ -729,12 +729,12 @@ fn a_pilot_and_a_gunner_take_a_plane_off_and_a_third_stays_behind() {
         idle(&mut game, *id, seq, 3);
     }
     let seated: Vec<_> = crew.iter().map(|(id, ..)| game.world.entities.of::<Player>(*id).seat.map(|seat| seat.index)).collect();
-    assert_eq!(seated, [Some(0), Some(1), None], "a pilot, a gunner, and nobody else");
+    assert_eq!(seated, [Some(0), None], "a pilot and nobody else");
     let state = game.seen(vid).unwrap();
     assert_eq!(state.arms, Some(shared::replicated::Arms { shots: 0, heat: 0, rear_heat: 0, bombs: PLANE_BOMBS, flags: 0 }), "the plane reports its weapons");
 
     // Space for full throttle and a little back stick (S) to lift off, along the road.
-    let (pilot, gunner, mut seq) = (crew[0].0, crew[1].0, crew[0].2);
+    let (pilot, mut seq) = (crew[0].0, crew[0].2);
     let yaw = shared::quant::to_mrad(start.yaw());
     for _ in 0..60 * 7 {
         seq += 1;
@@ -743,7 +743,6 @@ fn a_pilot_and_a_gunner_take_a_plane_off_and_a_third_stays_behind() {
     }
     let flying = game.world.physics.car_pose(vid).unwrap();
     assert!(flying.position[1] > start.position[1] + 5.0 && flying.forward_speed > PLANE_STALL_SPEED, "{start:?} -> {flying:?}");
-    assert_eq!(game.world.entities.of::<Player>(gunner).character.position, flying.position, "the gunner goes up with it");
     assert!(game.told(pilot, vid).and_then(|plane| plane.drive).is_some(), "the pilot predicts the plane");
 }
 
@@ -757,7 +756,7 @@ fn a_gentle_landing_does_no_harm() {
     let events = crash_events(&mut game, 180);
     assert_eq!(game.world.entities.of::<Health>(vid).hp, vehicle_hp(KIND_PLANE), "{events:?}");
     let landed = game.world.physics.car_pose(vid).unwrap();
-    assert!(landed.up_y > 0.95 && landed.position[1] < 1.5, "{landed:?}");
+    assert!(landed.up_y > 0.95 && landed.position[1] < PLANE_MAIN_FOOT + 0.2, "it is down on its wheels: {landed:?}");
 }
 
 #[test]

@@ -15,7 +15,7 @@ Conventions
     wings are a second box (SEAPLANE_WING_*) and each pontoon a third (SEAPLANE_FLOAT_*), their undersides
     SEAPLANE_KEEL (1.55 m) below the origin. On a road its wheels touch the ground SEAPLANE_RIDE_HEIGHT
     (1.71 m) below the origin; afloat the water is SEAPLANE_DRAFT (0.25 m) up the pontoons.
-  * Nodes the game looks up by name are the triplane's (`client/src/render/plane.ts` draws both):
+  * Nodes the game looks up by name are the ones `client/src/render/plane.ts` moves:
       `hull`        everything fixed to the airframe: fuselage, the wings' centre sections, cabane struts,
                     pontoons and their struts, tail
       `wing_L`, `wing_R`  the wings' outer panels on that side, outboard of the fuselage collider (|x| > 0.5),

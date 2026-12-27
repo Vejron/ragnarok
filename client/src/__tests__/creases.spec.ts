@@ -155,7 +155,7 @@ describe('the creases a weathered model wears', () => {
   })
 
   it('a jeep and the gunship, worn in its own picture, are not weathered', async () => {
-    parseCarModel('jeep', glb('jeep'))
+    await parseCarModel('jeep', glb('jeep'))
     await parseHeliModel(glb('heli'))
     expect(wearsOf(new HeliModel().root)).toHaveLength(0)
     expect(wearsOf(new CarModel('jeep', 4).root)).toHaveLength(0)

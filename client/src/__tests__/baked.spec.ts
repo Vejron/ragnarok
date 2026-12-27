@@ -5,11 +5,12 @@ import { Mesh, Vector3, type Geometry, type LevelData, type Node } from '@ragnar
 import { openBasis } from '@/render/basis'
 import { AmvModel } from '@/render/amv'
 import { BV206_SURFACE, Bv206Model, parseBv206Model } from '@/render/bv206'
-import { AMV_SURFACE, HIMARS_SURFACE, parseCarModel, RG32_SURFACE } from '@/render/car'
+import { AMV_SURFACE, ARMY_JEEP_SURFACE, CarModel, HIMARS_SURFACE, parseCarModel, RG32_SURFACE } from '@/render/car'
 import { HimarsModel } from '@/render/himars'
 import { HUEY_SURFACE, HueyModel, parseHueyModel } from '@/render/huey'
 import { PBV_SURFACE, PbvModel, parsePbvModel } from '@/render/pbv'
 import { parsePe2Model, PE2_SURFACE, Pe2Model } from '@/render/pe2'
+import { parsePlaneModel, PLANE_SURFACE, PlaneModel } from '@/render/plane'
 import { Rg32Model } from '@/render/rg32'
 import { STRF_SURFACE, StrfModel, parseStrfModel } from '@/render/strf'
 import { STRV122_SURFACE, Strv122Model, parseStrv122Model } from '@/render/strv122'
@@ -46,9 +47,11 @@ const BAKED = [
   { file: 'rg32', surface: RG32_SURFACE, model: () => new Rg32Model(1), hull: 'body', wheel: 'wheel_FL' },
   { file: 'amv', surface: AMV_SURFACE, model: () => new AmvModel(1), hull: 'body', wheel: 'wheel_FL' },
   { file: 'himars', surface: HIMARS_SURFACE, model: () => new HimarsModel(1), hull: 'body', wheel: 'wheel_FL' },
+  { file: 'army_jeep', surface: ARMY_JEEP_SURFACE, model: () => new CarModel('army_jeep', 1), hull: 'body', wheel: 'wheel_FL' },
   { file: 'titan', surface: TITAN_SURFACE, model: () => new TitanModel(1), hull: 'torso', wheel: 'foot_L' },
   { file: 'huey', surface: HUEY_SURFACE, model: () => new HueyModel(), hull: 'hull', wheel: 'rotor' },
   { file: 'pe2', surface: PE2_SURFACE, model: () => new Pe2Model(1), hull: 'hull', wheel: 'gear_L' },
+  { file: 'plane', surface: PLANE_SURFACE, model: () => new PlaneModel(1), hull: 'hull', wheel: 'prop' },
 ]
 
 beforeAll(async () => {
@@ -58,12 +61,14 @@ beforeAll(async () => {
   await parsePbvModel(read('public/models/pbv.glb').buffer)
   await parseTankModel(read('public/models/tank.glb').buffer)
   await parseStrv122Model(read('public/models/strv122.glb').buffer)
-  parseCarModel('rg32', read('public/models/rg32.glb').buffer)
-  parseCarModel('amv', read('public/models/amv.glb').buffer)
-  parseCarModel('himars', read('public/models/himars.glb').buffer)
+  await parseCarModel('rg32', read('public/models/rg32.glb').buffer)
+  await parseCarModel('amv', read('public/models/amv.glb').buffer)
+  await parseCarModel('himars', read('public/models/himars.glb').buffer)
+  await parseCarModel('army_jeep', read('public/models/army_jeep.glb').buffer)
   await parseTitanModel(read('public/models/titan.glb').buffer)
   await parseHueyModel(read('public/models/huey.glb').buffer)
   await parsePe2Model(read('public/models/pe2.glb').buffer)
+  await parsePlaneModel(read('public/models/plane.glb').buffer)
 })
 
 /** A geometry's triangles, by their corners' numbers. */

@@ -1704,6 +1704,68 @@
         "canvas": false,
         "modules": [
           {
+            "hp": 110,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 90,
+            "part": "Fuel",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          }
+        ]
+      },
+      "boostSpeed": 1.0499999523162842,
+      "carWheels": true,
+      "crew": "In the open",
+      "crewGuns": true,
+      "density": 280.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 11800.0,
+      "fuel": 600.0,
+      "gait": null,
+      "height": 0.7200000286102295,
+      "hp": 100,
+      "kind": 69,
+      "length": 3.859999895095825,
+      "lift": "Wheels",
+      "mass": 1478.534423828125,
+      "maxSpeed": 34.0,
+      "model": "army_jeep",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Jeep",
+      "rotor": null,
+      "seats": 4,
+      "slug": "army_jeep",
+      "swim": null,
+      "topSpeed": 34.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.899999976158142
+    },
+    {
+      "airframe": null,
+      "archetype": "Light armed",
+      "armor": {
+        "canvas": false,
+        "modules": [
+          {
             "hp": 140,
             "part": "Engine",
             "turret": false
@@ -4431,62 +4493,23 @@
       "carWheels": false,
       "crew": "In the open",
       "crewGuns": false,
-      "density": 90.0,
+      "density": 239.0,
       "doors": [],
       "drive": "All",
       "drone": null,
       "engineForce": 0.0,
       "fuel": 540.0,
       "gait": null,
-      "height": 1.2000000476837158,
+      "height": 1.059999942779541,
       "hp": 120,
       "kind": 6,
-      "length": 5.599999904632568,
+      "length": 2.9000000953674316,
       "lift": "Wing",
-      "mass": 604.800048828125,
+      "mass": 661.2173461914062,
       "maxSpeed": 0.0,
       "model": "plane",
       "mountSeat": null,
       "mounts": [
-        {
-          "aim": {
-            "centre": 0.0,
-            "pitch": [
-              -20.05352210998535,
-              57.295780181884766
-            ],
-            "slew": 229.18312072753906,
-            "type": "mount",
-            "yawLimit": null
-          },
-          "ammo": null,
-          "cooldownS": 0.13333334028720856,
-          "fire": {
-            "damage": 14,
-            "name": "Machine gun",
-            "pen": {
-              "calibre": 7.920000076293945,
-              "far": 7.0,
-              "farM": 300.0,
-              "kind": "Ball",
-              "near": 10.0
-            },
-            "planeDamage": 7,
-            "range": 300.0,
-            "speed": 280.0,
-            "type": "bullet",
-            "vehicleDamage": 3
-          },
-          "jamRounds": 16.0,
-          "needs": [
-            "34° off the nose"
-          ],
-          "rpm": 449.9999694824219,
-          "seat": 1,
-          "sight": false,
-          "spreadDeg": 0.687549352645874,
-          "standIn": null
-        },
         {
           "aim": {
             "type": "fixed"
@@ -4556,15 +4579,15 @@
           "standIn": null
         }
       ],
-      "name": "Triplane",
+      "name": "Camel",
       "rotor": null,
-      "seats": 2,
+      "seats": 1,
       "slug": "plane",
       "swim": null,
       "topSpeed": 54.0,
       "turnRateDeg": 0.0,
       "turretHp": null,
-      "width": 1.0
+      "width": 0.8999999761581421
     },
     {
       "airframe": {

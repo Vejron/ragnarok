@@ -20,8 +20,8 @@ export async function loadSeaplaneModel(url = SEAPLANE_MODEL_URL) {
 
 /**
  * The seaplane: a two-seat biplane on twin pontoons with small wheels beside them. Its moving parts carry
- * the triplane's names (the propeller, the two cowling guns, the ring and its gun, the control surfaces
- * and the bombs), so it is drawn, armed and flown from the cockpit as a `PlaneModel` is.
+ * the names `PlaneModel` looks for (the propeller, the two cowling guns, the ring and its gun, the control
+ * surfaces and the bombs), so it is drawn, armed and flown from the cockpit as one is.
  */
 export class SeaplaneModel extends PlaneModel {
   constructor(id: number) {

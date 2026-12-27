@@ -46,6 +46,8 @@ pub const TITAN_FIST_REST: [f32; 3] = [12.2, -13.2, -1.5];
 pub const TITAN_LIFT_MASS: f32 = 60_000.0;
 /// Half extents of a shin's column, metres, which stands where the foot is planted.
 pub const TITAN_SHIN_HALF: [f32; 3] = [2.2, 6.0, 3.2];
+/// Half extents of the sole of its foot, metres, as the model's is (`PADS` in `crates/looks/src/footfall.rs`).
+pub const TITAN_SOLE: [f32; 3] = [3.6, 1.6, 7.2];
 /// The fuel its thrusters burn, as `Spec::tank`: 1 is full.
 pub const TITAN_FUEL: f32 = 1.0;
 /// The upward speed its leap gives, the climb its thrusters hold and how fast they carry it along, m/s,
@@ -75,6 +77,8 @@ pub const TITAN_STRIDE_MIN: f32 = 10.0;
 pub const TITAN_STEP_TIME: f32 = 1.3;
 pub const TITAN_SHIFT_TIME: f32 = 0.35;
 pub const TITAN_STEP_LIFT: f32 = 4.5;
+/// How far down a foot reaches below the one it stands on, metres: a quay's height, or a bank's. Over a deeper drop it falls.
+pub const TITAN_STOOP: f32 = 9.0;
 /// Half extents of each thigh, a solid that hangs from the bottom of the hull, metres.
 pub const TITAN_THIGH_HALF: [f32; 3] = [2.0, 2.0, 2.4];
 /// Where the right leg is jointed to the hull as it is drawn, in the hull frame; the left is its mirror in
@@ -99,6 +103,9 @@ pub const TITAN_UPPER_ARM_RADIUS: f32 = 2.1;
 pub const TITAN_FOREARM_RADIUS: f32 = 2.4;
 pub const TITAN_THIGH_RADIUS: f32 = 3.0;
 pub const TITAN_SHIN_RADIUS: f32 = 3.0;
+/// Its torso, for what it goes through: capsules in the hull frame, their two ends and their radius, metres.
+/// Across the chest and shoulders, down the waist to the hips, and across the head and the missile pods.
+pub const TITAN_TRUNK: &[([f32; 3], [f32; 3], f32)] = &[([-9.0, 9.0, 0.5], [9.0, 9.0, 0.5], 4.5), ([0.0, -4.0, -1.0], [0.0, 5.0, -1.0], 5.5), ([-3.0, 13.5, 2.0], [3.0, 13.5, 2.0], 4.0)];
 /// Where it is boarded from and where its pilot is set down, in the hull frame: on the ground between
 /// its feet, and ahead of them.
 pub const TITAN_BOARD: [f32; 3] = [0.0, -32.2, 0.0];
@@ -125,6 +132,10 @@ pub const TITAN_STOMP_RADIUS: f32 = 14.0;
 pub const TITAN_STOMP_KNOCK: f32 = 9.0;
 /// What a foot coming down takes off a vehicle under it.
 pub const TITAN_STOMP_VEHICLE_DAMAGE: f32 = 120.0;
+/// A leg swinging at least this fast, m/s, kicks whoever is in front of it, and what that takes off them for
+/// each m/s: a foot in the middle of a stride goes about 20 m/s, and clears their heads.
+pub const TITAN_KICK_SPEED: f32 = 5.0;
+pub const TITAN_KICK_DAMAGE: f32 = 5.0;
 /// The print a foot presses into the ground: a bowl this wide about the middle of its sole and this
 /// deep there, metres (`World::dig_crater`), marked with the sole's shape (`CraterEntry::print`).
 pub const TITAN_PRINT_RADIUS: f32 = 7.8;
@@ -349,10 +360,13 @@ pub const TITAN_GAIT: Gait = Gait {
     hit_share: 4.5,
     feet: Some(Feet {
         half: TITAN_SHIN_HALF,
+        sole: TITAN_SOLE,
+        sole_ahead: TITAN_SOLE_AHEAD,
         stride: TITAN_STRIDE,
         stride_min: TITAN_STRIDE_MIN,
         step_time: TITAN_STEP_TIME,
         lift: TITAN_STEP_LIFT,
+        stoop: TITAN_STOOP,
         shift_time: TITAN_SHIFT_TIME,
         // A metre and a half over the foot it is on. Much further, and every foot it puts down at rest is out
         // of place by the time the other comes down, and it never stands still.
@@ -368,6 +382,7 @@ pub const TITAN_GAIT: Gait = Gait {
         thigh_radius: TITAN_THIGH_RADIUS,
         shin_radius: TITAN_SHIN_RADIUS,
         knee_pole: TITAN_KNEE_POLE,
+        trunk: TITAN_TRUNK,
     }),
     jets: Some(TITAN_JETS),
 };

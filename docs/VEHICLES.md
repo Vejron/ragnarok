@@ -466,7 +466,7 @@ do not block the link.
 
 ## Bomb sight
 
-A plane's pilot (the triplane, the Spitfire, the Pe-2, the seaplane) holds aim (`SIGHT` on touch) to look down a bomb sight, as with
+A plane's pilot (the Camel, the Spitfire, the Pe-2, the seaplane) holds aim (`SIGHT` on touch) to look down a bomb sight, as with
 a Norden sight: the plane flies straight and level, the pilot lines up with the rudder and drops on the marker.
 
 - **View.** A lens 1.2 m under the plane, looking down and ahead along the heading with no bank, at `DOWN_FOV`.
@@ -537,7 +537,7 @@ One interior serves every car `tools/vehicles/build_car.py` builds, seen from a 
 
 ## Cockpits
 
-The pilots of the Ion, the Anvil, the triplane, the Spitfire, the Pe-2, the seaplane and the three helicopters sit in a cockpit: a
+The pilots of the Ion, the Anvil, the Camel, the Spitfire, the Pe-2, the seaplane and the three helicopters sit in a cockpit: a
 stick, levers for the left hand and two dials (speed to 300 km/h, height to 500 m). On the Quest the player
 grips and moves them; in the browser they move with the flying and show only to the pilot in first person
 (`PlaneModel.showCockpit`, `RotorModel.showCockpit`, while `VehicleWorld.piloting()`).
@@ -545,7 +545,7 @@ grips and moves them; in the browser they move with the flying and show only to 
 | Craft | Throttle lever | Lift lever |
 |---|---|---|
 | Ion, Anvil | Speed | Climb or sink; springs back to the middle |
-| Triplane, Spitfire, Pe-2, seaplane | Three notches: cut, cruise, full | None |
+| Camel, Spitfire, Pe-2, seaplane | Three notches: cut, cruise, full | None |
 | Helicopters | None: the rotor is governed | The collective, staying where it is left |
 
 **Layout.** `crates/shared/src/cockpit.rs` lays it out from the pilot's eye (`seat_heads[0]`), so one layout
@@ -647,8 +647,8 @@ dark (`nightAt`), 15 % by day, out while a car's front lamps are smashed (`LIGHT
 A model's bolts, seams, ribs and rounded edges, how open to the sky each point of it is and how rough can be
 baked into two pictures beside its `.glb`, `<kind>.normal.ktx2` and `<kind>.surface.ktx2`, by
 `tools/vehicles/surface.py`. The browser draws by them ([RENDERING.md](RENDERING.md#look-toy-shading)); the Bv 206,
-the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2 and the Titan have them. Their builders are the examples (`build_bv206.py`,
-`build_strf.py`, `build_pbv.py`, `build_tank.py`, `build_strv122.py`, `build_rg32.py`, `build_amv.py`, `build_himars.py`, `build_huey.py`, `build_pe2.py` and `build_titan.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
+the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2, the Camel, the army jeep and the Titan have them. Their builders are the examples (`build_bv206.py`,
+`build_strf.py`, `build_pbv.py`, `build_tank.py`, `build_strv122.py`, `build_rg32.py`, `build_amv.py`, `build_himars.py`, `build_huey.py`, `build_pe2.py`, `build_plane.py`, `build_army_jeep.py` and `build_titan.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
 
 - What is seen from its edge or casts a shadow is a solid; the rest is in the pictures. They have no colour, so
   what is of another colour on a flat wall (the rubber round a door, a grille, a red cross) is a flat face just off
@@ -669,7 +669,7 @@ the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HI
 - **Its colours too.** A kind painted one way for good can have a third picture, of its colours (`Bake.coat`), over the
   same uvs and inside the `.glb`: both clients draw it. A `skin.Coat` paints it from what the bake found (where each
   texel is, what faces the sky, where an edge is): other colours, markings and lettering (`mark`), then wear. The
-  Titan, the Huey and the Pe-2 have one. The Quest cuts a picture of 2048 into four, so `unwrap(quarters=True)` keeps every piece within
+  Titan, the Huey, the Pe-2 and the Camel have one. The Quest cuts a picture of 2048 into four, so `unwrap(quarters=True)` keeps every piece within
   one quarter of it.
 - **Larger than a car.** The sizes above are a car's. `Bake`'s `size` is how many times larger the detail is on a
   bigger model, and scales the rounding of its edges, its shade and its nooks with it. The longest piece sets how
@@ -704,6 +704,7 @@ vehicle's hardest:
   wheel bend it too (`SHOT_WHEEL_PER_DAMAGE`).
 - **A blow from below** (at least `FROM_BELOW`, three quarters, of `dv` along the vehicle's own up axis) has
   `Body::belly` taken off first: 4 m/s on the ground, 0 for aircraft. A nose dive is a crash in full.
+- A Titan's arms and legs are solid to vehicles, and a knock from one is a crash ([TITAN.md](TITAN.md#what-it-goes-through)).
 - Lighter contacts over `SCRAPE_SPEED` raise `WEAPON_SCRAPE`; a crash is `WEAPON_CRASH`. Neither is ever a
   kill's weapon.
 
@@ -829,7 +830,7 @@ that has come off stays off, and a wreck stays a wreck. Elsewhere only a [car wa
 
 | Part | Health | Gone |
 |---|---|---|
-| A plane's wing (triplane, Spitfire, Pe-2, seaplane) | `PLANE_WING_HP`, `SPITFIRE_WING_HP`, `PE2_WING_HP`, `SEAPLANE_WING_HP` | Hurt, that side lifts 70 %. Gone, it lifts nothing and rolls the plane over (`PLANE_LOPSIDED_ROLL`) past the stick's help; both gone, it falls |
+| A plane's wing (Camel, Spitfire, Pe-2, seaplane) | `PLANE_WING_HP`, `SPITFIRE_WING_HP`, `PE2_WING_HP`, `SEAPLANE_WING_HP` | Hurt, that side lifts 70 %. Gone, it lifts nothing and rolls the plane over (`PLANE_LOPSIDED_ROLL`) past the stick's help; both gone, it falls |
 | The Ion's wing | `ION_WING_HP` | Hurt, 70 % push and turn. Gone, it tumbles down (`ION_TUMBLE_ROLL`, `ION_TUMBLE_PITCH`) |
 | A tail rotor, or the air ambulance's fan | `HELI_TAIL_ROTOR_HP` (four 20 mm rounds) | Hurt, 60 % push. Gone, torque spins the hull (`HELI_TAILLESS_TORQUE`) |
 | A walker's leg | `WALKER_LEG_HP` | It falls over that side |

@@ -272,18 +272,18 @@ const planeFlight = (tick: number): CarControls => {
   return pilot(1, 0.1, -0.5)
 }
 
-/** `PLANE_CHECKPOINTS` in vehicle.rs: a plane started at [0, 1.5, 600] on a field 3 km from the middle to each edge. */
+/** `PLANE_CHECKPOINTS` in vehicle.rs: a plane started at [0, 1.55, 600] on a field 3 km from the middle to each edge. */
 const planeCheckpoints: [number, [number, number, number]][] = [
-  [120, [0.0000, 1.0502, 594.0800]],
-  [420, [0.0000, 23.3155, 484.1424]],
-  [660, [17.9473, 27.1403, 379.9241]],
-  [900, [100.4622, 3.3146, 263.0328]],
+  [120, [0.0000, 1.2846, 596.3442]],
+  [420, [0.0000, 27.6790, 508.5949]],
+  [660, [7.9690, 41.7957, 422.8258]],
+  [900, [63.5488, 15.3414, 301.5230]],
 ]
 
 describe('plane prediction', () => {
   it('WASM flies a plane where the native server does', async () => {
     // A field 3 km from the middle to each edge, as the native test's.
-    await run(KIND_PLANE, [0, 1.5, 600], 900, planeFlight, planeCheckpoints, 0.01, () => {}, 3000)
+    await run(KIND_PLANE, [0, 1.55, 600], 900, planeFlight, planeCheckpoints, 0.01, () => {}, 3000)
   })
 
   it('reads the stick and throttle off the keys and the aim off where the mouse looks', () => {

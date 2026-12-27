@@ -16,7 +16,7 @@ export const SKUA: VehicleKind = {
   model: () => new SkuaModel(),
   load: loadSkuaModel,
   ride: {
-    // Twice the triplane's length: further back to take in its wings.
+    // More than twice the Camel's length: further back to take in its wings.
     distance: PLANE_DISTANCE + 6,
     // Its cannon heat and jam rather than reload.
     reload: null,

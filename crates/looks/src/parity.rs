@@ -2,7 +2,7 @@
 
 use crate::blasts::{AFTERGLOW, BLASTS, BURN, Blast, BlastLight, COOK_OFFS, FLASH, SIZE_BOUNDS, SIZE_RADIUS, STRUCK_HIGH, THROWN, VARY, WEAPON_BLASTS};
 use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, LIE_BACK, pick};
-use crate::footfall::{PAD_ROUND, PADS, STEP_DUST, STEP_FELT, STEP_HEARD, STEP_SHAKE};
+use crate::footfall::{PAD_ROUND, PADS, SMASHED, STEP_DUST, STEP_FELT, STEP_HEARD, STEP_SHAKE};
 use crate::engines::{ChopFilter, Drive, KINDS as SOUNDS, SynthSpec};
 use crate::effects::{BARE, BLOOD, BOLT_GREEN, BLOOD_THIN, CROWD, CROWD_SHARES, DUST, GROUND_THROWN, HALO, HAZE_SHARE, MIST, SNOW_THROWN, SPLASH_DROPS, SPLASH_RANGE, SPRAY, STRUCK, Soil, THRUSTER_RATE, WATER_THROWN, WRECK_HAZE, WRECK_THROWN};
 use crate::ground::{Ground, STEP_FLOOR, STEP_WADE, SURFACES, ground_of, wetness};
@@ -356,7 +356,7 @@ fn effects_json() -> String {
                 d.puffs.browser, range(d.from), range(d.out), range(d.up), range(d.life), d.size[0], d.size[1], d.size[2], d.alpha, d.drag
             );
             let pads = list(PADS, |pad| format!("[{}, {}, {}, {}]", pad.at[0], pad.at[1], pad.half[0], pad.half[1]));
-            format!("\"footfall\": {{\"pads\": [{pads}], \"round\": {PAD_ROUND}, \"dust\": {{{dust}}}, \"heard\": {STEP_HEARD}, \"felt\": {STEP_FELT}, \"shake\": {}}}", STEP_SHAKE.browser)
+            format!("\"footfall\": {{\"pads\": [{pads}], \"round\": {PAD_ROUND}, \"dust\": {{{dust}}}, \"heard\": {STEP_HEARD}, \"smashed\": {SMASHED}, \"felt\": {STEP_FELT}, \"shake\": {}}}", STEP_SHAKE.browser)
         },
         format!("\"tyres\": {}", tyres_json()),
         format!("\"figure\": {}", figure_json()),

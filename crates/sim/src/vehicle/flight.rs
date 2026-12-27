@@ -716,6 +716,9 @@ pub(crate) fn glide(body: &mut RigidBody, glide: &Glide, controls: CarControls, 
     body.set_angvel(current + (turn - current) * (glide.response * dt).min(1.0), true);
 }
 
+/// The shortest a leg bends to let the other foot down onto lower ground, as a share of its length.
+const BENT_LEG: f32 = 0.35;
+
 /// One tick of a walker: its two legs push the hull up from the ground, a torque keeps it upright and
 /// the driver walks and turns it. `feet` is how far below each hip the ground is, `None` where it is
 /// out of reach; a leg is a spring that pushes only while the foot is within its length. The legs are
@@ -731,7 +734,7 @@ pub(crate) fn glide(body: &mut RigidBody, glide: &Glide, controls: CarControls, 
 /// A kind with feet of its own (`Gait::feet`) stands on those instead, where they are `planted`: each
 /// carries its share of the weight at the end of a leg of fixed length, so the hull rises as it goes
 /// over a foot and sinks between two. It is drawn towards the foot that carries it, leans to it, and
-/// goes slowest over it.
+/// goes slowest over it. A leg bends to let the other foot down onto lower ground.
 pub(crate) fn walk(body: &mut RigidBody, spec: &Spec, gait: &Gait, controls: CarControls, standing: bool, feet: [Option<f32>; 2], planted: Option<Planted>) {
     let rotation = *body.rotation();
     let up = rotation * Vector::Y;
@@ -770,9 +773,12 @@ pub(crate) fn walk(body: &mut RigidBody, spec: &Spec, gait: &Gait, controls: Car
             if weight <= 0.0 || distance >= gait.leg_length {
                 continue;
             }
-            // The leg is a strut from the foot: the further off the hip is, the lower it holds it.
-            let out = off.x.hypot(off.z).min(0.8 * leg_length);
-            let strut = (leg_length * leg_length - out * out).sqrt();
+            // The leg bends to let the other foot down onto lower ground.
+            let drop = (planted.at[index].y - planted.at[1 - index].y).clamp(0.0, shape.stoop);
+            let leg = (leg_length - drop).max(leg_length.min(BENT_LEG * gait.leg_length));
+            // It is a strut from the foot: the further off the hip is, the lower it holds it.
+            let out = off.x.hypot(off.z).min(0.8 * leg);
+            let strut = (leg * leg - out * out).sqrt();
             let bent = if gait.rise > 0.0 { (strut - distance).min((CAR_GRAVITY + gait.damping * gait.rise) / gait.spring) } else { strut - distance };
             let push = (gait.spring * bent - gait.damping * rate).max(0.0) * mass * weight * upright.sqrt();
             body.add_force_at_point(Vector::new(0.0, push, 0.0), body.translation(), true);

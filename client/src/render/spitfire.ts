@@ -20,9 +20,8 @@ export async function loadSpitfireModel(url = SPITFIRE_MODEL_URL) {
 }
 
 /**
- * The Spitfire: its moving parts carry the triplane's names, but for a ring gun, which it has not, so it is
- * drawn, armed and flown from the cockpit as a `PlaneModel` is. Its cannon are in its wings and toed in, and
- * its wheels fold away into them in flight.
+ * The Spitfire: its moving parts carry the Camel's names, so it is drawn, armed and flown from the cockpit as a
+ * `PlaneModel` is. Its cannon are in its wings and toed in, and its wheels fold away into them in flight.
  */
 export class SpitfireModel extends PlaneModel {
   constructor(id: number) {

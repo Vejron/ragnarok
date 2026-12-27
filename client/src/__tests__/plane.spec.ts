@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Quat, Vector3 } from '@ragnarok/engine'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { boxOf } from './helpers'
+import { boxOf, drawnTriangleCount } from './helpers'
 import { parsePlaneModel, PlaneModel } from '@/render/plane'
-import { PLANE_BOMBS, PLANE_GUN_PIVOTS, PLANE_REAR_LENGTH, PLANE_REAR_PIVOT } from '@/sim/consts'
+import { PLANE_BOMBS, PLANE_GUN_PIVOTS, PLANE_MAIN_FOOT, PLANE_WING_HALF_EXTENTS, PLANE_WING_ROOT } from '@/sim/consts'
 import { ARMS_CUT } from '@/net/codec'
 import type { Arms } from '@/entities/units'
 
@@ -37,18 +37,20 @@ function wait(ms: number) {
 }
 
 describe('PlaneModel', () => {
-  it('has its moving parts on the game’s pivots', () => {
+  it('has its parts where the server has them, in about four thousand triangles', () => {
     const plane = new PlaneModel(1)
-    for (const name of ['prop', 'elevator', 'rudder', 'aileron_L', 'aileron_R', ...Array.from({ length: PLANE_BOMBS }, (_, k) => `bomb_${k + 1}`)]) {
+    for (const name of ['prop', 'elevator', 'rudder', 'aileron_L', 'aileron_L2', 'aileron_R', 'aileron_R2', ...Array.from({ length: PLANE_BOMBS }, (_, k) => `bomb_${k + 1}`)]) {
       expect(named(plane, name), name).toBeTruthy()
     }
     PLANE_GUN_PIVOTS.forEach((pivot, side) => {
       const gun = named(plane, side === 0 ? 'gun_L' : 'gun_R')
       pivot.forEach((v, i) => expect(gun.getWorldPosition(new Vector3()).toArray()[i]).toBeCloseTo(v, 3))
     })
-    const ring = named(plane, 'turret')
-    PLANE_REAR_PIVOT.forEach((v, i) => expect(ring.position.toArray()[i]).toBeCloseTo(v, 4))
-    expect(named(plane, 'gun').parent).toBe(ring)
+    const wing = boxOf(named(plane, 'wing_R'))
+    expect(wing.max.x).toBeCloseTo(PLANE_WING_HALF_EXTENTS[0], 1)
+    expect(wing.min.x).toBeLessThan(PLANE_WING_ROOT)
+    expect(boxOf(plane.root).min.y).toBeCloseTo(-PLANE_MAIN_FOOT, 1)
+    expect(drawnTriangleCount(plane.root)).toBeLessThan(4300)
     plane.dispose()
   })
 
@@ -69,21 +71,6 @@ describe('PlaneModel', () => {
     expect(left.direction.z).toBeCloseTo(-1, 4)
     expect(left.origin.toArray()).toEqual([10 + PLANE_GUN_PIVOTS[0][0], 2 + PLANE_GUN_PIVOTS[0][1], 5 + PLANE_GUN_PIVOTS[0][2]].map((v) => expect.closeTo(v, 3)))
     expect(right.origin.x).toBeCloseTo(10 + PLANE_GUN_PIVOTS[1][0], 3)
-    plane.dispose()
-  })
-
-  it('swings the ring gun all the way round and ends its barrel at the muzzle', () => {
-    const plane = new PlaneModel(1)
-    plane.update([0, 0, 0], IDENTITY, 0, [0, 4], { yaw: 0, pitch: 0, shots: 0, range: 0, heat: 0, flags: 0 }, ARMS)
-    expect(plane.barrel().direction.z).toBeCloseTo(-1, 3)
-    plane.update([0, 0, 0], IDENTITY, 0, [0, 4], { yaw: Math.PI, pitch: 0.5, shots: 0, range: 0, heat: 0, flags: 0 }, ARMS)
-    const { origin, direction } = plane.barrel()
-    expect(direction.z).toBeGreaterThan(0.8)
-    expect(direction.y).toBeCloseTo(Math.sin(0.5), 3)
-    expect(plane.muzzle().distanceTo(origin)).toBeCloseTo(PLANE_REAR_LENGTH, 4)
-    const bounds = boxOf(named(plane, 'gun'))
-    expect(bounds.max.z).toBeCloseTo(plane.muzzle().z, 1)
-    expect(plane.gunner).toBe(4)
     plane.dispose()
   })
 
@@ -129,8 +116,8 @@ describe('PlaneModel', () => {
     expect(plane.rates.z).toBeGreaterThan(0.5)
     // The rudder's trailing edge swings left (towards -X), the right aileron drops and the left one rises.
     expect(named(plane, 'rudder').rotation.y).toBeLessThan(-0.05)
-    expect(named(plane, 'aileron_R').rotation.x).toBeGreaterThan(0.05)
-    expect(named(plane, 'aileron_L').rotation.x).toBeLessThan(-0.05)
+    for (const right of ['aileron_R', 'aileron_R2']) expect(named(plane, right).rotation.x).toBeGreaterThan(0.05)
+    for (const left of ['aileron_L', 'aileron_L2']) expect(named(plane, left).rotation.x).toBeLessThan(-0.05)
     plane.dispose()
   })
 })

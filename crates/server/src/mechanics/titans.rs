@@ -10,9 +10,11 @@
 //!   and shoot, until it opens, and then fly off as fast as it was moving. One that closes on a vehicle
 //!   no heavier than `TITAN_LIFT_MASS` carries it off the same way.
 //! - **A step.** Where a foot comes down, soldiers under it are crushed and those around it are thrown
-//!   off their feet; vehicles, buildings, cubes and trees under it are hurt. The ground gives under
+//!   off their feet; vehicles under it are hurt. The ground gives under
 //!   it and keeps its print, the vehicles standing near are jolted off their springs, and everyone in
 //!   `HEAR_STOMP` hears it.
+//! - **What it goes through** it breaks: houses, trees and cubes in the way of its arms, legs and torso,
+//!   and a leg kicks whoever is in front of it (`smash`).
 //! - **A slam.** Come down out of the air at `TITAN_SLAM_SPEED` or faster, it lands as a blast would,
 //!   wider and harder the faster it fell: soldiers are thrown and hurt, vehicles thrown and broken,
 //!   buildings bitten down and trees felled.
@@ -21,6 +23,8 @@
 //!
 //! Its guns (the rotary cannon beside its right forearm and the missiles over its shoulders) are mounts,
 //! worked by `Gunnery`; the hand beside the gun never grips.
+
+mod smash;
 
 use super::Mechanic;
 use super::life::{Harm, damage_entity};
@@ -55,11 +59,10 @@ const THROW_MAX_SPEED: f32 = 45.0;
 /// `THROW_DAMAGE` for every m/s over it.
 const THROW_SAFE_SPEED: f32 = 12.0;
 const THROW_DAMAGE: f32 = 3.0;
-/// How far a foot's crushing reaches around its middle, metres, and how high over its underside.
-const CRUSH_RADIUS: f32 = 3.6;
+/// How far a foot's crushing reaches from the line along the middle of its sole, metres (half the sole's
+/// width), and how high over its underside.
+const CRUSH_RADIUS: f32 = TITAN_SOLE[0];
 const CRUSH_HEIGHT: f32 = 4.0;
-/// How hard a foot coming down rams what is under it, m/s, as `ram_building` counts it.
-const STOMP_DV: f32 = 6.0;
 /// How far off its middle, towards the foot, a vehicle is pushed up as the ground jumps, metres.
 const JOLT_OFF: f32 = 0.4;
 /// Tree damage per m/s of a fist: any punch fells a tree.
@@ -109,6 +112,7 @@ fn turn_head(world: &mut World, vid: u32, pilot: Option<u32>, dt: f32) {
 #[derive(Default)]
 pub struct Titans {
     hands: BTreeMap<u32, Hands>,
+    smashes: BTreeMap<u32, smash::Smash>,
 }
 
 /// The soldier held in hand `hand` of Titan `vid`, if any.
@@ -213,11 +217,9 @@ fn punch_soldiers(world: &mut World, vid: u32, fist: [f32; 3], velocity: [f32; 3
     }
 }
 
-/// A fist or a foot of Titan `vid` at `point` hits the vehicles, buildings, cubes and trees within
-/// `radius` of it, as hard as its `velocity`; `amount` is what a vehicle loses.
-fn strike(world: &mut World, vid: u32, point: [f32; 3], radius: f32, velocity: [f32; 3], amount: f32, pilot: Option<u32>) {
-    let speed = vec3::length(velocity);
-    for car in world.physics.cars_touching_ball(point, radius, vid) {
+/// Takes `amount` off each of `cars`, which Titan `vid` hit or trod on.
+fn hurt_vehicles(world: &mut World, vid: u32, cars: Vec<u32>, amount: f32, pilot: Option<u32>) {
+    for car in cars {
         if world.entities.dead(car) || world.physics.held_car(vid, 0) == Some(car) || world.physics.held_car(vid, 1) == Some(car) {
             continue;
         }
@@ -228,6 +230,14 @@ fn strike(world: &mut World, vid: u32, point: [f32; 3], radius: f32, velocity: [
         // What it is made of is for `damage_vehicle` to weigh (`Body::tough`).
         super::combat::damage_vehicle(world, car, amount.min(255.0) as u8, pilot);
     }
+}
+
+/// A fist of Titan `vid` at `point` hits the vehicles, buildings, cubes and trees within `radius` of it, as
+/// hard as its `velocity`; `amount` is what a vehicle loses.
+fn strike(world: &mut World, vid: u32, point: [f32; 3], radius: f32, velocity: [f32; 3], amount: f32, pilot: Option<u32>) {
+    let speed = vec3::length(velocity);
+    let cars = world.physics.cars_touching_ball(point, radius, vid);
+    hurt_vehicles(world, vid, cars, amount, pilot);
     for object in world.physics.objects_touching_ball(point, radius) {
         match object {
             Obj::Building(id) if world.is_bridge(id) => super::combat::punch_bridge(world, id, point, radius, speed),
@@ -273,15 +283,16 @@ pub fn nearest(world: &World, at: [f32; 3], reach: f32) -> Option<[f32; 3]> {
         .map(|(_, position)| position)
 }
 
-/// The ground gives under foot `index` of Titan `vid`, which came down at `foot`: it keeps the print of
-/// the sole, and the foot goes down with it. On a roof, a bridge, water or a flat world's floor nothing does.
-fn press(world: &mut World, vid: u32, index: usize, foot: [f32; 3]) {
-    let Some(yaw) = world.physics.car_pose(vid).map(|pose| pose.yaw()) else { return };
-    let before = world.map.ground.height_at(foot[0], foot[2]);
-    let middle = [foot[0] - yaw.sin() * TITAN_SOLE_AHEAD, foot[1], foot[2] - yaw.cos() * TITAN_SOLE_AHEAD];
-    if world.dig_crater(middle, TITAN_PRINT_RADIUS, TITAN_PRINT_DEPTH, Strike::print(yaw)) {
-        world.physics.sink_foot(vid, index, before - world.map.ground.height_at(foot[0], foot[2]));
-    }
+/// The ground gives under a Titan's foot, which came down at `foot` pointing to `yaw`: it keeps the print of the
+/// sole, and the foot goes down with it (`step_limbs`). On a bridge, water or a flat world's floor nothing does.
+fn press(world: &mut World, foot: [f32; 3], yaw: f32) {
+    world.dig_crater(sole_at(foot, yaw, 0.0), TITAN_PRINT_RADIUS, TITAN_PRINT_DEPTH, Strike::print(yaw));
+}
+
+/// The point `along` metres ahead of the middle of the sole of a foot planted at `foot`, pointing to `yaw`.
+fn sole_at(foot: [f32; 3], yaw: f32, along: f32) -> [f32; 3] {
+    let ahead = TITAN_SOLE_AHEAD + along;
+    [foot[0] - yaw.sin() * ahead, foot[1], foot[2] - yaw.cos() * ahead]
 }
 
 /// The ground jumps as a foot of Titan `vid` comes down at `foot`: every vehicle standing on it within
@@ -304,15 +315,24 @@ fn jolt(world: &mut World, vid: u32, foot: [f32; 3]) {
     }
 }
 
-/// Foot `index` of Titan `vid` comes down at `foot` (its underside).
-fn stomp(world: &mut World, vid: u32, index: usize, foot: [f32; 3], pilot: Option<u32>) {
+/// A foot of Titan `vid` comes down at `foot` (its underside).
+fn stomp(world: &mut World, vid: u32, foot: [f32; 3], pilot: Option<u32>) {
+    let yaw = world.physics.car_pose(vid).map_or(0.0, |pose| pose.yaw());
+    // The line along the middle of its sole, half its width short of the heel and the toes.
+    let half = TITAN_SOLE[2] - TITAN_SOLE[0];
+    let under = |at: [f32; 3]| {
+        let middle = sole_at(foot, yaw, 0.0);
+        let along = (at[0] - middle[0]) * -yaw.sin() + (at[2] - middle[2]) * -yaw.cos();
+        sole_at(foot, yaw, along.clamp(-half, half))
+    };
     let near = world.entities.ids_where::<Player>(|id, player| {
         let at = player.character.position;
-        world.entities.alive(id) && player.embodied() && player.seat.is_none() && player.held.is_none() && (at[0] - foot[0]).hypot(at[2] - foot[2]) <= TITAN_STOMP_RADIUS && (at[1] - foot[1]).abs() <= CRUSH_HEIGHT
+        world.entities.alive(id) && player.embodied() && player.seat.is_none() && player.held.is_none() && (at[0] - under(at)[0]).hypot(at[2] - under(at)[2]) <= TITAN_STOMP_RADIUS && (at[1] - foot[1]).abs() <= CRUSH_HEIGHT
     });
     for id in near {
         let at = world.entities.of::<Player>(id).character.position;
-        let away = [at[0] - foot[0], at[2] - foot[2]];
+        let from = under(at);
+        let away = [at[0] - from[0], at[2] - from[2]];
         let distance = away[0].hypot(away[1]);
         if distance <= CRUSH_RADIUS {
             damage_entity(world, id, Harm::new(255, pilot, WEAPON_TITAN).from(foot));
@@ -325,10 +345,17 @@ fn stomp(world: &mut World, vid: u32, index: usize, foot: [f32; 3], pilot: Optio
         let power = TITAN_STOMP_KNOCK * (1.0 - (distance - CRUSH_RADIUS) / (TITAN_STOMP_RADIUS - CRUSH_RADIUS));
         throw(world, id, [away[0] / distance * power, HOP, away[1] / distance * power]);
     }
-    let middle = [foot[0], foot[1] + CRUSH_RADIUS * 0.5, foot[2]];
-    strike(world, vid, middle, CRUSH_RADIUS, [0.0, -STOMP_DV, 0.0], TITAN_STOMP_VEHICLE_DAMAGE, pilot);
-    jolt(world, vid, foot);
-    press(world, vid, index, foot);
+    // What stands there it broke on its way down (`smash`).
+    let mut cars: Vec<u32> = [-half, 0.0, half]
+        .into_iter()
+        .map(|along| sole_at(foot, yaw, along))
+        .flat_map(|[x, y, z]| world.physics.cars_touching_ball([x, y + CRUSH_RADIUS * 0.5, z], CRUSH_RADIUS, vid))
+        .collect();
+    cars.sort_unstable();
+    cars.dedup();
+    hurt_vehicles(world, vid, cars, TITAN_STOMP_VEHICLE_DAMAGE, pilot);
+    jolt(world, vid, sole_at(foot, yaw, 0.0));
+    press(world, foot, yaw);
     super::bots::make_noise(world, foot, pilot, super::bots::HEAR_STOMP);
 }
 
@@ -368,6 +395,7 @@ impl Titans {
         let wrecked = world.entities.dead(vid);
         let pilot = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0)).filter(|_| !wrecked);
         turn_head(world, vid, pilot, dt);
+        self.smashes.entry(vid).or_default().work(world, vid, pilot);
         let asked = pilot.and_then(|pilot| world.entities.get::<Player>(pilot)).and_then(|player| player.fists).map_or([Hand::default(); 2], |hands| Hand::asked(&hands));
         world.physics.set_hands(vid, asked);
         let state = self.hands.entry(vid).or_default();
@@ -410,7 +438,7 @@ impl Titans {
         }
         for foot in 0..2 {
             if limbs.landed[foot] && !wrecked {
-                stomp(world, vid, foot, limbs.feet[foot], pilot);
+                stomp(world, vid, limbs.feet[foot], pilot);
             }
         }
         if limbs.impact >= TITAN_SLAM_SPEED && !wrecked {
@@ -431,6 +459,7 @@ impl Mechanic for Titans {
         }
         let titans: Vec<u32> = world.entities.ids::<With<Vehicle>>().into_iter().filter(|&vid| world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| vehicle_def(vehicle.kind).spec.arms.is_some())).collect();
         self.hands.retain(|vid, _| titans.contains(vid));
+        self.smashes.retain(|vid, _| titans.contains(vid));
         for &vid in &titans {
             if let Some(limbs) = world.physics.limbs(vid) {
                 self.work(world, vid, limbs, dt);

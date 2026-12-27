@@ -3,7 +3,7 @@
 use super::*;
 
 /// The Spitfire at its real size, 11.2 m across: a pilot alone behind glass (seat 0), who fires the two 20 mm
-/// cannon in the wings and drops the triplane's bombs. It flies as the triplane does (see `wing` in
+/// cannon in the wings and drops the Camel's bombs. It flies as the Camel does (see `wing` in
 /// `crates/sim`), faster and tougher but a little wider in a turn. Same body axes as the car; the numbers are
 /// measured off its model (`tools/vehicles/build_spitfire.py`).
 pub const SPITFIRE_SEATS: usize = 1;
@@ -14,7 +14,7 @@ pub const SPITFIRE_TAIL_CENTRE: [f32; 3] = [0.0, 0.15, 4.2];
 pub const SPITFIRE_TAIL_HALF_EXTENTS: [f32; 3] = [0.2, 0.38, 1.0];
 pub const SPITFIRE_FIN_CENTRE: [f32; 3] = [0.0, 0.7, 5.35];
 pub const SPITFIRE_FIN_HALF_EXTENTS: [f32; 3] = [0.06, 0.75, 0.45];
-/// As the triplane's (`PLANE_WING_*`): the wings' box, the middle of it the fuselage carries, and what either
+/// As the Camel's (`PLANE_WING_*`): the wings' box, the middle of it the fuselage carries, and what either
 /// side takes before it comes off, six 20 mm rounds.
 pub const SPITFIRE_WING_CENTRE: [f32; 3] = [0.0, -0.47, -0.35];
 pub const SPITFIRE_WING_HALF_EXTENTS: [f32; 3] = [5.6, 0.3, 1.1];
@@ -40,7 +40,7 @@ pub const SPITFIRE_DRAG: f32 = SPITFIRE_THRUST / (62.0 * 62.0);
 pub const SPITFIRE_STALL_SPEED: f32 = 19.0;
 pub const SPITFIRE_LEVEL_SPEED: f32 = 32.0;
 pub const SPITFIRE_CRUISE_SPEED: f32 = 48.0;
-/// Turn rates at full deflection, rad/s: it pitches and rolls a little more slowly than the triplane.
+/// Turn rates at full deflection, rad/s: it pitches and rolls a little more slowly than the Camel.
 pub const SPITFIRE_PITCH_RATE: f32 = 1.6;
 pub const SPITFIRE_ROLL_RATE: f32 = 3.4;
 pub const SPITFIRE_YAW_RATE: f32 = 0.6;
@@ -50,10 +50,10 @@ pub const SPITFIRE_MAX_LIFT: f32 = 56.0;
 /// rounds cross in front of the nose, metres.
 pub const SPITFIRE_GUN_PIVOTS: [[f32; 3]; 2] = [[-2.032, -0.518, -2.481], [2.032, -0.518, -2.481]];
 pub const SPITFIRE_GUN_CONVERGE: f32 = 100.0;
-/// Twelve rounds a second between them, two more than the triplane's, which heat them as fast.
+/// Twelve rounds a second between them, two more than the Camel's, which heat them as fast.
 pub const SPITFIRE_GUN_COOLDOWN_TICKS: u32 = 5;
 pub const SPITFIRE_GUN_HEAT: f32 = 10.0;
-/// The bomb rack under the belly, between the radiators, which works as the triplane's does (`PLANE_BOMB*`).
+/// The bomb rack under the belly, between the radiators, which works as the Camel's does (`PLANE_BOMB*`).
 pub const SPITFIRE_BOMB_PIVOT: [f32; 3] = [0.0, -0.93, 0.1];
 /// The pilot under the hood.
 pub const SPITFIRE_SEAT_HEADS: [[f32; 3]; 1] = [[0.0, 0.58, 0.72]];
@@ -106,7 +106,7 @@ pub(super) const SPITFIRE: VehicleDef = VehicleDef {
     crew: Exposure::Glazed,
     seat_heads: &SPITFIRE_SEAT_HEADS,
     crew_guns: false,
-    // It stands higher than the triplane, on its long legs.
+    // It stands higher than the Camel, on its long legs.
     body: Body { drop_y: SPITFIRE_MAIN_FOOT + 0.07, ..WINGS },
     spec: Spec {
         half_extents: SPITFIRE_HALF_EXTENTS,
@@ -171,7 +171,7 @@ pub(super) const SPITFIRE: VehicleDef = VehicleDef {
     folds: NO_FOLD,
 };
 
-/// The pilot's two wing cannon, which take turns and cross `SPITFIRE_GUN_CONVERGE` ahead, and the triplane's
+/// The pilot's two wing cannon, which take turns and cross `SPITFIRE_GUN_CONVERGE` ahead, and the Camel's
 /// bomb rack, which drops on crouch.
 const MOUNTS: &[MountDef] = &[
     MountDef {

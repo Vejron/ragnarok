@@ -10,7 +10,7 @@ import { PlaneModel } from '@/render/plane'
 import { parseSeaplaneModel, SeaplaneModel } from '@/render/seaplane'
 import type { VehicleFx } from '@/render/tyres'
 import {
-PLANE_BOMBS, PLANE_STALL_SPEED, SEAPLANE_BOMB_PIVOT, SEAPLANE_FLOAT_HALF_TRACK, SEAPLANE_GUN_PIVOTS, SEAPLANE_HALF_EXTENTS, SEAPLANE_KEEL, SEAPLANE_REAR_PIVOT,
+PLANE_BOMBS, PLANE_REAR_LENGTH, PLANE_STALL_SPEED, SEAPLANE_BOMB_PIVOT, SEAPLANE_FLOAT_HALF_TRACK, SEAPLANE_GUN_PIVOTS, SEAPLANE_HALF_EXTENTS, SEAPLANE_KEEL, SEAPLANE_REAR_PIVOT,
 SEAPLANE_RIDE_HEIGHT, SEAPLANE_STALL_SPEED, SEAPLANE_WING_CENTRE, SEAPLANE_WING_HALF_EXTENTS
 } from '@/sim/consts'
 import type { Arms } from '@/entities/units'
@@ -47,6 +47,21 @@ describe('SeaplaneModel', () => {
     plane.dispose()
   })
 
+  it('swings its ring gun all the way round and ends its barrel at the muzzle', () => {
+    const plane = new SeaplaneModel(1)
+    const aimed = (yaw: number, pitch: number) => plane.update([0, 0, 0], [0, 0, 0, 1], 0, [0, 4], { yaw, pitch, shots: 0, range: 0, heat: 0, flags: 0 }, ARMS)
+    aimed(0, 0)
+    expect(plane.barrel().direction.z).toBeCloseTo(-1, 3)
+    aimed(Math.PI, 0.5)
+    const { origin, direction } = plane.barrel()
+    expect(direction.z).toBeGreaterThan(0.8)
+    expect(direction.y).toBeCloseTo(Math.sin(0.5), 3)
+    expect(plane.muzzle().distanceTo(origin)).toBeCloseTo(PLANE_REAR_LENGTH, 4)
+    expect(boxOf(named(plane, 'gun')).max.z).toBeCloseTo(plane.muzzle().z, 1)
+    expect(plane.gunner).toBe(4)
+    plane.dispose()
+  })
+
   it('stands on its wheels at the ride height, with its wings where the physics has them', () => {
     const plane = new SeaplaneModel(1)
     const all = boxOf(plane.root)
@@ -71,7 +86,7 @@ describe('the seaplane kind', () => {
     expect(view.fx.keel).toBe(SEAPLANE_KEEL)
     expect(view.fx.wheels?.contacts).toHaveLength(4)
     expect(view.ride.stall).toBe(SEAPLANE_STALL_SPEED)
-    // Between the triplane's stall speed and its own, in the air: only the seaplane's pilot is warned.
+    // Between the Camel's stall speed and its own, in the air: only the seaplane's pilot is warned.
     const speed = (PLANE_STALL_SPEED * 1.1 + SEAPLANE_STALL_SPEED * 1.1) / 2
     const motion = { grounded: false, forwardSpeed: speed } as VehicleFx
     expect(cockpit(ARMS, true, motion, view.ride.stall).stall).toBe(true)

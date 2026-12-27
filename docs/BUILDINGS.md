@@ -476,7 +476,7 @@ turned along the piece and tilted to its slope. It is an `Obj::Line`, destroyed 
 | Bullets, sight, the camera | pass | stopped | stopped |
 | A car | goes through, breaking it, and loses 5 % of its speed | stops; breaks it from about 10 m/s, keeping 60 % of its speed | stops |
 | A tank | goes through, breaking it | ploughs through, breaking it | ploughs through, breaking it |
-| A Titan's fist or foot | breaks it | breaks it | breaks it at speed |
+| A Titan's limbs | go through it, breaking it | go through it, breaking it | go through it, breaking it at speed |
 | A blast | breaks what is near | by distance, as a house's wall | by distance |
 | Rifle rounds | pass | chip it at a third of their damage | the same |
 | Bots | go round | go round | go round |

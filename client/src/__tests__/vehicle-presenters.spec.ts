@@ -44,7 +44,7 @@ function tank(x: number, { shots = 0, hp = 250, damage }: { shots?: number; hp?:
   }
 }
 
-/** A triplane as the wire has it, gone up (`FLAG_WRECKED`) or not, its parts' states packed in `parts`. */
+/** A Camel as the wire has it, gone up (`FLAG_WRECKED`) or not, its parts' states packed in `parts`. */
 function plane(x: number, { wrecked = false, parts = 0 }: { wrecked?: boolean; parts?: number } = {}): Components {
   const damage = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   damage[DAMAGE_PARTS] = parts & 0xff
@@ -149,7 +149,7 @@ describe('the vehicle presenters', () => {
     draw(10)
     expect(emblems(3).map((disc) => [Math.sign(disc.position.x), disc.geometry === battleModel()!.sides.get(TEAM_RED)!.emblem])).toEqual([[1, true], [-1, true]])
     expect(emblems(4)).toEqual([])
-    expect(emblems(5).map((disc) => disc.parent!.name).filter((name) => name.startsWith('wing')).sort()).toEqual(['wing_L', 'wing_R'])
+    expect(emblems(5).map((disc) => disc.parent!.name).filter((name) => name.startsWith('wing')).sort()).toEqual(['wing_L', 'wing_L', 'wing_R', 'wing_R'])
     store.push(12, new Map([[3, { ...tank(1, { hp: 0 }), side: { team: TEAM_RED }, flags: { flags: FLAG_WRECKED, stance: 0, held: 0 } }]]))
     draw(12)
     expect(emblems(3)).toEqual([])
@@ -190,12 +190,12 @@ describe('the vehicle presenters', () => {
     draw(12)
     draw(12.5)
     const root = vehicles.model(3)!.root
-    // The right wing, the propeller and the rear gun's ring.
-    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(4)
-    for (const name of ['wing_L', 'wing_R', 'prop', 'turret']) expect(root.getObjectByName(name)!.visible, name).toBe(false)
+    // The right wing and the propeller.
+    expect(log.filter((line) => line === 'turret thrown')).toHaveLength(3)
+    for (const name of ['wing_L', 'wing_R', 'prop']) expect(root.getObjectByName(name)!.visible, name).toBe(false)
     store.push(14, new Map([[3, plane(1)]]))
     draw(14)
-    for (const name of ['wing_L', 'wing_R', 'prop', 'turret']) expect(root.getObjectByName(name)!.visible, name).toBe(true)
+    for (const name of ['wing_L', 'wing_R', 'prop']) expect(root.getObjectByName(name)!.visible, name).toBe(true)
   })
 
   it('blow every part of a Skua clear as it goes up, and put them back when it is renewed', () => {

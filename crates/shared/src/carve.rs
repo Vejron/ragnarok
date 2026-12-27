@@ -527,12 +527,27 @@ impl Shell {
     /// the ground. Cells already removed are left alone. However small the radius, the standing
     /// cell nearest `at` goes if it is within a cell's reach: a bullet always makes its hole.
     pub fn blast(&self, removed: &mut [bool], at: [i32; 3], radius: i32) -> Cut {
+        self.gouge(removed, at, at, radius)
+    }
+
+    /// `blast` all along the line from `from` to `to` at once: what a giant's leg takes out on its way through.
+    pub fn gouge(&self, removed: &mut [bool], from: [i32; 3], to: [i32; 3], radius: i32) -> Cut {
         let mut cut = Cut::default();
         let reach = (radius as i64 * 5 / 4).max(self.cell as i64);
         let range = |a: usize| {
-            let lo = ((at[a] as i64 - reach - self.origin[a] as i64).div_euclid(self.cell as i64)).clamp(0, self.dims[a] as i64 - 1);
-            let hi = ((at[a] as i64 + reach - self.origin[a] as i64).div_euclid(self.cell as i64)).clamp(0, self.dims[a] as i64 - 1);
+            let (least, most) = (from[a].min(to[a]) as i64, from[a].max(to[a]) as i64);
+            let lo = ((least - reach - self.origin[a] as i64).div_euclid(self.cell as i64)).clamp(0, self.dims[a] as i64 - 1);
+            let hi = ((most + reach - self.origin[a] as i64).div_euclid(self.cell as i64)).clamp(0, self.dims[a] as i64 - 1);
             lo as usize..=hi as usize
+        };
+        let line: [i64; 3] = std::array::from_fn(|a| to[a] as i64 - from[a] as i64);
+        let length2 = line.iter().map(|v| v * v).sum::<i64>();
+        // How far `c` is from the line, squared.
+        let off2 = |c: [i32; 3]| {
+            let out: [i64; 3] = std::array::from_fn(|a| c[a] as i64 - from[a] as i64);
+            let along = (0..3).map(|a| out[a] * line[a]).sum::<i64>().clamp(0, length2);
+            // The nearest point of the line, to the centimetre.
+            (0..3).map(|a| (out[a] - if length2 > 0 { line[a] * along / length2 } else { 0 }).pow(2)).sum::<i64>()
         };
         let mut nearest: Option<(i64, u32)> = None;
         for y in range(1) {
@@ -542,8 +557,7 @@ impl Shell {
                     if !self.solid[id as usize] || removed[id as usize] {
                         continue;
                     }
-                    let c = self.centre(id);
-                    let d = (0..3).map(|a| (c[a] as i64 - at[a] as i64).pow(2)).sum::<i64>();
+                    let d = off2(self.centre(id));
                     if nearest.is_none_or(|(best, _)| d < best) {
                         nearest = Some((d, id));
                     }

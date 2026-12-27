@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 140
+export const PROTOCOL_VERSION = 141
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -40,7 +40,7 @@ export const KIND_TANK = 2
 export const KIND_HELI = 3
 export const KIND_SPORTS = 4
 
-/** The triplane. 5 is the rooster's. */
+/** The Sopwith Camel: a one-seat biplane fighter. 5 is the rooster's. */
 export const KIND_PLANE = 6
 
 /** The two-legged walker. 5 is the rooster's. */
@@ -109,7 +109,7 @@ export const KIND_MISSILE = 26
 
 /**
  * The seaplane: a two-seat biplane on pontoons that carry small wheels, which flies from water or a road.
- * Armed as the triplane is.
+ * Armed as the Camel is, and with a gunner behind.
  */
 export const KIND_SEAPLANE = 27
 
@@ -288,8 +288,8 @@ export const KIND_SKUA = 62
 export const KIND_SKUA_ROBOT = 63
 
 /**
- * The Spitfire: a one-seat fighter that flies as the triplane does, faster and tougher, with a 20 mm cannon in
- * each wing and the triplane's bombs.
+ * The Spitfire: a one-seat fighter that flies as the Camel does, faster and tougher, with a 20 mm cannon in
+ * each wing and the Camel's bombs.
  */
 export const KIND_SPITFIRE = 64
 
@@ -307,6 +307,9 @@ export const KIND_GMLRS = 67
 
 /** The Pe-2: a light bomber with two engines, a crew of two and twelve bombs. */
 export const KIND_PE2 = 68
+
+/** The army jeep: a short, open four-by-four with a roll cage and four seats. */
+export const KIND_ARMY_JEEP = 69
 
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
@@ -2664,6 +2667,42 @@ export const ANVIL_TORPEDO_REGROW_TICKS = 15 * TICK_RATE
 export const ANVIL_SEAT_HEADS = [[0.0, 0.75, -4.1], [0.0, 0.8, -2.4]] as const
 
 /**
+ * The army jeep (`KIND_ARMY_JEEP`): a short, open four-by-four in olive drab, with a roll cage
+ * over four seats, no doors, a winch on its bumper and a spare wheel on its tail. Lighter, shorter and nimbler
+ * than the Bronco (`KIND_JEEP`), and unarmed but for what its passengers carry. Half extents of the chassis box,
+ * metres: from the sills up to the top of the tub, and from bumper to bumper.
+ */
+export const ARMY_JEEP_HALF_EXTENTS = [0.95, 0.36, 1.93] as const
+export const ARMY_JEEP_WHEEL_RADIUS = 0.43
+
+/**
+ * Wheel hard points relative to the chassis centre: half the track, and the distance of the
+ * axles from the centre along Z. Front axle is at -Z.
+ */
+export const ARMY_JEEP_TRACK_HALF = 0.843
+export const ARMY_JEEP_AXLE_Z = 1.211
+export const ARMY_JEEP_HARD_POINT_Y = -0.17
+export const ARMY_JEEP_SUSPENSION_REST = 0.4
+
+/**
+ * Height of the chassis centre above flat ground once the suspension has settled (measured by
+ * `ride_heights_differ_between_cars` in the physics' tests).
+ */
+export const ARMY_JEEP_RIDE_HEIGHT = 0.907
+
+/** Largest steering angle of the front wheels, radians. The wire carries it as -127..=127. */
+export const ARMY_JEEP_MAX_STEER = 0.55
+
+/** Forward speed above which engine force fades to zero, m/s. */
+export const ARMY_JEEP_MAX_SPEED = 34.0
+
+/** Seated players: the driver, one beside them and two on the bench behind, under the roll cage. */
+export const ARMY_JEEP_SEATS = 4
+
+/** Where each one's head is, in the hull frame. */
+export const ARMY_JEEP_SEAT_HEADS = [[-0.38, 0.75, 0.42], [0.38, 0.75, 0.42], [-0.32, 0.79, 1.28], [0.32, 0.79, 1.28]] as const
+
+/**
  * The bus (`KIND_BUS`): a twelve-metre city bus on two axles, with a driver at the front and twelve
  * passengers in six rows of window seats behind. It is heavy, slow to get going and slow flat out,
  * and it needs most of a road to turn. On a world with bus lines the server drives them
@@ -3983,7 +4022,7 @@ export const PBV_DOOR_EXIT = [0.0, -0.1, 3.6] as const
 /**
  * The Petlyakov Pe-2 at its real size, 17.2 m across and 12.7 m long: a light bomber with two engines, whose
  * pilot (seat 0) fires the two 20 mm cannon in its nose and drops its twelve bombs, and whose gunner (seat 1)
- * sits behind them under a glass dome with a machine gun that covers its tail. It flies as the triplane does
+ * sits behind them under a glass dome with a machine gun that covers its tail. It flies as the Camel does
  * (see `wing` in `crates/sim`) and about as fast, but turns and rolls far more slowly than the fighters and
  * takes much more. Same body axes as the car; the numbers are measured off its model
  * (`tools/vehicles/build_pe2.py`).
@@ -4005,7 +4044,7 @@ export const PE2_NACELLE_CENTRE = [2.36, -0.48, -0.15] as const
 export const PE2_NACELLE_HALF_EXTENTS = [0.43, 0.62, 2.2] as const
 
 /**
- * As the triplane's (`PLANE_WING_*`): the wings' box, and the middle of it, which stays whatever happens. The
+ * As the Camel's (`PLANE_WING_*`): the wings' box, and the middle of it, which stays whatever happens. The
  * engines hang on the middle, so a wing shot off takes neither with it. Either side takes ten 20 mm rounds.
  */
 export const PE2_WING_CENTRE = [0.0, -0.05, 0.6] as const
@@ -4057,7 +4096,7 @@ export const PE2_GUN_COOLDOWN_TICKS = 8
 export const PE2_GUN_HEAT = 14.0
 
 /**
- * The gunner's machine gun under the dome, the triplane's ring gun with a longer barrel: its pivot in the hull
+ * The gunner's machine gun under the dome, the seaplane's ring gun with a longer barrel: its pivot in the hull
  * frame, the barrel's length, how far it swings either side of straight astern, how far it dips and lifts, and its
  * rate. It rests pointing astern, and stops short of the canopy ahead of it on either side.
  */
@@ -4068,9 +4107,9 @@ export const PE2_REAR_PITCH_MIN = -0.2
 export const PE2_REAR_PITCH_MAX = 1.0
 
 /**
- * The bombs, eight in the open bay in its belly and four under the wings' roots: the triplane's (`PLANE_BOMB*`),
+ * The bombs, eight in the open bay in its belly and four under the wings' roots: the Camel's (`PLANE_BOMB*`),
  * let go from the middle of the bay, four a second while the pilot holds crouch. One is hung again every ten
- * seconds, so it has all twelve back in the two minutes the triplane takes for its four.
+ * seconds, so it has all twelve back in the two minutes the Camel takes for its four.
  */
 export const PE2_BOMBS = 12
 export const PE2_BOMB_PIVOT = [0.0, -1.1, 0.5] as const
@@ -4084,22 +4123,30 @@ export const PE2_SEAT_HEADS = [[0.0, 0.8, -1.62], [0.0, 0.84, -1.08]] as const
 export const PE2_EXIT = [1.35, -0.5, 3.2] as const
 
 /**
- * The triplane: a Fokker Dr.I stretched into a two-seater, flown by a pilot (seat 0) who also fires the
- * two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a ring-mounted
- * machine gun behind. It rolls on
- * ray-cast wheels like a car, and in the air its wings hold it up once it is fast enough (see `wing` in
- * `physics/vehicle.rs`). Same body axes as the car.
+ * The Sopwith Camel at its real size, 8.53 m across: a biplane flown by a pilot alone in the open (seat 0), who fires
+ * the two forward 20 mm cannon (the PBV's) and drops the bombs. It rolls on ray-cast wheels like a car, and in the air
+ * its wings hold it up once it is fast enough (see `wing` in `crates/sim`). Same body axes as the car; the numbers
+ * are measured off its model (`tools/vehicles/build_plane.py`).
  */
-export const PLANE_SEATS = 2
+export const PLANE_SEATS = 1
 
 /**
- * The fuselage box. The wings are a second, weightless box (`PLANE_WING_*`), centred in the hull frame,
- * in three: the middle out to `PLANE_WING_ROOT` either side of the centre line, and each side's panels
- * beyond it, which can be shot off (`PLANE_WING_HP`).
+ * The fuselage box, from the cowling back to where the tail narrows. The tail, its fin and the wings are weightless
+ * boxes beside it, in the hull frame.
  */
-export const PLANE_HALF_EXTENTS = [0.5, 0.6, 2.8] as const
-export const PLANE_WING_CENTRE = [0.0, 0.45, -1.1] as const
-export const PLANE_WING_HALF_EXTENTS = [3.6, 0.85, 0.55] as const
+export const PLANE_HALF_EXTENTS = [0.45, 0.53, 1.45] as const
+export const PLANE_TAIL_CENTRE = [0.0, 0.03, 2.42] as const
+export const PLANE_TAIL_HALF_EXTENTS = [0.2, 0.28, 0.98] as const
+export const PLANE_FIN_CENTRE = [0.0, 0.3, 3.38] as const
+export const PLANE_FIN_HALF_EXTENTS = [0.05, 0.49, 0.58] as const
+
+/**
+ * Both wings and what is between them, one box that ends just ahead of the pilot's head, in three: the middle out to
+ * `PLANE_WING_ROOT` either side of the centre line, and each side's panels beyond it, which can be shot off
+ * (`PLANE_WING_HP`).
+ */
+export const PLANE_WING_CENTRE = [0.0, 0.31, -0.33] as const
+export const PLANE_WING_HALF_EXTENTS = [4.26, 0.81, 0.62] as const
 export const PLANE_WING_ROOT = 0.5
 
 /**
@@ -4107,14 +4154,22 @@ export const PLANE_WING_ROOT = 0.5
  * machine gun. Hurt (half of it gone), they lift less.
  */
 export const PLANE_WING_HP = 80
-export const PLANE_WHEEL_RADIUS = 0.35
-export const PLANE_TRACK_HALF = 0.8
 
-/** The main gear ahead of the centre, the tail skid behind it. The front pair steers on the ground. */
-export const PLANE_AXLES_Z = [-1.5, 2.4] as const
-export const PLANE_HARD_POINT_Y = -0.5
+/**
+ * The main wheels under the nose, just ahead of its balance, and the tail skid, a pair of wheels in the physics, hung
+ * `PLANE_TAIL_UP` higher: on the ground it sits back on it with its nose up. The front pair steers.
+ */
+export const PLANE_WHEEL_RADIUS = 0.335
+export const PLANE_TRACK_HALF = 0.79
+export const PLANE_AXLES_Z = [-0.688, 3.5] as const
+export const PLANE_HARD_POINT_Y = -0.985
+export const PLANE_TAIL_UP = 1.175
 export const PLANE_SUSPENSION_REST = 0.3
 export const PLANE_MAX_STEER = 0.5
+
+/** How far below the hull's middle its main wheels' and its tail skid's undersides are as it stands, metres. */
+export const PLANE_MAIN_FOOT = 1.48
+export const PLANE_TAIL_FOOT = 0.41
 
 /**
  * Acceleration the engine gives at full throttle, m/s². With the stick released it runs at
@@ -4217,11 +4272,11 @@ export const PLANE_EDGE_MARGIN = 150.0
  * The two forward guns on the cowling, which fire in turn along the nose: the PBV's 20 mm automatic
  * cannon (`PBV_CANNON_*`), ten rounds a second between them.
  */
-export const PLANE_GUN_PIVOTS = [[-0.16, 0.72, -2.0], [0.16, 0.72, -2.0]] as const
+export const PLANE_GUN_PIVOTS = [[-0.14, 0.53, -1.333], [0.14, 0.53, -1.333]] as const
 
 /**
- * The rear ring gun's machine gun round: a hitscan out to `PLANE_GUN_RANGE`, metres, straying by up
- * to `PLANE_GUN_SPREAD` radians.
+ * The machine gun a two-seater's gunner has behind the pilot (the seaplane's and the Pe-2's), its round: a
+ * hitscan out to `PLANE_GUN_RANGE`, metres, straying by up to `PLANE_GUN_SPREAD` radians.
  */
 export const PLANE_GUN_RANGE = 300.0
 export const PLANE_GUN_SPREAD = 0.012
@@ -4235,11 +4290,9 @@ export const PLANE_GUN_PLANE_DAMAGE = 7
 export const PLANE_GUN_VEHICLE_DAMAGE = 3
 
 /**
- * The gunner's ring mount behind the pilot: a pivot in the hull frame, the barrel's length, how far
- * it lifts and dips, and its rate. It turns all the way round, but holds fire within
- * `PLANE_REAR_DEAD_ZONE` of the nose, where the pilot sits.
+ * Its ring mount: the barrel's length, how far it lifts and dips, and its rate. It turns all the way round, but
+ * holds fire within `PLANE_REAR_DEAD_ZONE` of the nose, where the pilot sits.
  */
-export const PLANE_REAR_PIVOT = [0.0, 0.85, 0.7] as const
 export const PLANE_REAR_LENGTH = 0.9
 export const PLANE_REAR_PITCH_MIN = -0.35
 export const PLANE_REAR_PITCH_MAX = 1.0
@@ -4259,15 +4312,15 @@ export const PLANE_REAR_HEAT = 16.5
  * rack gets one more every `PLANE_BOMB_REGROW_TICKS`, in the air or on the ground.
  */
 export const PLANE_BOMBS = 4
-export const PLANE_BOMB_PIVOT = [0.0, -0.85, -0.3] as const
+export const PLANE_BOMB_PIVOT = [0.0, -0.78, 0.25] as const
 export const PLANE_BOMB_COOLDOWN_TICKS = 30
 
 /** The rack holds on to its bombs below this height above the ground, metres. */
 export const PLANE_BOMB_MIN_HEIGHT = 4.0
 export const PLANE_BOMB_REGROW_TICKS = 30 * TICK_RATE
 
-/** The pilot behind the wings, the gunner standing in the ring. */
-export const PLANE_SEAT_HEADS = [[0.0, 0.98, -0.45], [0.0, 1.15, 0.7]] as const
+/** The pilot under the bay cut in the back of the upper wing. */
+export const PLANE_SEAT_HEADS = [[0.0, 0.815, 0.63]] as const
 
 /**
  * The police car (`KIND_POLICE_CAR`): a Volvo 240 estate of the 1980s in white with a blue stripe
@@ -4628,8 +4681,8 @@ export const SCANNER_SEAT_HEADS = [[-0.37, 0.6, 0.2], [0.37, 0.6, 0.2]] as const
  * fires the two forward 20 mm cannon (the PBV's) and drops the bombs, with a gunner (seat 1) on a
  * ring-mounted machine gun behind.
  * It is an amphibian: each pontoon carries a pair of small wheels, so it rolls on a road as the
- * triplane does, and on open water the pontoons carry it (`floats` in `crates/sim`). Heavier and slower
- * than the triplane, and tougher. Same body axes as the car.
+ * Camel does, and on open water the pontoons carry it (`floats` in `crates/sim`). Heavier and slower
+ * than the Camel, and tougher. Same body axes as the car.
  */
 export const SEAPLANE_SEATS = 2
 
@@ -4639,7 +4692,7 @@ export const SEAPLANE_WING_CENTRE = [0.0, 0.45, -1.0] as const
 export const SEAPLANE_WING_HALF_EXTENTS = [4.4, 0.85, 0.6] as const
 
 /**
- * As the triplane's (`PLANE_WING_ROOT`, `PLANE_WING_HP`): the middle of the wings, and what either
+ * As the Camel's (`PLANE_WING_ROOT`, `PLANE_WING_HP`): the middle of the wings, and what either
  * side's panels take before they come off, five 20 mm rounds.
  */
 export const SEAPLANE_WING_ROOT = 0.5
@@ -4667,7 +4720,7 @@ export const SEAPLANE_MAX_STEER = 0.5
 /** How high its chassis centre rides over a road on its wheels, metres (measured by the sim's tests). */
 export const SEAPLANE_RIDE_HEIGHT = 1.71
 
-/** Acceleration the engine gives at full throttle, m/s²: less than the triplane's, for the weight of the pontoons. */
+/** Acceleration the engine gives at full throttle, m/s²: less than the Camel's, for the weight of the pontoons. */
 export const SEAPLANE_THRUST = 6.6
 
 /** Air drag per (m/s)², which tops a level flight out at about 46 m/s on full throttle and 35 at cruise. */
@@ -4678,7 +4731,7 @@ export const SEAPLANE_STALL_SPEED = 18.0
 export const SEAPLANE_LEVEL_SPEED = 25.0
 export const SEAPLANE_CRUISE_SPEED = 35.0
 
-/** Turn rates at full deflection, rad/s: it rolls and pitches more slowly than the triplane. */
+/** Turn rates at full deflection, rad/s: it rolls and pitches more slowly than the Camel. */
 export const SEAPLANE_PITCH_RATE = 1.45
 export const SEAPLANE_ROLL_RATE = 2.65
 export const SEAPLANE_YAW_RATE = 0.55
@@ -4688,8 +4741,8 @@ export const SEAPLANE_MAX_LIFT = 44.0
 
 /**
  * The two forward guns on the cowling, the gunner's ring behind the pilot and the bomb rack between the
- * pontoons: pivots in the hull frame. The guns, the ring and the rack work as the triplane's do
- * (`PBV_CANNON_*`, `PLANE_REAR_*`, `PLANE_BOMB*`).
+ * pontoons: pivots in the hull frame. The guns and the rack work as the Camel's do
+ * (`PBV_CANNON_*`, `PLANE_BOMB*`), and the ring is the two-seaters' (`PLANE_REAR_*`).
  */
 export const SEAPLANE_GUN_PIVOTS = [[-0.16, 0.72, -2.2], [0.16, 0.72, -2.2]] as const
 export const SEAPLANE_REAR_PIVOT = [0.0, 0.85, 0.9] as const
@@ -5035,7 +5088,7 @@ export const STEER_FADE = 20.0
 
 /**
  * The Spitfire at its real size, 11.2 m across: a pilot alone behind glass (seat 0), who fires the two 20 mm
- * cannon in the wings and drops the triplane's bombs. It flies as the triplane does (see `wing` in
+ * cannon in the wings and drops the Camel's bombs. It flies as the Camel does (see `wing` in
  * `crates/sim`), faster and tougher but a little wider in a turn. Same body axes as the car; the numbers are
  * measured off its model (`tools/vehicles/build_spitfire.py`).
  */
@@ -5052,7 +5105,7 @@ export const SPITFIRE_FIN_CENTRE = [0.0, 0.7, 5.35] as const
 export const SPITFIRE_FIN_HALF_EXTENTS = [0.06, 0.75, 0.45] as const
 
 /**
- * As the triplane's (`PLANE_WING_*`): the wings' box, the middle of it the fuselage carries, and what either
+ * As the Camel's (`PLANE_WING_*`): the wings' box, the middle of it the fuselage carries, and what either
  * side takes before it comes off, six 20 mm rounds.
  */
 export const SPITFIRE_WING_CENTRE = [0.0, -0.47, -0.35] as const
@@ -5087,7 +5140,7 @@ export const SPITFIRE_STALL_SPEED = 19.0
 export const SPITFIRE_LEVEL_SPEED = 32.0
 export const SPITFIRE_CRUISE_SPEED = 48.0
 
-/** Turn rates at full deflection, rad/s: it pitches and rolls a little more slowly than the triplane. */
+/** Turn rates at full deflection, rad/s: it pitches and rolls a little more slowly than the Camel. */
 export const SPITFIRE_PITCH_RATE = 1.6
 export const SPITFIRE_ROLL_RATE = 3.4
 export const SPITFIRE_YAW_RATE = 0.6
@@ -5102,11 +5155,11 @@ export const SPITFIRE_MAX_LIFT = 56.0
 export const SPITFIRE_GUN_PIVOTS = [[-2.032, -0.518, -2.481], [2.032, -0.518, -2.481]] as const
 export const SPITFIRE_GUN_CONVERGE = 100.0
 
-/** Twelve rounds a second between them, two more than the triplane's, which heat them as fast. */
+/** Twelve rounds a second between them, two more than the Camel's, which heat them as fast. */
 export const SPITFIRE_GUN_COOLDOWN_TICKS = 5
 export const SPITFIRE_GUN_HEAT = 10.0
 
-/** The bomb rack under the belly, between the radiators, which works as the triplane's does (`PLANE_BOMB*`). */
+/** The bomb rack under the belly, between the radiators, which works as the Camel's does (`PLANE_BOMB*`). */
 export const SPITFIRE_BOMB_PIVOT = [0.0, -0.93, 0.1] as const
 
 /** The pilot under the hood. */
@@ -5580,6 +5633,9 @@ export const TITAN_LIFT_MASS = 60000.0
 /** Half extents of a shin's column, metres, which stands where the foot is planted. */
 export const TITAN_SHIN_HALF = [2.2, 6.0, 3.2] as const
 
+/** Half extents of the sole of its foot, metres, as the model's is (`PADS` in `crates/looks/src/footfall.rs`). */
+export const TITAN_SOLE = [3.6, 1.6, 7.2] as const
+
 /** The fuel its thrusters burn, as `Spec::tank`: 1 is full. */
 export const TITAN_FUEL = 1.0
 
@@ -5621,6 +5677,9 @@ export const TITAN_STRIDE_MIN = 10.0
 export const TITAN_STEP_TIME = 1.3
 export const TITAN_SHIFT_TIME = 0.35
 export const TITAN_STEP_LIFT = 4.5
+
+/** How far down a foot reaches below the one it stands on, metres: a quay's height, or a bank's. Over a deeper drop it falls. */
+export const TITAN_STOOP = 9.0
 
 /** Half extents of each thigh, a solid that hangs from the bottom of the hull, metres. */
 export const TITAN_THIGH_HALF = [2.0, 2.0, 2.4] as const
@@ -5700,6 +5759,13 @@ export const TITAN_STOMP_KNOCK = 9.0
 
 /** What a foot coming down takes off a vehicle under it. */
 export const TITAN_STOMP_VEHICLE_DAMAGE = 120.0
+
+/**
+ * A leg swinging at least this fast, m/s, kicks whoever is in front of it, and what that takes off them for
+ * each m/s: a foot in the middle of a stride goes about 20 m/s, and clears their heads.
+ */
+export const TITAN_KICK_SPEED = 5.0
+export const TITAN_KICK_DAMAGE = 5.0
 
 /**
  * The print a foot presses into the ground: a bowl this wide about the middle of its sole and this

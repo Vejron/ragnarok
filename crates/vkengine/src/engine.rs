@@ -77,8 +77,9 @@ const FIGURE_INDICES: usize = 1 << 19;
 pub const PEOPLE_PICTURES: u32 = 9;
 /// The layers after the people's for the vehicles painted by pictures: the gunship's airframe and its
 /// cabin's inside, the Huey's paint, the Skua's skin, the Spitfire's camouflage, the Titan's paint and
-/// the Pe-2's camouflage, each of the last four cut into four, and the flags and emblems of a battle's sides.
-pub const VEHICLE_PICTURES: u32 = 20;
+/// the Pe-2's camouflage, each of the last four cut into four, the Camel's and the army jeep's paint, and the flags
+/// and emblems of a battle's sides.
+pub const VEHICLE_PICTURES: u32 = 22;
 /// Every layer of pictures.
 pub const PICTURE_LAYERS: u32 = PEOPLE_PICTURES + VEHICLE_PICTURES;
 /// How much further than its shape as it was bound a figure's pose may reach, metres.

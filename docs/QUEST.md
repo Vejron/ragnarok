@@ -600,7 +600,7 @@ Most of it is the browser's look ported to the engine; each module's header name
   (`add_shape`); a frame hands the engine its bodies (shape, place, quaternion, `Finish`), culled on
   the CPU, all the bodies of one shape one instanced draw (`body_vs`, `body_fs` with the browser's rim
   light). `Body::scale` rides in the length of the quaternion, so a row stays eight floats. A vehicle
-  painted by pictures (the gunship's airframe and cabin, the Skua's skin, the Spitfire's camouflage, the Titan), like the flags and emblems of a battle (`battle.glb`), has them in the layers of `pictures` after the people's
+  painted by pictures (the gunship's airframe and cabin, the Skua's skin, the Spitfire's camouflage, the Pe-2, the Camel, the army jeep, the Titan), like the flags and emblems of a battle (`battle.glb`), has them in the layers of `pictures` after the people's
   (`VEHICLE_PICTURES`), and its vertices name where in it they are (`models::PICTURED`), which
   `hull_fs` reads.
 - **Someone on foot is a figure** skinned by `crates/rig` (`add_figure`, `figure_vs`), posed by the

@@ -1,9 +1,9 @@
-/** The triplane: a pilot with forward guns and bombs, and a rear gunner. */
+/** The Sopwith Camel: a pilot alone with two forward guns and bombs. */
 
 import { KIND_PLANE } from '@/net/codec'
 import { loadPlaneModel, PlaneModel } from '@/render/plane'
 import { PLANE_DISTANCE } from '@/render/scene'
-import { PLANE_REAR_PITCH_MAX, PLANE_REAR_PITCH_MIN } from '@/sim/consts'
+import { PLANE_SEAT_HEADS } from '@/sim/consts'
 import { PLANE_WHEELS } from '@/sim/slip'
 import { type VehicleKind } from './kind'
 
@@ -15,10 +15,7 @@ export const PLANE: VehicleKind = {
     distance: PLANE_DISTANCE,
     // Its guns heat and jam rather than reload.
     reload: null,
-    seats: [
-      { rig: { name: 'aviator' }, role: 'aviator', board: 'E: fly the triplane', gauges: ['cockpit'], arc: 'bombs' },
-      { rig: { name: 'gun', hull: [Math.PI, PLANE_REAR_PITCH_MIN, PLANE_REAR_PITCH_MAX] }, role: 'gunner', board: 'E: man the rear gun', gauges: ['cockpit'] },
-    ],
+    seats: [{ rig: { name: 'aviator' }, role: 'aviator', board: 'E: fly the Camel', gauges: ['cockpit'], arc: 'bombs', eye: PLANE_SEAT_HEADS[0] }],
   },
-  fx: { wheels: PLANE_WHEELS, drivenFrom: null, exhaust: 'castor', bay: [0, 0.5, -1.8] },
+  fx: { wheels: PLANE_WHEELS, drivenFrom: null, exhaust: 'castor', bay: [0, 0.2, -1.1] },
 }

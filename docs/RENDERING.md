@@ -170,7 +170,7 @@ The style is flat and bright, not physically based.
   and how it takes the light in two pictures beside its `.glb`, both of two channels and neither with any
   colour, so paint and scars go on as before: the normal's x and y, and how open to the sky each point
   is (ambient occlusion) with how rough it is. A kind with one is drawn clean: it is not weathered as well.
-  The Bv 206, the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey and the Titan have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
+  The Bv 206, the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2, the Camel, the army jeep and the Titan have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
   says how they are made).
   - *Openness* dims the hemisphere light and the sky's share of the rim, and by `SURFACE_SHUT` the sun a
     little too, so that it reads on a sunny day.

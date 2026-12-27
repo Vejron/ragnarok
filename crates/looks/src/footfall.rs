@@ -69,6 +69,8 @@ pub const STEP_FELT: f32 = 110.0;
 /// How hard it shakes the browser's view right beside it (`Chase.kick`), and a Quest player's hands,
 /// 0 to 1.
 pub const STEP_SHAKE: ByClient<f32> = ByClient { browser: 0.45, quest: 0.4 };
+/// A Titan going through a wall (`WEAPON_SMASH`) is heard as a piece of it this big coming down, metres.
+pub const SMASHED: f32 = 5.0;
 
 #[cfg(test)]
 mod tests {
