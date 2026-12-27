@@ -7,7 +7,7 @@ use sim::STANDING_Y;
 use shared::items::Falloff;
 use shared::mounts::{Dial, Show};
 use shared::vehicles::vehicle_def;
-use shared::protocol::{KIND_GMLRS, KIND_HIMARS, PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, KIND_SPITFIRE, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
+use shared::protocol::{KIND_GMLRS, KIND_HIMARS, PROJECTILE_BULLET, PROJECTILE_ROCKET, PROJECTILE_TORPEDO, KIND_ANVIL, KIND_HELI, KIND_HEN, KIND_ION, KIND_SPITFIRE, WEAPON_BLASTER, KIND_MORTAR, KIND_TUPP, KIND_PE2, KIND_PLANE, KIND_SEAPLANE, KIND_STRV, KIND_TANK, KIND_WALKER, PROJECTILE_BOMB, PROJECTILE_CANNON, PROJECTILE_EGG, PROJECTILE_SHELL, PROJECTILE_SMOKE, WEAPON_BOMB, WEAPON_AUTOCANNON, WEAPON_LASER};
 use shared::quant::to_mrad;
 use shared::world::{Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -1652,6 +1652,74 @@ fn a_spitfires_cannon_fire_from_either_wing_and_cross_a_hundred_metres_ahead() {
     let sides = rounds.iter().filter(|(aside, _)| *aside < 0.0).count();
     assert!(sides.abs_diff(rounds.len() - sides) <= 1, "the wings take turns: {rounds:?}");
     assert!(rounds.iter().all(|&(aside, off)| aside.abs() > 0.5 && off < 1.5), "{rounds:?}");
+}
+
+/// A Pe-2 standing on its wheels at the end of the test world with `crewman` in `seat_index`.
+fn pe2_crewed(seat_index: usize) -> (Game, u32, u32, u32) {
+    let mut game = game();
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_PE2, [0.0, 2.47, 40.0], 0.0);
+    let (crewman, _inbox) = join(&mut game);
+    seat(&mut game, crewman, vid, seat_index);
+    let mut seq = 0;
+    aim_and_hold(&mut game, crewman, &mut seq, 0.0, 0.0, 0, 90);
+    (game, crewman, vid, seq)
+}
+
+#[test]
+fn a_pe2_lets_go_twelve_bombs_four_a_second_and_gets_one_back_every_ten_seconds() {
+    let (mut game, pilot, vid, mut seq) = pe2_crewed(0);
+    aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_CROUCH, 30);
+    assert_eq!(shown(&game, vid, Show::Rack).ammo, PE2_BOMBS, "none on the ground");
+    game.world.physics.reset_car(vid, [0.0, 150.0, 60.0], 0.0);
+    let mut let_go = Vec::new();
+    for tick in 0..PE2_BOMB_COOLDOWN_TICKS * 14 {
+        let before: Vec<u32> = game.world.in_flight().keys().copied().collect();
+        aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, BUTTON_CROUCH, 1);
+        let_go.extend(game.world.in_flight().iter().filter(|(id, r)| r.kind == PROJECTILE_BOMB && !before.contains(id)).map(|_| tick));
+    }
+    assert_eq!((let_go.len(), shown(&game, vid, Show::Rack).ammo), (12, 0), "and no thirteenth: {let_go:?}");
+    assert!(let_go.windows(2).all(|pair| pair[1] - pair[0] == TICK_RATE / 4), "{let_go:?}");
+    assert_eq!(game.seen(vid).unwrap().arms.unwrap().bombs, 0, "the snapshot shows its racks empty");
+    // Ten seconds after the first went, and ten more.
+    for (seconds, bombs) in [(10, 1), (10, 2)] {
+        game.world.physics.reset_car(vid, [0.0, 3.0, 40.0], 0.0);
+        aim_and_hold(&mut game, pilot, &mut seq, 0.0, 0.0, 0, seconds * TICK_RATE);
+        assert_eq!(shown(&game, vid, Show::Rack).ammo, bombs);
+    }
+}
+
+#[test]
+fn a_pe2s_rear_gun_rests_over_the_tail_and_covers_its_sides_but_never_swings_through_the_canopy() {
+    let (mut game, gunner, vid, mut seq) = pe2_crewed(1);
+    let astern = |gun: &Mount| wrap_angle(gun.yaw - std::f32::consts::PI);
+    let fresh = crate::mechanics::vehicles::add_vehicle(&mut game.world, KIND_PE2, [60.0, 2.47, 40.0], 0.0);
+    assert!(astern(&turret(&game, fresh)).abs() < 0.01, "with nobody at it");
+    // Looking over the left side and then over the right, it comes round over the tail from one stop to the other.
+    for side in [1.0, -1.0] {
+        let mut nearest = f32::MAX;
+        for _ in 0..180 {
+            aim_and_hold(&mut game, gunner, &mut seq, side * 0.3, 0.2, 0, 1);
+            nearest = nearest.min(wrap_angle(turret(&game, vid).yaw).abs());
+        }
+        let gun = turret(&game, vid);
+        assert!((astern(&gun).abs() - PE2_REAR_YAW_LIMIT).abs() < 0.02 && wrap_angle(gun.yaw) * side > 0.0, "at its stop on that side: {gun:?}");
+        assert!(nearest > std::f32::consts::PI - PE2_REAR_YAW_LIMIT - 0.02, "it never pointed at the canopy: {nearest}");
+    }
+    aim_and_hold(&mut game, gunner, &mut seq, std::f32::consts::PI, 0.2, BUTTON_FIRE, 120);
+    let gun = turret(&game, vid);
+    assert!(astern(&gun).abs() < 0.05 && gun.shots > 3, "{gun:?}");
+    assert_eq!(shown(&game, vid, Show::Guns).shots, 0, "the nose guns are the pilot's");
+}
+
+#[test]
+fn whoever_gets_out_of_a_pe2_stands_on_the_grass_beside_it_and_can_climb_back_in_from_there() {
+    let (mut game, gunner, vid, mut seq) = pe2_crewed(1);
+    crate::mechanics::vehicles::alight(&mut game.world, gunner);
+    aim_and_hold(&mut game, gunner, &mut seq, 0.0, 0.0, 0, 60);
+    let at = game.world.entities.get::<Player>(gunner).unwrap().character.position;
+    assert!(at[1] < 1.1, "on the ground, not on its back: {at:?}");
+    crate::mechanics::vehicles::board(&mut game.world, gunner);
+    assert_eq!(game.world.entities.get::<Player>(gunner).unwrap().seat.map(|seat| seat.vehicle), Some(vid));
 }
 
 /// An Anvil standing 40 m out with its nose away from the middle of the test world, with `crewman` in

@@ -52,6 +52,7 @@ const KINDS: &[(u8, &str, &str, Option<&str>)] = &[
     (KIND_HUEY, "huey", "Aircraft", Some("huey")),
     (KIND_PLANE, "plane", "Aircraft", Some("plane")),
     (KIND_SPITFIRE, "spitfire", "Aircraft", Some("spitfire")),
+    (KIND_PE2, "pe2", "Aircraft", Some("pe2")),
     (KIND_SEAPLANE, "seaplane", "Aircraft", Some("seaplane")),
     (KIND_ION, "ion", "Aircraft", Some("ion")),
     (KIND_ANVIL, "anvil", "Aircraft", Some("anvil")),

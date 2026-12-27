@@ -134,7 +134,7 @@ export class Effects {
     let blown = 0
     const smoke = (at: V, velocity: readonly [number, number, number], life: number, size: number) => {
       const stuff = { position: at, velocity, life, color: pick(gun.tone), colorEnd: gun.tone[0], alpha: gun.alpha * rand(0.8, 1), gravity: -0.35, drag: 2.4, turbulence: 1.1, wind: 1 }
-      if (billows && blown++ % 3 === 0) this.blast.spawn({ ...stuff, size: [size * 0.35 * BILLOW_WIDER, size * BILLOW_WIDER], spin: [-0.2, 0.2], shape: 'flipbook', glow: 0 })
+      if (billows && blown++ % 3 === 0) this.blast.spawn({ ...stuff, size: [size * 0.35 * BILLOW_WIDER, size * BILLOW_WIDER], spin: [-0.2, 0.2], shape: 'book', book: 'ball', glow: 0 })
       else this.smoke.spawn({ ...stuff, size: [size * 0.35, size], hold: true, spin: [-0.6, 0.6], shape: 'puff' })
     }
     for (let i = some(gun.flame * 1.5); i > 0; i--) {
@@ -518,10 +518,11 @@ export class Effects {
     this.drift(at, [out.x * 0.6, out.y * 0.6 + 0.5, out.z * 0.6], rand(0.4, 0.6) * Math.sqrt(size), [0.12 * size, 0.7 * size], size > 1.5 ? 0x3a3734 : 0x9a948a, 0.4)
   }
 
-  /** The white-hot flash of a blast at `at`; the fire, smoke and debris around it come from `explosion`. */
-  burst(at: V, radius: number) {
-    this.flash(at, radius * 1.8, 0.25, 0xff9a3c, 8)
-    this.flash(at, radius * 1.2, 0.12, 0xfff0c0, 12, true)
+  /** The white-hot flash of a blast at `at` with `fire` of a middling one's fire (`ExplosionProfile`); the fire, smoke and debris around it come from `explosion`. */
+  burst(at: V, radius: number, fire = 1) {
+    const wide = radius * Math.sqrt(fire)
+    this.flash(at, wide * 1.7, 0.25, 0xff9a3c, 8)
+    this.flash(at, wide * 1.1, 0.12, 0xfff0c0, 12, true)
   }
 
   /**

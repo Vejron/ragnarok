@@ -130,7 +130,7 @@ const firefight = (halos) => `(async () => {
   for (const side of [-2, 0, 2]) shot(RIFLE, 6, side, -0.2)
   const at = p.clone()
   at.x += fx * 25; at.z += fz * 25; at.y = g.scene.groundAt(at.x, at.z) + 0.3
-  g.effects.burst(at, 5)
+  g.effects.burst(at, 5, BLASTS.shell.fire)
   explosion(g.fxWorld, g.debris, at, 5, BLASTS.shell, [0, 0])
   Math.random = random
   g.halo.spawn = spawn
@@ -141,14 +141,14 @@ const firefight = (halos) => `(async () => {
 })()`
 
 /**
- * A tank shell's blast 18 m ahead of the camera, `seconds` on: at 0.15 its fireball is at its
- * brightest, and at 1.5 the fire is out and its smoke stands at its widest, with the threads its
- * fragments drew still in the air. `buried`, the shell bursts 22 m along the camera's own line of sight,
+ * A blast 18 m ahead of the camera, a tank shell's unless another is named, `seconds` on: at 0.15 the
+ * shell's fireball is at its brightest, and at 1.5 the fire is out and its smoke stands at its widest,
+ * with the threads its fragments drew still in the air. `buried`, the shell bursts 22 m along the camera's own line of sight,
  * for the `ground` view, which looks down: it is then in the middle of the view and under the ground,
  * which hides every pixel of it as a house or a ridge hides a blast behind it. The undo runs every
  * particle and fragment to its end.
  */
-const blast = (seconds, buried = false) => `(async () => {
+const blast = (seconds, buried = false, kind = 'shell', radius = 7) => `(async () => {
   const { explosion, BLASTS } = await import('/src/render/explosion.ts')
   const c = g.scene.camera, p = c.position, f = c.getWorldDirection({ x: 0, y: 0, z: 0 })
   const fl = Math.hypot(f.x, f.z) || 1
@@ -158,17 +158,18 @@ const blast = (seconds, buried = false) => `(async () => {
   const at = p.clone()
   if (${buried}) { at.x += f.x * 22; at.y += f.y * 22; at.z += f.z * 22 }
   else { at.x += f.x / fl * 18; at.z += f.z / fl * 18; at.y = g.scene.groundAt(at.x, at.z) + 0.3 }
-  g.effects.burst(at, 7)
+  g.effects.burst(at, ${radius}, BLASTS.${kind}.fire)
   const world = ${buried} ? Object.create(g.fxWorld, { groundAt: { value: () => at.y - 0.3 } }) : g.fxWorld
-  explosion(world, g.debris, at, 7, BLASTS.shell, [0, 0])
+  explosion(world, g.debris, at, ${radius}, BLASTS.${kind}, [0, 0])
   Math.random = random
   const pools = [g.smoke, g.glow, g.halo, g.blast]
-  // In steps of a frame's length while its fragments fly, so that they leave their smoke as they would.
+  // In steps of a frame's length while its fragments fly, so that they leave their smoke as they would,
+  // each drawn: a pool moves on only as it is drawn, by the last step it was given.
   const steps = Math.ceil(${seconds} / 0.016)
   for (let k = 0; k < steps; k++) {
     g.debris.update(${seconds} / steps)
     for (const pool of pools) pool.update(${seconds} / steps)
-    if (k % 8 === 7 || k === steps - 1) g.scene.render()
+    g.scene.render()
   }
   return () => { g.debris.update(100); g.effects.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
 })()`
@@ -193,14 +194,14 @@ const barrage = `(async () => {
         const ahead = 12 + Math.random() * 28, side = (Math.random() - 0.5) * 30
         const at = p.clone()
         at.x += fx * ahead + rx * side; at.z += fz * ahead + rz * side; at.y = g.scene.groundAt(at.x, at.z) + 0.3
-        g.effects.burst(at, 7)
+        g.effects.burst(at, 7, BLASTS.shell.fire)
         explosion(g.fxWorld, g.debris, at, 7, BLASTS.shell, [0, 0])
       }
     }
     g.debris.update(0.0167)
     g.effects.update(0.0167)
     for (const pool of pools) pool.update(0.0167)
-    if (k % 8 === 7 || k === steps - 1) g.scene.render()
+    g.scene.render()
   }
   Math.random = random
   return () => { g.debris.update(100); g.effects.update(100); for (const pool of pools) pool.update(100); g.scene.render(); g.scene.render() }
@@ -249,6 +250,9 @@ const WAYS = [
   // Added too: a shell's blast filling the middle of the view, as fire and then as smoke.
   ['blast', blast(0.15)],
   ['blastSmoke', blast(1.5)],
+  // The biggest of them, a rocket artillery round's, and a vehicle going up, each when its fire is at its widest.
+  ['blastHeavy', blast(0.6, false, 'heavy', 13)],
+  ['blastWreck', blast(0.6, false, 'wreck', 6)],
   // The same fire and smoke with the land in front of all of it, for the `ground` view: what a blast costs that nobody sees.
   ['blastBuried', blast(0.15, true)],
   ['blastSmokeBuried', blast(1.5, true)],

@@ -394,7 +394,8 @@ What the game spawns with them (blasts, gunfire, smoke screens) is in [EFFECTS.m
   they have been flying), so they read as sparks at any range and do not break into dashes.
 - **`Particles`** (`particles.ts`, over the engine's `ParticleSystem`). A particle can change colour
   (`colorEnd`), spin, stretch along its velocity (`stretch`), be multiplied past 1 (`glow`), be `emissive`
-  (fire: not shaded by the sun or dimmed by night), have a billowy edge (`shape: 'puff'`), churn
+  (fire: not shaded by the sun or dimmed by night), have a billowy edge (`shape: 'puff'`), play a book of
+  frames of fire or smoke whose top points along an `axis` (`shape: 'book'`), churn
   (`turbulence`), ride the game's wind (`wind`, from `Particles.blowing`) and `hold` its opacity
   ([EFFECTS.md](EFFECTS.md#smoke-in-the-air)). The CPU writes a 160-byte emit command per `spawn`; compute
   passes expand it into the pool and integrate every live particle (drag, gravity, bounce on a 2 m ground

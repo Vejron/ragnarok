@@ -9,6 +9,7 @@ import { AMV_SURFACE, HIMARS_SURFACE, parseCarModel, RG32_SURFACE } from '@/rend
 import { HimarsModel } from '@/render/himars'
 import { HUEY_SURFACE, HueyModel, parseHueyModel } from '@/render/huey'
 import { PBV_SURFACE, PbvModel, parsePbvModel } from '@/render/pbv'
+import { parsePe2Model, PE2_SURFACE, Pe2Model } from '@/render/pe2'
 import { Rg32Model } from '@/render/rg32'
 import { STRF_SURFACE, StrfModel, parseStrfModel } from '@/render/strf'
 import { STRV122_SURFACE, Strv122Model, parseStrv122Model } from '@/render/strv122'
@@ -47,6 +48,7 @@ const BAKED = [
   { file: 'himars', surface: HIMARS_SURFACE, model: () => new HimarsModel(1), hull: 'body', wheel: 'wheel_FL' },
   { file: 'titan', surface: TITAN_SURFACE, model: () => new TitanModel(1), hull: 'torso', wheel: 'foot_L' },
   { file: 'huey', surface: HUEY_SURFACE, model: () => new HueyModel(), hull: 'hull', wheel: 'rotor' },
+  { file: 'pe2', surface: PE2_SURFACE, model: () => new Pe2Model(1), hull: 'hull', wheel: 'gear_L' },
 ]
 
 beforeAll(async () => {
@@ -61,6 +63,7 @@ beforeAll(async () => {
   parseCarModel('himars', read('public/models/himars.glb').buffer)
   await parseTitanModel(read('public/models/titan.glb').buffer)
   await parseHueyModel(read('public/models/huey.glb').buffer)
+  await parsePe2Model(read('public/models/pe2.glb').buffer)
 })
 
 /** A geometry's triangles, by their corners' numbers. */

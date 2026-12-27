@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 139
+export const PROTOCOL_VERSION = 140
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -304,6 +304,9 @@ export const KIND_HIMARS = 66
 
 /** The HIMARS's guided rocket, flown from its nose by the gunner who fired it, as `KIND_MISSILE` is. */
 export const KIND_GMLRS = 67
+
+/** The Pe-2: a light bomber with two engines, a crew of two and twelve bombs. */
+export const KIND_PE2 = 68
 
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
@@ -3976,6 +3979,109 @@ export const PBV_CANNON_PLANE_DAMAGE = 20
  * rear doors.
  */
 export const PBV_DOOR_EXIT = [0.0, -0.1, 3.6] as const
+
+/**
+ * The Petlyakov Pe-2 at its real size, 17.2 m across and 12.7 m long: a light bomber with two engines, whose
+ * pilot (seat 0) fires the two 20 mm cannon in its nose and drops its twelve bombs, and whose gunner (seat 1)
+ * sits behind them under a glass dome with a machine gun that covers its tail. It flies as the triplane does
+ * (see `wing` in `crates/sim`) and about as fast, but turns and rolls far more slowly than the fighters and
+ * takes much more. Same body axes as the car; the numbers are measured off its model
+ * (`tools/vehicles/build_pe2.py`).
+ */
+export const PE2_SEATS = 2
+
+/**
+ * The fuselage box, from the nose back to behind the wings. The tail, the fins, the engines and the wings are
+ * weightless boxes beside it, in the hull frame.
+ */
+export const PE2_HALF_EXTENTS = [0.6, 0.7, 4.0] as const
+export const PE2_TAIL_CENTRE = [0.0, 0.17, 6.2] as const
+export const PE2_TAIL_HALF_EXTENTS = [0.3, 0.33, 2.2] as const
+
+/** The right-hand fin and the right-hand engine; the left ones are their mirrors. */
+export const PE2_FIN_CENTRE = [2.52, 0.8, 7.43] as const
+export const PE2_FIN_HALF_EXTENTS = [0.07, 0.84, 0.7] as const
+export const PE2_NACELLE_CENTRE = [2.36, -0.48, -0.15] as const
+export const PE2_NACELLE_HALF_EXTENTS = [0.43, 0.62, 2.2] as const
+
+/**
+ * As the triplane's (`PLANE_WING_*`): the wings' box, and the middle of it, which stays whatever happens. The
+ * engines hang on the middle, so a wing shot off takes neither with it. Either side takes ten 20 mm rounds.
+ */
+export const PE2_WING_CENTRE = [0.0, -0.05, 0.6] as const
+export const PE2_WING_HALF_EXTENTS = [8.58, 0.5, 1.4] as const
+export const PE2_WING_ROOT = 2.92
+export const PE2_WING_HP = 200
+
+/**
+ * The main wheels under the engines, just ahead of its balance, and the tail wheel, a pair in the physics, hung
+ * `PE2_TAIL_UP` higher: on the ground it sits back on it with its nose up. The front pair steers.
+ */
+export const PE2_WHEEL_RADIUS = 0.47
+export const PE2_TRACK_HALF = 2.36
+export const PE2_AXLES_Z = [-0.57, 6.15] as const
+export const PE2_HARD_POINT_Y = -1.795
+export const PE2_TAIL_UP = 1.665
+export const PE2_SUSPENSION_REST = 0.3
+export const PE2_MAX_STEER = 0.5
+
+/** How far below the hull's middle its main wheels' and its tail wheel's undersides are as it stands, metres. */
+export const PE2_MAIN_FOOT = 2.4
+export const PE2_TAIL_FOOT = 0.88
+
+/** Acceleration the two engines give at full throttle, m/s². */
+export const PE2_THRUST = 7.0
+
+/** Air drag per (m/s)², which tops a level flight out at about 54 m/s on full throttle and 42 at cruise. */
+export const PE2_DRAG = PE2_THRUST / (54.0 * 54.0)
+
+/** Its wings stall below this airspeed, carry it level above the next, and its controls are tuned for the last, m/s. */
+export const PE2_STALL_SPEED = 20.0
+export const PE2_LEVEL_SPEED = 32.0
+export const PE2_CRUISE_SPEED = 42.0
+
+/** Turn rates at full deflection, rad/s: about two thirds of the Spitfire's nose up and half of its roll. */
+export const PE2_PITCH_RATE = 1.1
+export const PE2_ROLL_RATE = 1.8
+export const PE2_YAW_RATE = 0.45
+
+/** The most the wings can pull, m/s² (about 4 g). */
+export const PE2_MAX_LIFT = 40.0
+
+/**
+ * The muzzles of the two cannon in the top of its nose, which fire in turn along it, and how often: seven and a
+ * half rounds a second between them, fewer than either fighter's.
+ */
+export const PE2_GUN_PIVOTS = [[-0.17, 0.12, -4.08], [0.17, 0.12, -4.08]] as const
+export const PE2_GUN_COOLDOWN_TICKS = 8
+export const PE2_GUN_HEAT = 14.0
+
+/**
+ * The gunner's machine gun under the dome, the triplane's ring gun with a longer barrel: its pivot in the hull
+ * frame, the barrel's length, how far it swings either side of straight astern, how far it dips and lifts, and its
+ * rate. It rests pointing astern, and stops short of the canopy ahead of it on either side.
+ */
+export const PE2_REAR_PIVOT = [0.0, 0.88, -0.72] as const
+export const PE2_REAR_LENGTH = 1.0
+export const PE2_REAR_YAW_LIMIT = 2.1
+export const PE2_REAR_PITCH_MIN = -0.2
+export const PE2_REAR_PITCH_MAX = 1.0
+
+/**
+ * The bombs, eight in the open bay in its belly and four under the wings' roots: the triplane's (`PLANE_BOMB*`),
+ * let go from the middle of the bay, four a second while the pilot holds crouch. One is hung again every ten
+ * seconds, so it has all twelve back in the two minutes the triplane takes for its four.
+ */
+export const PE2_BOMBS = 12
+export const PE2_BOMB_PIVOT = [0.0, -1.1, 0.5] as const
+export const PE2_BOMB_COOLDOWN_TICKS = 15
+export const PE2_BOMB_REGROW_TICKS = 10 * TICK_RATE
+
+/** The pilot under the canopy, and the gunner behind them, facing the tail with the gun before them. */
+export const PE2_SEAT_HEADS = [[0.0, 0.8, -1.62], [0.0, 0.84, -1.08]] as const
+
+/** Whoever gets out stands on the grass beside the body, just behind the wing, where it is climbed into from. */
+export const PE2_EXIT = [1.35, -0.5, 3.2] as const
 
 /**
  * The triplane: a Fokker Dr.I stretched into a two-seater, flown by a pilot (seat 0) who also fires the

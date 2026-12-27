@@ -57,6 +57,8 @@ export interface SeatView {
   sight?: true
   /** Its occupant stands rather than sits: an RG-32's gunner, on their feet in the roof hatch. */
   stand?: true
+  /** Its occupant faces the tail, their own gun put away: a Pe-2's rear gunner, in a dome too narrow for both. */
+  astern?: true
   /**
    * Its occupant works a collective lever (`CollectiveLever`): jump raises it and run lowers it, and it
    * stays where it is let go. The input carries it as `collective`.

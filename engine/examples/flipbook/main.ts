@@ -1,14 +1,18 @@
-import { Effect, type EffectContext, Fog, Geometry, Material, Mesh, ParticleSystem, Scene } from '../../src'
+import { type Book, Effect, type EffectContext, Fog, Geometry, Material, Mesh, ParticleSystem, Scene } from '../../src'
+import { BOOKS } from '../../src/fx/flipbook.wgsl'
 import { orbit, setup } from '../common'
 import { SKY } from '../shared/layout'
 
-// The blast's book of frames (`Flipbook`). `?sheet=colour` lays all its frames out as they are drawn
-// (fire over smoke), `?sheet=motion` their motion, `?sheet=facing` the way their surfaces face and
-// `?sheet=parts` the four things a frame keeps. Without `sheet`, particles play the book over a field:
-// `?life=8` plays it slowly, to see the frames flow into each other, and `?night` puts the sun out.
-// With `&book=smoke` the sheet is of the smoke's book, and `?radius=2` plays a small round's blast.
+// The books of frames (`Flipbook`). `?sheet=colour` lays a book's frames out as they are drawn (fire over
+// smoke), `?sheet=motion` their motion, `?sheet=facing` the way their surfaces face and `?sheet=parts`
+// the four things a frame keeps. Without `sheet`, particles play it over a field: `?life=8` plays it
+// slowly, to see the frames flow into each other, and `?night` puts the sun out. `&book=burst` (or
+// `ball`, `fuel`, `fireAbove`, `smoke`, `smokeAbove`) says which book, `?radius=2` plays a small
+// round's blast, and `?axis=x,y,z` lays the blast along that way.
 const params = new URLSearchParams(location.search)
 const sheet = params.get('sheet')
+const book = (params.get('book') ?? 'ball') as Book
+const pages = BOOKS.find((b) => b.name === book)!
 const { canvas, renderer, camera } = await setup()
 const scene = new Scene()
 scene.background.setHex(sheet ? 0x20262c : SKY)
@@ -42,7 +46,7 @@ fn fs(in: Out) -> @location(0) vec4f {
   }
   let cell = square * 8.0;
   let layer = i32(floor(cell.y)) * 8 + i32(floor(cell.x)) + i32(mode.z);
-  if (layer >= i32(textureNumLayers(colour))) {
+  if (layer >= i32(mode.z + mode.w)) {
     return vec4f(0.0, 0.0, 0.0, 1.0);
   }
   let uv = vec2f(fract(cell.x), 1.0 - fract(cell.y));
@@ -73,7 +77,7 @@ fn fs(in: Out) -> @location(0) vec4f {
 class Sheet extends Effect {
   private gpu: { device: GPUDevice; pipeline: GPURenderPipeline; group: GPUBindGroup; buffer: GPUBuffer } | null = null
 
-  constructor(private readonly mode: number, private readonly first: number) {
+  constructor(private readonly mode: number, private readonly first: number, private readonly frames: number) {
     super()
   }
 
@@ -100,7 +104,7 @@ class Sheet extends Effect {
       })
       this.gpu = { device, pipeline, group, buffer }
     }
-    ctx.device.queue.writeBuffer(this.gpu.buffer, 0, new Float32Array([this.mode, canvas.width / canvas.height, this.first, 0]))
+    ctx.device.queue.writeBuffer(this.gpu.buffer, 0, new Float32Array([this.mode, canvas.width / canvas.height, this.first, this.frames]))
     pass.setPipeline(this.gpu.pipeline)
     pass.setBindGroup(0, this.gpu.group)
     pass.draw(3)
@@ -109,7 +113,7 @@ class Sheet extends Effect {
 }
 
 if (sheet) {
-  scene.add(new Sheet(Math.max(0, ['colour', 'motion', 'facing', 'parts'].indexOf(sheet)), params.get('book') === 'smoke' ? 64 : 0))
+  scene.add(new Sheet(Math.max(0, ['colour', 'motion', 'facing', 'parts'].indexOf(sheet)), pages.first, pages.frames))
   camera.position.set(0, 0, 5)
   const frame = () => {
     renderer.render(scene, camera)
@@ -147,6 +151,7 @@ if (sheet) {
   const life = Number(params.get('life') ?? 2)
   const still = params.get('at')
   const radius = Number(params.get('radius') ?? 5)
+  const axis = (params.get('axis')?.split(',').map(Number) ?? [0, 1, 0]) as [number, number, number]
 
   /** A blast `radius` metres in reach on the ground at (x, z): the fire, and the smoke it leaves. */
   function blast(x: number, z: number, radius: number) {
@@ -160,7 +165,7 @@ if (sheet) {
         velocity: [Math.cos(heading) * out * 0.8, rand(1, 2.5), Math.sin(heading) * out * 0.8],
         life: life * rand(0.8, 1.2),
         size: [radius * big * 0.9, radius * big * 1.5],
-        color: 0x1a1a1a, colorEnd: 0x6a6a6a, glow: 9, alpha: 1, shape: 'flipbook',
+        color: 0x1a1a1a, colorEnd: 0x6a6a6a, glow: 9, alpha: 1, shape: 'book', book: pages.fire ? book : 'ball', axis,
         gravity: -0.8, drag: 1.5, spin: [-0.25, 0.25],
       })
     }
@@ -170,7 +175,7 @@ if (sheet) {
         velocity: [rand(-0.8, 0.8), rand(2.5, 5) * Math.sqrt(radius / 5), rand(-0.8, 0.8)],
         life: life * rand(1.6, 2.4),
         size: [radius * 0.7, radius * rand(1.5, 2.1)],
-        color: 0x55534f, colorEnd: 0xa8a6a2, alpha: 0.7, shape: 'smokebook',
+        color: 0x55534f, colorEnd: 0xa8a6a2, alpha: 0.7, shape: 'book', book: book === 'smokeAbove' || book === 'fireAbove' ? 'smokeAbove' : 'smoke', axis: [0, 1, 0],
         gravity: -0.8, drag: 0.8, spin: [-0.2, 0.2], turbulence: 1,
       })
     }

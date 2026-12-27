@@ -1,12 +1,73 @@
-/** Frames in the blast's book: a blast from its flash to the last wisp of its smoke. */
-export const FLIPBOOK_FRAMES = 64
 /**
- * Frames in the smoke's book: a cloud of hot smoke let go, which rises, rolls over, draws a tail up
- * under it and thins to wisps (`SmokeBake`). It moves slowly, so half the blast's frames carry it.
+ * How a ball of burning gas swells, turns, burns and breaks up: one book of a blast's fire
+ * (`FLIPBOOK_MARCH_WGSL`). Times are shares of the book, 0 to 1, and lengths the volume's units: the
+ * frame is 2 across.
+ */
+export interface FireRecipe {
+  /** The ball's radius at the flash, what it gains by the end, and how fast it gains it. */
+  swell: readonly [small: number, gain: number, rate: number]
+  /** How far the ball has rolled over by the end of the book, in turns or so, and how fast it does at the flash. */
+  roll: readonly [turns: number, rate: number]
+  /** How far the air's eddies have stirred the stuff by the end of the book. */
+  stir: number
+  /** How many times through the book a set of billows is laid down afresh. */
+  renewals: number
+  /** How hot it is at the flash and how fast that dies; how hot its creases stay; and when they begin to die and are out. */
+  heat: readonly [flash: number, cooling: number, creases: number, dying: number, out: number]
+  /** How far spikes of it are thrown out through its skin. */
+  spikes: number
+  /** When the noise begins to eat it to wisps. */
+  eaten: number
+  /** Seen from straight above and not from the side. */
+  above: boolean
+}
+
+/** The ball of gas most blasts are: it swells, rolls over and darkens to soot with fire left in its creases. */
+const BALL: FireRecipe = { swell: [0.2, 0.54, 11], roll: [0.6, 4], stir: 1.2, renewals: 2.5, heat: [1.6, 6, 0.3, 0.2, 0.5], spikes: 0, eaten: 0.4, above: false }
+
+/** The books of a blast's fire, each a formula. */
+export const FIRE_BOOKS = {
+  ball: { frames: 48, recipe: BALL },
+  // High explosive: flung out in spikes at once, its fire gone in the first fifth, and torn up soon after.
+  burst: { frames: 32, recipe: { swell: [0.22, 0.34, 17], roll: [0.12, 4], stir: 1.0, renewals: 2, heat: [1.9, 11, 0.16, 0.08, 0.3], spikes: 0.95, eaten: 0.28, above: false } },
+  // Fuel: slow to swell, rolling right over into a cap, and burning for two thirds of the book.
+  fuel: { frames: 48, recipe: { swell: [0.17, 0.55, 5], roll: [1.15, 2.4], stir: 1.0, renewals: 3, heat: [1.5, 2.6, 0.5, 0.4, 0.85], spikes: 0, eaten: 0.55, above: false } },
+  // The ball again, as it looks from the air over it.
+  fireAbove: { frames: 32, recipe: { ...BALL, above: true } },
+} as const satisfies Record<string, { frames: number; recipe: FireRecipe }>
+
+/**
+ * Frames in each of the smoke's two books: a cloud of hot smoke let go, which rises, rolls over, draws a
+ * tail up under it and thins to wisps (`SmokeBake`), seen from the side and from straight above.
  */
 export const FLIPBOOK_SMOKE_FRAMES = 32
-/** Layers in the arrays: the blast's frames and then the smoke's. */
-export const FLIPBOOK_LAYERS = FLIPBOOK_FRAMES + FLIPBOOK_SMOKE_FRAMES
+
+/** A book of frames a particle can play (`ParticleSpec.book`). */
+export type Book = keyof typeof FIRE_BOOKS | 'smoke' | 'smokeAbove'
+
+/** Every book, in the order its layers come in the arrays, which is also the number a particle's flags hold. */
+export const BOOKS: readonly { name: Book; first: number; frames: number; fire: boolean; upright: boolean }[] = (() => {
+  const books = [
+    // Those with no top, which can be turned any way: the burst is flung out alike all round, and what is seen from above has no up.
+    ...(Object.keys(FIRE_BOOKS) as (keyof typeof FIRE_BOOKS)[]).map((name) => ({ name, frames: FIRE_BOOKS[name].frames, fire: true, upright: name === 'ball' || name === 'fuel' })),
+    { name: 'smoke' as const, frames: FLIPBOOK_SMOKE_FRAMES, fire: false, upright: true },
+    { name: 'smokeAbove' as const, frames: FLIPBOOK_SMOKE_FRAMES, fire: false, upright: false },
+  ]
+  let first = 0
+  return books.map((book) => {
+    const at = first
+    first += book.frames
+    return { ...book, first: at }
+  })
+})()
+
+/** Layers in the arrays: every book's frames, one book after another. A device allows 256 unless asked for more. */
+export const FLIPBOOK_LAYERS = BOOKS.reduce((sum, book) => sum + book.frames, 0)
+/**
+ * The frames of a fire's book lie closer together at its start, where the ball swells fastest: frame `k`
+ * of `n` is this power of `k / (n - 1)` of the way through. The smoke's are evenly spaced.
+ */
+export const FLIPBOOK_WARP = 1.6
 /** Texels across the picture of the air's swirls that bends each particle's frames its own way (`swirlTexels`). */
 export const SWIRL_SIZE = 64
 /** Texels across one frame. */
@@ -17,22 +78,18 @@ export const FLIPBOOK_SIZE = 128
  */
 export const FLIPBOOK_MOTION = 0.05
 
-/** The blast's gas. */
-const GAS = {
-  // The ball's radius at the flash and what it gains by the end, in the volume's units (the frame is 2 across), and how fast it gains it.
-  small: 0.2, gain: 0.54, rate: 11,
-  // How far the ball has rolled over by the end of the book, and how fast it does at the flash: the
-  // roll is quick while the ball is hot and rising, and all but done by a third of the way through.
-  roll: 0.6, rollRate: 4,
-  // How far the air's eddies have stirred the stuff by the end of the book. They stir it evenly throughout.
-  stir: 1.2,
-  // How many times through the book a set of billows is laid down afresh.
-  renewals: 2.5,
-  // How much a unit of gas a unit deep hides.
-  thick: 11,
-} as const
+/** How much a unit of gas a unit deep hides. */
+const THICK = 11
 
 const f = (n: number) => n.toFixed(3)
+
+/** Bytes of the bake's uniform (`Bake` in the shaders): eight whole numbers and four rows of a recipe. */
+export const FLIPBOOK_BAKE_BYTES = 96
+
+/** Lays `recipe` out as the march reads it, after the eight whole numbers. */
+export function recipeRow(recipe: FireRecipe): number[] {
+  return [...recipe.swell, recipe.spikes, ...recipe.roll, recipe.stir, recipe.renewals, ...recipe.heat.slice(0, 4), recipe.heat[4], recipe.eaten, 0, 0]
+}
 
 /** Noise for the bakes: `noise` is gradient noise, and `billows` the round swellings of smoke made of it. */
 export const FLIPBOOK_NOISE_WGSL = /* wgsl */ `
@@ -80,7 +137,7 @@ fn billows(p: vec3f) -> f32 {
 `
 
 /**
- * The first pass of the blast's bake: each frame is a ball of burning gas seen from the side, marched through
+ * The first pass of a fire book's bake, by its recipe (`FireRecipe`): each frame is a ball of burning gas seen from the side, marched through
  * from the front. The ball swells fast and then slowly, rolls over as a rising ball of hot gas does and
  * is stirred by the air's eddies, its skin is pushed in and out by noise that swells and turns with it, its heat dies away from the outside in, and at the end the noise eats it to wisps.
  * A texel keeps the fire's light that reaches the eye, how much it hides, how far toward the eye its
@@ -90,12 +147,24 @@ fn billows(p: vec3f) -> f32 {
 export const FLIPBOOK_MARCH_WGSL = /* wgsl */ `
 struct Bake {
   // The layer this batch begins at, how many frames are in it, the frames in its book, texels across a
-  // frame, and the layer its book begins at.
+  // frame, the layer its book begins at, the layers from one of the batch to the next, and 1 for a book
+  // seen from above.
   base: u32,
   count: u32,
   frames: u32,
   size: u32,
   first: u32,
+  stride: u32,
+  above: u32,
+  pad: u32,
+  // The recipe: the ball's radius at the flash, what it gains and how fast, and how far spikes of it reach.
+  swell: vec4f,
+  // How far it rolls over and how fast at the flash, how far it is stirred, and how often its billows are laid afresh.
+  turn: vec4f,
+  // How hot the flash is and how fast that dies, how hot its creases stay, and when they begin to die.
+  heat: vec4f,
+  // When they are out, and when the noise begins to eat it.
+  end: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> bake: Bake;
@@ -107,28 +176,23 @@ struct Bake {
 // Steps through the volume, front to back.
 const STEPS = 56;
 // How much a unit of gas a unit deep hides.
-const THICK = ${f(GAS.thick)};
+const THICK = ${f(THICK)};
+// How the frames are spaced through the book.
+const WARP = ${FLIPBOOK_WARP};
 
 ${FLIPBOOK_NOISE_WGSL}
 // The ball's radius at \`s\` of the way through the book, in the volume's units (the frame is 2 across).
 fn radius(s: f32) -> f32 {
-  return ${f(GAS.small)} + ${f(GAS.gain)} * (1.0 - exp(-${f(GAS.rate)} * s));
+  return bake.swell.x + bake.swell.y * (1.0 - exp(-bake.swell.z * s));
 }
 
 // How fast the radius grows, per unit of \`s\`.
 fn growth(s: f32) -> f32 {
-  return ${f(GAS.gain * GAS.rate)} * exp(-${f(GAS.rate)} * s);
+  return bake.swell.y * bake.swell.z * exp(-bake.swell.z * s);
 }
 
 // Steps in which the stuff at a point is followed back to where it began.
 const CARRY = 6;
-// How far the ball has rolled over by the end of the book, and how fast it does at the start.
-const ROLL = ${f(GAS.roll)};
-const ROLL_RATE = ${f(GAS.rollRate)};
-// How far the air's eddies have stirred the stuff by the end of the book.
-const STIR = ${f(GAS.stir)};
-// How many times through the book a set of billows is laid down afresh.
-const RENEWALS = ${f(GAS.renewals)};
 
 // The ball rolling over as a rising ball of hot gas does, a ring of spin round its upright axis
 // (Hill's vortex): up through its middle, out over its top and down its sides. The air round it
@@ -162,18 +226,18 @@ fn eddies(q: vec3f) -> vec3f {
 
 // How far the roll has gone at \`s\`, and how fast it goes there, per unit of \`s\`.
 fn rolled(s: f32) -> f32 {
-  return ROLL * (1.0 - exp(-ROLL_RATE * s));
+  return bake.turn.x * (1.0 - exp(-bake.turn.y * s));
 }
 
 fn rolling(s: f32) -> f32 {
-  return ROLL * ROLL_RATE * exp(-ROLL_RATE * s);
+  return bake.turn.x * bake.turn.y * exp(-bake.turn.y * s);
 }
 
 // Where the stuff now at \`q\` was \`since\` of the book ago: followed back against the roll and the eddies.
 fn carried(q: vec3f, s: f32, since: f32) -> vec3f {
   var at = q;
   let byRoll = (rolled(s) - rolled(s - since)) / f32(CARRY);
-  let byEddies = STIR * since / f32(CARRY);
+  let byEddies = bake.turn.z * since / f32(CARRY);
   for (var k = 0; k < CARRY; k++) {
     at -= roll(at) * byRoll + eddies(at) * byEddies;
   }
@@ -203,8 +267,8 @@ fn gas(p: vec3f, s: f32) -> vec2f {
   var n = 0.0;
   var spread = 0.0;
   for (var lot = 0; lot < 2; lot++) {
-    let turn = s * RENEWALS + f32(lot) * 0.5;
-    let since = min(fract(turn) / RENEWALS, s);
+    let turn = s * bake.turn.w + f32(lot) * 0.5;
+    let since = min(fract(turn) / bake.turn.w, s);
     let share = 1.0 - abs(2.0 * fract(turn) - 1.0);
     let was = carried(here, s, since);
     n += share * billows(was * 1.35 + vec3f(3.1 + floor(turn) * 7.3, 7.7 + f32(lot) * 13.1, s * 1.1));
@@ -214,14 +278,21 @@ fn gas(p: vec3f, s: f32) -> vec2f {
   n = clamp(0.35 + (n - 0.35) / sqrt(spread), 0.0, 1.0);
   // The skin is smooth at the flash and ever more broken after it.
   let rough = mix(0.5, 1.3, smoothstep(0.0, 0.45, s));
-  let inside = 1.0 - r + (n - 0.35) * rough;
+  var inside = 1.0 - r + (n - 0.35) * rough;
+  if (bake.swell.w > 0.0) {
+    // Spikes flung out through the skin, each along its own way from the heart, so they lengthen as the
+    // ball swells and taper as they go; and they are blunted as the air stops them.
+    let way = normalize(here + vec3f(1e-4));
+    let spike = max(noise(way * 2.7 + vec3f(4.7, 1.9, 8.3)), 0.0) + 0.6 * max(noise(way * 5.9 + vec3f(2.2, 6.1, 0.8)), 0.0);
+    inside += bake.swell.w * (spike - 0.22) * (1.0 - 0.6 * smoothstep(0.2, 0.7, s));
+  }
   var thick = smoothstep(0.0, 0.3, inside);
   // The end: the noise eats it from its thin places, and what is left thins.
-  let late = smoothstep(0.4, 1.0, s);
+  let late = smoothstep(bake.end.y, 1.0, s);
   thick *= smoothstep(late * 0.85 - 0.14, late * 0.85 + 0.12, n) * (1.0 - 0.6 * late);
-  // Hot at the heart and where the billows have just turned out, cooling quickly: by a third of the
-  // way through only the creases still burn.
-  let fuel = 1.6 * exp(-6.0 * s) + 0.3 * (1.0 - smoothstep(0.2, 0.5, s));
+  // Hot at the heart and where the billows have just turned out, and cooling: after a while only the
+  // creases still burn.
+  let fuel = bake.heat.x * exp(-bake.heat.y * s) + bake.heat.z * (1.0 - smoothstep(bake.heat.w, bake.end.x, s));
   // What the roll brings up from the heart is hottest in its creases too, and half as hot on its swellings.
   let hot = clamp((1.1 - deep * 0.85 + (0.35 - n) * 1.8) * fuel, 0.0, 1.0) * mix(1.0, 0.5, smoothstep(0.2, 0.55, n));
   return vec2f(thick, hot);
@@ -232,12 +303,16 @@ fn march(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= bake.size || id.y >= bake.size || id.z >= bake.count) {
     return;
   }
-  let s = f32(bake.base - bake.first + id.z) / f32(bake.frames - 1u);
+  // How far through the book this frame is, and how much of it goes by from one frame to the next here.
+  let u = f32(bake.base - bake.first + id.z) / f32(bake.frames - 1u);
+  let hop = 0.5 / f32(bake.frames - 1u);
+  let s = pow(u, WARP);
+  let gone = pow(u + hop, WARP) - pow(max(u - hop, 0.0), WARP);
   let xy = (vec2f(id.xy) + 0.5) / f32(bake.size) * 2.0 - 1.0;
   // Carried outward with the swelling ball: the speed of the stuff at a point is its place times this.
-  let outward = growth(s) / radius(s) / f32(bake.frames - 1u);
+  let outward = growth(s) / radius(s) * gone;
   // And rolled and stirred: that speed, in the ball's own units, times this.
-  let turned = radius(s) / f32(bake.frames - 1u);
+  let turned = radius(s) * gone;
   let step = 2.0 / f32(STEPS);
   var through = 1.0;
   var light = 0.0;
@@ -245,7 +320,11 @@ fn march(@builtin(global_invocation_id) id: vec3u) {
   var motion = vec2f(0.0);
   for (var k = 0; k < STEPS; k++) {
     let z = 1.0 - (f32(k) + 0.5) * step;
-    let p = vec3f(xy, z);
+    // Seen from above, the depth into the view is down through the ball and the top of the frame is away to the back.
+    var p = vec3f(xy, z);
+    if (bake.above == 1u) {
+      p = vec3f(xy.x, z, -xy.y);
+    }
     let g = gas(p, s);
     if (g.x <= 0.0) {
       continue;
@@ -256,7 +335,8 @@ fn march(@builtin(global_invocation_id) id: vec3u) {
     light += part * g.y * g.y * 1.6;
     height += part * z;
     let q = p / radius(s);
-    motion += part * (p.xy * outward + (roll(q) * rolling(s) + eddies(q) * STIR).xy * turned);
+    let going = p * outward + (roll(q) * rolling(s) + eddies(q) * bake.turn.z) * turned;
+    motion += part * select(going.xy, vec2f(going.x, -going.z), bake.above == 1u);
     through *= 1.0 - hides;
     if (through < 0.01) {
       break;
@@ -282,6 +362,7 @@ struct Bake {
   frames: u32,
   size: u32,
   first: u32,
+  stride: u32,
 }
 
 @group(0) @binding(0) var<uniform> bake: Bake;
@@ -325,7 +406,7 @@ fn finish(@builtin(global_invocation_id) id: vec3u) {
     around += heightAt(at + vec2i(round(vec2f(cos(a), sin(a)) * 5.0)), layer);
   }
   let open = clamp(0.6 + (h - around / 8.0) * 5.0, 0.0, 1.0);
-  let to = bake.base + id.z;
+  let to = bake.base + id.z * bake.stride;
   textureStore(colour, at, to, vec4f(t.x, open, clamp(t.y * 0.5 + 0.5, 0.0, 1.0), t.z));
   // From the volume's units (2 across the frame) to shares of the frame's width.
   textureStore(motion, at, to, vec4f(clamp(m * 0.5 / MOTION, vec2f(-1.0), vec2f(1.0)), normal.xy));

@@ -514,6 +514,48 @@ fn rounds_meet_the_helicopters_own_outline_not_its_physics_box() {
     assert!(meets([-15.0, 1.7, 4.85], [1.0, 0.0, 0.0]), "the tailplane");
 }
 
+/// A Pe-2 standing by itself in the test world.
+fn pe2(game: &mut Game) -> u32 {
+    let vid = crate::mechanics::vehicles::add_vehicle(&mut game.world, shared::consts::KIND_PE2, [0.0, 2.47, 80.0], 0.0);
+    for _ in 0..60 {
+        game.step();
+    }
+    vid
+}
+
+#[test]
+fn rounds_meet_a_pe2s_own_outline_and_pass_between_its_engines_and_its_body() {
+    let mut game = game();
+    let vid = pe2(&mut game);
+    let pose = game.world.physics.car_pose(vid).unwrap();
+    let meets = |local: [f32; 3], dir: [f32; 3]| game.world.physics.cast_ray_hit(pose.world_point(local), pose.world_dir(dir), 30.0, 0).is_some_and(|(_, hit)| hit == Some(vid));
+    for x in [-2.36, 2.36] {
+        assert!(meets([x, -0.7, -15.0], [0.0, 0.0, 1.0]), "the engine under the wing, from ahead");
+        assert!(meets([x * 1.05, 1.3, 11.0], [0.0, 0.0, -1.0]), "the fin behind it, from astern");
+        assert!(!meets([x * 0.6, -0.8, -15.0], [0.0, 0.0, 1.0]), "between the engine and the body, under the wing");
+        assert!(meets([x * 3.2, 15.0, 0.5], [0.0, -1.0, 0.0]), "the wing near its tip, from above");
+        assert!(!meets([x * 3.2, 15.0, 2.5], [0.0, -1.0, 0.0]), "but not behind it");
+    }
+    assert!(meets([0.0, 0.9, -15.0], [0.0, 0.0, 1.0]), "the canopy, from ahead");
+    assert!(!meets([-15.0, 0.9, 4.0], [1.0, 0.0, 0.0]), "over its back");
+}
+
+#[test]
+fn either_of_a_pe2s_engines_shot_out_stops_it() {
+    for side in [-1.0, 1.0] {
+        let mut game = game();
+        let vid = pe2(&mut game);
+        let mut rounds = 0;
+        while part(&game, vid, Part::Engine) > 0 && rounds < 40 {
+            // From outside on that side: a ball stops in the first engine it meets.
+            cannon_at(&mut game, vid, [side * 2.36, -0.35, -1.5], [side, 0.0, 0.0]);
+            rounds += 1;
+        }
+        assert_eq!(part(&game, vid, Part::Engine), 0, "after {rounds} rounds");
+        assert_eq!(condition(&game, vid).power, 0.0);
+    }
+}
+
 #[test]
 fn a_round_through_a_walkers_cab_hits_its_pilot() {
     let mut game = game();

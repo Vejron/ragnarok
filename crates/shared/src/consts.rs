@@ -53,9 +53,10 @@ pub use crate::vehicles::anvil::*;
 pub use crate::vehicles::skua::*;
 pub use crate::vehicles::himars::*;
 pub use crate::vehicles::gmlrs::*;
+pub use crate::vehicles::pe2::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 139;
+pub const PROTOCOL_VERSION: u8 = 140;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -230,6 +231,8 @@ pub const KIND_BV206: u8 = 65;
 pub const KIND_HIMARS: u8 = 66;
 /// The HIMARS's guided rocket, flown from its nose by the gunner who fired it, as `KIND_MISSILE` is.
 pub const KIND_GMLRS: u8 = 67;
+/// The Pe-2: a light bomber with two engines, a crew of two and twelve bombs.
+pub const KIND_PE2: u8 = 68;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 

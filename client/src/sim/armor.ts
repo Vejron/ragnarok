@@ -4,7 +4,7 @@
  * when a round meets the armour (`Armor` messages).
  */
 
-import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, KIND_AIR_AMBULANCE, KIND_HELI, KIND_HUEY, KIND_PLANE, KIND_SPITFIRE, KIND_SEAPLANE, KIND_WALKER } from '@/net/codec'
+import { ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, KIND_AIR_AMBULANCE, KIND_HELI, KIND_HUEY, KIND_PE2, KIND_PLANE, KIND_SPITFIRE, KIND_SEAPLANE, KIND_WALKER } from '@/net/codec'
 import { PARTS } from './armor-consts.generated'
 export * from './armor-consts.generated'
 
@@ -45,6 +45,7 @@ const GONE_WORDS = ['destroyed', 'destroyed', 'broken', 'broken', 'destroyed', '
 const SIDE_PARTS = new Map<number, readonly [string, string?]>([
   [KIND_PLANE, ['Left wing', 'Right wing']],
   [KIND_SPITFIRE, ['Left wing', 'Right wing']],
+  [KIND_PE2, ['Left wing', 'Right wing']],
   [KIND_SEAPLANE, ['Left wing', 'Right wing']],
   [KIND_WALKER, ['Left leg', 'Right leg']],
   [KIND_HELI, ['Tail rotor']],

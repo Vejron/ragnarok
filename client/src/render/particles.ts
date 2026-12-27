@@ -1,4 +1,4 @@
-import { Color, ParticleSystem, type EmitSpec as EngineEmit, type ParticleSpec as EngineSpec } from '@ragnarok/engine'
+import { type Book, Color, ParticleSystem, type EmitSpec as EngineEmit, type ParticleSpec as EngineSpec } from '@ragnarok/engine'
 import { tinted } from './groundlight'
 import { HALO } from './looks'
 
@@ -37,12 +37,15 @@ export interface ParticleSpec {
   wind?: number
   /**
    * `puff` gives smoke a billowy edge; `drop` is a bead of liquid that stays whole until it lands; `glare`
-   * is light with no edge at all; `flipbook` plays the engine's book of a blast once over its life, fire
-   * and then smoke: `glow` is how bright its fire burns and `color` the colour of its smoke; `smokebook`
-   * plays the book of the smoke that stands after a blast, a cloud that rolls over and trails a tail.
+   * is light with no edge at all; `book` plays one of the engine's books of frames (`book`) once over its
+   * life, fire and then smoke: `glow` is how bright its fire burns and `color` the colour of its smoke.
    * `spark` is a hot grain as a line of light as thin as it is, blurred out behind it by its motion.
    */
-  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook' | 'spark'
+  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'book' | 'spark'
+  /** The book a `book` plays: a kind of fire, or the smoke that stands after a blast, from the side or from above. */
+  book?: Book
+  /** The way the top of its book points, a unit vector; up the screen without it. */
+  axis?: readonly [number, number, number]
   /** Water: glows with the sun behind it and its drops glint (spray, mist). */
   scatter?: boolean
 }
@@ -147,6 +150,8 @@ export class Particles {
       turbulence: spec.turbulence,
       wind: spec.wind,
       shape: spec.shape,
+      book: spec.book,
+      axis: spec.axis,
       scatter: spec.scatter,
     }
     this.root.spawn(engine)

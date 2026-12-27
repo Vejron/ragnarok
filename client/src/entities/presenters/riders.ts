@@ -5,6 +5,7 @@ import { TowedGun } from '@/render/towedgun'
 import { KIND_APE, KIND_MEDIC, KIND_OFFICER } from '@/net/codec'
 import { colorFor, knownPlayer, setPlayer } from '@/profile'
 import { seatView } from '@/seats'
+import { ITEM_NONE } from '@/sim/items'
 import { doorOf, seatHead, vehicleDef } from '@/sim/vehicles'
 import { lookOf, type DoorStep } from '@/render/character'
 import type { Apes } from '../apes'
@@ -17,6 +18,9 @@ import type { Vehicles } from './vehicles'
 
 /** The team the emergency services are on (`TEAM_SERVICES` on the server): nobody's enemy. */
 const SERVICES_TEAM = 254
+
+/** Turned right round: a seat that faces the tail (`SeatView.astern`). */
+const ASTERN = new Quaternion(0, 1, 0, 0)
 
 /** What carries `local`, a point of a `kind` in the hull frame: the model, or its rear car for one behind the joint of a vehicle built of two. */
 function carrier(model: VehicleModel, kind: number, local: readonly [number, number, number]) {
@@ -44,6 +48,7 @@ export function seatFrame(model: VehicleModel, kind: number, index: number, head
   head.x += position.x
   head.y += position.y
   head.z += position.z
+  if (seatView(kind, index).astern) rotation.multiply(ASTERN)
   return true
 }
 
@@ -111,7 +116,7 @@ export class Riders implements Presenter<Frame> {
     // In their uniform at the wheel too: a police car's crew as police, an ambulance's as medics.
     avatar.look = lookOf(kind)
     avatar.dead = false
-    avatar.held = entity.flags?.held ?? 0
+    avatar.held = seatView(car.kind, seat).astern ? ITEM_NONE : (entity.flags?.held ?? ITEM_NONE)
     avatar.seat(this.head, this.turn, entity.heading?.yaw ?? car.yaw, entity.look?.pitch ?? 0, frame.dt, seatView(car.kind, seat).stand === true, doorStep(model, car.kind, seat, step, this.door))
   }
 

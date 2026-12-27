@@ -1,7 +1,7 @@
 //! What each vehicle kind looks like beyond its model: the paint it wears, how its gun runs back when
 //! it fires and how its shot looks at the muzzle, and whether it has lamps. Every kind in `shared::vehicles::VEHICLES` has a row in [`KINDS`].
 
-use crate::gear::{Gear, SPITFIRE_GEAR};
+use crate::gear::{Gear, PE2_GEAR, SPITFIRE_GEAR};
 use crate::muzzles::{self, Muzzle};
 use crate::spin::{LOITER_PROP, PLANE_PROP, Prop, RAFT_PROP, Rotor, SUBMARINE_SCREW};
 use crate::tracks::{self, Tracks};
@@ -319,6 +319,8 @@ pub const KINDS: &[KindLook] = &[
     gunned(KIND_SPITFIRE, Paint::Modelled, Slide::gun(0.04, 0.05)).marking(0.16).closed(EVERY).propelled(PLANE_PROP).folding(SPITFIRE_GEAR),
     // A lighter army green, under the red crosses of its model.
     plain(KIND_BV206, Paint::Coats(&[0x66755f])).marking(0.6).closed(EVERY).tracked(&tracks::RUBBER_BAND),
+    // Painted by its model's own picture, green, tan and blue-black over light blue.
+    gunned(KIND_PE2, Paint::Modelled, Slide::gun(0.04, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.24).closed(EVERY).propelled(PLANE_PROP).folding(PE2_GEAR),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.

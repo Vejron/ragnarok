@@ -4726,6 +4726,205 @@
     },
     {
       "airframe": {
+        "cruise": 42.0,
+        "floats": false,
+        "stall": 20.0,
+        "top": 54.0
+      },
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": true,
+        "modules": [
+          {
+            "hp": 180,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 180,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 130,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 200,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 200,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind glass",
+      "crewGuns": false,
+      "density": 560.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "fuel": 540.0,
+      "gait": null,
+      "height": 1.399999976158142,
+      "hp": 250,
+      "kind": 68,
+      "length": 8.0,
+      "lift": "Wing",
+      "mass": 7526.400390625,
+      "maxSpeed": 0.0,
+      "model": "pe2",
+      "mountSeat": null,
+      "mounts": [
+        {
+          "aim": {
+            "centre": 180.0,
+            "pitch": [
+              -11.459156036376953,
+              57.295780181884766
+            ],
+            "slew": 229.18312072753906,
+            "type": "mount",
+            "yawLimit": 120.32113647460938
+          },
+          "ammo": null,
+          "cooldownS": 0.13333334028720856,
+          "fire": {
+            "damage": 14,
+            "name": "Machine gun",
+            "pen": {
+              "calibre": 7.920000076293945,
+              "far": 7.0,
+              "farM": 300.0,
+              "kind": "Ball",
+              "near": 10.0
+            },
+            "planeDamage": 7,
+            "range": 300.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 3
+          },
+          "jamRounds": 16.0,
+          "needs": [],
+          "rpm": 449.9999694824219,
+          "seat": 1,
+          "sight": false,
+          "spreadDeg": 0.687549352645874,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": null,
+          "cooldownS": 0.13333334028720856,
+          "fire": {
+            "damage": 45,
+            "name": "Autocannon",
+            "pen": {
+              "calibre": 20.0,
+              "far": 16.0,
+              "farM": 400.0,
+              "kind": "Ball",
+              "near": 28.0
+            },
+            "planeDamage": 20,
+            "range": 400.0,
+            "speed": 280.0,
+            "type": "bullet",
+            "vehicleDamage": 10
+          },
+          "jamRounds": 19.0,
+          "needs": [],
+          "rpm": 449.9999694824219,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.343774676322937,
+          "standIn": null
+        },
+        {
+          "aim": {
+            "type": "fixed"
+          },
+          "ammo": {
+            "full": 12,
+            "refill": "regrow",
+            "refillS": 10.0
+          },
+          "cooldownS": 0.25,
+          "fire": {
+            "name": "Bombs",
+            "rounds": [
+              {
+                "blastDamage": 110.0,
+                "blastRadius": 6.0,
+                "name": "Bomb",
+                "pen": {
+                  "calibre": 250.0,
+                  "far": 60.0,
+                  "farM": 1.0,
+                  "kind": "He",
+                  "near": 60.0
+                }
+              }
+            ],
+            "type": "drop"
+          },
+          "jamRounds": null,
+          "needs": [
+            "4 m up"
+          ],
+          "rpm": 240.0,
+          "seat": 0,
+          "sight": false,
+          "spreadDeg": 0.0,
+          "standIn": null
+        }
+      ],
+      "name": "Pe-2",
+      "rotor": null,
+      "seats": 2,
+      "slug": "pe2",
+      "swim": null,
+      "topSpeed": 54.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 1.2000000476837158
+    },
+    {
+      "airframe": {
         "cruise": 35.0,
         "floats": true,
         "stall": 18.0,

@@ -1,16 +1,26 @@
-import { FLIPBOOK_FINISH_WGSL, FLIPBOOK_FRAMES, FLIPBOOK_LAYERS, FLIPBOOK_MARCH_WGSL, FLIPBOOK_SIZE, FLIPBOOK_SMOKE_FRAMES, SWIRL_SIZE, flipbookShrinkWgsl, swirlTexels } from './flipbook.wgsl'
+import {
+  BOOKS, FIRE_BOOKS, FLIPBOOK_BAKE_BYTES, FLIPBOOK_FINISH_WGSL, FLIPBOOK_LAYERS, FLIPBOOK_MARCH_WGSL, FLIPBOOK_SIZE, FLIPBOOK_SMOKE_FRAMES, SWIRL_SIZE, flipbookShrinkWgsl, recipeRow, swirlTexels,
+} from './flipbook.wgsl'
 import { SmokeBake } from './smokebake'
 
-/** Frames of the blast's book baked in one of the game's frames. The smoke's book is baked a frame in each, as its air must be moved on from one to the next. */
+/** Frames of a fire's book baked in one of the game's frames. The smoke's is baked a frame in each, as its air must be moved on from one to the next. */
 const BATCH = 8
 
+/** The fire's frames in the batches they are baked in, none of two books. */
+const BATCHES = BOOKS.filter((book) => book.fire).flatMap(({ name, first, frames }) =>
+  Array.from({ length: Math.ceil(frames / BATCH) }, (_, k) => ({ recipe: FIRE_BOOKS[name as keyof typeof FIRE_BOOKS].recipe, first, frames, base: first + k * BATCH, count: Math.min(BATCH, frames - k * BATCH) })))
+/** The first layer of the smoke's book, seen from the side. The same smoke seen from above is the book after it. */
+const SMOKE_FIRST = BOOKS.find((book) => book.name === 'smoke')!.first
+
 /**
- * A blast as a book of pictures, for particles to play (`shape: 'flipbook'`): a ball of fire that swells,
- * darkens to smoke and breaks up, with each frame's motion beside it so that the frames flow into each
- * other and are not cross-faded. After it in the same arrays is a second book, the smoke that stands
- * after a blast (`shape: 'smokebook'`): a cloud that rolls over as it rises and trails a tail, which is not a formula but hot smoke let go in a box of air (`SmokeBake`). They are worked out on the GPU, a few frames with each frame drawn after
- * the device is made, so nothing is downloaded and the first frame does not wait for it. Until a frame
- * is baked it is empty, and a particle showing it shows nothing.
+ * Blasts as books of pictures, for particles to play (`shape: 'book'`): balls of fire that swell, darken
+ * to smoke and break up, each by a recipe of its own (`FIRE_BOOKS`), and the smoke that stands after
+ * them, a cloud that rolls over as it rises and trails a tail, which is not a formula but hot smoke let
+ * go in a box of air (`SmokeBake`). Fire and smoke are each there from the side and from above. Every
+ * frame has its motion beside it, so that the frames flow into each other and are not cross-faded. They
+ * are worked out on the GPU, a few frames with each frame drawn after the device is made, so nothing is
+ * downloaded and the first frame does not wait for it. Until a frame is baked it is empty, and a
+ * particle showing it shows nothing.
  */
 export class Flipbook {
   /** One layer a frame: the fire's light, how open the surface is, its height toward the eye, what it hides. */
@@ -26,7 +36,8 @@ export class Flipbook {
   private readonly textures: GPUTexture[]
   /** What the march writes and the finish reads, a batch of frames at a time; gone once the book is whole. */
   private scratch: GPUTexture[] | null
-  private readonly data = new Uint32Array(8)
+  private readonly data = new Uint32Array(FLIPBOOK_BAKE_BYTES / 4)
+  private readonly recipe = new Float32Array(this.data.buffer, 32)
   private readonly buffer: GPUBuffer
   private readonly marchPipeline: GPUComputePipeline
   private readonly finishPipeline: GPUComputePipeline
@@ -36,8 +47,11 @@ export class Flipbook {
   private smoke: SmokeBake | null
   /** Frames drawn in which the smoke's air has only been set moving, before its first frame is written. */
   private led = 0
-  /** The next layer to bake; past the last, the smaller sizes are made, and after that the books are whole. */
-  private next = 0
+  /** Batches of the fire's frames baked, and frames of the smoke's book. */
+  private burnt = 0
+  private smoked = 0
+  /** The frames' smaller sizes are made, and the books are whole. */
+  private shrunk = false
 
   constructor(private readonly device: GPUDevice) {
     const levels = Math.log2(FLIPBOOK_SIZE) + 1
@@ -57,7 +71,7 @@ export class Flipbook {
     this.scratch = [0, 1].map(() => device.createTexture({
       label: 'flipbook scratch', size: [FLIPBOOK_SIZE, FLIPBOOK_SIZE, BATCH], format: 'rgba16float', usage,
     }))
-    this.buffer = device.createBuffer({ label: 'flipbook bake', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.buffer = device.createBuffer({ label: 'flipbook bake', size: FLIPBOOK_BAKE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     const pipeline = (label: string, code: string, entryPoint: string) => device.createComputePipeline({
       label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint },
     })
@@ -81,12 +95,12 @@ export class Flipbook {
 
   /** True once every frame and its smaller sizes are baked. */
   get whole() {
-    return this.next > FLIPBOOK_LAYERS
+    return this.shrunk
   }
 
   /** Bakes the next frames, if any are left: call it once for each frame drawn. */
   bake(encoder: GPUCommandEncoder) {
-    if (this.next > FLIPBOOK_LAYERS) {
+    if (this.shrunk) {
       // The frame that used the scratch and the smoke's air has been submitted by now.
       if (this.scratch) for (const texture of this.scratch) texture.destroy()
       this.scratch = null
@@ -102,29 +116,31 @@ export class Flipbook {
       pass.setBindGroup(0, this.finishGroup)
       pass.dispatchWorkgroups(groups, groups, count)
     }
-    if (this.next >= FLIPBOOK_FRAMES && this.next < FLIPBOOK_LAYERS) {
-      // The smoke's book: its air is moved on, and after the lead a frame is written each time.
+    const batch = BATCHES[this.burnt]
+    if (!batch && this.smoked < FLIPBOOK_SMOKE_FRAMES) {
+      // The smoke's books: its air is moved on, and after the lead a frame of each is written each time.
       if (this.led < SmokeBake.lead) {
         this.led++
         this.smoke!.step(encoder, 0, () => {})
         return
       }
-      this.data.set([this.next, 1, FLIPBOOK_SMOKE_FRAMES, FLIPBOOK_SIZE, FLIPBOOK_FRAMES])
+      this.data.set([SMOKE_FIRST + this.smoked, 2, FLIPBOOK_SMOKE_FRAMES, FLIPBOOK_SIZE, SMOKE_FIRST, FLIPBOOK_SMOKE_FRAMES, 0, 0])
       device.queue.writeBuffer(this.buffer, 0, this.data)
-      this.smoke!.step(encoder, (this.next - FLIPBOOK_FRAMES) / (FLIPBOOK_SMOKE_FRAMES - 1), (pass) => finish(pass, 1))
-      this.next++
+      this.smoke!.step(encoder, this.smoked / (FLIPBOOK_SMOKE_FRAMES - 1), (pass) => finish(pass, 2))
+      this.smoked++
       return
     }
     const pass = encoder.beginComputePass({ label: 'flipbook' })
-    if (this.next < FLIPBOOK_FRAMES) {
-      const count = Math.min(BATCH, FLIPBOOK_FRAMES - this.next)
-      this.data.set([this.next, count, FLIPBOOK_FRAMES, FLIPBOOK_SIZE, 0])
+    if (batch) {
+      const { recipe, first, frames, base, count } = batch
+      this.data.set([base, count, frames, FLIPBOOK_SIZE, first, 1, recipe.above ? 1 : 0, 0])
+      this.recipe.set(recipeRow(recipe))
       device.queue.writeBuffer(this.buffer, 0, this.data)
       pass.setPipeline(this.marchPipeline)
       pass.setBindGroup(0, this.marchGroup)
       pass.dispatchWorkgroups(groups, groups, count)
       finish(pass, count)
-      this.next += count
+      this.burnt++
     } else {
       // Every frame is in: each size is halved into the next, all the frames at once.
       this.textures.forEach((texture, i) => {
@@ -143,7 +159,7 @@ export class Flipbook {
           pass.dispatchWorkgroups(across, across, FLIPBOOK_LAYERS)
         }
       })
-      this.next++
+      this.shrunk = true
     }
     pass.end()
   }

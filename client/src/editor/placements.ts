@@ -48,6 +48,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 6, name: 'Plane', icon: 'P' },
   // Every letter is taken: the ring its air force wore. It wants twelve metres clear for its wings.
   { kind: 64, name: 'Spitfire', icon: '◉' },
+  // Its wings are seventeen metres across: it wants twenty clear, and a long straight run ahead of it.
+  { kind: 68, name: 'Pe-2', icon: '▼' },
   // Afloat where it is placed on open water, on its wheels anywhere else.
   { kind: 27, name: 'Seaplane', icon: 'F' },
   // It stands on its panels' lower edges: give it room either side.

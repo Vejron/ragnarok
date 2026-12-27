@@ -492,7 +492,7 @@ constants: the autopilot, the throttle settings, the ceiling and the turn back f
 
 #### Loops
 
-The triplane, the Spitfire, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by holding S.
+The triplane, the Spitfire, the Pe-2, the seaplane and the [Ion](#ion) loop, by mouse or (the planes) by holding S.
 
 - **The look is a frame of its own** (`aviator` in `client/src/cameras.ts`): the mouse turns it about
   the screen's own axes, so pulled back far enough it goes over the top, and its top leans after the
@@ -528,6 +528,33 @@ Model: `tools/vehicles/build_spitfire.py`, from a downloaded one (`CREDITS.md`),
 flash it paints over: outside a battle it is plain camouflage, and in one it wears its side's emblems
 (`looks::emblems`). Its nodes have the triplane's names, with `gear_L` and `gear_R` under the wings, hinged
 where they fold; `SpitfireModel` extends `PlaneModel`.
+
+### Pe-2
+
+`pe2.rs`, `KIND_PE2`. A Petlyakov Pe-2 at its real size, 17 m across: a light bomber with two engines, a pilot
+and a rear gunner. It flies as the other planes do, about as fast as the triplane flat out, but turns and rolls
+far more slowly than the Spitfire and takes much more to bring down. It wants about 20 m clear to stand in and a
+straight, flat run of 120 m to take off along.
+
+- **Bombs.** Twelve of the triplane's: four under the wing roots and eight in an open bay in the belly. Held, C
+  drops four a second, so a full load falls in a line some 130 m long at cruise. One comes back every 10 s, in the
+  air or on the ground. The bomb sight and the ribbon are the triplane's.
+- **Nose guns.** Two 20 mm firing in turn straight ahead, more slowly than the fighters'.
+- **Rear gun.** The triplane's machine gun behind the canopy, which rests over the tail and swings 120 degrees to
+  either side of it (`PE2_REAR_YAW_LIMIT`), so never through the canopy. Its
+  gunner sits facing the tail, their own rifle put away (`SeatView.astern`).
+- **Its engines** are one part in two places: what hurts either is felt in both, and either shot out stops the
+  plane. Its wings come off outside them.
+- **On the ground** it sits back on its tail wheel, as the Spitfire does, on softer springs: its wheels are wide
+  apart under a thin body, which stiff dampers would rock.
+- **Its wheels fold away**, the main legs back into the engines' nacelles and the tail wheel into the tail, and
+  doors shut over them (`PE2_GEAR` in `looks::gear`). As the Spitfire's, that is only drawn.
+- **Sound.** Two V12s a little out of step, lower than the Spitfire's.
+
+Model: `tools/vehicles/build_pe2.py`, built to numbers measured off pictures, with a
+[baked surface](VEHICLES.md#baked-surfaces) and its camouflage in its picture of colours. Its nodes have the
+triplane's names, but `prop_L`/`prop_R` and `rudder_L`/`rudder_R` for its pairs, `bomb_1..12`, and `gear_L`,
+`gear_R`, `gear_tail` and their doors under the hull. `Pe2Model` extends `PlaneModel`.
 
 ### Seaplane
 

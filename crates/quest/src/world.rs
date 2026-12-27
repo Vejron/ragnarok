@@ -53,7 +53,7 @@ use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
 use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGTH, SKUA_ARM_PIVOT, SKUA_ARM_X, BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
-use shared::items::{HOTBAR_SLOTS, ItemKind, SLOT_NONE, def};
+use shared::items::{HOTBAR_SLOTS, ITEM_NONE, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
 use shared::protocol::{is_drone, DAMAGE_FRONT, LIMB_ALL, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
 use looks::footfall::{STEP_FELT, STEP_SHAKE, step_dust};
@@ -1915,7 +1915,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         shot.position = entities.shells.drawn(shot.id, shot.position, hull);
                     }
                 }
-                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &mut link.client.entities.rounds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |x, z| streamer.surface_at(x, z), |at| {
+                tally.flying = tally.flying.max(gunfire.draw(tick, seconds, &mut link.client.entities.rounds, &in_flight, &mut bodies, &mut engine.streaks, &mut engine.particles, |at| vkengine::effects::Under::of(at, streamer.surface_at(at[0], at[2]), winter, |x, z| link.client.world.ground_at(x, z)), |at| {
                     // At or under the water's surface, waves and all, or its still level, as the browser's `Surroundings.watery`.
                     let physics = &link.client.world.physics;
                     let (x, z) = (at[0] as f32, at[2] as f32);
@@ -2556,15 +2556,15 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 }
                             }
                             turning.ride(&lifts, seconds);
-                            // An aeroplane's wheels fold away well clear of the ground or the water, each on
-                            // its leg, which goes with the wing it is on.
-                            if let Some((legs, gear)) = parts.legs.zip(looks::look(shown.kind).and_then(|look| look.gear)) {
+                            // An aeroplane's wheels fold away well clear of the ground or the water, each leg and
+                            // the doors over it, and go with the wing they are on.
+                            if let Some(gear) = looks::look(shown.kind).and_then(|look| look.gear) {
                                 let physics = &link.client.world.physics;
                                 let at = [x as f32, y as f32, z as f32];
                                 let under = physics.ground_under(at).into_iter().chain(physics.water_surface(at[0], at[2])).fold(f32::MIN, f32::max);
                                 let folded = turning.fold(&gear, at[1] - under, seconds);
-                                for (side, leg) in legs.iter().enumerate().filter(|(_, leg)| !wrecked && !part_gone(leg.shed_by)) {
-                                    let (position, orientation) = cockpit::turned(leg.leg.pivot, gear.turn(side == 0, folded)).on(position, orientation);
+                                for leg in parts.legs.iter().filter(|leg| !wrecked && !part_gone(leg.shed_by)) {
+                                    let (position, orientation) = cockpit::turned(leg.leg.pivot, leg.fold.turn(folded)).on(position, orientation);
                                     bodies.push(Body { shape: leg.leg.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                                 }
                             }
@@ -3083,18 +3083,21 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             }
                             continue;
                         }
-                        let Some([outfit, weapon]) = people.parts(rider.kind, rider.id, rider.held) else { continue };
+                        let astern = crate::figures::faces_astern(kind, rider.seat);
+                        let held = if astern { ITEM_NONE } else { rider.held };
+                        let Some([outfit, weapon]) = people.parts(rider.kind, rider.id, held) else { continue };
                         if joints.len() + people.figures.rig.joints.len() > MAX_JOINTS {
                             break;
                         }
-                        let ahead = maths::rotate(orientation, [0.0, 0.0, -1.0]);
+                        let rotation = if astern { times(orientation, about_y(PI)) } else { orientation };
+                        let ahead = maths::rotate(rotation, [0.0, 0.0, -1.0]);
                         let head: [f64; 3] = std::array::from_fn(|k| centre[k] + f64::from(seat[k]));
                         // Getting in or out by the seat's door, and where they stand once out, in the world.
                         let door = shared::vehicles::door_of(kind, usize::from(rider.seat)).filter(|_| rider.step > 0.0).map(|(_, door)| {
                             let spot = maths::rotate(orientation, door.spot());
                             client_core::figure::gait::Door { step: f64::from(rider.step), side: f64::from(door.side()), spot: std::array::from_fn(|k| centre[k] + f64::from(spot[k])) }
                         });
-                        let sat = Sat { head, rotation: orientation, yaw: rider.yaw.unwrap_or((-ahead[0]).atan2(-ahead[2])), pitch: rider.pitch, standing: crate::figures::stands(kind, rider.seat), door, held: rider.held, limbs: rider.limbs, struck: rider.struck };
+                        let sat = Sat { head, rotation, yaw: rider.yaw.unwrap_or((-ahead[0]).atan2(-ahead[2])), pitch: rider.pitch, standing: crate::figures::stands(kind, rider.seat), door, held, limbs: rider.limbs, struck: rider.struck };
                         let pose = joints.len() as u32;
                         let stood = people.figures.seat(rider.id, &sat, seconds, near(head), &mut dolls, &mut joints);
                         let position = std::array::from_fn(|k| head[k] + f64::from(stood.offset[k]));

@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_BUS, KIND_BV206, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PE2, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -1686,6 +1686,67 @@ fn a_spitfire_flies_faster_than_the_triplane() {
     let (spitfire, triplane) = (speeds(KIND_SPITFIRE), speeds(KIND_PLANE));
     assert!((spitfire[0] - SPITFIRE_CRUISE_SPEED).abs() < 3.0, "{spitfire:?}");
     assert!((0..2).all(|k| spitfire[k] > triplane[k] + 4.0), "{spitfire:?} against {triplane:?}");
+}
+
+#[test]
+fn a_pe2_sits_back_on_its_tail_wheel_and_is_off_the_ground_within_120_metres() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_PE2, [0.0, 2.47, 600.0], 0.0);
+    let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 180);
+    let [x, y, z, w] = rest.rotation;
+    for (foot, along) in [(PE2_MAIN_FOOT, PE2_AXLES_Z[0]), (PE2_TAIL_FOOT, PE2_AXLES_Z[1])] {
+        let over = rest.position[1] + (Rotation::from_xyzw(x, y, z, w) * Vector::new(0.0, -foot, along)).y;
+        assert!(over.abs() < 0.03, "a wheel {over} m over the ground: {rest:?}");
+    }
+    assert!(nose_pitch(&rest) > 0.2 && rest.velocity.iter().all(|v| v.abs() < 0.1), "{rest:?}");
+    let mut ticks = 0;
+    let off = loop {
+        let pose = run(&mut physics, pilot(1.0, 0.25, 0.0), 1);
+        ticks += 1;
+        if pose.position[1] > rest.position[1] + 1.0 || ticks > 900 {
+            break pose;
+        }
+    };
+    let run_length = rest.position[2] - off.position[2];
+    assert!(run_length < 120.0 && off.position[0].abs() < 0.5, "off the ground after {run_length} m: {off:?}");
+}
+
+#[test]
+fn a_pe2_cruises_level_and_turns_and_rolls_far_more_slowly_than_the_spitfire() {
+    // How far each has come round with the stick right back and over, after two seconds of it.
+    let turns = |kind: u8| {
+        let mut physics = Physics::new(&airfield()).unwrap();
+        physics.add_car(1, kind, [0.0, 2.47, 600.0], 0.0);
+        airborne(&mut physics, 60.0);
+        let level = run(&mut physics, pilot(0.0, 0.0, 0.0), 60 * 13);
+        assert!(level.up_y > 0.99, "level: {level:?}");
+        let rolled = run(&mut physics, pilot(0.0, 0.0, 1.0), 20);
+        let mut physics = Physics::new(&airfield()).unwrap();
+        physics.add_car(1, kind, [0.0, 2.47, 600.0], 0.0);
+        airborne(&mut physics, 60.0);
+        let before = run(&mut physics, pilot(0.0, 0.0, 0.0), 60 * 13);
+        let pulled = run(&mut physics, pilot(0.0, 1.0, 0.0), 40);
+        [level.forward_speed, rolled.up_y.acos(), nose_pitch(&pulled) - nose_pitch(&before)]
+    };
+    let (pe2, spitfire) = (turns(KIND_PE2), turns(KIND_SPITFIRE));
+    assert!((pe2[0] - PE2_CRUISE_SPEED).abs() < 3.0, "{pe2:?}");
+    assert!(pe2[1] < 0.7 * spitfire[1] && pe2[2] < 0.85 * spitfire[2], "{pe2:?} against {spitfire:?}");
+}
+
+#[test]
+fn a_pe2_brakes_to_a_stand_on_its_wheels() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_PE2, [0.0, 2.47, 600.0], 0.0);
+    run(&mut physics, pilot(1.0, 0.0, 0.0), 150);
+    let mut lowest = f32::MAX;
+    let mut stopped = physics.car_pose(1).unwrap();
+    assert!(stopped.forward_speed > 12.0, "{stopped:?}");
+    for _ in 0..60 * 12 {
+        stopped = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 1);
+        lowest = lowest.min(nose_pitch(&stopped));
+    }
+    assert!(stopped.forward_speed.abs() < 0.3 && stopped.up_y > 0.95, "{stopped:?}");
+    assert!(lowest > -0.1, "it never stands on its nose: {lowest}");
 }
 
 #[test]

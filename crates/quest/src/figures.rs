@@ -21,7 +21,7 @@ use client_core::figure::gait::{self, Door, Figure, Op, Seat, Table};
 use client_core::figure::ik::{Ik, Layer, Posing, Told};
 use client_core::figure::ragdoll::{Bodies, Body, Carriage, Dolls, HEAD_LENGTH, Held};
 use client_core::figure::turns;
-use shared::consts::{CARRY_BACKPACK, CARRY_PARCEL, CARRY_POLING, CARRY_SKIS, KIND_CB90, KIND_RG32, KIND_ZOMBIE, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM};
+use shared::consts::{CARRY_BACKPACK, CARRY_PARCEL, CARRY_POLING, CARRY_SKIS, KIND_CB90, KIND_PE2, KIND_RG32, KIND_ZOMBIE, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM};
 use shared::protocol::{FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, LIMB_LEGS};
 use shared::quant::{from_cm, from_mrad};
 use shared::replicated::Replicated;
@@ -39,6 +39,12 @@ pub fn hold_prefix(item: u8) -> &'static str {
 /// behind the cannon, each on its turning mount.
 pub fn stands(kind: u8, seat: u8) -> bool {
     matches!(kind, KIND_RG32 | KIND_CB90) && shared::vehicles::vehicle_def(kind).mount_seat.is_some_and(|mount| mount.seat == usize::from(seat))
+}
+
+/// Whether whoever sits in seat `seat` of a `kind` faces its tail with their hands free for the gun there,
+/// their own put away (the browser's `SeatView.astern`): a Pe-2's rear gunner, in a dome too narrow for both.
+pub fn faces_astern(kind: u8, seat: u8) -> bool {
+    kind == KIND_PE2 && seat == 1
 }
 
 /// What the server says of someone on foot, as their gait is told it.
@@ -844,6 +850,7 @@ mod tests {
         }
         assert_eq!(playing(&figures, 1)[0].0, "idle", "standing at the gun");
         assert!(stands(KIND_RG32, 2) && stands(KIND_CB90, 1) && !stands(KIND_RG32, 1));
+        assert!(faces_astern(KIND_PE2, 1) && !faces_astern(KIND_PE2, 0));
     }
 
     #[test]

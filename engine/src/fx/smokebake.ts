@@ -31,7 +31,7 @@ export class SmokeBake {
   /** Calls of `step` so far. */
   private calls = 0
 
-  /** `seen` and `moved` are what the book's finishing pass reads: a frame is written into the first layer of each. */
+  /** `seen` and `moved` are what the book's finishing pass reads: a frame is written into the first layer of each, and the same seen from above into the second. */
   constructor(private readonly device: GPUDevice, seen: GPUTextureView, moved: GPUTextureView) {
     const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING
     this.textures = ['flow', 'flow', 'stuff', 'stuff', 'spin', 'pressure', 'pressure'].map((name) => {
@@ -122,7 +122,7 @@ export class SmokeBake {
       const across = Math.ceil(FLIPBOOK_SIZE / 8)
       pass.setPipeline(p.march)
       pass.setBindGroup(0, g.march)
-      pass.dispatchWorkgroups(across, across, 1)
+      pass.dispatchWorkgroups(across, across, 2)
       after(pass)
     }
     pass.end()

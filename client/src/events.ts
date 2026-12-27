@@ -25,7 +25,7 @@ import type { Scorchmarks } from '@/render/scorchmarks'
 import type { Rocking } from '@/render/rocking'
 import { locate, onGlass, type HullMarks, type MarkKind } from '@/render/hullmarks'
 import { explosion } from '@/render/explosion'
-import { HULL, blastLights, blastOf, hullHit, sootCalibre, type ExplosionProfile } from '@/render/looks'
+import { BLASTS, COOK_OFFS, HULL, blastLights, blastOf, hullHit, sootCalibre, type ExplosionProfile } from '@/render/looks'
 import { LAUNCHER, PISTOL, smallArmsOf, type MuzzleProfile } from '@/render/gunfire'
 import type { Rockets } from '@/render/rockets'
 import { BOLT, type Rounds } from '@/render/rounds'
@@ -151,6 +151,9 @@ export class Events {
   private readonly roundHeading: [number, number, number] = [0, 0, 0]
   /** Soldiers' barrels still smoking after their last shot, by player: how hot (1 at the most), the gun's profile and which way it last fired. */
   private readonly hot = new Map<number, { heat: number; gun: MuzzleProfile; direction: Vector3 }>()
+
+  /** What is still to go off in the wrecks that burn: where, in how many seconds, and how big, metres. */
+  private readonly cooking: { at: Vector3; due: number; radius: number }[] = []
 
   constructor(private readonly world: EventWorld) {}
 
@@ -349,6 +352,7 @@ export class Events {
     this.pending = []
     this.marks = []
     this.hot.clear()
+    this.cooking.length = 0
   }
 
   /** Where a player's rifle leaves: the end of the barrel it is drawn holding, else its eye (unless `eye` is false). */
@@ -577,10 +581,8 @@ export class Events {
       if (distance < radius * 8) chase.kick(Math.min(0.4, (radius / 10) * (1 - distance / (radius * 8))))
       return
     }
-    effects.burst(at, radius)
-    explosion(this.world.fx(), this.world.debris, at, radius, profile, lean)
-    // A flash that lights the ground and what stands on it, and the fire burning on after it, dimmer and redder.
-    for (const light of blastLights(radius, profile)) scene.scene.lights.flash(at.x, at.y + light.rise, at.z, light)
+    this.goOff(at, radius, profile, lean)
+    this.cook(at, radius, profile)
     // A shockwave racing out over the ground.
     const ground = scene.groundAt(at.x, at.z)
     // A rapid-fire gun's rounds throw no ring: one each round would repeat the same pattern several times a second.
@@ -592,6 +594,37 @@ export class Events {
     }
     const distance = at.distanceTo(scene.camera.position)
     if (distance < radius * 8) chase.kick(Math.min(0.6, (radius / 8) * (1 - distance / (radius * 8))))
+  }
+
+  /** What is seen of a blast and no more: its flash, its layers, and its light. */
+  private goOff(at: Vector3, radius: number, profile: ExplosionProfile, lean: readonly [number, number]) {
+    this.world.effects.burst(at, radius, profile.fire)
+    explosion(this.world.fx(), this.world.debris, at, radius, profile, lean)
+    // A flash that lights the ground and what stands on it, and the fire burning on after it, dimmer and redder.
+    for (const light of blastLights(radius, profile)) this.world.scene.scene.lights.flash(at.x, at.y + light.rise, at.z, light)
+  }
+
+  /** Lays up what is to go off again in a blast of `radius` metres at `at` (`COOK_OFFS`), if its kind has anything left in it. */
+  private cook(at: Vector3, radius: number, profile: ExplosionProfile) {
+    const [fewest, most] = profile.cooks
+    const between = ([low, high]: readonly [number, number]) => low + Math.random() * (high - low)
+    const count = fewest + Math.floor(Math.random() * (most - fewest + 1))
+    for (let i = 0; i < count; i++) {
+      const off = COOK_OFFS.off * radius
+      const from = new Vector3(at.x + between([-off, off]), at.y + between([0, off]), at.z + between([-off, off]))
+      this.cooking.push({ at: from, due: between(COOK_OFFS.after), radius: between(COOK_OFFS.size) * radius })
+    }
+  }
+
+  /** Sets off what is due to go off in the burning wrecks, `dt` seconds on. It is only seen and heard: it hurts nobody. */
+  cookOff(dt: number) {
+    for (let i = this.cooking.length - 1; i >= 0; i--) {
+      const { at, radius } = this.cooking[i]!
+      if ((this.cooking[i]!.due -= dt) > 0) continue
+      this.cooking.splice(i, 1)
+      this.goOff(at, radius, BLASTS.cookOff, [0, 0])
+      this.world.sounds.blast([at.x, at.y, at.z], 'small')
+    }
   }
 
   /**

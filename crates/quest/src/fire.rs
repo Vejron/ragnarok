@@ -15,6 +15,7 @@ use crate::figures::Kick;
 use crate::sound::Launch;
 use std::collections::{HashMap, HashSet};
 use vkengine::arena::Vertex;
+use looks::blasts::COOK_OFFS;
 use vkengine::effects::{self, Blast};
 use vkengine::engine::{Body, Finish, Engine, MeshData, ShapeId};
 use vkengine::particles::{Particle, Pool, Shape};
@@ -169,9 +170,11 @@ pub struct Fire {
     aloft: HashMap<u32, Hung>,
     /// The streaks of rounds that have stopped, hanging where they were laid until they fade.
     hung: Vec<Hung>,
-    /// The blasts the picture has not reached yet: the tick each is seen on, where it is, metres,
-    /// how far it harms, metres, how much of each layer it has, and the `WEAPON_*` it was.
-    waiting: Vec<(u32, [f64; 3], f32, Blast, u8)>,
+    /// The blasts the picture has not reached yet.
+    waiting: Vec<Waiting>,
+    /// What is still to go off in the wrecks that burn: in how many seconds, where, metres, and how
+    /// far it would harm if it did, metres.
+    cooking: Vec<(f32, [f64; 3], f32)>,
     /// The smoke each rocket in flight has yet to leave behind it (`effects::trail`), by its entity.
     owed: HashMap<u32, f32>,
     /// What of the gunfire made a sound since the caller last took them.
@@ -233,6 +236,21 @@ fn apart(a: [f64; 3], b: [f64; 3]) -> f32 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt() as f32
 }
 
+/// A blast the picture has not reached yet.
+#[derive(Clone, Copy, Debug)]
+struct Waiting {
+    /// The tick it is seen on.
+    tick: u32,
+    /// Where it is, and how far it harms, metres.
+    at: [f64; 3],
+    radius: f32,
+    profile: Blast,
+    /// The `WEAPON_*` it was.
+    weapon: u8,
+    /// The way its shell flew over the ground (x, z), as long as the share of its flight that lay along it.
+    lean: [f32; 2],
+}
+
 /// A gun round that ended, or flew on through a window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ended {
@@ -249,7 +267,7 @@ pub struct Ended {
 
 impl Fire {
     pub fn new(engine: &mut Engine) -> Result<Self> {
-        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), streaked: HashMap::new(), aloft: HashMap::new(), hung: Vec::new(), waiting: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), kicks: Vec::new(), kicked: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
+        Ok(Self { light: engine.add_shape(&ball(LIGHT))?, iron: engine.add_shape(&ball(IRON))?, red: engine.add_shape(&ball(RED))?, mounted: Mounted::default(), hits: Vec::new(), behind: HashMap::new(), streaked: HashMap::new(), aloft: HashMap::new(), hung: Vec::new(), waiting: Vec::new(), cooking: Vec::new(), owed: HashMap::new(), heard: Vec::new(), blasted: Vec::new(), muzzles: HashMap::new(), panes: Vec::new(), loose: Vec::new(), kicks: Vec::new(), kicked: Vec::new(), told: Vec::new(), launched: HashSet::new(), ear: None, ended: Vec::new() })
     }
 
     /// A mark of light at `position`, reaching `size` metres from its middle: yellow, or red.
@@ -263,7 +281,8 @@ impl Fire {
         if let Some(looks::blasts::WeaponBlast { radius, blast: profile, .. }) = looks::blasts::blast_of(shot.weapon)
             && self.waiting.len() < MOST_WAITING
         {
-            self.waiting.push((tick, [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, shot.weapon));
+            let (yaw, along) = (f32::from(shot.yaw) / 1000.0, 1.0 - f32::from(shot.dip) / 255.0);
+            self.waiting.push(Waiting { tick, at: [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0), radius, profile, weapon: shot.weapon, lean: [-yaw.sin() * along, -yaw.cos() * along] });
         }
         let at = [shot.x, shot.y, shot.z].map(|c| f64::from(c) / 100.0);
         // A vehicle's gun's round that hit something: the shot names the vehicle.
@@ -319,19 +338,34 @@ impl Fire {
     /// has left (at its shooter's muzzle in `self.muzzles`, if they were drawn), the blasts the
     /// picture has reached and the smoke behind each rocket. Where rounds ended, and the windows
     /// they went through, are left in `self.ended`. What of it makes a sound is added to
-    /// `self.heard`, someone else's round going by `self.ear` close among it. A blast's dust is of the ground `surface` says is under it (`SURFACE_*`, at
-    /// x and z). A vehicle's gun's round sparks where it stops on something, as it gets there, and
+    /// `self.heard`, someone else's round going by `self.ear` close among it. `under` says what a blast at a place goes off on. A vehicle's gun's round sparks where it stops on something, as it gets there, and
     /// where the server says one hit, unless `watery` says that is in water, metres. Returns how
     /// many rounds are in the air.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, tick: f64, seconds: f32, rounds: &mut Rounds, flying: &[InFlight], bodies: &mut Vec<Body>, streaks: &mut Streaks, particles: &mut Pool, surface: impl Fn(f64, f64) -> Option<u8>, watery: impl Fn([f64; 3]) -> bool) -> usize {
-        self.waiting.retain(|&(seen_on, at, radius, profile, weapon)| {
+    pub fn draw(&mut self, tick: f64, seconds: f32, rounds: &mut Rounds, flying: &[InFlight], bodies: &mut Vec<Body>, streaks: &mut Streaks, particles: &mut Pool, under: impl Fn([f64; 3]) -> effects::Under, watery: impl Fn([f64; 3]) -> bool) -> usize {
+        // What cooks off in a wreck is only seen and heard, as the browser's: it shakes and breaks nothing.
+        self.cooking.retain_mut(|(due, at, radius)| {
+            *due -= seconds;
+            if *due > 0.0 {
+                return true;
+            }
+            self.heard.push(Heard::Blast { at: *at, weapon: WEAPON_GRENADE });
+            effects::blast(particles, *at, *radius, &Blast::COOK_OFF, under(*at), [0.0; 2]);
+            false
+        });
+        self.waiting.retain(|&Waiting { tick: seen_on, at, radius, profile, weapon, lean }| {
             if f64::from(seen_on) > tick {
                 return true;
             }
             self.heard.push(Heard::Blast { at, weapon });
             self.blasted.push((at, radius));
-            effects::blast(particles, at, radius, &profile, effects::Under::of(surface(at[0], at[2])));
+            effects::blast(particles, at, radius, &profile, under(at), lean);
+            let [fewest, most] = profile.cooks;
+            for _ in 0..particles.roll(fewest as f32, most as f32 + 1.0) as u32 {
+                let off = COOK_OFFS.off * radius;
+                let from = [particles.roll(-off, off), particles.roll(0.0, off), particles.roll(-off, off)];
+                self.cooking.push((particles.roll(COOK_OFFS.after[0], COOK_OFFS.after[1]), std::array::from_fn(|k| at[k] + f64::from(from[k])), particles.roll(COOK_OFFS.size[0], COOK_OFFS.size[1]) * radius));
+            }
             false
         });
         self.kicks.retain(|&(seen_on, shooter, kick)| {

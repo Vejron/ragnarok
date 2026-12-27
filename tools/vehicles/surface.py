@@ -157,13 +157,14 @@ def fineness(share, down):
     return min(fine, 0.3) if down else fine
 
 
-def unwrap(objects, around, leave_out, apart=lambda middle: False, coarse=lambda middle, normal: 1.0, quarters=False):
+def unwrap(objects, around, leave_out, apart=lambda middle: False, coarse=lambda middle, normal: 1.0, cut=lambda middle: False, quarters=False):
     """Lays every face of `objects` that can be seen out in one picture, the outside finest (`fineness`).
     `around` gives for each object, by name, the parts it stands among; a face none can see is put at a
     spare point in the corner. Faces in the materials `leave_out` are not laid out. A face on the right that
     mirrors one on the left shows the left's place (`mirror_faces`), unless `apart` says of its middle, in the
     vehicle's frame, that it is to have its own. `coarse` says, of a face's middle and normal there, how much of
-    its fineness to keep: less for what is only seen from afar. With `quarters` no piece crosses from one quarter of
+    its fineness to keep: less for what is only seen from afar. No piece runs on from where `cut` says no of a face's
+    middle to where it says yes: a long body cut in two does not hold all the rest to its scale. With `quarters` no piece crosses from one quarter of
     the picture into another, as the Quest needs of a coloured picture larger than its layers."""
     looks = {obj.name: outlook(obj, around[obj.name], leave_out) for obj in objects}
     mirrors = {obj.name: mirror_faces(obj, apart) for obj in objects}
@@ -177,6 +178,11 @@ def unwrap(objects, around, leave_out, apart=lambda middle: False, coarse=lambda
     pieces = []
     for obj in objects:
         turned = obj.matrix_world.to_3x3()
+        uv = obj.data.uv_layers.active.data
+        for polygon in obj.data.polygons:
+            if cut(obj.matrix_world @ polygon.center):
+                for k in polygon.loop_indices:
+                    uv[k].uv.x += 2.0
         laid = even(obj, lambda polygon: fineness(looks[obj.name][polygon.index], (turned @ polygon.normal).z < -0.8) * coarse(obj.matrix_world @ polygon.center, turned @ polygon.normal))
         pieces += [(size, obj, faces) for size, faces in laid]
     if quarters:

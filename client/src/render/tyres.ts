@@ -24,7 +24,7 @@ export interface FxWorld {
   glow: Particles
   /** The glow round what burns: wide faint light, drawn at half the screen's size (`halo` in `particles.ts`). */
   halo: Particles
-  /** A blast's fire and the smoke it leaves, played from the book of frames (`shape: 'flipbook'`). */
+  /** A blast's fire and the smoke it leaves, played from the books of frames (`shape: 'book'`). */
   blast: Particles
   skids: Skidmarks
   groundAt(x: number, z: number): number

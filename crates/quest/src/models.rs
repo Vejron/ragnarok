@@ -113,6 +113,7 @@ const MODELS: &[Named] = &[
     armoured(KIND_SKUA, "skua"),
     armoured(KIND_SKUA_ROBOT, "skua"),
     armoured(KIND_SPITFIRE, "spitfire"),
+    armoured(KIND_PE2, "pe2"),
     thing(KIND_DRONE, "drone"),
     thing(KIND_LOITER, "loiter"),
     thing(KIND_MISSILE, "missile"),
@@ -247,11 +248,12 @@ pub struct Moved {
     pub pivot: [f32; 3],
 }
 
-/// One of the legs an aeroplane folds away in flight, about its hinge, and the part slot of the wing it is on,
-/// which it is lost with.
+/// One of the legs an aeroplane folds away in flight, or a door over one, about its hinge, how it folds, and the
+/// part slot of the wing it is on, if it is on one, which it is lost with.
 #[derive(Clone, Copy)]
 pub struct Leg {
     pub leg: Moved,
+    pub fold: &'static looks::gear::Fold,
     pub shed_by: Option<usize>,
 }
 
@@ -340,9 +342,10 @@ pub struct Loose {
 /// doors and the spinning parts are drawn apart already.
 const LOOSE: [&str; 4] = ["wing_L", "wing_R", "hip_L", "hip_R"];
 
-/// The nodes of an aeroplane's legs, left and right, for a kind whose wheels fold away (`looks::gear`): each is
-/// under the wing it folds into, and is drawn by itself.
-const LEGS: [&str; 2] = ["gear_L", "gear_R"];
+/// What folds on a vehicle of `kind` whose wheels fold away (`looks::gear`): each is drawn by itself.
+fn folds(kind: u8) -> &'static [looks::gear::Fold] {
+    looks::look(kind).and_then(|look| look.gear).map_or(&[], |gear| gear.folds)
+}
 
 /// Which of `looks::wear::WRECK_PIECES` the node named `name` is.
 fn piece_of(name: &str) -> Option<usize> {
@@ -361,7 +364,7 @@ fn shed_by(kind: u8, name: &str) -> Option<usize> {
         "hip_L" => Armour::LegLeft,
         "hip_R" => Armour::LegRight,
         "tail_rotor" => Armour::TailRotor,
-        "prop" if has(Armour::WingLeft) => Armour::Engine,
+        "prop" | "prop_L" | "prop_R" if has(Armour::WingLeft) => Armour::Engine,
         _ => return None,
     };
     if has(part) { part.slot() } else { None }
@@ -428,7 +431,7 @@ fn spins(name: &str) -> Option<Spin> {
     match name {
         "rotor" => return Some(Spin::Rotor { axis: 1, share: 1.0 }),
         "tail_rotor" => return Some(Spin::Rotor { axis: 0, share: TAIL }),
-        "prop" => return Some(Spin::Rotor { axis: 2, share: 1.0 }),
+        "prop" | "prop_L" | "prop_R" => return Some(Spin::Rotor { axis: 2, share: 1.0 }),
         "steering" => return Some(Spin::Steering),
         "ski_F" | "ski_FL" | "ski_FR" => return Some(Spin::Ski),
         _ => {}
@@ -473,8 +476,8 @@ pub struct Parts {
     pub gun: Option<Moved>,
     /// What moves on its pack, for a rocket launcher.
     pub launcher: Option<Launcher>,
-    /// Its legs, left and right, for a kind whose wheels fold away in flight (`looks::gear`).
-    pub legs: Option<[Leg; 2]>,
+    /// Its legs and the doors over them, for a kind whose wheels fold away in flight (`looks::gear`).
+    pub legs: Vec<Leg>,
     /// Its roof gun, if it has one.
     pub roof: Option<Roof>,
     /// The limbs of a Titan, which `solid` is then the torso of alone.
@@ -545,7 +548,7 @@ impl Parts {
 pub fn seen_through(kind: u8) -> f32 {
     let solid = match kind {
         KIND_JEEP | KIND_SNOWMOBILE | KIND_GOLF_CART | KIND_SNOWRACER | KIND_AMV => return 0.0,
-        KIND_HELI | KIND_PLANE | KIND_SPITFIRE | KIND_SKUA | KIND_SKUA_ROBOT => 0.45,
+        KIND_HELI | KIND_PLANE | KIND_SPITFIRE | KIND_PE2 | KIND_SKUA | KIND_SKUA_ROBOT => 0.45,
         KIND_AIR_AMBULANCE => 0.3,
         KIND_HUEY | KIND_BV206 => 0.35,
         _ if shared::vehicles::vehicle_def(kind).car_wheels => 0.4,
@@ -776,9 +779,10 @@ impl Models {
                     // Its glass, the canopy, a shape of its own on the node it is part of, to be seen through.
                     let panes = rig.nodes.iter().map(|node| model.part(|path| path.first() == Some(&node.name.as_str()), |material| material == GLASS).ok().map(|pane| engine.add_shape(&pane)).transpose()).collect::<Result<Vec<_>>>()?;
                     let loose = (0..rig.nodes.len()).map(|index| folded(engine, &model, &rig, index)).collect::<Result<Vec<_>>>()?;
-                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, launcher: None, legs: None, roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
+                    return Ok(Parts { solid, panes: None, centre: named.centre, vent, turret: None, gun: None, launcher: None, legs: Vec::new(), roof: None, giant: None, fold: Some(Folding { rig, shapes, panes, loose }), spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss });
                 }
-                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name)) || path.contains(&FAR_WHEELS) || path.contains(&REAR);
+                let folding = |name: &str| folds(named.kind).iter().any(|fold| fold.node == name);
+                let moves = |path: &[&str]| path.contains(&COCKPIT) || path.contains(&NEEDLES[0]) || path.contains(&TURRET) || path.contains(&GUN) || path.contains(&ROOF_MOUNT) || path.iter().any(|name| spins(name).is_some() || LOOSE.contains(name) || folding(name)) || path.contains(&FAR_WHEELS) || path.contains(&REAR);
                 // A car's lamps, bumpers and doors are drawn apart from its body, to show its wear.
                 let (body, panes, wear) = if shared::vehicles::vehicle_def(named.kind).car_wheels {
                     let apart = crate::wear::apart(engine, &model, named.kind, named.centre, &|path| !moves(path))?;
@@ -827,14 +831,12 @@ impl Models {
                     (Some((mount, _)), Some((gun, _))) => Some(Roof { mount, gun, on_turret: model.under(ROOF_MOUNT, TURRET) }),
                     _ => None,
                 };
-                let mut leg = |side: usize| -> Result<Leg> {
-                    let (leg, _) = moved(LEGS[side], &|path| path.contains(&LEGS[side]))?.with_context(|| format!("no node {}", LEGS[side]))?;
-                    Ok(Leg { leg, shed_by: shed_by(named.kind, LOOSE[side]) })
-                };
-                let legs = match looks::look(named.kind).and_then(|look| look.gear) {
-                    Some(_) => Some([leg(0)?, leg(1)?]),
-                    None => None,
-                };
+                let mut legs = Vec::new();
+                for fold in folds(named.kind) {
+                    let (leg, _) = moved(fold.node, &|path| path.contains(&fold.node))?.with_context(|| format!("no node {}", fold.node))?;
+                    let wing = ["wing_L", "wing_R"].into_iter().find(|wing| model.under(fold.node, wing));
+                    legs.push(Leg { leg, fold, shed_by: wing.and_then(|wing| shed_by(named.kind, wing)) });
+                }
                 let turret = turret.map(|(part, surface)| {
                     surfaces.parts[crate::hull::TURRET] = Some(surface);
                     part
@@ -857,7 +859,7 @@ impl Models {
                 };
                 let mut pieces = Vec::new();
                 for name in LOOSE {
-                    pieces.extend(loose(engine, &model, named.kind, name, &|path| path.contains(&name) && !path.iter().any(|name| LEGS.contains(name)))?);
+                    pieces.extend(loose(engine, &model, named.kind, name, &|path| path.contains(&name) && !path.iter().any(|name| folding(name)))?);
                 }
                 let whole_turret = loose(engine, &model, named.kind, TURRET, &|path| path.contains(&TURRET) && !path.contains(&COCKPIT) && !path.iter().any(|name| spins(name).is_some()))?;
                 let headlight = model.part(|path| !moves(path), |material| material == crate::wear::LAMP).ok().and_then(|lamps| crate::lamps::front_lamps(&lamps.vertices.iter().map(|vertex| vertex.position).collect::<Vec<_>>()));
@@ -930,7 +932,7 @@ impl Models {
                     lit,
                 };
                 let torso = engine.add_shape(&model.part(|path| path == ["torso"], |material| !LIT.contains(&material))?)?;
-                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, launcher: None, legs: None, roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
+                Ok(Parts { solid: torso, panes: None, centre: named.centre, vent: [0.0; 3], turret: None, gun: None, launcher: None, legs: Vec::new(), roof: None, giant: Some(giant), fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, paint: paint_of(named.kind), gloss: named.gloss })
             };
             match read() {
                 Ok(parts) => {
@@ -1074,12 +1076,12 @@ mod tests {
         for named in MODELS.iter().filter(|named| named.node.is_none() && looks::look(named.kind).is_some()) {
             let bytes = std::fs::read(dir.join(format!("{}.glb", named.file))).unwrap();
             let model = Model::read(&bytes).unwrap();
-            if model.names().contains(&"prop") {
+            if model.names().iter().any(|name| ["prop", "prop_L"].contains(name)) {
                 assert!(looks::look(named.kind).unwrap().prop.is_some(), "{} has a prop and no rule for it", named.file);
                 propelled.push(named.kind);
             }
         }
-        assert!(propelled.contains(&KIND_SUBMARINE) && propelled.contains(&KIND_RAFT) && propelled.contains(&KIND_LOITER), "{propelled:?}");
+        assert!(propelled.contains(&KIND_PE2) && propelled.contains(&KIND_SUBMARINE) && propelled.contains(&KIND_RAFT) && propelled.contains(&KIND_LOITER), "{propelled:?}");
     }
 
     #[test]
@@ -1144,6 +1146,7 @@ mod tests {
         assert_eq!((shed_by(KIND_PLANE, "wing_L"), shed_by(KIND_PLANE, "wing_R"), shed_by(KIND_PLANE, "prop")), (Some(2), Some(3), Some(0)));
         assert_eq!((shed_by(KIND_ANVIL, "wing_L"), shed_by(KIND_ION, "wing_R")), (Some(2), Some(3)), "an Anvil's halves and an Ion's wings");
         assert_eq!((shed_by(KIND_SPITFIRE, "wing_L"), shed_by(KIND_SPITFIRE, "wing_R"), shed_by(KIND_SPITFIRE, "prop")), (Some(2), Some(3), Some(0)));
+        assert_eq!((shed_by(KIND_PE2, "prop_L"), shed_by(KIND_PE2, "prop_R")), (Some(0), Some(0)), "both its propellers go with its engines");
         assert_eq!((shed_by(KIND_HELI, "tail_rotor"), shed_by(KIND_HELI, "rotor")), (Some(2), None));
         assert_eq!((shed_by(KIND_WALKER, "hip_L"), shed_by(KIND_HEN, "wing_L"), shed_by(KIND_LOITER, "prop")), (Some(2), None, None), "a hen's wings and a drone's propeller go only with a wreck");
         assert_eq!(piece_of("turret"), Some(0));
@@ -1173,7 +1176,7 @@ mod tests {
     fn the_cockpits_have_their_controls_where_the_hands_reach_for_them() {
         use shared::consts::{KIND_AIR_AMBULANCE, KIND_HELI, KIND_PLANE, KIND_HUEY, KIND_SEAPLANE};
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
-        let kinds = [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", KIND_PLANE), ("seaplane", KIND_SEAPLANE), ("spitfire", KIND_SPITFIRE), ("heli", KIND_HELI), ("huey", KIND_HUEY), ("air_ambulance", KIND_AIR_AMBULANCE)];
+        let kinds = [("ion", KIND_ION), ("anvil", KIND_ANVIL), ("plane", KIND_PLANE), ("seaplane", KIND_SEAPLANE), ("spitfire", KIND_SPITFIRE), ("pe2", KIND_PE2), ("heli", KIND_HELI), ("huey", KIND_HUEY), ("air_ambulance", KIND_AIR_AMBULANCE)];
         for (file, kind) in kinds {
             let bytes = std::fs::read(dir.join(format!("{file}.glb"))).unwrap();
             let model = Model::read(&bytes).unwrap();
@@ -1299,7 +1302,7 @@ mod tests {
 
     #[test]
     fn a_hurt_cars_paint_dulls_and_a_wrecks_chars_even_one_modelled_in_its_own_colours() {
-        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, launcher: None, legs: None, roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
+        let parts = |paints: &'static [u32]| Parts { surfaces: crate::hull::Surfaces::default(), wear: None, headlight: None, solid: ShapeId::default(), panes: None, centre: 0.0, vent: [0.0; 3], turret: None, gun: None, launcher: None, legs: Vec::new(), roof: None, giant: None, fold: None, spinners: Vec::new(), far_wheels: None, rear: None, loose: Vec::new(), whole_turret: None, cockpit: None, steering: None, speedo: None, paint: if paints.is_empty() { looks::Paint::Modelled } else { looks::Paint::Coats(paints) }, gloss: Finish::GLOSS };
         let car = parts(&[0xb3161c]);
         assert_eq!(car.worn(1, None, false).paint, car.finish(1).paint);
         let red = |finish: Finish| finish.paint.unwrap()[0];

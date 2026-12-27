@@ -1549,6 +1549,7 @@ export class Game {
     this.chainsView?.update()
     this.events.drawBullets(renderTick)
     this.events.smokeBarrels(dt)
+    this.events.cookOff(dt)
     this.drawAims(moment)
     this.updateEffects(dt)
     this.hearSurroundings(dt, renderTick, seat !== null && enclosedSeat(seat.kind, seat.index), moment.seated, position)
@@ -1780,7 +1781,7 @@ export class Game {
     // In first person the camera is in the head: the rest of the body, and what it holds, stay in view.
     // Behind a scope it is as well: the forearms and the gun are left round the lens.
     me.eyesInside = firstPerson || this.scopeIn > SCOPE_ARMS_FROM
-    me.held = local.swimming && !seated ? ITEM_NONE : this.player.slot(this.input.heldSlot).item
+    me.held = (local.swimming && !seated) || view?.astern ? ITEM_NONE : this.player.slot(this.input.heldSlot).item
     me.swim = !local.swimming || seated || !this.player.alive ? 0 : this.submerged(local) ? 2 : 1
     me.pack = this.player.carrying
     me.parcel = this.player.parcel

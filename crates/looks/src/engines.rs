@@ -166,6 +166,10 @@ pub const METEOR_V12: SynthSpec = SynthSpec { cylinders: 12.0, imbalance: 0.3, j
 /// harder, higher note than a tank's, the supercharger's whine over it, and a crackle as the throttle shuts.
 pub const MERLIN_V12: SynthSpec = SynthSpec { pulse: 2.8, pipe: 0.9, resonance: 0.5, body: 260.0, crackle: 0.6, whine: 0.16, whine_ratio: 14.0, ..METEOR_V12 };
 
+/// The Pe-2's two Klimov V12s, one either side: the Merlin's note with a slow uneven beat in it, as one gains on
+/// the other, and less of the supercharger.
+pub const TWIN_V12: SynthSpec = SynthSpec { imbalance: 0.5, jitter: 0.25, pipe: 1.2, body: 210.0, whine: 0.08, gain: 1.4, ..MERLIN_V12 };
+
 /// The Strv 103's six-cylinder diesel with its Boeing gas turbine whining over it: the two run
 /// together.
 pub const DIESEL_AND_TURBINE: SynthSpec = SynthSpec { cylinders: 6.0, imbalance: 0.22, jitter: 0.2, pulse: 2.5, knock: 0.6, pipe: 1.6, resonance: 0.5, body: 220.0, intake: 0.3, mech: 0.3, whine: 0.4, whine_ratio: 40.0, roar: 0.28, roar_hz: 2600.0, gain: 1.15, ..NONE };
@@ -539,5 +543,12 @@ pub const KINDS: &[KindSound] = &[
         kind: KIND_BV206,
         chop: Chop { kind: ChopFilter::Bandpass, hz: 780.0 },
         engine: Some(Motor { name: Drive::Gears, synth: DIESEL_SIX, idle: 750.0, redline: 3400.0, spin: 1.1, shifts: &[0.0, 0.25, 0.5, 0.75], top: bv206::BV206_MAX_SPEED, level: 0.42, tracks: true }),
+    },
+    // Two V12s that never quite keep step, turning slower than the Spitfire's one and louder together, and two
+    // propellers beating lower under them.
+    KindSound {
+        kind: KIND_PE2,
+        chop: Chop { kind: ChopFilter::Bandpass, hz: 130.0 },
+        engine: Some(Motor { name: Drive::Rotary, synth: TWIN_V12, idle: 600.0, redline: 2500.0, spin: 2.2, shifts: &[0.0], top: 48.0, level: 0.7, tracks: false }),
     },
 ];

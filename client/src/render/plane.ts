@@ -56,6 +56,10 @@ export interface PlaneLook {
   converge?: number
   /** How long its ring gun is from its pivot to its muzzle, metres; left out for the triplane's. */
   ringLength?: number
+  /** Which way its ring gun points until the server says, radians from the nose; left out for ahead. */
+  ringRest?: number
+  /** How many bombs it carries (`bomb_1` on, in the order they are let go last first); left out for the triplane's. */
+  bombs?: number
   /** Its guns fire green blaster bolts (`WEAPON_BLASTER`), not rounds: an Ion's or an Anvil's. */
   blasters?: boolean
 }
@@ -69,21 +73,21 @@ export async function loadPlaneModel(url = PLANE_MODEL_URL) {
 /**
  * A Fokker Dr.I stretched into a two-seater: the pilot behind the triplane's wings with two guns on the
  * cowling, a gunner on a ring behind, and four small bombs under the belly. Any aeroplane built with the
- * same named parts is drawn by it too (the seaplane, `SeaplaneModel`). The propeller spins while
+ * same named parts is drawn by it too (the seaplane, `SeaplaneModel`; the Pe-2, `Pe2Model`). The propeller spins while
  * seat 0 is taken and slows to a windmill on the blip switch; the ring and its gun follow the snapshot's
  * `Turret`; the control surfaces swing with how the plane is turning, so everyone sees them work.
  */
 export class PlaneModel implements VehicleModel {
   readonly root = new Group()
   /** The parts an aeroplane without one leaves out: an Ion has no propeller, control surfaces, ring gun or bombs. */
-  private readonly prop: Node | undefined
+  private readonly props: Node[]
   private readonly guns: Node[]
   private readonly gunRests: number[]
   private readonly ring: Node | undefined
   private readonly ringGun: Node | undefined
   private readonly ringGunRest: number
   private readonly elevator: Node | undefined
-  private readonly rudder: Node | undefined
+  private readonly rudders: Node[]
   private readonly ailerons: [Node, Node] | undefined
   private readonly bombs: Node[]
   /** Its coat of paint, or null for one drawn in its model's own colours (the Spitfire). */
@@ -98,9 +102,9 @@ export class PlaneModel implements VehicleModel {
   /** The orientation at the last update, to measure how fast it turns. */
   private readonly lastRotation = new Quaternion()
   private hasRotation = false
-  /** Its legs, left and right, and how they fold (`looks::gear`), for a model whose wheels do. */
-  private readonly legs: [Node, Node] | undefined
+  /** How its wheels fold (`looks::gear`), for a model whose wheels do, and its parts that do so, in that order. */
   private readonly gear: Gear | null
+  private readonly folds: Node[]
   /** How far its wheels are folded away, 0 down and 1 up. */
   private folded = 0
   /** How high its middle is over the ground or the water, metres (`setHeight`). */
@@ -115,6 +119,7 @@ export class PlaneModel implements VehicleModel {
   readonly converge: number | null
   /** How long its ring gun is from its pivot to its muzzle, metres. */
   readonly ringLength: number
+  private readonly ringRest: number
   /** Its guns, forward and ring, fire blaster bolts. */
   readonly blasters: boolean
   /** How its guns run back when they fire. */
@@ -132,6 +137,7 @@ export class PlaneModel implements VehicleModel {
     this.bombPivot = look.bombPivot
     this.converge = look.converge ?? null
     this.ringLength = look.ringLength ?? PLANE_REAR_LENGTH
+    this.ringRest = look.ringRest ?? 0
     this.blasters = look.blasters ?? false
     this.slide = slideOf(look.kind)
     this.propLook = lookOf(look.kind).prop
@@ -144,22 +150,24 @@ export class PlaneModel implements VehicleModel {
     }
     const part = (name: string) => model.getObjectByName(name) ?? undefined
     const needed = (name: string) => part(name) ?? fail(name)
-    this.prop = part('prop')
+    // One propeller in the nose, or one on each side; and a rudder on its fin, or one on each of two.
+    const found = (...names: string[]) => names.map(part).filter((node) => node !== undefined)
+    this.props = found('prop', 'prop_L', 'prop_R')
     // Two forward guns at least; an Ion has two more (`gun_L2`, `gun_R2`), and they fire in that order.
-    this.guns = [needed('gun_L'), needed('gun_R'), ...[part('gun_L2'), part('gun_R2')].filter((gun) => gun !== undefined)]
+    this.guns = [needed('gun_L'), needed('gun_R'), ...found('gun_L2', 'gun_R2')]
     this.firedAt = this.guns.map(() => -Infinity)
     this.gunRests = this.guns.map((gun) => gun.position.z)
     this.ring = part('turret')
     this.ringGun = part('gun')
     this.ringGunRest = this.ringGun?.position.z ?? 0
     this.elevator = part('elevator')
-    this.rudder = part('rudder')
+    this.rudders = found('rudder', 'rudder_L', 'rudder_R')
     const [left, right] = [part('aileron_L'), part('aileron_R')]
     this.ailerons = left && right ? [left, right] : undefined
-    this.bombs = Array.from({ length: PLANE_BOMBS }, (_, k) => part(`bomb_${k + 1}`)).filter((bomb) => bomb !== undefined)
+    this.bombs = found(...Array.from({ length: look.bombs ?? PLANE_BOMBS }, (_, k) => `bomb_${k + 1}`))
     this.cockpit = Cockpit.of(model)
     this.gear = lookOf(look.kind).gear
-    this.legs = this.gear ? [needed('gear_L'), needed('gear_R')] : undefined
+    this.folds = this.gear?.folds.map((fold) => needed(fold.node)) ?? []
   }
 
   /** How high its middle is over the ground or the water under it, metres: its wheels fold away well clear of it. */
@@ -186,13 +194,13 @@ export class PlaneModel implements VehicleModel {
     this.root.quaternion.set(...rotation)
     this.measureRates(dt)
 
-    // Its propeller turns while someone flies it and windmills with the blip switch in (`looks::spin`).
+    // Its propellers turn while someone flies it and windmill with the blip switch in (`looks::spin`).
     const running = (seats[0] ?? 0) !== 0
     const cut = ((arms?.flags ?? 0) & ARMS_CUT) !== 0
-    if (this.prop && this.propLook) {
+    if (this.propLook) {
       const { up, down } = this.propLook
       this.propSpeed = followSpeed(this.propSpeed, propSpeed(this.propLook, running, cut, 0), up, down, dt)
-      this.prop.rotation.z += this.propSpeed * dt
+      for (const prop of this.props) prop.rotation.z += this.propSpeed * dt
     }
 
     // The surfaces hang behind their hinges (+Z), so a + turn about X drops a trailing edge and one about Y
@@ -201,19 +209,19 @@ export class PlaneModel implements VehicleModel {
     const ease = Math.min(1, SURFACE_EASE * dt)
     const throw_ = (rate: number, full: number) => Math.max(-1, Math.min(1, rate / full)) * SURFACE_THROW
     if (this.elevator) this.elevator.rotation.x += (-throw_(this.rates.x, PITCH_FULL) - this.elevator.rotation.x) * ease
-    if (this.rudder) this.rudder.rotation.y += (-throw_(this.rates.y, YAW_FULL) - this.rudder.rotation.y) * ease
+    for (const rudder of this.rudders) rudder.rotation.y += (-throw_(this.rates.y, YAW_FULL) - rudder.rotation.y) * ease
     const roll = throw_(this.rates.z, ROLL_FULL)
     if (this.ailerons) {
       this.ailerons[0].rotation.x += (-roll - this.ailerons[0].rotation.x) * ease
       this.ailerons[1].rotation.x += (roll - this.ailerons[1].rotation.x) * ease
     }
 
-    if (this.legs && this.gear) this.fold(this.legs, this.gear, dt)
+    if (this.gear) this.fold(this.gear, dt)
 
-    const bombs = arms?.bombs ?? PLANE_BOMBS
+    const bombs = arms?.bombs ?? this.bombs.length
     this.bombs.forEach((bomb, k) => (bomb.visible = k < bombs))
 
-    if (this.ring) this.ring.rotation.y = turret?.yaw ?? 0
+    if (this.ring) this.ring.rotation.y = turret?.yaw ?? this.ringRest
     const kick = (since: number) => slideBack(this.slide, since)
     if (this.ringGun) {
       this.ringGun.rotation.x = turret?.pitch ?? 0
@@ -233,11 +241,13 @@ export class PlaneModel implements VehicleModel {
     this.cockpit.show(seen && { ...seen, stick: [lean(-this.rates.y, YAW_FULL), lean(-this.rates.x, PITCH_FULL)] })
   }
 
-  /** Folds its legs into its wings well clear of the ground, and lets them down again for a landing. */
-  private fold(legs: [Node, Node], { axis: [x, y, z], angle, over, seconds }: Gear, dt: number) {
+  /** Folds its wheels away well clear of the ground, and lets them down again for a landing. */
+  private fold({ folds, over, seconds }: Gear, dt: number) {
     this.folded = followSpeed(this.folded, this.height > over ? 1 : 0, 1 / seconds, 1 / seconds, dt)
-    legs[0].quaternion.setFromAxisAngle(this.aim.set(x, y, z).normalize(), angle * this.folded)
-    legs[1].quaternion.setFromAxisAngle(this.aim.set(x, -y, -z).normalize(), angle * this.folded)
+    folds.forEach(({ axis, angle, from, to }, k) => {
+      const share = Math.max(0, Math.min(1, (this.folded - from) / (to - from)))
+      this.folds[k]!.quaternion.setFromAxisAngle(this.aim.set(...axis).normalize(), angle * share)
+    })
   }
 
   /** The turn rates from how the orientation changed since the last update, smoothed. */

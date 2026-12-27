@@ -59,13 +59,12 @@ export interface KindLook {
 }
 
 /**
- * How an aeroplane's legs, its model's `gear_L` and `gear_R`, fold (`looks::gear`): the left one by `angle`
- * radians about the unit vector `axis` through its node, the right one as its mirror image, over `seconds`, while
+ * How an aeroplane's wheels fold away (`looks::gear`): each of `folds`, a leg or a door over one, by `angle` radians
+ * about the unit vector `axis` through its node, in its share of the whole from `from` to `to`, over `seconds`, while
  * the hull's middle is more than `over` metres over what is under it.
  */
 export interface Gear {
-  axis: Point
-  angle: number
+  folds: { node: string; axis: Point; angle: number; from: number; to: number }[]
   over: number
   seconds: number
 }
@@ -353,15 +352,29 @@ export function smallArmsOf(item: number): MuzzleProfile {
   return SMALL_ARMS.get(item) ?? MUZZLES.rifle
 }
 
-/** How much of each layer a kind of blast has; 1 is a grenade-sized one. */
+/** How much of each layer a kind of blast has, and the shape it throws them in (`looks::blasts::Blast`); a weight of 1 is a middling blast's. */
 export interface ExplosionProfile {
-  /** Fireball and flame. */
+  /** Fireball and flame, and the light of them. */
   fire: number
+  /** How its fire swells and dies: the engine's book its fireballs play. */
+  kind: 'burst' | 'ball' | 'fuel'
+  /** How long its fireball lasts, from the flash to the last of its soot, seconds, for a blast 5 m in radius (`slowed`). */
+  burn: number
+  /** How far a jet of white-hot fire and sparks runs out of it the way it goes, metres a metre of its radius; 0 for none. */
+  jet: number
   /** Sparks and embers thrown out. */
   sparks: number
-  /** Smoke column that rises and lingers. */
+  /** Smoke that rises and lingers. */
   smoke: number
-  /** Dirt thrown up and the dust ring along the ground. */
+  /** How high that smoke climbs, metres a metre of its radius. */
+  column: number
+  /** The colour of that smoke as it leaves the fire and as it thins. */
+  smokeColor: readonly [Rgb, Rgb]
+  /** The fingers of earth it throws up in a fan. */
+  fingers: number
+  /** How high they reach, metres a metre of its radius, and how wide the fan opens: 0 straight up, 1 flat along the ground. */
+  fan: readonly [number, number]
+  /** Clods thrown up and the skirt of dust along the ground. */
   dirt: number
   /** Solid chunks that tumble, drawn as meshes. */
   chunks: number
@@ -372,10 +385,42 @@ export interface ExplosionProfile {
    * even ring, and no shockwave races over the ground, or the same ring repeats with every round.
    */
   ring: boolean
+  /** The fewest and the most times something in it goes off again after it (`COOK_OFFS`). */
+  cooks: readonly [number, number]
 }
 
 /** Every kind of blast, by name. */
-export const BLASTS = looks.blasts as Record<keyof typeof looks.blasts, ExplosionProfile>
+export const BLASTS = looks.blasts as unknown as Record<keyof typeof looks.blasts, ExplosionProfile>
+
+/** How far one blast differs from the next of its kind: the least and the most of each, rolled once for the whole blast (`looks::blasts::VARY`). */
+export const BLAST_VARY = looks.blastVary as unknown as Record<keyof typeof looks.blastVary, readonly [number, number]>
+
+/** What goes off again in a burning wreck: when, seconds after it, how big against it, and how far from its middle, in its radii (`looks::blasts::COOK_OFFS`). */
+export const COOK_OFFS = looks.cookOffs as unknown as { after: readonly [number, number]; size: readonly [number, number]; off: number }
+
+/** Higher over the ground than this, metres, a blast is on what stands there and not on the ground (`looks::blasts::STRUCK_HIGH`). */
+export const STRUCK_HIGH: number = looks.struckHigh
+
+/** How many times longer all of a blast of `radius` metres takes than one of 5 m: a small one snaps and a big one rolls (`Blast::slowed`). */
+export function slowed(radius: number): number {
+  return Math.sqrt(radius / looks.blastLights.sizeRadius)
+}
+
+/**
+ * Which way a blast goes, a unit vector: what it throws up and the jet of its fire. `normal` is the
+ * ground's under it, or null where it struck something standing `STRUCK_HIGH` over it, and `lean` the
+ * way its shell flew over the ground (x, z), as long as the share of its flight that lay along it. Off
+ * the ground it goes up and on ahead of the shell; off a wall or a hull, back the way the shell came,
+ * and up for one from above (`looks::blasts::facing`).
+ */
+export function facing(normal: readonly [number, number, number] | null, lean: readonly [number, number]): [number, number, number] {
+  const [ahead, up] = looks.blastThrown as [number, number]
+  const x = normal ? normal[0] + lean[0] * ahead : -lean[0]
+  const y = normal ? normal[1] : 1 + up - Math.hypot(lean[0], lean[1])
+  const z = normal ? normal[2] + lean[1] * ahead : -lean[1]
+  const length = Math.max(Math.hypot(x, y, z), 1e-6)
+  return [x / length, y / length, z / length]
+}
 
 const WEAPON_BLASTS = new Map(looks.weaponBlasts.map(({ weapon, radius, blast }) => [weapon, { radius, profile: BLASTS[blast as keyof typeof BLASTS] }]))
 
@@ -399,25 +444,37 @@ export interface BlastLight {
  * (`looks::blasts::BlastLight::of`).
  */
 export function blastLights(radius: number, profile: ExplosionProfile): BlastLight[] {
-  const { flash, afterglow, sizeRadius, sizeBounds } = looks.blastLights
+  const { flash, afterglow, sizeRadius, sizeBounds, burn } = looks.blastLights
   const size = Math.min(Math.max(radius / sizeRadius, sizeBounds[0]!), sizeBounds[1]!)
   return [flash, afterglow].map((light) => ({
     rise: light.rise[0]! + light.rise[1]! * radius,
     color: light.color,
     intensity: light.strength * size * (light.byFire ? Math.min(profile.fire, 1.5) : 1),
     radius: light.reach * radius,
-    life: light.life,
+    life: light.byFire ? (light.life * profile.burn * slowed(radius)) / burn : light.life,
   }))
 }
 
 /** What a blast throws up off the ground, and the dust that hangs after it. */
 export const GROUND = looks.ground
 
-const THROWN = new Map(looks.ground.thrown.map(([surface, colour]) => [surface!, colour!]))
+/**
+ * What a blast throws up off a kind of ground (`looks::effects::Soil`): its colour, how many fingers and
+ * clods and how high, how thick its dust goes out and hangs, and how many sparks fly off it, each
+ * against bare earth's.
+ */
+export type Soil = typeof looks.ground.bare
 
-/** The colour of the earth a blast throws up off ground `surface` (`SURFACE_*`): its own, or bare earth. Water throws spray, `GROUND.water`. */
+const THROWN = new Map(looks.ground.thrown.map(({ surface, soil }) => [surface, soil]))
+
+/** What a blast throws up off ground `surface` (`SURFACE_*`): its own, or bare earth. Water throws spray, `GROUND.water`. */
+export function soilOf(surface: number): Soil {
+  return THROWN.get(surface) ?? GROUND.bare
+}
+
+/** The colour of that. */
 export function thrownOf(surface: number): Rgb {
-  return THROWN.get(surface) ?? GROUND.earth
+  return soilOf(surface).color
 }
 
 /** `color` a `share` of the way to `toward`, both sRGB. */

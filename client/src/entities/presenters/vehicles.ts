@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { Node, PointLights } from '@ragnarok/engine'
-import { ARMS_CUT, DAMAGE_WHEELS, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
+import { ARMS_CUT, DAMAGE_WHEELS, KIND_PE2, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
@@ -397,7 +397,7 @@ export class Vehicles implements Presenter<Frame> {
       const pilot = this.world.piloting?.() === id
       const helicopter = model instanceof RotorModel
       // An aeroplane's lever stands in the notch its pilot holds: back cut, upright cruising, ahead full.
-      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE || kind === KIND_SPITFIRE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
+      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE || kind === KIND_SPITFIRE || kind === KIND_PE2 ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
       // The lift lever: a helicopter's collective where its pilot left it, the Ion's held up to climb or down to sink.
       const lift = helicopter ? (mine?.lift ?? 0) : ((mine?.lift ?? 0) + 1) / 2
       const view = pilot ? this.cockpitView(id, kind, drawnAt, lever, lift) : null

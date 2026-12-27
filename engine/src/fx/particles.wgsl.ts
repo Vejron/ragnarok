@@ -1,7 +1,7 @@
 import { COMMON_WGSL } from '../materials/common.wgsl'
 import { LIGHT_CELL_MAX, LIGHT_GRID } from '../scene/lightgrid'
 import { BOUNDS_UNIT } from './effect'
-import { FLIPBOOK_FRAMES, FLIPBOOK_MOTION, FLIPBOOK_SIZE, FLIPBOOK_SMOKE_FRAMES } from './flipbook.wgsl'
+import { BOOKS, FLIPBOOK_MOTION, FLIPBOOK_SIZE, FLIPBOOK_WARP } from './flipbook.wgsl'
 
 /** Per-particle state, shared by the compute and render shaders. */
 const PARTICLE_STRUCT = /* wgsl */ `
@@ -33,12 +33,19 @@ const PF_GLARE = 32u;
 const PF_HOLD = 64u;
 const PF_SCATTER = 128u;
 const PF_EMISSIVE = 256u;
-const PF_FLIPBOOK = 512u;
-// With PF_FLIPBOOK: the smoke's book and not the blast's.
-const PF_SMOKEBOOK = 1024u;
+// It plays a book of frames: the one whose number is in the bits from BOOK_BITS up.
+const PF_BOOK = 512u;
+// Its book's top points along the way in the top sixteen bits of its flags (\`axisOf\`) and not up the screen.
+const PF_AXIS = 1024u;
 // A spark: a line of light as thin as it is (but never under a pixel), drawn out behind it by how far
 // it crosses the view in a shutter's time.
 const PF_SPARK = 2048u;
+const BOOK_BITS = 12u;
+
+// The number of the book of frames a particle with these flags plays.
+fn bookOf(flags: u32) -> u32 {
+  return (flags >> BOOK_BITS) & 7u;
+}
 `
 
 /**
@@ -112,6 +119,8 @@ struct Counters {
 @group(0) @binding(8) var<storage, read> lightRecords: array<vec4f>;
 @group(0) @binding(9) var<storage, read> lightCells: array<u32>;
 
+// A bit for each book of frames that has a top and stands on its foot; the others are turned any way.
+const UPRIGHT = ${BOOKS.reduce((bits, book, k) => bits | (book.upright ? 1 << k : 0), 0)}u;
 const LIGHT_GRID = ${LIGHT_GRID}i;
 const LIGHT_CELL_MAX = ${LIGHT_CELL_MAX}u;
 
@@ -172,7 +181,7 @@ fn emit(@builtin(global_invocation_id) id: vec3u) {
   p.size = vec4f(c.d.z * scale, c.d.w * scale, c.e.w, c.c.w);
   let spin = mix(c.h.x, c.h.y, random(seed, k, 12u));
   var rotation = random(seed, k, 13u) * 6.2831853;
-  if ((c.f.w & PF_FLIPBOOK) != 0u) {
+  if ((c.f.w & PF_BOOK) != 0u && ((UPRIGHT >> bookOf(c.f.w)) & 1u) != 0u) {
     // The book has a top, where its fire rolls over, and stands on its foot: it leans, by up to a third of a radian.
     rotation = (rotation / 6.2831853 - 0.5) * 0.7;
   }
@@ -322,7 +331,7 @@ fn simulate(@builtin(global_invocation_id) id: vec3u) {
   }
   particles[i].posAge = vec4f(pos, age);
   particles[i].velLife = vec4f(v, p.velLife.w);
-  if ((p.state.y & (PF_ADDITIVE | PF_PUFF | PF_EMISSIVE)) == PF_PUFF || (p.state.y & PF_FLIPBOOK) != 0u) {
+  if ((p.state.y & (PF_ADDITIVE | PF_PUFF | PF_EMISSIVE)) == PF_PUFF || (p.state.y & PF_BOOK) != 0u) {
     particles[i].lit = vec4f(lightAt(pos), 0.0);
   }
   if (sim.bounds.x > 0.5) {
@@ -358,7 +367,7 @@ ${PARTICLE_STRUCT}
 // This blend class's live particles (the binding starts at the class's part of the list).
 @group(1) @binding(1) var<storage, read> alive: array<u32>;
 @group(1) @binding(2) var sceneDepth: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
-// The blast's book of frames (\`Flipbook\`), a layer a frame: what is seen, and its motion and facing.
+// The books of frames (\`Flipbook\`), a layer a frame: what is seen, and its motion and facing.
 @group(1) @binding(3) var bookColour: texture_2d_array<f32>;
 @group(1) @binding(4) var bookMotion: texture_2d_array<f32>;
 @group(1) @binding(5) var bookSampler: sampler;
@@ -368,9 +377,6 @@ ${PARTICLE_STRUCT}
 // The blend class this pipeline draws: 0 alpha, 1 additive.
 override BLEND: u32 = 0u;
 
-// The frames of the blast's book, which come first in the arrays, and of the smoke's after them.
-const BOOK_FRAMES = ${FLIPBOOK_FRAMES};
-const SMOKE_FRAMES = ${FLIPBOOK_SMOKE_FRAMES};
 // A book's particle this many metres across or more is read at the book's full size. A smaller one is
 // read from a smaller size, half the texels for half the metres: a billow is so many metres across
 // whatever the blast, so a small blast has few of them and a small round's is a plain puff.
@@ -407,6 +413,19 @@ struct Out {
   // A flipbook's frame as a layer of the arrays (whole layers and the share of the way to the next), how bright its fire burns,
   // which size of the book is read, and 1 or -1 for the book as it is or mirrored.
   @location(10) @interpolate(flat) book: vec4f,
+  // The last layer of the book it plays.
+  @location(11) @interpolate(flat) last: i32,
+}
+
+// The way a book's top points (PF_AXIS), in the world: an octahedron folded out flat about its upper
+// point, a byte each way (\`packAxis\` in particles.ts).
+fn axisOf(flags: u32) -> vec3f {
+  let q = vec2f(f32((flags >> 16u) & 0xffu), f32(flags >> 24u)) / 127.5 - 1.0;
+  let y = 1.0 - abs(q.x) - abs(q.y);
+  if (y >= 0.0) {
+    return normalize(vec3f(q.x, y, q.y));
+  }
+  return normalize(vec3f((1.0 - abs(q.y)) * select(-1.0, 1.0, q.x >= 0.0), y, (1.0 - abs(q.x)) * select(-1.0, 1.0, q.y >= 0.0)));
 }
 
 // The fewest pixels across a drop is drawn: a smaller one is drawn this wide and fainter, so that it
@@ -439,7 +458,14 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   // Camera right and up are the view matrix's first two rows.
   let right = vec3f(frame.view[0].x, frame.view[1].x, frame.view[2].x);
   let up = vec3f(frame.view[0].y, frame.view[1].y, frame.view[2].y);
-  let angle = bitcast<f32>(p.state.w) + bitcast<f32>(p.state.z) * p.posAge.w;
+  var angle = bitcast<f32>(p.state.w) + bitcast<f32>(p.state.z) * p.posAge.w;
+  if ((p.state.y & PF_AXIS) != 0u) {
+    // Turned from straight up the screen to the way its axis points on it; one pointing at the eye points nowhere.
+    let way = (frame.view * vec4f(axisOf(p.state.y), 0.0)).xy;
+    if (dot(way, way) > 1e-3) {
+      angle += atan2(-way.x, way.y);
+    }
+  }
   // How much of the view's height half of it covers.
   let centre = frame.viewProj * vec4f(p.posAge.xyz, 1.0);
   let top = frame.viewProj * vec4f(p.posAge.xyz + up * size * 0.5, 1.0);
@@ -494,7 +520,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   var out: Out;
   out.clip = frame.viewProj * vec4f(world, 1.0);
   out.uv = corner + 0.5;
-  let flip = (p.state.y & PF_FLIPBOOK) != 0u;
+  let flip = (p.state.y & PF_BOOK) != 0u;
+  // Its book: the first of its layers, its frames, how they are spaced through it, and 1 if it is smoke's.
+  var books = array<vec4f, ${BOOKS.length}>(${BOOKS.map((book) => `vec4f(${book.first}.0, ${book.frames}.0, ${book.fire ? FLIPBOOK_WARP : 1}, ${book.fire ? 0 : 1})`).join(', ')});
+  let book = books[min(bookOf(p.state.y), ${BOOKS.length - 1}u)];
   // A flipbook's colour is its smoke's, and its glow its fire's alone.
   let rgb = mix(p.color.rgb, p.colorEnd.rgb, t) * select(p.look.y, 1.0, flip);
   // Fades in over the first tenth of its life and out over the rest.
@@ -519,7 +548,7 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   if (flip) {
     // The book has its own beginning and end: it is there at once, and its last frames are already wisps.
     fade = 1.0 - smoothstep(0.9, 1.0, t);
-    if ((p.state.y & PF_SMOKEBOOK) != 0u) {
+    if (book.w == 1.0) {
       // The smoke's book begins as a whole cloud, so it comes out of the fire over the first sixth of its life.
       fade *= min(1.0, t * 6.0);
     }
@@ -529,8 +558,8 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) instance: u32) -> 
   let across = cover * frame.viewport.y / TARGET_PIXEL;
   // No two play the book at quite the same pace: one burns out early and hangs as smoke, another is slow to swell.
   let pace = mix(0.75, 1.35, fract(f32(index % 97u) * 0.7548777));
-  let smoky = (p.state.y & PF_SMOKEBOOK) != 0u;
-  let layer = select(0.0, f32(BOOK_FRAMES), smoky) + pow(t, pace) * f32(select(BOOK_FRAMES, SMOKE_FRAMES, smoky) - 1);
+  let layer = book.x + pow(t, pace / book.z) * (book.y - 1.0);
+  out.last = i32(book.x + book.y) - 1;
   let coarser = clamp(log2(BOOK_DETAIL / max(size, 0.01)), 0.0, 3.0);
   out.book = vec4f(layer, p.look.y, max(log2(BOOK_SIZE / max(across, 1.0)), 0.0) + coarser, select(1.0, -1.0, (index & 1u) != 0u));
   // One faded out altogether is not drawn at all: all its corners on one point outside the view, so no
@@ -706,13 +735,11 @@ fn fs(in: Out) -> @location(0) vec4f {
   var fire = vec3f(0.0);
   var depth = in.viewDepth;
   var reach = in.size * 0.5;
-  if ((in.flags & PF_FLIPBOOK) != 0u) {
+  if ((in.flags & PF_BOOK) != 0u) {
     let whole = floor(in.book.x);
     let part = in.book.x - whole;
     let i0 = i32(whole);
-    // The last frame of its own book.
-    let last = select(BOOK_FRAMES, BOOK_FRAMES + SMOKE_FRAMES, (in.flags & PF_SMOKEBOOK) != 0u) - 1;
-    let i1 = min(i0 + 1, last);
+    let i1 = min(i0 + 1, in.last);
     let mirror = in.book.w;
     // Three numbers of this particle's own, 0 to 1, by which it differs from the others that play the book.
     let own = fract(vec3f(in.seed) * vec3f(0.6180340, 0.3247180, 0.2207441));

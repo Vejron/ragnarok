@@ -12,19 +12,55 @@ client already has. Only the smoke screen's canisters are simulated by the serve
 
 ## Blasts
 
-A blast's fireball and smoke are a few big billboards that each play a **flipbook**: 64 pictures of a
-ball of burning gas that swells, darkens to soot with fire left in its creases, and breaks up into wisps,
-and 32 of a cloud of smoke that rolls over as it rises, trails a tail under it and breaks up. The
-browser's GPU makes both books at start-up, so nothing is downloaded for them: the fireball from a
-formula, the smoke from a small fluid simulation. Round the books are the sparks, embers, dust ring,
-thrown dirt, chunks, halo and light of a blast.
+Each weapon's blast has a look of its own, and no two of one weapon's are alike. What sets them apart is
+data both clients read (`looks::blasts::Blast`), and each client lays it out in its own particles:
+
+| Blast | Of | Look |
+|---|---|---|
+| `GRENADE` | grenade, drone | A sharp crack: a spiky flash, pale smoke, fragments, gone fast |
+| `ROCKET` | the Carl Gustaf's and other rockets | A white-hot jet the way it flew, pale smoke, few clods |
+| `SHELL` | a tank's shell, a Titan's, a torpedo | A brief flash inside a tall ragged fan of earth, dark smoke |
+| `MORTAR` | a mortar bomb | A shell's, wider and rounder |
+| `CANNON`, `AUTOCANNON` | armour-piercing, 20 to 40 mm | Sparks and a spit of dust, hardly any fire |
+| `MISSILE` | a loitering munition, a missile | A ball of fire with a jet through it, then a leaning column |
+| `BOMB` | a plane's bomb, a hen's egg | A dome of fire, a wide skirt of dust, a tall column |
+| `HEAVY` | HIMARS | A bomb's, bigger and slower, under a taller column |
+| `WRECK` | a vehicle going up | Orange, rolling fuel fire under black smoke, then 1 to 4 `COOK_OFF`s |
+
+- **A roll for each blast** (`VARY`): how much fire, how high and how wide it is thrown, how lopsided, and
+  how dark its smoke is, once for all its layers.
+- **Its size sets its pace.** Everything lasts, and is thrown, by the root of its radius against 5 m
+  (`Blast::slowed`): a 20 mm round snaps and a HIMARS rocket rolls.
+- **It has a direction** (`facing`). On the ground it goes up square to the slope and on ahead of the
+  shell; more than `STRUCK_HIGH` over the ground it struck a wall or a hull, and goes back the way the
+  shell came. The jet, the fan, the fire and what is thrown all follow it.
+- **The ground answers** (`looks::effects::Soil`, by `SURFACE_*`): how many clods, how much dust and how
+  many sparks. Asphalt sparks, mud throws heavy clods and little dust, sand a broad pale cloud, and in a
+  winter world snow goes up over the earth off all but the ploughed roads.
+- **A wreck cooks off** (`COOK_OFFS`): small blasts for a couple of seconds after it, seen and heard and no
+  more (`Events.cookOff`). The server knows nothing of them.
+
+The browser draws the fire and the smoke as a few big billboards that each play a **flipbook** of a ball of
+burning gas or a cloud of smoke. Its GPU makes the books at start-up, so nothing is downloaded for them:
+the fire from a formula, the smoke from a small fluid simulation.
 
 ### The books
 
 `Flipbook` (`engine/src/fx/flipbook.ts`, shaders in `flipbook.wgsl.ts`) holds two array textures, one
-layer a frame, 128 texels square, with their smaller sizes: the blast's 64 frames and then the smoke's
-32, 96 layers. Layers and not one big sheet, so neither the smoothing between texels nor the smaller
-sizes mix one frame into its neighbour.
+layer a frame, 128 texels square, with their smaller sizes, one book after another (`BOOKS`). Layers and
+not one big sheet, so neither the smoothing between texels nor the smaller sizes mix one frame into its
+neighbour.
+
+| Book | Frames | What |
+|---|---|---|
+| `ball` | 48 | A ball of gas that swells, rolls over and darkens to soot with fire left in its creases |
+| `burst` | 32 | High explosive: flung out in spikes at once, its fire gone in the first fifth |
+| `fuel` | 48 | Fuel: slow to swell, rolling right over into a cap, burning for two thirds of the book |
+| `fireAbove` | 32 | The ball from straight above |
+| `smoke` | 32 | A cloud that rolls over as it rises, trails a tail under it and breaks up |
+| `smokeAbove` | 32 | The same cloud from straight above, a ring rolling outward |
+
+That is 224 layers, and a device allows 256 unless asked for more.
 
 | Texture | Channel | Holds |
 |---|---|---|
@@ -35,15 +71,17 @@ sizes mix one frame into its neighbour.
 | motion, `rgba8snorm` | rg | where this texel's stuff is a frame later, in `FLIPBOOK_MOTION` (0.05) of the frame's width |
 | | ba | the way the surface faces, across the frame |
 
-The blast's book is baked eight frames at a time, one batch with each frame the game draws, and the
-smoke's a frame with each frame drawn after it. The books are whole 43 frames after the renderer is made;
-the first frame does not wait for them, and a frame not yet baked is empty. A new renderer (a lost
-device, or a change of multisampling) bakes its own books. They hold 17 MB of the GPU.
+The fire's books are baked eight frames at a time, one batch with each frame the game draws, and then the
+smoke's two together, a frame of each with each frame drawn. The books are whole within a second or so of
+the renderer being made; the first frame does not wait for them, and a frame not yet baked is empty. A new
+renderer (a lost device, or a change of multisampling) bakes its own books. They hold 39 MB of the GPU.
 
-**The blast's bake** is two compute passes:
+**The fire's bake** is two compute passes, and a book is a row of numbers they read (`FireRecipe`): how the
+ball swells and rolls, how far it is stirred, how hot it is and for how long, how far spikes are thrown out
+of its skin, when it is eaten to wisps, and whether it is seen from above. The numbers below are `ball`'s.
 
-1. `march`: each texel marches 56 steps through a volume from the front. The gas is a ball whose radius
-   grows as `0.2 + 0.54 (1 - e^(-11 s))` over the book (`s` from 0 to 1), pulled out of round by large
+1. `march`: each texel marches 56 steps through a volume from the front, or from the top. The gas is a ball
+   whose radius grows as `0.2 + 0.54 (1 - e^(-11 s))` over the book (`s` from 0 to 1), pulled out of round by large
    eddies, its skin pushed in and out by four sizes of billows of gradient noise in the stuff's own
    coordinates, so the billows swell with the ball. Heat is highest at the heart and in the creases and
    dies quickly; hot gas is thin and bright, cold gas is soot that hides. From 0.4 on, the noise eats
@@ -64,9 +102,12 @@ device, or a change of multisampling) bakes its own books. They hold 17 MB of th
 The motion costs nothing extra to know: the stuff at a point moves outward at `place × growth / radius`,
 with the roll and the eddies at their speeds there, and the march averages that over what it sees.
 
-### The smoke's book
+**The frames lie closer together at the start** (`FLIPBOOK_WARP`: frame `k` of `n` is at `(k / (n - 1))^1.6`
+of the way through), where the ball swells fastest, so 48 are enough.
 
-A formula pushes nothing, so its billows never fold into each other or pinch off. The smoke's book is
+### The smoke's books
+
+A formula pushes nothing, so its billows never fold into each other or pinch off. The smoke's books are
 **a fluid simulation** (`SmokeBake`, `engine/src/fx/smokebake.ts`, shaders in `smokebake.wgsl.ts`): a
 box of air with a ball of hot smoke let go in it.
 
@@ -89,8 +130,8 @@ box of air with a ball of hot smoke let go in it.
 - **The box climbs with the cloud.** A pass sums the smoke's weight and where it lies (atomics, read on
   the GPU only), and the box moves to bring the cloud 0.6 of the way back to its place each frame, so the
   head stays in the frame and the tail is drawn out downward.
-- **A frame** is the box marched from the front in 96 steps and finished by the same `finish`. Its motion
-  is the simulation's own flow, less the box's climb.
+- **A frame** is the box marched from the front in 96 steps and finished by the same `finish`, and again
+  from its top for the other book. Its motion is the simulation's own flow, less the box's climb.
 
 What comes of it is a ball that turns over into a cap with a stem, the stem splitting into legs, curls
 peeling off its sides, and wisps at the end. **The lift is held down by the frames' motion**: a frame's
@@ -100,11 +141,13 @@ than that between frames, so 0.035 is the most that still flows. While it runs t
 
 ### Playing a book
 
-A particle with `shape: 'flipbook'` plays the blast's book once over its life
-(`engine/src/fx/particles.wgsl.ts`), and one with `shape: 'smokebook'` the smoke's, which comes out of the
-fire over the first sixth of its life. Its `glow` is how bright the fire burns, and `color` to `colorEnd`
-the colour of its smoke. Odd slots play it mirrored, each particle leans by up to a third of a radian (the
-book has a top, so no further), and each differs by its slot so five side by side are not five copies:
+A particle with `shape: 'book'` plays its `book` once over its life (`engine/src/fx/particles.wgsl.ts`); a
+smoke's comes out of the fire over the first sixth of it. Its `glow` is how bright the fire burns, and
+`color` to `colorEnd` the colour of its smoke. Its `axis` is the way the top of the book points in the
+world: the vertex shader turns the billboard so that it does so on the screen, which costs nothing a pixel.
+Odd slots play it mirrored, each particle leans by up to a third of a radian, or is turned any way at all if
+its book has no top (`burst` and those from above), and each differs by its slot so five side by side are
+not five copies:
 
 | What | How much |
 |---|---|
@@ -140,24 +183,36 @@ book has a top, so no further), and each differs by its slot so five side by sid
 
 ### A blast in the game
 
-`explosion()` (`client/src/render/explosion.ts`) takes an `ExplosionProfile` (fire, sparks, smoke, dirt,
-chunks, whether it is a wreck's, and whether it is a rapid-fire gun's small round) and spawns into a pool
-of its own, `Game.blast`: 512 slots, alpha, at half resolution as smoke is, drawn in a fixed order
-(`stableOrder`), since two detailed pictures overlapping in a changing order would flicker.
+`explosion()` (`client/src/render/explosion.ts`) takes a blast's `ExplosionProfile` and works out once what
+all its layers share: which way it goes, what it went off on, and its roll. Each layer is then a function of
+its own. The fire and the smoke are spawned into a pool of their own, `Game.blast`: 512 slots, alpha, at half
+resolution as smoke is, drawn in a fixed order (`stableOrder`), since two detailed pictures overlapping in a
+changing order would flicker.
 
-| Layer | Count × the profile's weight | Life, s | Size at its end |
+| Layer | Count × the profile's weight | Life, s, at 5 m | Size at its end |
 |---|---|---|---|
-| Fireball | 4 × `fire`, the first at the heart and half as big again | 1.7 to 2.4 | 1.2 to 2.25 radii |
-| Smoke | 3 × `smoke`, from the smoke's book | 3.2 to 4.8 | 1.5 to 2.1 radii |
+| Fireball | 4 × `fire`, the biggest at the heart, over the rest | `burn` ± a fifth: 0.9 to 2.6 | 0.8 to 2.4 radii |
+| Jet | 8 billows of light and 16 grains, `jet` radii long | 0.2 to 0.7 | 0.4 radii and less |
+| Fan of earth | `fingers`, each 3 puffs along one line, `fan` high and wide | until they fall | 0.2 to 0.5 radii |
+| Skirt of dust | 12 × `dirt`, across what it went off on | 1.2 to 2.2 | 0.45 to 0.75 radii |
+| Smoke | 3 × `smoke`, one over another up to `column` radii | 2.6 to 5 | 1.1 to 2.2 radii |
 
-A tank shell is 5 fireballs and 5 smokes. Spawning a blast takes the main thread 0.1 to 0.3 ms.
+- **From above, the books from above.** As it goes off, a blast looked at within 42° of the way it goes, as
+  from a drone over it or facing a wall that is hit, plays `fireAbove` and `smokeAbove` (`FROM_ABOVE`). What
+  is chosen then holds for its life.
+- **The fan is what makes a shell look different from every side**: its puffs are places in the world,
+  thrown up and falling, not a picture. It takes the place of fireballs, so a shell covers no more of the
+  screen for it.
+- **Far off**, from 150 m, only the fire and the smoke are drawn, and only for a blast of 5 m or more.
+
+Spawning a blast takes the main thread 0.1 to 0.3 ms.
 
 ### The rest of a blast
 
 In `client/src/render/explosion.ts`, `events.ts` and `effects.ts`:
 
 - **The fire lights its smoke.** Besides the blast's 0.6 s flash, a second light, redder and a third as
-  strong, burns for 1.6 s from 0.4 radii up inside the fire and reaches 4 radii.
+  strong, burns as long as its fire does from 0.4 radii up inside it and reaches 4 radii.
 - **Rings lie on the ground.** A blast sends two rings out over the ground, a pale one racing to 6 radii
   and a slower one of dust (`Effects.shockwave`). `FlashEffects` (`engine/src/fx/analytic.ts`) lays a
   ring on whatever the view shows: each pixel of the ring's screen box finds the surface behind it from
@@ -179,10 +234,11 @@ In `client/src/render/explosion.ts`, `events.ts` and `effects.ts`:
 
 `cd engine && npm run dev`, then `flipbook/` (`engine/examples/flipbook/main.ts`):
 
-- `?sheet=colour` lays out the blast's 64 frames as they are drawn, `?sheet=motion` their motion,
-  `?sheet=facing` the way they face, `?sheet=parts` the four channels of the colour. With `&book=smoke`
-  the sheet is of the smoke's 32.
-- Without `sheet` it plays blasts over a field beside a wall. `?life=8` plays them slowly, `?night` puts
+- `?sheet=colour` lays out a book's frames as they are drawn, `?sheet=motion` their motion,
+  `?sheet=facing` the way they face, `?sheet=parts` the four channels of the colour. `&book=<name>` says
+  which book.
+- Without `sheet` it plays blasts over a field beside a wall, of `?book=<name>` pointing along
+  `?axis=x,y,z`. `?life=8` plays them slowly, `?night` puts
   the sun out, `?at=0.3` stops one blast that far through its life, and `?radius=2.3` plays a 20 mm
   round's.
 
@@ -356,9 +412,9 @@ A gun's bank of smoke and a blast's are drawn as the same stuff.
   game: gun smoke, a blast's dust and haze, exhaust, dust off the ground, a wreck's plume, a smoke screen.
 - **A puff takes half the hue the book's smoke does** (`PUFF_HUE`): at the full share a tank's white smoke
   screen stood cream yellow at noon, since white shows a tint that grey hides.
-- **A big gun's bank has billows from the blast's book.** For a gun whose puffs swell 3 m wide or more
+- **A big gun's bank has billows from the book of a ball of fire.** For a gun whose puffs swell 3 m wide or more
   (`BILLOW_PUFF`: the cannon, the mortar, black powder), every third puff of the bank and of the brake's
-  jets is a particle playing the blast's book (`shape: 'flipbook'`) with its fire out (`glow: 0`), in the
+  jets is a particle playing that book (`shape: 'book'`) with its fire out (`glow: 0`), in the
   blasts' pool, drawn half as wide again (`BILLOW_WIDER`), since the book's ball does not fill its square.
   The puffs stay between them, or the billows stand apart as separate balls. Smaller guns keep puffs
   alone: a billow under 10 m reads a smaller size of the book and shows little more than a puff, and
@@ -464,7 +520,8 @@ Timed with `gpu-bench.mjs` at 2268 × 1258 on an M-series Mac, in frames of abou
 
 | `--parts` | What | Cost |
 |---|---|---|
-| `blast`, `blastSmoke` | a tank shell's blast 18 m ahead, as fire and as smoke | about 0.2 ms |
+| `blast`, `blastSmoke` | a tank shell's blast 18 m ahead, as fire and as smoke | about 0.25 ms |
+| `blastHeavy`, `blastWreck` | a HIMARS rocket's and a vehicle's, 18 m ahead, their fire at its widest | about 0.4 and 0.2 ms |
 | `blastRings` | its two rings, the eye inside them | about 0.13 ms |
 | `barrage` | twelve tank shells, 12 to 40 m ahead | about 0.7 ms |
 | `gunsmoke` | five cannons' volley, one at the camera's own muzzle | about 0.4 ms |
@@ -478,13 +535,14 @@ light are not where the time is; a billow costs for being half as wide again as 
 
 ## Not done
 
-- **The Quest draws its blast without the books** (`crates/vkengine/src/effects.rs`). Its particles are
+- **The Quest draws its blasts without the books** (`crates/vkengine/src/effects.rs`). Its particles are
   sorted and worked out in closed form, so a book would fit, but it needs its own bake and measuring on
   the Adreno.
 - **A book of standing smoke** for burning wrecks and smoulders: the smoke's book is one cloud that rises
   and thins, not a column fed from below.
-- **One book of each.** A second fireball with another seed would differ in its billows, for another
-  11 MB.
+- **An eye that moves round a blast** keeps the view it went off to: a drone diving past one sees its top
+  turn with the screen.
+- **One book of each.** A second ball with another seed would differ in its billows, for another 8 MB.
 - **The fireball is a formula.** Simulated, it would need fuel that burns and the far faster swelling of
   its first tenth of a second. The smoke's simulation is a plain one; MacCormack carrying and a multigrid
   pressure would give finer curls from the same grid.

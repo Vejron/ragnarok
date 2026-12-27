@@ -7,30 +7,53 @@
 
 use crate::lamps::Lamp;
 use crate::particles::{Particle, Pool, Shape};
-use looks::blasts::{AFTERGLOW, BlastLight, FLASH};
-use looks::effects::{BLOOD, BLOOD_THIN, DUST, HALO, HAZE_SHARE, MIST, SPLASH_DROPS, SPLASH_RANGE, SPRAY, WATER_THROWN, WRECK_HAZE, WRECK_THROWN, blend};
+use looks::blasts::{AFTERGLOW, BlastLight, FLASH, Fire, STRUCK_HIGH, VARY, facing};
+use looks::effects::{BARE, BLOOD, BLOOD_THIN, DUST, HALO, HAZE_SHARE, MIST, SNOW_THROWN, SPLASH_DROPS, SPLASH_RANGE, SPRAY, STRUCK, Soil, WATER_THROWN, WRECK_HAZE, WRECK_THROWN, blend, soil_of};
 use looks::footfall::STEP_DUST;
 use looks::muzzles::Muzzle;
 use looks::tracers::Ribbon;
 use looks::tyres::{CLODS, STONES};
+use worldmesh::ground::surface::SURFACE_ASPHALT;
 use std::f32::consts::TAU;
 
 pub use looks::blasts::Blast;
 pub use looks::effects::EARTH;
 
-/// What a blast lands on: ground that throws up earth of a colour, or water.
+/// What a blast goes off on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Under {
-    Earth(u32),
+    /// The ground: what it throws up, which way it faces (a unit vector), and whether snow lies on it.
+    Ground { soil: Soil, normal: [f32; 3], snow: bool },
     Water,
+    /// Something standing over the ground: a wall, a roof, a hull.
+    Struck,
 }
 
 impl Under {
-    /// What a blast lands on where the ground is `surface` (`SURFACE_*`, if known): its own earth
-    /// (`looks::effects::thrown`), or water.
-    pub fn of(surface: Option<u8>) -> Self {
-        looks::effects::thrown(surface).map_or(Self::Water, Self::Earth)
+    /// Bare, level earth.
+    pub const EARTH: Self = Self::Ground { soil: BARE, normal: [0.0, 1.0, 0.0], snow: false };
+
+    /// What a blast at `at` goes off on, where the ground is `surface` (`SURFACE_*`, if known) in a
+    /// world of `winter` or not, and `ground` high at x and z, metres, if known.
+    pub fn of(at: [f64; 3], surface: Option<u8>, winter: bool, ground: impl Fn(f64, f64) -> Option<f64>) -> Self {
+        let Some(soil) = soil_of(surface) else { return Self::Water };
+        let level = ground(at[0], at[2]).unwrap_or(at[1]);
+        if at[1] - level > f64::from(STRUCK_HIGH) {
+            return Self::Struck;
+        }
+        // Over a couple of metres, as the browser's `normalAt`, so that no single stone tips a blast.
+        let height = |x: f64, z: f64| ground(at[0] + x, at[2] + z).unwrap_or(level);
+        let slope = [height(-SLOPE, 0.0) - height(SLOPE, 0.0), SLOPE * 2.0, height(0.0, -SLOPE) - height(0.0, SLOPE)].map(|c| c as f32);
+        Self::Ground { soil, normal: unit(slope), snow: winter && surface != Some(SURFACE_ASPHALT) }
     }
+}
+
+/// How far to each side of a blast the ground is read for its slope, metres.
+const SLOPE: f64 = 1.5;
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let length = v.iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-6);
+    v.map(|c| c / length)
 }
 
 /// The share of what is asked for that is added to a pool holding `alive` particles: the Quest's
@@ -58,47 +81,171 @@ fn blast_light(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, ligh
     pool.flash(Lamp::browser(moved(at, [0.0, lit.rise, 0.0]), lit.colour, lit.strength, lit.reach), lit.life);
 }
 
-/// A blast of `radius` metres at `at`, on what is `under` it: a fireball, sparks and embers on
-/// arcs, a ring of dust along the ground (spray on water), dirt thrown up, smoke that stands
-/// after the fire is gone, and dust that hangs low after that.
-pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under: Under) {
-    let budget = room(pool.alive());
-    let count = |n: f32, weight: f32| ((n * weight * budget).round() as usize).max(1);
-    let scale = radius / 5.0;
-    let root = scale.sqrt();
+/// The most fire a blast's roll can give it, as a weight, as the browser's `MOST_FIRE`: what the widest of
+/// them may cover of the eyes' view.
+const MOST_FIRE: f32 = 1.5;
+
+/// One blast, as each of its layers is told of it (the browser's `Blast` in `explosion.ts`).
+struct Burst {
+    at: [f64; 3],
+    radius: f32,
+    profile: Blast,
+    /// The share of its particles a crowded pool takes (`room`).
+    budget: f32,
+    /// The root of its radius against 5 m: how much faster what it throws goes, and how much longer it takes.
+    root: f32,
+    /// Which way it goes (`facing`), and two ways across what it went off on.
+    way: [f32; 3],
+    across: [[f32; 3]; 2],
+    /// The way its shell flew over the ground; nothing off a wall, which throws all of it back.
+    lean: [f32; 2],
+    soil: Soil,
+    /// The colour of what it throws up, and whether snow goes up with it.
+    earth: u32,
+    snow: bool,
+    /// What was rolled for this one alone (`VARY`), and the way it is thrown further than another.
+    fire: f32,
+    height: f32,
+    spread: f32,
+    tint: f32,
+    side: [f32; 3],
+}
+
+impl Burst {
+    /// `n` of something the profile has `weight` of, thinned in a crowded pool: one at the least.
+    fn count(&self, n: f32, weight: f32) -> usize {
+        ((n * weight * self.budget).round() as usize).max(1)
+    }
+
+    /// A way out of it: `out` of the way across what it went off on, at `heading` round it, and `up`
+    /// of the way it goes.
+    fn thrown(&self, heading: f32, out: f32, up: f32) -> [f32; 3] {
+        let [u, v] = self.across;
+        std::array::from_fn(|k| (u[k] * heading.cos() + v[k] * heading.sin()) * out + self.way[k] * up)
+    }
+
+    /// `radius` metres of the way it goes, and of the way it is thrown further, from where it is.
+    fn along(&self, way: f32, side: f32) -> [f64; 3] {
+        moved(self.at, std::array::from_fn(|k| (self.way[k] * way + self.side[k] * side) * self.radius))
+    }
+}
+
+/// `colour` made `by` times as bright.
+fn shade(colour: u32, by: f32) -> u32 {
+    let channel = |shift: u32| (((colour >> shift) & 255) as f32 * by).round().min(255.0) as u32;
+    channel(16) << 16 | channel(8) << 8 | channel(0)
+}
+
+/// Two unit vectors square to `n` and to each other.
+fn square_to(n: [f32; 3]) -> [[f32; 3]; 2] {
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let u = unit(cross(if n[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }, n));
+    [u, cross(n, u)]
+}
+
+/// A blast of `radius` metres at `at`, on what is `under` it, whose shell flew `lean` over the ground
+/// (x, z, as long as the share of its flight that lay along it): a fireball, for some a jet of fire
+/// through it, sparks and embers on arcs, a fan of earth in fingers, a skirt of dust along the ground
+/// (spray on water), clods, smoke that climbs after the fire is gone, and dust that hangs low after
+/// that. How much of each and in what shape is its `profile`'s, and how far it differs from the last
+/// of its kind is rolled here once for all of it.
+pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under: Under, lean: [f32; 2]) {
     // Its flash, and the fire burning on after it.
     blast_light(pool, at, radius, profile, &FLASH);
     blast_light(pool, at, radius, profile, &AFTERGLOW);
 
-    // The fireball: fat billows that swell fast and float up, cooling from yellow-white to a dark
-    // ember red, with a white-hot heart and a glow round it for as long as it burns.
-    halo(pool, moved(at, [0.0, radius * 0.3, 0.0]), radius * 1.2, 0.6, 0xff8a2a, 5.0 * profile.fire.min(1.5));
-    for i in 0..count(9.0, profile.fire) {
-        let (heading, out) = (pool.roll(0.0, TAU), pool.roll(0.0, radius * 0.5));
-        let (x, z) = (heading.cos() * out, heading.sin() * out);
+    let (soil, normal, snow) = match under {
+        Under::Ground { soil, normal, snow } => (soil, Some(normal), snow && !profile.wreck),
+        Under::Water => (BARE, Some([0.0, 1.0, 0.0]), false),
+        Under::Struck => (STRUCK, None, false),
+    };
+    let way = facing(normal, lean);
+    let mut roll = |[low, high]: [f32; 2]| pool.roll(low, high);
+    let mut b = Burst {
+        at,
+        radius,
+        profile: *profile,
+        budget: 0.0,
+        root: Blast::slowed(radius),
+        way,
+        across: square_to(normal.unwrap_or(way)),
+        lean: if normal.is_some() { lean } else { [0.0; 2] },
+        soil,
+        // Soot and metal from a wreck, spray off water, or the ground's own earth.
+        earth: if profile.wreck { WRECK_THROWN } else if under == Under::Water { WATER_THROWN } else { soil.colour },
+        snow,
+        fire: roll(VARY.fire),
+        height: roll(VARY.height),
+        spread: roll(VARY.spread),
+        tint: roll(VARY.tint),
+        side: [0.0; 3],
+    };
+    let (heading, aside) = (roll([0.0, TAU]), roll(VARY.lopsided));
+    b.side = b.thrown(heading, aside, 0.0);
+    b.budget = room(pool.alive());
+
+    fireball(pool, &b);
+    if profile.jet > 0.0 {
+        jet(pool, &b);
+    }
+    sparks(pool, &b);
+    if profile.fingers > 0.0 {
+        fan(pool, &b);
+    }
+    let water = under == Under::Water;
+    skirt(pool, &b, water);
+    clods(pool, &b);
+    // Not after a rapid-fire gun's rounds, nor on water.
+    if profile.ring && !water {
+        haze(pool, &b);
+    }
+    column(pool, &b);
+}
+
+/// The fireball: fat billows that swell fast and cool from yellow-white, with a white-hot heart and a
+/// glow round it for as long as it burns. High explosive's is flung out and gone in a wink, a ball of
+/// gas floats up to a dark ember red, and fuel's rolls up slowly, orange, and goes out in black smoke.
+fn fireball(pool: &mut Pool, b: &Burst) {
+    let (radius, burn) = (b.radius, b.profile.burn * b.root);
+    // How long a billow burns, against its fire's whole time; how fast it is flung out and climbs, m/s
+    // a metre of the radius; what stops it; and what it cools to.
+    let (lasts, out, climb, drag, cold) = match b.profile.kind {
+        Fire::Burst => ([0.2, 0.36], 3.2, [0.6, 2.2], 4.5, blend(b.profile.smoke_colour[0], 0x5a1a05, 0.4)),
+        Fire::Ball => ([0.27, 0.48], 1.2, [0.3, 1.0], 2.5, 0x5a1a05),
+        Fire::Fuel => ([0.34, 0.62], 0.8, [0.5, 1.3], 1.6, 0x2a0c04),
+    };
+    halo(pool, b.along(0.3, 0.0), radius * 1.2, 0.3 * burn, 0xff8a2a, 5.0 * (b.profile.fire * b.fire).min(1.5));
+    for i in 0..b.count(9.0, (b.profile.fire * b.fire).min(MOST_FIRE)) {
+        let heading = pool.roll(0.0, TAU);
+        let far = pool.roll(0.0, 0.5) * b.spread;
+        // Those furthest out climb the least, so that it stands as a dome.
+        let [x, y, z] = b.thrown(heading, far * out, pool.roll(climb[0], climb[1]) * (1.0 - far));
         let born = Particle {
-            position: moved(at, [x * 0.4, pool.roll(0.0, 0.5), z * 0.4]),
-            velocity: [x * 1.2, pool.roll(1.5, 5.0) * scale, z * 1.2],
-            life: pool.roll(0.5, 0.95),
-            size: [radius * 0.3, radius * pool.roll(0.9, 1.5)],
+            position: b.along(pool.roll(0.05, 0.2), far * 0.5),
+            velocity: [(x + b.lean[0] * 0.4 + b.side[0] * 0.4) * radius, (y + b.side[1] * 0.4) * radius, (z + b.lean[1] * 0.4 + b.side[2] * 0.4) * radius],
+            life: burn * pool.roll(lasts[0], lasts[1]),
+            size: [radius * 0.3, radius * pool.roll(0.85, 1.4)],
             colour: [0xffeaa0, 0xffb347, 0xff8a2a][i % 3],
-            colour_end: 0x5a1a05,
+            colour_end: cold,
             glow: 1.7,
             shape: Shape::Puff,
             spin: pool.roll(-2.0, 2.0),
             alpha: 0.95,
             gravity: -3.0,
-            drag: 2.5,
+            drag,
             ..Particle::PLAIN
         };
         pool.spawn(&born);
     }
-    for i in 0..count(5.0, profile.fire) {
+    let core = if b.profile.kind == Fire::Ball { 0.8 } else { 0.55 };
+    for i in 0..b.count(4.0, b.profile.fire) {
+        let heading = pool.roll(0.0, TAU);
+        let [x, y, z] = b.thrown(heading, pool.roll(0.0, 0.8), pool.roll(0.1, 0.6));
         let born = Particle {
-            position: at,
-            velocity: [pool.roll(-1.0, 1.0) * radius * 0.6, pool.roll(0.5, 3.0) * scale, pool.roll(-1.0, 1.0) * radius * 0.6],
-            life: pool.roll(0.18, 0.4),
-            size: [radius * 0.45, radius * 0.9],
+            position: b.at,
+            velocity: [x * radius, y * radius, z * radius],
+            life: pool.roll(0.12, 0.28) * b.root,
+            size: [radius * core * 0.6, radius * core],
             colour: [0xfff6d8, 0xffd27a][i % 2],
             colour_end: 0xff9a30,
             glow: 8.0,
@@ -109,14 +256,63 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
         };
         pool.spawn(&born);
     }
+}
 
-    // Sparks: fast, hot, falling in arcs; a third of them bounce off the ground and skitter.
-    for i in 0..count(22.0, profile.sparks) {
-        let (heading, speed, lift) = (pool.roll(0.0, TAU), pool.roll(6.0, 22.0) * root, pool.roll(0.2, 1.0));
-        let level = speed * (1.0 - lift * 0.5);
+/// A jet of white-hot fire out of a blast the way it goes, with grains of it flying on ahead.
+fn jet(pool: &mut Pool, b: &Burst) {
+    let reach = b.profile.jet * b.radius * pool.roll(0.8, 1.2);
+    // The air stops it within a fifth of a second or so, so it goes as far as its speed over its drag.
+    let drag = 7.0;
+    let billows = b.count(5.0, 1.0);
+    for i in 0..billows {
+        let share = (i + 1) as f32 / billows as f32;
+        let speed = reach * share * drag;
         let born = Particle {
-            position: at,
-            velocity: [heading.cos() * level, speed * lift, heading.sin() * level],
+            position: b.at,
+            velocity: b.thrown(pool.roll(0.0, TAU), 0.12 * (1.2 - share), 1.0).map(|c| c * speed),
+            life: pool.roll(0.22, 0.42) * b.root,
+            size: [b.radius * 0.12, b.radius * (0.45 - 0.22 * share)],
+            colour: 0xfff2d0,
+            colour_end: 0xff7a1e,
+            glow: 7.0,
+            added: true,
+            stretch: 0.03,
+            alpha: 0.9,
+            drag,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+    for _ in 0..b.count(10.0, 1.0) {
+        let speed = pool.roll(18.0, 55.0) * b.root;
+        let born = Particle {
+            position: b.at,
+            velocity: b.thrown(pool.roll(0.0, TAU), pool.roll(0.0, 0.4), 1.0).map(|c| c * speed),
+            life: pool.roll(0.2, 0.7),
+            size: [0.06, 0.03],
+            colour: 0xfff0c0,
+            colour_end: 0xff6a1a,
+            glow: 7.0,
+            added: true,
+            stretch: 0.03,
+            gravity: 9.8,
+            drag: 1.6,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// Sparks, hot and falling in arcs, a third of which bounce off the ground and skitter, and a few
+/// embers that drift up on the hot air.
+fn sparks(pool: &mut Pool, b: &Burst) {
+    for i in 0..b.count(22.0, b.profile.sparks * b.soil.sparks) {
+        let (speed, lift) = (pool.roll(6.0, 22.0) * b.root, pool.roll(0.2, 1.0));
+        let [x, y, z] = b.thrown(pool.roll(0.0, TAU), 1.0 - lift * 0.5, lift);
+        let born = Particle {
+            position: b.at,
+            // Carried on the way the shell was going, so most of them shower ahead of it.
+            velocity: [(x + b.lean[0] * 0.9) * speed, y * speed, (z + b.lean[1] * 0.9) * speed],
             life: pool.roll(0.4, 1.3),
             size: [pool.roll(0.07, 0.13), 0.02],
             colour: [0xffffff, 0xffe08a, 0xffa23a, 0xff6a1a][i % 4],
@@ -126,17 +322,16 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
             stretch: 0.045,
             gravity: 9.8,
             drag: 0.5,
-            floor: (i % 3 == 0).then_some(at[1]),
+            floor: (i % 3 == 0).then_some(b.at[1]),
             ..Particle::PLAIN
         };
         pool.spawn(&born);
     }
-    // A few embers that drift on the hot air instead of falling.
-    for _ in 0..count(4.0, profile.fire) {
+    for _ in 0..b.count(4.0, b.profile.fire) {
         let born = Particle {
-            position: moved(at, [pool.roll(-1.0, 1.0), pool.roll(0.0, 1.0), pool.roll(-1.0, 1.0)]),
-            velocity: [pool.roll(-2.0, 2.0), pool.roll(2.0, 6.0) * scale, pool.roll(-2.0, 2.0)],
-            life: pool.roll(1.2, 2.4),
+            position: moved(b.at, [pool.roll(-1.0, 1.0), pool.roll(0.0, 1.0), pool.roll(-1.0, 1.0)]),
+            velocity: [pool.roll(-2.0, 2.0), pool.roll(2.0, 6.0) * b.radius / 5.0, pool.roll(-2.0, 2.0)],
+            life: pool.roll(1.2, 2.4) * b.root,
             size: [0.12, 0.03],
             colour: 0xffb04a,
             colour_end: 0xff2a00,
@@ -150,100 +345,172 @@ pub fn blast(pool: &mut Pool, at: [f64; 3], radius: f32, profile: &Blast, under:
         };
         pool.spawn(&born);
     }
+}
 
-    // What is thrown up: soot and metal from a wreck, spray off water, or the ground's own earth.
-    let water = under == Under::Water;
-    let earth = match under {
-        _ if profile.wreck => WRECK_THROWN,
-        Under::Water => WATER_THROWN,
-        Under::Earth(earth) => earth,
-    };
+/// What pulls the fan's earth down, m/s², as the browser's `FAN_FALL`: more than its weight, so that it
+/// is thrown up hard and is soon down again.
+const FAN_FALL: f32 = 13.0;
+/// The places along a finger its puffs are thrown to, as shares of its height.
+const FINGER: [f32; 2] = [0.5, 0.92];
 
-    // The dust ring: low billows thrown out along the ground. Without a ring they go out at random
-    // headings, slower and unevenly, so rounds landing one after another never draw the same shape.
-    let ring = count(9.0, profile.dirt);
-    let billow = if profile.wreck { 0x4a4540 } else if water { 0xffffff } else { earth };
-    for i in 0..ring {
-        let heading = if profile.ring { i as f32 / ring as f32 * TAU + pool.roll(-0.2, 0.2) } else { pool.roll(0.0, TAU) };
-        let speed = if profile.ring { pool.roll(4.0, 9.0) } else { pool.roll(1.0, 6.0) } * root;
+/// The fan of earth: fingers of it thrown up the way the blast goes, each a couple of puffs along one
+/// line, drawn out along their way while they are fast. They slow, thin away as they stand, and what is
+/// left of them falls back.
+fn fan(pool: &mut Pool, b: &Burst) {
+    let [reach, open] = b.profile.fan;
+    let fingers = b.count(b.profile.fingers * 0.67, b.soil.clods * pool.roll(0.8, 1.2));
+    let turn = pool.roll(0.0, TAU);
+    for i in 0..fingers {
+        let heading = turn + (i as f32 + pool.roll(-0.4, 0.4)) / fingers as f32 * TAU;
+        // Anywhere from the middle of the fan to its rim, more of them near the rim.
+        let tilt = (open * b.spread * pool.roll(0.0, 1.0).sqrt() * 1.5).min(1.35);
+        let way = b.thrown(heading, tilt.sin(), tilt.cos());
+        let sided: f32 = (0..3).map(|k| way[k] * b.side[k]).sum();
+        let height = (reach * b.radius * b.height * pool.roll(0.6, 1.15) * (1.0 + 0.8 * sided)).max(0.5);
+        let speed = (2.0 * FAN_FALL * height).sqrt() * 1.25;
+        let colour = if b.snow && i % 3 > 0 { SNOW_THROWN.colour } else { shade(b.earth, pool.roll(0.65, 1.1)) };
+        for share in FINGER {
+            let wide = b.radius * (0.55 - 0.27 * share) * pool.roll(0.85, 1.2);
+            let born = Particle {
+                position: b.at,
+                velocity: way.map(|c| c * speed * share),
+                life: 1.5 * speed * share / FAN_FALL * pool.roll(0.85, 1.2) + 0.4,
+                size: [wide * 0.35, wide],
+                colour,
+                colour_end: blend(colour, DUST, 0.35),
+                shape: Shape::Puff,
+                stretch: 0.2,
+                gravity: FAN_FALL,
+                drag: 0.35,
+                ..Particle::PLAIN
+            };
+            pool.spawn(&born);
+        }
+    }
+}
+
+/// The skirt: low billows thrown out across what the blast went off on. Without a ring they go out at
+/// random headings, slower and unevenly, so rounds landing one after another never draw the same shape.
+fn skirt(pool: &mut Pool, b: &Burst, water: bool) {
+    let dust = b.soil.dust;
+    let count = b.count(8.0, b.profile.dirt * dust.min(1.2));
+    let ring = b.profile.ring;
+    for i in 0..count {
+        let heading = if ring { i as f32 / count as f32 * TAU + pool.roll(-0.2, 0.2) } else { pool.roll(0.0, TAU) };
+        let [x, y, z] = b.thrown(heading, 1.0, 0.0);
+        // It is pushed out furthest ahead of the shell and hardly at all behind it.
+        let ahead = x * b.lean[0] + z * b.lean[1] + (x * b.side[0] + y * b.side[1] + z * b.side[2]) * 0.8;
+        let speed = if ring { pool.roll(1.1, 2.1) * b.radius } else { pool.roll(1.0, 6.0) * b.root } * (1.0 + 0.9 * ahead).max(0.1);
+        let colour = if b.profile.wreck {
+            0x4a4540
+        } else if water {
+            0xffffff
+        } else if b.snow && i % 2 > 0 {
+            SNOW_THROWN.colour
+        } else {
+            b.earth
+        };
         let born = Particle {
-            position: moved(at, [0.0, 0.3, 0.0]),
-            velocity: [heading.cos() * speed, pool.roll(0.2, 1.2), heading.sin() * speed],
-            life: pool.roll(1.2, 2.2),
-            size: [radius * 0.2, radius * pool.roll(0.5, 0.8)],
-            colour: billow,
-            colour_end: billow,
+            position: moved(b.at, [0.0, 0.3, 0.0]),
+            velocity: [x * speed, y * speed + pool.roll(0.2, 1.2), z * speed],
+            life: pool.roll(1.2, 2.2) * b.root,
+            size: [b.radius * 0.2, b.radius * pool.roll(0.45, 0.75) * dust.sqrt()],
+            colour,
+            colour_end: colour,
             shape: Shape::Puff,
             spin: pool.roll(-0.8, 0.8),
-            alpha: 0.5,
+            alpha: (0.5 * dust).min(0.8),
             drag: 1.8,
             gravity: -0.15,
             ..Particle::PLAIN
         };
         pool.spawn(&born);
     }
-    // Dirt (or a wreck's bits) thrown up and landing: small, hard, bouncing.
-    for i in 0..count(10.0, profile.dirt) {
-        let (heading, out) = (pool.roll(0.0, TAU), pool.roll(1.0, 7.0) * root);
-        let colour = if i % 3 == 0 && !profile.wreck { 0x3d3022 } else { earth };
+}
+
+/// Clods (or a wreck's bits) thrown up and landing: small, hard, bouncing.
+fn clods(pool: &mut Pool, b: &Burst) {
+    let low = b.lean[0].hypot(b.lean[1]);
+    for i in 0..b.count(10.0, b.profile.dirt * b.soil.clods) {
+        // A shell from above throws them high; one skimming in sprays them low and far ahead.
+        let [x, y, z] = b.thrown(pool.roll(0.0, TAU), pool.roll(1.0, 7.0) * b.root, pool.roll(5.0, 14.0) * b.root * (1.0 - 0.45 * low));
+        let on = pool.roll(4.0, 12.0) * b.root;
+        let colour = if i % 3 == 0 && !b.profile.wreck { shade(b.earth, 0.65) } else { b.earth };
         let born = Particle {
-            position: at,
-            velocity: [heading.cos() * out, pool.roll(5.0, 14.0) * root, heading.sin() * out],
+            position: b.at,
+            velocity: [x + b.lean[0] * on, y, z + b.lean[1] * on],
             life: pool.roll(1.5, 3.0),
             size: [pool.roll(0.12, 0.28), 0.1],
             colour,
             colour_end: colour,
             hold: true,
             gravity: 9.8,
-            floor: Some(at[1]),
+            floor: Some(b.at[1]),
             ..Particle::PLAIN
         };
         pool.spawn(&born);
     }
-    // The dust that hangs when the rest is gone: wide, faint and low, drifting off on the wind,
-    // the ground's colour paled by the light it scatters. Not after a rapid-fire gun's rounds, nor
-    // on water.
-    if profile.ring && !water {
-        let haze = if profile.wreck { WRECK_HAZE } else { blend(earth, DUST, HAZE_SHARE) };
-        for _ in 0..count(1.3, profile.dirt) {
-            let born = Particle {
-                position: moved(at, [pool.roll(-0.5, 0.5) * radius, radius * pool.roll(0.15, 0.3), pool.roll(-0.5, 0.5) * radius]),
-                velocity: [pool.roll(-0.5, 0.5), pool.roll(0.1, 0.35), pool.roll(-0.5, 0.5)],
-                life: pool.roll(5.0, 8.0),
-                size: [radius * 1.1, radius * pool.roll(1.7, 2.3)],
-                colour: haze,
-                colour_end: haze,
-                shape: Shape::Puff,
-                spin: pool.roll(-0.15, 0.15),
-                alpha: 0.3,
-                hold: true,
-                wind: 1.0,
-                drag: 0.6,
-                gravity: -0.04,
-                ..Particle::PLAIN
-            };
-            pool.spawn(&born);
-        }
-    }
+}
 
-    // The smoke: dark, slow, standing well after the flash has gone; sooty while hot, greying as
-    // it spreads and cools.
-    for i in 0..count(7.0, profile.smoke) {
+/// The dust that hangs when the rest is gone: wide, faint and low, drifting off on the wind, the
+/// ground's colour paled by the light it scatters.
+fn haze(pool: &mut Pool, b: &Burst) {
+    let colour = if b.profile.wreck {
+        WRECK_HAZE
+    } else if b.snow {
+        SNOW_THROWN.colour
+    } else {
+        blend(b.earth, DUST, HAZE_SHARE)
+    };
+    for _ in 0..b.count(1.3, b.profile.dirt * b.soil.dust.min(1.2)) {
         let born = Particle {
-            position: moved(at, [pool.roll(-1.0, 1.0) * scale, pool.roll(0.0, 1.5), pool.roll(-1.0, 1.0) * scale]),
-            velocity: [pool.roll(-0.8, 0.8), pool.roll(2.0, 4.5) * root, pool.roll(-0.8, 0.8)],
-            life: pool.roll(2.5, 4.5),
-            size: [radius * 0.4, radius * pool.roll(1.0, 1.5)],
-            colour: if profile.wreck { 0x101010 } else { [0x3a3a3a, 0x2a2a2a][i % 2] },
-            colour_end: if profile.wreck { 0x4a4a4a } else { 0x7a7a7a },
+            position: moved(b.at, [pool.roll(-0.5, 0.5) * b.radius, b.radius * pool.roll(0.15, 0.3), pool.roll(-0.5, 0.5) * b.radius]),
+            velocity: [pool.roll(-0.5, 0.5), pool.roll(0.1, 0.35), pool.roll(-0.5, 0.5)],
+            life: pool.roll(5.0, 8.0),
+            size: [b.radius * 1.1, b.radius * pool.roll(1.6, 2.2)],
+            colour,
+            colour_end: colour,
+            shape: Shape::Puff,
+            spin: pool.roll(-0.15, 0.15),
+            alpha: (0.3 * b.soil.dust).min(0.5),
+            hold: true,
+            wind: 1.0,
+            drag: 0.6,
+            gravity: -0.04,
+            ..Particle::PLAIN
+        };
+        pool.spawn(&born);
+    }
+}
+
+/// The smoke: climbing out of the fireball one cloud over another, the widest at the top, and standing
+/// well after the flash has gone.
+fn column(pool: &mut Pool, b: &Burst) {
+    let (radius, drag) = (b.radius, 0.45);
+    let count = b.count(4.5, b.profile.smoke);
+    let [near, far] = b.profile.smoke_colour;
+    for i in 0..count {
+        // How far up the column this cloud ends: spread evenly, so a tall one has no gap in it.
+        let share = (i as f32 + pool.roll(0.6, 1.0)) / count as f32;
+        let climb = b.profile.column * b.height * radius * share;
+        // It leaves the way the blast goes and leans on that way as it climbs.
+        let on = climb * 0.35;
+        let level = |k: usize| (b.way[k] * on + b.side[k] * radius * 0.3) * drag;
+        let born = Particle {
+            position: moved(b.at, [b.way[0] * radius * 0.4 + pool.roll(-0.2, 0.2) * radius, radius * pool.roll(0.1, 0.4), b.way[2] * radius * 0.4 + pool.roll(-0.2, 0.2) * radius]),
+            velocity: [level(0) + pool.roll(-0.8, 0.8), climb * drag * 1.1, level(2) + pool.roll(-0.8, 0.8)],
+            life: pool.roll(2.5, 4.0) * b.root * (0.85 + 0.3 * share),
+            size: [radius * 0.4, radius * (0.9 + 0.5 * share) * pool.roll(0.85, 1.15)],
+            colour: shade(near, b.tint * if i % 2 > 0 { 0.88 } else { 1.08 }),
+            colour_end: shade(far, 0.5 + 0.5 * b.tint),
             shape: Shape::Puff,
             spin: pool.roll(-0.6, 0.6),
             turbulence: 1.0,
             wind: 1.0,
             alpha: 0.6,
             hold: true,
-            gravity: -0.8,
-            drag: 0.8,
+            gravity: -0.5,
+            drag,
             ..Particle::PLAIN
         };
         pool.spawn(&born);
@@ -988,7 +1255,7 @@ mod tests {
     #[test]
     fn a_crowded_pool_takes_fewer_of_a_blasts_particles() {
         let mut pool = Pool::default();
-        blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, Under::Earth(EARTH));
+        blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, Under::EARTH, [0.0; 2]);
         let alone = pool.written().count();
         assert!((40..90).contains(&alone), "a grenade's blast is some sixty particles: {alone}");
         for _ in 0..2600 {
@@ -998,9 +1265,25 @@ mod tests {
         let mut drawn = Vec::new();
         pool.order([0.0; 3], &mut drawn);
         pool.written().count();
-        blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, Under::Earth(EARTH));
+        blast(&mut pool, [0.0; 3], 5.0, &Blast::GRENADE, Under::EARTH, [0.0; 2]);
         let crowded = pool.written().count();
         assert!(crowded * 2 < alone, "{crowded} against {alone}");
+    }
+
+    #[test]
+    fn a_shell_goes_off_back_the_way_it_came_from_a_wall_and_with_the_slope_on_the_ground() {
+        let hill = |x: f64, _: f64| Some(x * 0.5);
+        let Under::Ground { normal, snow, .. } = Under::of([4.0, 2.2, 0.0], None, true, hill) else { panic!("2.2 m up a slope 2 m high there is on the ground") };
+        assert!(normal[0] < -0.4 && normal[1] > 0.8 && snow, "{normal:?}");
+        assert_eq!(Under::of([4.0, 4.0, 0.0], None, true, hill), Under::Struck);
+        // What flies off a wall goes back toward the gun, and off the ground on ahead of the shell.
+        let clods = |under| {
+            let mut pool = Pool::default();
+            blast(&mut pool, [0.0; 3], 5.0, &Blast::SHELL, under, [1.0, 0.0]);
+            // The clods alone fall as stones and stay whole.
+            pool.written().filter(|(_, p)| p[6][1] == 1.0 && p[2][2] == 9.8).map(|(_, p)| p[1][0]).sum::<f32>()
+        };
+        assert!(clods(Under::Struck) < 0.0 && clods(Under::EARTH) > 0.0);
     }
 
     #[test]

@@ -32,11 +32,42 @@ pub fn room(crowd: [usize; 2], alive: usize) -> f32 {
     }
 }
 
-/// The colour of what a blast throws up off each kind of ground (`SURFACE_*`): asphalt's grey, a
-/// track's brown, sand, and mud darker the deeper it is. Ground not named throws up `EARTH`.
-pub const GROUND_THROWN: [(u8, u32); 6] = [(SURFACE_ASPHALT, 0x8d8d8d), (SURFACE_DIRT, 0x7a5f3f), (SURFACE_SAND, 0xd2bd88), (SURFACE_MUD_FAINT, 0x4a3b28), (SURFACE_MUD, 0x3e3122), (SURFACE_MUD_DEEP, 0x33291c)];
+/// What a blast throws up off a kind of ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Soil {
+    /// Its colour, sRGB.
+    pub colour: u32,
+    /// How many of a blast's fingers and clods it gives, and how high they go, against bare earth.
+    pub clods: f32,
+    /// How thick and wide its dust goes out along the ground and hangs, against bare earth's.
+    pub dust: f32,
+    /// How many of a blast's sparks fly off it, against bare earth.
+    pub sparks: f32,
+}
+
+const fn soil(colour: u32, clods: f32, dust: f32, sparks: f32) -> Soil {
+    Soil { colour, clods, dust, sparks }
+}
+
+/// What a blast throws up off each kind of ground (`SURFACE_*`): asphalt a pale dust and sparks, a track
+/// its brown, sand a broad pale cloud, and mud heavy clods, darker and with less dust the deeper it is.
+/// Ground not named throws up `BARE`.
+pub const GROUND_THROWN: [(u8, Soil); 6] = [
+    (SURFACE_ASPHALT, soil(0x8d8d8d, 0.55, 1.1, 1.6)),
+    (SURFACE_DIRT, soil(0x7a5f3f, 0.9, 1.3, 1.0)),
+    (SURFACE_SAND, soil(0xd2bd88, 0.8, 1.6, 0.7)),
+    (SURFACE_MUD_FAINT, soil(0x4a3b28, 1.1, 0.7, 0.8)),
+    (SURFACE_MUD, soil(0x3e3122, 1.25, 0.5, 0.6)),
+    (SURFACE_MUD_DEEP, soil(0x33291c, 1.35, 0.35, 0.5)),
+];
 /// The colour of bare earth thrown up, where nothing says what the ground is, sRGB.
 pub const EARTH: u32 = 0x5a4a30;
+/// Bare earth, under grass or where nothing says what the ground is.
+pub const BARE: Soil = soil(EARTH, 1.0, 1.0, 1.0);
+/// What a blast throws off a wall, a roof or a hull: a little of its dust, and sparks.
+pub const STRUCK: Soil = soil(0x958e83, 0.5, 0.8, 1.7);
+/// The snow a blast throws up over the earth in a winter world, off all but the ploughed roads.
+pub const SNOW_THROWN: Soil = soil(0xe6ecf3, 1.0, 1.5, 0.6);
 /// The colour of the spray a blast throws up off water, sRGB.
 pub const WATER_THROWN: u32 = 0xdfeaf0;
 /// The colour of the soot and metal a vehicle going up throws where another blast throws earth, sRGB.
@@ -49,14 +80,19 @@ pub const HAZE_SHARE: f32 = 0.55;
 /// The haze that hangs after a vehicle went up, sRGB.
 pub const WRECK_HAZE: u32 = 0x3a3835;
 
-/// What a blast throws up off ground `surface` (`SURFACE_*`, if known): its earth's colour, or `None`
-/// for water, which throws spray.
-pub fn thrown(surface: Option<u8>) -> Option<u32> {
+/// What a blast throws up off ground `surface` (`SURFACE_*`, if known), or `None` for water, which
+/// throws spray.
+pub fn soil_of(surface: Option<u8>) -> Option<Soil> {
     match surface {
         Some(SURFACE_WATER) => None,
-        Some(surface) => Some(GROUND_THROWN.iter().find(|(ground, _)| *ground == surface).map_or(EARTH, |(_, colour)| *colour)),
-        None => Some(EARTH),
+        Some(surface) => Some(GROUND_THROWN.iter().find(|(ground, _)| *ground == surface).map_or(BARE, |(_, soil)| *soil)),
+        None => Some(BARE),
     }
+}
+
+/// The colour of that (`soil_of`).
+pub fn thrown(surface: Option<u8>) -> Option<u32> {
+    soil_of(surface).map(|soil| soil.colour)
 }
 
 /// `colour` a `share` of the way to `toward`, both sRGB.

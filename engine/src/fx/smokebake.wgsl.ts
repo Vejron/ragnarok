@@ -320,9 +320,9 @@ fn push(@builtin(global_invocation_id) id: vec3u) {
 `
 
 /**
- * A frame of the smoke's book from the air as it stands: the box seen from the side and marched through
- * from the front, as the blast's formula is (`FLIPBOOK_MARCH_WGSL`), and written as that writes, into
- * the first of the batch's frames. The motion is the air's own, less the box's climb.
+ * A frame of each of the smoke's books from the air as it stands: the box seen from the side and marched
+ * through from the front, as the blast's formula is (`FLIPBOOK_MARCH_WGSL`), and written as that writes,
+ * into the first of the batch's frames; and seen from straight above, into the second. The motion is the air's own, less the box's climb.
  */
 export const SMOKE_MARCH_WGSL = /* wgsl */ `
 ${COMMON}
@@ -348,14 +348,16 @@ fn march(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let xy = (vec2f(id.xy) + 0.5) / f32(SIZE) * 2.0 - 1.0;
-  let follow = following().xy;
+  // From above, the depth into the view is down through the box and the top of the frame is away to the back.
+  let above = id.z == 1u;
+  let follow = following();
   let step = 2.0 / f32(STEPS);
   var through = 1.0;
   var height = 0.0;
   var motion = vec2f(0.0);
   for (var k = 0; k < STEPS; k++) {
     let z = 1.0 - (f32(k) + 0.5) * step;
-    let uvw = vec3f(xy, z) * 0.5 + 0.5;
+    let uvw = select(vec3f(xy, z), vec3f(xy.x, z, -xy.y), above) * 0.5 + 0.5;
     let smoke = textureSampleLevel(stuff, smoothly, uvw, 0.0).x;
     if (smoke <= 0.003) {
       continue;
@@ -363,7 +365,8 @@ fn march(@builtin(global_invocation_id) id: vec3u) {
     let hides = 1.0 - exp(-smoke * THICK * step);
     let part = through * hides;
     height += part * z;
-    motion += part * (textureSampleLevel(flow, smoothly, uvw, 0.0).xy - follow);
+    let going = textureSampleLevel(flow, smoothly, uvw, 0.0).xyz - follow;
+    motion += part * select(going.xy, vec2f(going.x, -going.z), above);
     through *= 1.0 - hides;
     if (through < 0.01) {
       break;
@@ -375,7 +378,7 @@ fn march(@builtin(global_invocation_id) id: vec3u) {
   let part = max(cover, 1e-4);
   // From cells a step to the volume's units a frame.
   let scale = sim.steps * 2.0 / f32(N);
-  textureStore(seen, id.xy, 0, vec4f(0.0, height / part, cover * rim, 0.0));
-  textureStore(moved, id.xy, 0, vec4f(motion / part * scale, 0.0, 0.0));
+  textureStore(seen, id.xy, id.z, vec4f(0.0, height / part, cover * rim, 0.0));
+  textureStore(moved, id.xy, id.z, vec4f(motion / part * scale, 0.0, 0.0));
 }
 `

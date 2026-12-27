@@ -67,7 +67,7 @@ pub fn turret_gun(kind: u8) -> Option<(Bang, f32)> {
         KIND_MORTAR => (light, MORTAR_BARREL_LENGTH),
         KIND_PAK => (light, PAK_BARREL_LENGTH),
         // A plane's rear ring gun, which on an Ion or an Anvil is a blaster.
-        KIND_PLANE | KIND_SEAPLANE => (Bang::MachineGun { rear: true }, 0.0),
+        KIND_PLANE | KIND_SEAPLANE | KIND_PE2 => (Bang::MachineGun { rear: true }, 0.0),
         KIND_ION | KIND_ANVIL => (Bang::Blaster, 0.0),
         KIND_RG32 => (Bang::MachineGun { rear: false }, RG32_MG_LENGTH),
         KIND_HUEY => (Bang::MachineGun { rear: false }, HUEY_GUN_LENGTH),
@@ -87,7 +87,7 @@ pub fn roof_gun(kind: u8) -> (Bang, f32) {
 
 /// Whether a kind's `arms` count a plane's forward guns.
 pub fn has_forward_guns(kind: u8) -> bool {
-    matches!(kind, KIND_PLANE | KIND_SEAPLANE | KIND_SPITFIRE | KIND_ION | KIND_ANVIL | KIND_SKUA)
+    matches!(kind, KIND_PLANE | KIND_SEAPLANE | KIND_SPITFIRE | KIND_PE2 | KIND_ION | KIND_ANVIL | KIND_SKUA)
 }
 
 /// How a plane's forward guns are heard: an Ion's and an Anvil's are blasters, the rest

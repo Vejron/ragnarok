@@ -4,15 +4,17 @@ import { BLASTS, explosion } from '@/render/explosion'
 import { Debris, type Trail } from '@/render/debris'
 import { Group } from '@ragnarok/engine'
 import type { FxWorld } from '@/render/tyres'
+import { Events, type EventWorld } from '@/events'
+import { WEAPON_GRENADE, WEAPON_WRECK } from '@/net/codec'
 
-type Spawn = { velocity: readonly [number, number, number]; life: number; bounce?: boolean; gravity?: number; shape?: string; glow?: number; emissive?: boolean; hold?: boolean }
+type Spawn = { velocity: readonly [number, number, number]; life: number; bounce?: boolean; gravity?: number; shape?: string; glow?: number; emissive?: boolean; hold?: boolean; book?: string }
 
 /**
  * Sets off a tank shell's blast whose shell was leaning `lean`, with `alive` particles of smoke in the
- * air already, and returns what it threw: the particles, the chunks' velocities, the materials of what
+ * air already, `high` metres over the ground and seen from `eye`, and returns what it threw: the particles, the chunks' velocities, the materials of what
  * was thrown as meshes and the trails some of them were given.
  */
-function blast(lean: readonly [number, number], alive = 0) {
+function blast(lean: readonly [number, number], alive = 0, high = 0, eye = new Vector3(0, 2, 20)) {
   const particles: Spawn[] = []
   const chunks: Vector3[] = []
   const materials: unknown[] = []
@@ -21,8 +23,8 @@ function blast(lean: readonly [number, number], alive = 0) {
   const halos: Spawn[] = []
   const billows: Spawn[] = []
   const world = {
-    camera: new Vector3(0, 2, 20), smoke: pool, glow: pool, halo: { alive: 0, spawn: (p: Spawn) => halos.push(p) },
-    blast: { alive: 0, spawn: (p: Spawn) => billows.push(p) }, surfaceAt: () => 0, groundAt: () => 0,
+    camera: eye, smoke: pool, glow: pool, halo: { alive: 0, spawn: (p: Spawn) => halos.push(p) },
+    blast: { alive: 0, spawn: (p: Spawn) => billows.push(p) }, surfaceAt: () => 0, groundAt: () => -high,
   }
   const debris = {
     throw: (mesh: { material: unknown }, velocity: Vector3, _spin: Vector3, _rest: number, _life: number, _owned: unknown[], _sink: number, trail: Trail | null = null) => {
@@ -84,6 +86,53 @@ describe('an explosion', () => {
     // The chunks go the same way, taken together.
     expect(east.chunks.length).toBeGreaterThan(0)
     expect(east.chunks.reduce((sum, velocity) => sum + velocity.x, 0) / east.chunks.length).toBeGreaterThan(2)
+  })
+
+  it('throws them back at who fired it off a wall', () => {
+    const wall = blast([1, 0], 0, 3)
+    expect(wall.x).toBeLessThan(-3)
+    expect(wall.chunks.reduce((sum, velocity) => sum + velocity.x, 0)).toBeLessThan(0)
+  })
+
+  it('shows the top of its smoke to an eye over it, and its side to one on the ground', () => {
+    const smoke = (eye: Vector3) => new Set(blast([0, 0], 0, 0, eye).billows.map((b) => b.book).filter((book) => book!.startsWith('smoke')))
+    expect([...smoke(new Vector3(0, 60, 5))]).toEqual(['smokeAbove'])
+    expect([...smoke(new Vector3(0, 2, 20))]).toEqual(['smoke'])
+  })
+})
+
+describe('a vehicle going up', () => {
+  /** Shows the end of `weapon` and returns when, in seconds, something went off after it. */
+  function after(weapon: number): number[] {
+    let now = 0
+    const bursts: number[] = []
+    const pool = { alive: 0, spawn() {} }
+    const world = {
+      effects: { burst: () => bursts.push(now), shockwave() {} },
+      fx: () => ({ camera: new Vector3(0, 2, 30), smoke: pool, glow: pool, halo: pool, blast: pool, surfaceAt: () => 0, groundAt: () => 0 }),
+      debris: { throw() {} },
+      sounds: { blast() {}, explosion() {} },
+      chase: { kick() {} },
+      scene: { camera: { position: new Vector3(0, 2, 30) }, groundAt: () => 0, scene: { lights: { flash() {} } } },
+      surroundings: { watery: () => false },
+      scorches: { add() {}, mark() {} },
+      view: { glassBlast() {}, glassStruck: () => false },
+      vehicles: { placed: [] }, avatars: { of: () => undefined }, localId: () => null,
+    } as unknown as EventWorld
+    const events = new Events(world)
+    events.receive(1, [{ shooter: 0, weapon, x: 0, y: 0.5, z: 0, yaw: 0, dip: 1 }], [])
+    events.play(2)
+    for (; now < 5; now += 0.05) events.cookOff(0.05)
+    return bursts.slice(1)
+  }
+
+  it('goes on cooking off for a couple of seconds, as a grenade does not', () => {
+    const cooks = after(WEAPON_WRECK)
+    expect(cooks.length).toBeGreaterThanOrEqual(1)
+    expect(cooks.length).toBeLessThanOrEqual(4)
+    expect(Math.min(...cooks)).toBeGreaterThan(0.2)
+    expect(Math.max(...cooks)).toBeLessThan(3)
+    expect(after(WEAPON_GRENADE)).toEqual([])
   })
 })
 

@@ -1,5 +1,6 @@
 import { Color } from '../math/vec'
 import { BOUNDS_BYTES, Effect, type EffectContext, ViewGroups } from './effect'
+import { BOOKS, type Book } from './flipbook.wgsl'
 import { PARTICLE_COMPUTE_WGSL, particleRenderWgsl } from './particles.wgsl'
 
 type Vec3Like = readonly [number, number, number] | { x: number; y: number; z: number }
@@ -46,17 +47,27 @@ export interface ParticleSpec {
    * `puff` gives alpha-blended smoke a billowy, noise-eaten edge instead of a smooth disc; `drop` is a
    * bead of liquid, crisp-edged with a glint, that stays whole until the very end of its life; `glare`
    * is light rather than a thing: bright at its heart and falling away with no edge at all (flashes);
-   * `flipbook` plays the blast's book of frames (`Flipbook`) once over its life, fire first and then the
-   * smoke it leaves: `glow` is how bright its fire burns, and `color` to `colorEnd` the colour of its
-   * smoke, which the sun and lamps light. `smokebook` plays the book of the smoke that stands after a
-   * blast instead: a cloud that rolls over and trails a tail, in `color` to `colorEnd`, with no fire.
-   * Both are alpha-blended whatever `blend` says, and one under `BOOK_DETAIL` metres across is read
-   * from a smaller size of its book, so a small blast is not as finely wrought as a big one. `spark` is
+   * `book` plays one of the books of frames (`book`, `Flipbook`) once over its life: a blast's fire and
+   * then the smoke it leaves, or the smoke that stands after it. `glow` is how bright its fire burns, and
+   * `color` to `colorEnd` the colour of its smoke, which the sun and lamps light. It is alpha-blended
+   * whatever `blend` says, and one under `BOOK_DETAIL` metres across is read from a smaller size of its
+   * book, so a small blast is not as finely wrought as a big one. `spark` is
    * a hot grain as a line of light: as thin as `size` (fainter where that is under a pixel), its head
    * where it is and its streak behind it as far as it crosses the view in a sixtieth of a second, hot
    * at birth and cooling fast. It ignores `stretch`.
    */
-  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'flipbook' | 'smokebook' | 'spark'
+  shape?: 'round' | 'puff' | 'drop' | 'glare' | 'book' | 'spark'
+  /**
+   * The book a `book` plays: `ball` (a ball of burning gas), `burst` (high explosive, all spikes and soon
+   * out) or `fuel` (a slow rolling cloud of fire); `fireAbove`, the ball seen from straight above; `smoke`,
+   * a cloud that rolls over and trails a tail, or `smokeAbove`, the same from above.
+   */
+  book?: Book
+  /**
+   * The way the top of its book points, a unit vector in the world: a blast out of a wall lies along the
+   * wall's own up. Up the screen without it. Only a book with a top (`ball`, `fuel`, `smoke`) has a use for it.
+   */
+  axis?: Vec3Like
   /**
    * Water rather than smoke: it scatters sunlight forward, so it glows when the sun is behind it and
    * its drops glint, as spray and mist do against the light.
@@ -94,9 +105,22 @@ const PF_GLARE = 32
 const PF_HOLD = 64
 const PF_SCATTER = 128
 const PF_EMISSIVE = 256
-const PF_FLIPBOOK = 512
-const PF_SMOKEBOOK = 1024
+const PF_BOOK = 512
+const PF_AXIS = 1024
 const PF_SPARK = 2048
+const BOOK_BITS = 12
+/** Each book's number in a particle's flags. */
+const BOOK_NUMBERS = new Map(BOOKS.map((book, k) => [book.name, k]))
+
+/** A unit vector in the top sixteen bits of a particle's flags: folded flat about its upper point as an octahedron, a byte each way (`axisOf` in the shader). */
+export function packAxis(axis: Vec3Like): number {
+  const [x, y, z] = 'x' in axis ? [axis.x, axis.y, axis.z] : axis
+  const sum = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1
+  let u = x / sum, v = z / sum
+  if (y < 0) [u, v] = [(1 - Math.abs(v)) * (u >= 0 ? 1 : -1), (1 - Math.abs(u)) * (v >= 0 ? 1 : -1)]
+  const byte = (n: number) => Math.round((n * 0.5 + 0.5) * 255)
+  return ((byte(u) << 16) | (byte(v) << 24)) >>> 0
+}
 /** Frames between reads of the live count. */
 const COUNT_EVERY = 10
 
@@ -216,10 +240,10 @@ export class ParticleSystem extends Effect {
     w[o + 20] = count
     w[o + 21] = this.spawnCount
     w[o + 22] = this.seed = (this.seed * 1664525 + 1013904223) >>> 0
-    const book = spec.shape === 'flipbook' || spec.shape === 'smokebook'
+    const book = spec.shape === 'book'
     const additive = spec.blend === 'additive' && !book
     this.classes |= additive ? 2 : 1
-    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (additive ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_FLIPBOOK : 0) | (spec.shape === 'smokebook' ? PF_SMOKEBOOK : 0) | (spec.shape === 'spark' ? PF_SPARK : 0)
+    w[o + 23] = (spec.bounce ? PF_BOUNCE : 0) | (additive ? PF_ADDITIVE : 0) | (spec.fog === false ? PF_NO_FOG : 0) | (spec.shape === 'puff' ? PF_PUFF : 0) | (spec.shape === 'drop' ? PF_DROP : 0) | (spec.shape === 'glare' ? PF_GLARE : 0) | (spec.hold ? PF_HOLD : 0) | (spec.scatter ? PF_SCATTER : 0) | (spec.emissive ? PF_EMISSIVE : 0) | (book ? PF_BOOK | (BOOK_NUMBERS.get(spec.book ?? 'ball')! << BOOK_BITS) : 0) | (book && spec.axis ? PF_AXIS | packAxis(spec.axis) : 0) | (spec.shape === 'spark' ? PF_SPARK : 0)
     const a = toLinear(spec.color, this.color)
     const b = toLinear(color2, this.color2)
     c[o + 24] = a.r; c[o + 25] = a.g; c[o + 26] = a.b
@@ -449,7 +473,7 @@ class ParticleGpu {
           { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
           { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
           { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled } },
-          // The blast's book of frames. Textures, so they take none of the vertex stage's storage buffers.
+          // The books of frames. Textures, so they take none of the vertex stage's storage buffers.
           { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
           { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
           { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },

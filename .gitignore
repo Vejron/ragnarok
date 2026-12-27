@@ -6,6 +6,7 @@ dist/
 crates/server/acme/
 # accounts, their statistics and the session secret, when the server runs locally (ACCOUNTS.md)
 /data/
+crates/server/data/
 temp-maps/
 
 # local secrets (Lantmäteriet credentials for osm-import)

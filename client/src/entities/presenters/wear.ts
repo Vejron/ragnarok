@@ -25,11 +25,11 @@ const CAR_PIECES = new Set(['door_FL', 'door_FR', 'door_B', 'wheel_FL', 'wheel_F
 
 /**
  * The nodes that come off a kind's model when a part is gone, by the model it is drawn with: a plane's
- * wings (and its propeller with the engine), a walker's legs from the hip down, a helicopter's tail rotor
+ * wings (and its propellers with the engine), a walker's legs from the hip down, a helicopter's tail rotor
  * or an air ambulance's tail fan.
  */
 function sheddable(model: unknown): readonly (readonly [slot: number, node: string])[] {
-  if (model instanceof PlaneModel) return [[PART_WING_LEFT, 'wing_L'], [PART_WING_RIGHT, 'wing_R'], [PART_ENGINE, 'prop']]
+  if (model instanceof PlaneModel) return [[PART_WING_LEFT, 'wing_L'], [PART_WING_RIGHT, 'wing_R'], [PART_ENGINE, 'prop'], [PART_ENGINE, 'prop_L'], [PART_ENGINE, 'prop_R']]
   if (model instanceof WalkerModel) return [[PART_LEG_LEFT, 'hip_L'], [PART_LEG_RIGHT, 'hip_R']]
   if (model instanceof RotorModel) return [[PART_TAIL_ROTOR, 'tail_rotor']]
   return []
