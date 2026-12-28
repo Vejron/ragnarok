@@ -88,16 +88,14 @@ fn an_underrun_while_the_button_is_held_does_not_fold_twice() {
 }
 
 #[test]
-fn a_fold_keeps_the_pilot_health_damage_and_fuel_and_stands_it_up_where_it_was() {
+fn a_fold_keeps_the_pilot_health_and_damage_and_stands_it_up_where_it_was() {
     let (mut game, pilot, vid, mut seq) = piloted();
     game.world.entities.of_mut::<Health>(vid).hp = 77;
-    game.world.entities.of_mut::<Vehicle>(vid).fuel = 0.4;
     let before = game.world.physics.car_pose(vid).unwrap();
     hold(&mut game, pilot, &mut seq, BUTTON_FOLD, 1);
     hold(&mut game, pilot, &mut seq, 0, 3 * FOLD_TICKS);
     assert_eq!(kind(&game, vid), KIND_SKUA_ROBOT);
     assert_eq!(game.world.entities.of::<Health>(vid).hp, 77);
-    assert!((game.world.entities.of::<Vehicle>(vid).fuel - 0.4).abs() < 0.01, "it burns its fuel on, and gains none");
     assert_eq!(game.world.entities.of::<Seats>(vid).rider(0), Some(pilot));
     assert_eq!(game.world.entities.of::<Player>(pilot).seat.map(|seat| seat.vehicle), Some(vid));
     let pose = game.world.physics.car_pose(vid).unwrap();

@@ -1,4 +1,4 @@
-import { Color, Geometry, InstancedMesh, boxGeometry, cylinderGeometry, mat4, type Material } from '@ragnarok/engine'
+import { Color, Geometry, InstancedMesh, boxGeometry, cylinderGeometry, mat4, type Material, type Node } from '@ragnarok/engine'
 import { GRAVE_CROSS, GRAVE_HEADSTONE, GRAVE_KINDS, GRAVE_LOW, graveKindDef, type Grave, type GraveKindDef } from '@/world'
 import { painted } from './lines'
 import { hashAt } from './rocks'
@@ -8,13 +8,18 @@ import { litMaterial } from './lit'
 /*
  * The tombstones of the graveyards (`TileData.graves`): the importer stands them in rows along a
  * yard's paths, or in rows of their own where it has none, each turned to face its path. They are
- * world data like the rocks: solid (`grave_collider` in `crates/sim`), and nothing breaks them. Each
- * kind is one shape, made once to the size of its collider (`GRAVE_KINDS`), and a tile draws its
- * stones as one instanced mesh a kind, each culled on its own and tinted as its own stone.
+ * world data like the rocks, solid (`grave_collider` in `crates/sim`) and easily broken: one that is
+ * lies flat where it stood (`layGrave`). Each kind is one shape, made once to the size of its
+ * collider (`GRAVE_KINDS`), and a tile draws its stones as one instanced mesh a kind, each culled on
+ * its own and tinted as its own stone.
  */
 
 /** How deep a stone reaches into the ground, metres, so it stands on a slope (`GRAVE_SUNK` in `crates/sim`). */
 const SUNK = 0.3
+
+/** How far short of flat a broken stone comes to rest, and how far it twists as it falls, either way, radians. */
+const LEANS = 0.06
+const TWISTS = 0.35
 
 /** The stones they are cut from: grey and dark granite, a red one and a pale limestone, by how common. */
 const STONES: readonly { color: Color; weight: number }[] = [
@@ -74,20 +79,20 @@ function prototypes() {
 export function buildGraves(graves: readonly Grave[] | undefined): InstancedMesh[] {
   if (!graves || graves.length === 0) return []
   const { shapes, material } = prototypes()
-  const byKind = new Map<number, Grave[]>()
-  for (const grave of graves) {
+  // The stones of each kind, by their numbers in the tile.
+  const byKind = new Map<number, number[]>()
+  graves.forEach((grave, index) => {
     const kind = graveKindDef(grave.kind).kind
     const list = byKind.get(kind) ?? []
-    list.push(grave)
+    list.push(index)
     byKind.set(kind, list)
-  }
-  const matrix = mat4.create()
+  })
   const meshes: InstancedMesh[] = []
   for (const [kind, list] of byKind) {
     const mesh = new InstancedMesh(shapes.get(kind) ?? shapes.get(GRAVE_HEADSTONE)!, material, list.length)
-    list.forEach((grave, i) => {
-      // Turned about the vertical: at 0 its face looks along +Z, and towards +X as the angle grows.
-      mesh.setMatrixAt(i, mat4.compose(matrix, grave.x, grave.base, grave.z, 0, Math.sin(grave.yaw / 2), 0, Math.cos(grave.yaw / 2), 1, 1, 1))
+    list.forEach((index, i) => {
+      const grave = graves[index]!
+      mesh.setMatrixAt(i, standing(grave))
       let pick = hashAt(grave.x, grave.z, 21)
       const stone = STONES.find((s) => (pick -= s.weight) < 0) ?? STONES[0]!
       const shade = 0.92 + hashAt(grave.x, grave.z, 22) * 0.16
@@ -100,7 +105,36 @@ export function buildGraves(graves: readonly Grave[] | undefined): InstancedMesh
     mesh.receiveShadow = true
     mesh.userData.sharedGeometry = true
     mesh.userData.graves = kind
+    mesh.userData.stones = list
     meshes.push(mesh)
   }
   return meshes
+}
+
+const scratch = mat4.create()
+
+/** Where `grave` stands. Turned about the vertical: at 0 its face looks along +Z, and towards +X as the angle grows. */
+const standing = (grave: Grave) => mat4.compose(scratch, grave.x, grave.base, grave.z, 0, Math.sin(grave.yaw / 2), 0, Math.cos(grave.yaw / 2), 1, 1, 1)
+
+/** Where `grave` lies, struck the way of `yaw` (0 is -Z): on its face or its back, whichever is nearer that way. */
+function lying(grave: Grave, yaw: number) {
+  const onItsFace = -Math.sin(yaw) * Math.sin(grave.yaw) - Math.cos(yaw) * Math.cos(grave.yaw) >= 0
+  const turn = (grave.yaw + (hashAt(grave.x, grave.z, 23) * 2 - 1) * TWISTS) / 2
+  const tip = ((onItsFace ? 1 : -1) * (Math.PI / 2 - LEANS)) / 2
+  const [sy, cy, sx, cx] = [Math.sin(turn), Math.cos(turn), Math.sin(tip), Math.cos(tip)]
+  return mat4.compose(scratch, grave.x, grave.base + graveKindDef(grave.kind).halfDepth, grave.z, cy * sx, sy * cx, -sy * sx, cy * cx, 1, 1, 1)
+}
+
+/**
+ * Lays stone `index` of the tile drawn in `group`, whose stones are `graves`, on the ground, struck the way of
+ * `yaw` (0 is -Z), or with null stands it up again.
+ */
+export function layGrave(group: Node, graves: readonly Grave[] | undefined, index: number, yaw: number | null) {
+  const grave = graves?.[index]
+  if (!grave) return
+  const { kind } = graveKindDef(grave.kind)
+  const mesh = group.children.find((child): child is InstancedMesh => child instanceof InstancedMesh && child.userData.graves === kind)
+  if (!mesh) return
+  mesh.setMatrixAt((mesh.userData.stones as number[]).indexOf(index), yaw === null ? standing(grave) : lying(grave, yaw))
+  mesh.needsUpdate()
 }

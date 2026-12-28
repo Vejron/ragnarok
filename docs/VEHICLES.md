@@ -1,6 +1,6 @@
 # Vehicles
 
-How vehicles are defined, driven, flown, predicted, boarded, shot, wrecked and fuelled. The kinds, one
+How vehicles are defined, driven, flown, predicted, boarded, shot, wrecked and washed. The kinds, one
 section each, are in [VEHICLE-KINDS.md](VEHICLE-KINDS.md), the Titan in [TITAN.md](TITAN.md), and every
 kind's numbers, weapons and armour on the generated [vehicle overview](#the-vehicle-overview).
 
@@ -19,7 +19,7 @@ client also predicts it with the same physics. Its definition is `const` data in
 | `crates/sim/src/vehicle/flight.rs` | The rotor, wings, drones, the Ion, legs, the boost. Water is `boat.rs`, `dive.rs`, `floats.rs`, `water.rs` |
 | `crates/server/src/mechanics/vehicles.rs`, `vehicles/doors.rs` | Placing, boarding, leaving, controls, riders, knockback, crashes, rams, wrecks; doors |
 | `crates/server/src/mechanics/gunnery.rs`, `armor.rs`, `combat.rs`, `projectiles.rs` | Guns on vehicles, armour, damage, shells in flight |
-| `crates/server/src/mechanics/drones.rs`, `fuel.rs`, `carwash.rs` | Drones, fuel, the car wash |
+| `crates/server/src/mechanics/drones.rs`, `carwash.rs` | Drones, the car wash |
 | `crates/client-core/src/drive.rs` | `Driver`, the prediction of the driven vehicle for both clients (`client/src/sim/driver.ts` wraps it) |
 | `client/src/kinds/`, `client/src/entities/presenters/vehicles.ts` | Each kind's presentation in the browser; the `Vehicles` presenter |
 | `client/src/render/car.ts`, `carwear.ts`, `tyres.ts`, `chase.ts`, `hullmarks.ts`, `cockpit.ts` | The car model, wear, tyre effects, chase camera, scars, cockpit |
@@ -30,11 +30,11 @@ client also predicts it with the same physics. Its definition is `const` data in
 
 Each kind's `VehicleDef` lives in its own file and is listed in `shared::vehicles::VEHICLES`. Every field of
 it and of its `Spec` is written out, with no `Default`; a new `Spec` field gets a named constant for the old
-behaviour (`Spec::FLAT`, `Spec::BOX`, `Spec::NO_BOOST`, `Spec::NO_FUEL`, `Springs::FIRM`). The add-vehicle
+behaviour (`Spec::FLAT`, `Spec::BOX`, `Spec::NO_BOOST`, `Springs::FIRM`). The add-vehicle
 skill is the checklist for a new kind.
 
 - **`Spec`** is the physics: the chassis (`half_extents`, `density`, `com_drop`), wheels and springs (`tail_up` for a tail wheel), the
-  engine (`engine_force`, `drive`, `max_speed`, `boost`, `fuel`), steering (`steer_lock`, `steer_axles`,
+  engine (`engine_force`, `drive`, `max_speed`, `boost`), steering (`steer_lock`, `steer_axles`,
   `steer_fade`, `steer_time`, `turn_rate`), the hull's shape (`profile`, `sweep`, `nose`, `bow`, `solids`),
   handling (`slide`, `roll`), and the table for any other way of moving (`airframe`, `rotor`, `runners`,
   `gait`, `arms`, `skim`, `swim`).
@@ -304,7 +304,7 @@ in the WASM (`crates/sim-wasm/src/predict.rs`, wrapped by `VehicleDriver`). It s
 as the predicted soldier, where the driven vehicle stands in for its snapshot solid.
 
 - **Wire.** `drive` goes to the driver only: velocity, angular velocity, front wheel angle and a tank's yaw
-  rate, which the pose lacks. So does the `swing` of one [built of two](#built-of-two). Air, boost and rotor speed come in `thrust`, wear in `damage` and `fuel`.
+  rate, which the pose lacks. So does the `swing` of one [built of two](#built-of-two). Air, boost and rotor speed come in `thrust`, wear in `damage`.
 - **Reconciling.** Each snapshot with `drive` sets the body, drops acknowledged inputs and replays the rest.
   What is left becomes a drawn offset decaying at `ERROR_DECAY` (10/s); over `SNAP_DISTANCE` (3 m) it snaps.
 - **Neighbours.** Up to `NEIGHBOUR_MAX` (6) vehicles on wheels or tracks within `NEIGHBOUR_REACH` (30 m),
@@ -416,7 +416,7 @@ flies it through a pilot's controls from a `Hold`: the lever holds the height it
 slowly leans against unwanted speed and, below 2 m/s, holds the spot against drift and wind, and the pedals
 hold the heading. From flat out it flares and glides 250–300 m before settling. Without a tail rotor it spins
 and lowers the lever. On the ground it idles; with everyone out its engine stops. So a pilot who moves to
-another seat (R) leaves it hovering. Fuel burns at idle while a player is aboard.
+another seat (R) leaves it hovering.
 
 ### The gunship's armour
 
@@ -669,7 +669,9 @@ the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HI
 - **Its colours too.** A kind painted one way for good can have a third picture, of its colours (`Bake.coat`), over the
   same uvs and inside the `.glb`: both clients draw it. A `skin.Coat` paints it from what the bake found (where each
   texel is, what faces the sky, where an edge is): other colours, markings and lettering (`mark`), then wear. The
-  Titan, the Huey, the Pe-2 and the Camel have one. The Quest cuts a picture of 2048 into four, so `unwrap(quarters=True)` keeps every piece within
+  Titan, the Huey, the Pe-2 and the Camel have one. What is put in its `alpha` is written as the picture's, for a
+  shader to read: the soldiers' uniform, baked the same way, says there what is dyed ([PEOPLE.md](PEOPLE.md#the-soldiers-uniform)).
+  The Quest cuts a picture of 2048 into four, so `unwrap(quarters=True)` keeps every piece within
   one quarter of it.
 - **Larger than a car.** The sizes above are a car's. `Bake`'s `size` is how many times larger the detail is on a
   bigger model, and scales the rounding of its edges, its shade and its nooks with it. The longest piece sets how
@@ -798,7 +800,7 @@ server's mobility.
 | Track | 80 % top speed | that side drags; 30 % speed, 35 % turn. Both: immobile |
 | Breech | | the gun cannot fire |
 | Ammunition | | cooks off (`combat::cook_off`): turret thrown, wrecked at once |
-| Fuel | [leaks](#burning-leaking-and-filling) | burns (`Burning`), 6 health a second, and leaks fast |
+| Fuel | | burns (`Burning`), 6 health a second |
 
 Soft vehicles have an engine and a fuel tank too: about four AK5 rounds into a jeep's bonnet stop it, three
 into its tank set it alight. Open and glazed crews are not parts; they are hit as anyone is.
@@ -821,16 +823,18 @@ into its tank set it alight. Open and glazed crews are not parts; they are hit a
 
 #### Mending
 
-In a [battle](GAME-MODES.md#people-in-it) a vehicle with a person in it mends (`mechanics/mend.rs`) once it has gone
-8 s (`VEHICLE_DELAY`) without being hurt: its hull, its turret and its parts, from nothing to whole in
-`MEND_SECONDS` (60 s). A track or an engine shot to pieces works again as soon as it has begun to mend. A turret
-that has come off stays off, and a wreck stays a wreck. Elsewhere only a [car wash](#the-car-wash) mends one.
+In a [battle](GAME-MODES.md#people-in-it) a vehicle with a person in it mends (`mechanics/mend.rs`) once it has
+gone 12 s (`VEHICLE_DELAY`) without being hurt: its hull, its turret and its parts, from nothing to whole in
+`VEHICLE_SECONDS` (90 s). A track or an engine shot to pieces works again as soon as it has begun to mend. A turret
+that has come off stays off, and a wreck stays a wreck. An aircraft standing on an airfield's apron mends too,
+whoever flies it, in 25 s (`mechanics/apron.rs`, [GAME-MODES.md](GAME-MODES.md#the-airfield)). Elsewhere only a
+[car wash](#the-car-wash) mends one.
 
 ### Parts that come off
 
 | Part | Health | Gone |
 |---|---|---|
-| A plane's wing (Camel, Spitfire, Pe-2, seaplane) | `PLANE_WING_HP`, `SPITFIRE_WING_HP`, `PE2_WING_HP`, `SEAPLANE_WING_HP` | Hurt, that side lifts 70 %. Gone, it lifts nothing and rolls the plane over (`PLANE_LOPSIDED_ROLL`) past the stick's help; both gone, it falls |
+| A plane's wing (Camel, Spitfire, Pe-2, seaplane) | `PLANE_WING_HP`, `SPITFIRE_WING_HP`, `PE2_WING_HP`, `SEAPLANE_WING_HP` | Hurt, that side lifts 70 %: the plane leans, but can be flown home and landed. Gone, it lifts nothing and rolls the plane over (`PLANE_LOPSIDED_ROLL`) past the stick's help; both gone, it falls |
 | The Ion's wing | `ION_WING_HP` | Hurt, 70 % push and turn. Gone, it tumbles down (`ION_TUMBLE_ROLL`, `ION_TUMBLE_PITCH`) |
 | A tail rotor, or the air ambulance's fan | `HELI_TAIL_ROTOR_HP` (four 20 mm rounds) | Hurt, 60 % push. Gone, torque spins the hull (`HELI_TAILLESS_TORQUE`) |
 | A walker's leg | `WALKER_LEG_HP` | It falls over that side |
@@ -899,41 +903,7 @@ its face from behind. `Physics::blast_cars` takes a vehicle to spare, which a he
 landing (`blast_sparing`) use. A living walker or Titan whose engine is gone also falls, as `standing` reads
 the engine's power. A wreck comes back as new at home once burnt out.
 
-## Fuel
-
-### Burning, leaking and filling
-
-`Spec::fuel` is the seconds a full tank lasts flat out, or `Spec::NO_FUEL`: 600 s for an ordinary car
-(`Spec::FUEL`), 480–540 s for quicker and heavier kinds, 720 s for the submarine, 840 s for the bus. The
-snow racer, towed guns, hen, tupp, drones and missile burn none. The server keeps
-`Vehicle::fuel` as a share of full and steps it in `fuel::step` (`crates/server/src/mechanics/fuel.rs`):
-
-- **Burn**, only with a player driving: the throttle or collective, at least `FUEL_IDLE_BURN` (0.05), times
-  `FUEL_BOOST_BURN` (2) on the boost, over the kind's seconds.
-- **Leak**, driven or not: a hurt `Part::Fuel` empties a tank in `FUEL_LEAK_HURT_SECONDS` (120 s), a gone one in
-  `FUEL_LEAK_GONE_SECONDS` (20 s).
-- **Fill** within `FUEL_STATION_REACH` (30 m) of a station: empty to full in `FUEL_FILL_SECONDS` (10 s).
-
-Fuel is a player's to run out of (`mechanics::human`): bots, bus drivers and the services burn none, and the
-traffic's drivers are not in `Seats`; a traffic car a player takes burns from then on.
-
-### Dry
-
-With no fuel and a player or nobody at the wheel, a vehicle gets `CarCondition::dry()`: no power, as if its
-engine were shot out, so a car rolls to a stop, an aircraft loses its engine and a walker falls. The `fuel`
-component (`level`, rounded up so it reads 0 only when empty) lets the prediction apply the same to its vehicle
-and neighbours (`condition` in `crates/client-core/src/drive.rs`). A dry engine is silent. The HUD's FUEL bar
-(`client/src/hud/gauges.ts`) reads FUEL LOW under 15 %, OUT OF FUEL, and REFUELLING within a station's reach,
-judged by the reach (`client/src/fuel.ts`) rather than the level, which can step back with the picture.
-
-### Stranded vehicles
-
-A vehicle standing empty with nobody aboard counts `Vehicle::dry_ticks`; after `FUEL_STRANDED_SECONDS` (5 min)
-`vehicles::reclaim_stranded` puts it home whole and full, but only while no player is within `HEAL_CLEAR`
-(400 m), as craters heal ([DESTRUCTION.md](DESTRUCTION.md)). Getting in stops the count. The traffic and buses
-clear away their own.
-
-### Fuel stations
+## Fuel stations
 
 A station is the same lot everywhere (`shared::station`), in its own frame: X along the road, Z back from it.
 `Manifest::fuel_stations` gives each `FuelStation { at, yaw, base }`. Sizes are the `STATION_*` and `WASH_*`
@@ -963,7 +933,7 @@ clears the buildings, trees and rocks on it, levels the ground as a building's p
   (`Bay::lane`) and heading within `WASH_TAKE_ANGLE` of it: `Physics::drive_car` steers it by pure pursuit at
   `WASH_SPEED` (2.5 m/s) (`shared::station::pull`), whatever the driver holds. The prediction does the same.
 - **Healed.** `Carwash` (`crates/server/src/mechanics/carwash.rs`) renews a vehicle that leaves a bay by the
-  other door alive: `Vehicle::renew` (dents, wheels, doors, parts, turret, fuel), `vehicles::restore` (health,
+  other door alive: `Vehicle::renew` (dents, wheels, doors, parts, turret), `vehicles::restore` (health,
   fire, ammunition), `Physics::mend_car`, and `emergency::clear_wanted` for its riders. `S_WASHED` tells every
   client to clear its marks (`HullMarks::clear`).
 - **Doors and brushes** are only drawn, each client working them out from where vehicles are.

@@ -1089,6 +1089,26 @@ fn rifle_rounds_chip_a_wall_down_and_go_through_a_fence() {
     hit_object(&mut game.world, [0.0, 0.5, 1.5], [1.0, 0.0, 0.0], 30.0, 255, None);
     assert_eq!(game.world.destroyed.len(), 1);
 }
+
+#[test]
+fn a_round_breaks_the_tombstone_that_stops_it_and_it_stands_again_unseen() {
+    use shared::world::{GRAVE_HEADSTONE, Grave, ObjId};
+    let stone = Obj::Grave(ObjId { col: 2, row: 3, index: 0 });
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, spawns: vec![[0, 0]], graves: vec![Grave { x: 1000, z: 0, base: 0, yaw: 1571, kind: GRAVE_HEADSTONE }], grave_ids: vec![ObjId { col: 2, row: 3, index: 0 }], ..Default::default() };
+    let mut game = Game::new(map, 0).unwrap();
+    let met = |game: &Game| game.world.physics.cast_ray_object([0.0, 0.5, 0.0], [1.0, 0.0, 0.0], 30.0);
+    let (distance, object) = met(&game).expect("the stone is in the way");
+    assert_eq!(object, Some(stone));
+    hit_object(&mut game.world, [0.0, 0.5, 0.0], [1.0, 0.0, 0.0], distance, 30, None);
+    game.step();
+    assert_eq!(met(&game), None, "it lies on the ground");
+    game.world.tick += LINE_MEND_SECONDS * TICK_RATE;
+    assert!(game.world.regrow(&[[12.0, 0.0]], &[]).is_empty(), "somebody would see it");
+    assert_eq!(game.world.regrow(&[], &[]).len(), 1);
+    game.step();
+    assert_eq!(met(&game).and_then(|(_, object)| object), Some(stone));
+}
+
 /// A 10 x 10 m, 6 m tall house with its middle at (20, 0), as a closed box mesh, in tile (1, 1).
 fn game_with_house() -> (Game, Obj) {
     use shared::world::{Building, CollisionMesh, ObjId};

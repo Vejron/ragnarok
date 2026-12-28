@@ -422,3 +422,31 @@ fn a_battle_is_read_once_and_goes_with_no_traffic_and_no_army_too_big() {
     assert!(read(&army("", "bicycle", 5), &map).is_err_and(|error| format!("{error:#}").contains("bicycle")));
     assert!(read(&army("", "amv", 5), &map).is_err_and(|error| format!("{error:#}").contains("a platoon of their own")));
 }
+
+#[test]
+fn a_front_is_read_with_its_day_and_refused_when_it_cannot_be_fought() {
+    let airfields = [-70_000, 70_000].map(|x| shared::world::Airfield { at: [x, 0], yaw: 0, base: 0 }).to_vec();
+    let map = WorldFile { version: shared::world::WORLD_VERSION, half_extent: 100_000, airfields, ..Default::default() };
+    let half = |name: &str, airfield: usize, checkpoints: usize| {
+        let all: Vec<String> = (0..checkpoints).map(|n| format!(r#"{{ "name": "{name} {n}", "lat": 0.00{n}, "lon": 0.001, "radius": 40 }}"#)).collect();
+        format!(r#"{{ "airfield": {airfield}, "name": "{name}", "checkpoints": [{}] }}"#, all.join(", "))
+    };
+    let file = |field: usize, checkpoints: usize, infantry: usize, day: &str| {
+        format!(r#"{{ "front": {{ "minutes": 40, "day": {day}, "army": {{ "platoons": [["tank", "strf"]], "planes": 0, "infantry": {infantry} }}, "blue": {}, "red": {} }} }}"#, half("West", 0, 4), half("East", field, checkpoints))
+    };
+    let mut scenario = read(&file(1, 5, 4, "[0.25, 0.75]"), &map).unwrap();
+    // Half a day in 40 minutes.
+    assert_eq!((scenario.day().start, scenario.day().seconds), (250, 80 * 60));
+    let (battle, _) = scenario.take_battle().expect("a front");
+    assert!(battle.is_front() && battle.bases[0].at[0] < -500.0 && battle.bases[1].at[0] > 500.0);
+    assert_eq!((battle.held, battle.points[4].name.as_str(), battle.bases[1].name.as_str()), ([4, 5], "East 0", "East"));
+    for (wrong, says) in [
+        (file(2, 4, 4, "[0.25, 0.75]"), "airfield 2"),
+        (file(0, 4, 4, "[0.25, 0.75]"), "of its own"),
+        (file(1, crate::battle::OPENS_AT - 1, 4, "[0.25, 0.75]"), "checkpoints"),
+        (file(1, 8, 90, "[0.25, 0.75]"), "there is room for"),
+        (file(1, 4, 4, "[0.75, 0.25]"), "part of a day"),
+    ] {
+        assert!(read(&wrong, &map).is_err_and(|error| format!("{error:#}").contains(says)), "{says}");
+    }
+}

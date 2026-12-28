@@ -2,6 +2,7 @@
 //! pickups, game modes) means adding a `Mechanic`, not editing the loop.
 
 pub(crate) mod aid;
+mod apron;
 mod armor;
 mod backpack;
 mod bots;
@@ -16,7 +17,6 @@ mod dealers;
 mod deliveries;
 mod drones;
 mod emergency;
-mod fuel;
 mod gates;
 mod ghosts;
 mod disc_golf;
@@ -49,7 +49,7 @@ pub use carwash::Carwash;
 pub use dealers::Dealers;
 pub use civilians::{CIVILIAN_SLANT, Civilian, Civilians, is_noncombatant};
 pub use buses::{Bus, BusCall, BusDriver, Buses};
-pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Operator, Screen, Sortie, Toss, glide, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
+pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Mission, Operator, Screen, Sortie, Stage, Task, Toss, glide, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
 pub use combat::{Combat, armoured, bearing, position_of};
 #[cfg(test)]
 pub use combat::{cook_off, damage_object, damage_vehicle};
@@ -69,6 +69,7 @@ pub use gunnery::Gunnery;
 pub use life::{Life, record_trails};
 pub use lifts::Lifts;
 pub use aid::Aid;
+pub use apron::Apron;
 pub use mend::Mend;
 pub use limbs::{Struck, Wounds, lost as limbs_lost};
 pub use movement::Movement;
@@ -89,8 +90,6 @@ pub use armor::disabled;
 pub use steering::Felt;
 pub use steering::manoeuvre::Move;
 pub use vehicles::{Vehicles, add_tank, alight, park, take_home, remove_vehicle, seat, step_byte};
-pub(crate) use vehicles::reclaim_stranded;
-pub(crate) use fuel::byte as fuel_byte;
 pub use wildlife::{Wildlife, fell, grazing};
 pub use zombies::{Zombie, Zombies, clawing, is_zombie, rising, start_rising};
 pub(crate) use bots::{darkness, in_the_open};
@@ -184,7 +183,7 @@ pub fn register_components(ecs: &mut bevy_ecs::world::World) {
 /// `Vehicles`, which steps the cars it places and drives (and `Folding` just before it, so a machine that folds is driven in its new form the same tick), and `Carwash` after it heals what that drove out of a wash. `Life` brings the dead back before `Npcs` and `Wildlife` move them.
 /// `Ghosts` goes before `Movement`, so that a ghost that starts taking shape is not flown that tick.
 pub fn default_mechanics() -> Vec<Box<dyn Mechanic>> {
-    vec![Box::<Bots>::default(), Box::<Zombies>::default(), Box::<Emergency>::default(), Box::<Civilians>::default(), Box::<Buses>::default(), Box::new(Spawn), Box::<Titans>::default(), Box::<Lifts>::default(), Box::new(Pickups), Box::new(Submarines), Box::new(Drones), Box::new(Gates::seated()), Box::<Traffic>::default(), Box::new(folding::Folding), Box::new(Vehicles), Box::<Carwash>::default(), Box::<Dealers>::default(), Box::<Gates>::default(), Box::new(Gunnery), Box::new(Ghosts), Box::new(Movement), Box::<Tearing>::default(), Box::new(Breath), Box::<Mend>::default(), Box::<Aid>::default(), Box::new(Backpack), Box::new(Deliveries), Box::new(Life), Box::new(Npcs), Box::<Wildlife>::default(), Box::new(Combat), Box::new(Golf), Box::<DiscGolf>::default(), Box::new(Structure), Box::new(Scores), Box::new(Statistics)]
+    vec![Box::<Bots>::default(), Box::<Zombies>::default(), Box::<Emergency>::default(), Box::<Civilians>::default(), Box::<Buses>::default(), Box::new(Spawn), Box::<Titans>::default(), Box::<Lifts>::default(), Box::new(Pickups), Box::new(Submarines), Box::new(Drones), Box::new(Gates::seated()), Box::<Traffic>::default(), Box::new(folding::Folding), Box::new(Vehicles), Box::<Carwash>::default(), Box::<Dealers>::default(), Box::<Gates>::default(), Box::new(Gunnery), Box::new(Ghosts), Box::new(Movement), Box::<Tearing>::default(), Box::new(Breath), Box::<Mend>::default(), Box::new(Apron), Box::<Aid>::default(), Box::new(Backpack), Box::new(Deliveries), Box::new(Life), Box::new(Npcs), Box::<Wildlife>::default(), Box::new(Combat), Box::new(Golf), Box::<DiscGolf>::default(), Box::new(Structure), Box::new(Scores), Box::new(Statistics)]
 }
 
 /// What a tap on player `id`'s phone asks: to buy a vehicle at the dealer they stand by
@@ -222,9 +221,10 @@ pub(crate) mod for_tests {
         mesh
     }
 
-    /// Takes `amount` off the part in `slot` of vehicle `vid`, by nobody.
-    pub fn hit_part(world: &mut crate::game::World, vid: u32, slot: usize, amount: f32) {
-        super::armor::hit_part(world, vid, slot, amount, None, false);
+    /// Takes `amount` off the part in `slot` of vehicle `vid`, by `attacker` if anyone, as a hit on it does.
+    pub fn hit_part(world: &mut crate::game::World, vid: u32, slot: usize, amount: f32, attacker: Option<u32>) {
+        super::armor::hit_part(world, vid, slot, amount, attacker, false);
+        super::combat::part_struck(world, vid, amount as u8, attacker, [0.0; 3]);
     }
 
     pub fn add_vehicle(world: &mut crate::game::World, kind: u8, position: [f32; 3], yaw: f32) -> u32 {

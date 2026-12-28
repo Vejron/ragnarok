@@ -1,8 +1,9 @@
 use super::*;
-use crate::game::{Crew, Drill, Game, TEAM_BOTS};
+use crate::game::{Crew, Drill, Game, Rest, TEAM_BOTS};
 use crate::mechanics::for_tests::houses;
 use crate::mechanics::seat;
-use shared::consts::{KIND_PBV, KIND_STRF, KIND_TANK};
+use shared::consts::{KIND_PBV, KIND_RG32, KIND_STRF, KIND_TANK};
+use shared::terrain::Ground;
 use shared::world::{WORLD_VERSION, WorldFile};
 
 /// A flat world with a house over each `[min x, min z, max x, max z]`, metres.
@@ -101,9 +102,27 @@ fn a_vehicle_with_its_engine_shot_out_stands_still_and_the_one_behind_it_goes_pa
     let mut game = town(&[]);
     let first = driven(&mut game, KIND_TANK, [0.0, 0.0], 0.0, &[[0.0, -100.0]]);
     let second = driven(&mut game, KIND_STRF, [0.0, 25.0], 0.0, &[[0.0, -100.0]]);
-    crate::mechanics::for_tests::hit_part(&mut game.world, first, shared::armor::Part::Engine.slot().unwrap(), 255.0);
+    crate::mechanics::for_tests::hit_part(&mut game.world, first, shared::armor::Part::Engine.slot().unwrap(), 255.0, None);
     assert!(!touches(&mut game, 14.0), "it goes round it");
     let id = game.world.entities.of::<Seats>(first).rider(DRIVER).unwrap();
     assert!(!game.world.entities.of::<Bot>(id).walk.backs(), "it knows that it goes nowhere");
     assert!(place(&game, first)[1].abs() < 1.0 && place(&game, second)[1] < -40.0, "{:?} and {:?}", place(&game, first), place(&game, second));
+}
+
+#[test]
+fn a_car_whose_driver_rests_on_a_slope_stays_where_it_stands() {
+    // The ground falls 6 cm a metre behind it.
+    let side = 61;
+    let ground = Ground { origin: -30_000, cell: 1_000, side, heights: (0..side * side).map(|n| ((side - n / side) * 60) as _).collect() };
+    let mut game = Game::new(WorldFile { version: WORLD_VERSION, half_extent: 30_000, ground, spawns: vec![[-25_000, -25_000]], ..Default::default() }, 0).unwrap();
+    let car = driven(&mut game, KIND_RG32, [0.0, 0.0], 0.0, &[[0.0, -15.0]]);
+    touches(&mut game, 10.0);
+    let driver = game.world.entities.of::<Seats>(car).rider(DRIVER).unwrap();
+    game.world.entities.of_mut::<Bot>(driver).rest = Rest::Awake(0);
+    touches(&mut game, 1.0);
+    assert_eq!(game.world.entities.of::<Bot>(driver).rest, Rest::Resting, "nobody is near");
+    let stood = place(&game, car);
+    touches(&mut game, 15.0);
+    let stands = place(&game, car);
+    assert!((stands[0] - stood[0]).hypot(stands[1] - stood[1]) < 0.3, "from {stood:?} to {stands:?}");
 }

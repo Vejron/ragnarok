@@ -38,13 +38,13 @@ The docs are in [docs/](docs/), one for each area of the game. Each says how tha
 - [PEOPLE.md](docs/PEOPLE.md): the bodies, the clips and the gait, the near layer, ragdolls, the far crowd, herds and gun handling
 - [SOLDIER.md](docs/SOLDIER.md): playing a soldier: body parts and wounds, knockdowns, swimming, ghosts, first person and gyro aim
 - [APE.md](docs/APE.md): the ape
-- [VEHICLES.md](docs/VEHICLES.md): what every vehicle shares: driving, flight, seats and doors, lamps, armour and damage, fuel, drones, and the overview sheet
+- [VEHICLES.md](docs/VEHICLES.md): what every vehicle shares: driving, flight, seats and doors, lamps, armour and damage, fuel stations and the car wash, drones, and the overview sheet
 - [VEHICLE-KINDS.md](docs/VEHICLE-KINDS.md): each kind of vehicle in turn
 - [TITAN.md](docs/TITAN.md): the Titan
 
 **The game**
 
-- [GAME-MODES.md](docs/GAME-MODES.md): scenarios, the backpack, deliveries, dealers, the phone, golf, disc golf, zombies and winter
+- [GAME-MODES.md](docs/GAME-MODES.md): scenarios, the battle and the front, the backpack, deliveries, dealers, the phone, golf, disc golf, zombies and winter
 - [BOTS.md](docs/BOTS.md): the bots
 - [TRAFFIC.md](docs/TRAFFIC.md): traffic, buses and the emergency services
 

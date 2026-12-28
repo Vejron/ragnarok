@@ -78,8 +78,10 @@ pub const OBJ_TREE: u8 = 0;
 pub const OBJ_BUILDING: u8 = 1;
 /// A piece of a fence or wall (`shared::world::line_pieces`).
 pub const OBJ_LINE: u8 = 2;
+/// A tombstone (`shared::world::Grave`).
+pub const OBJ_GRAVE: u8 = 3;
 
-pub use crate::consts::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_BV206, KIND_CB90, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PE2, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPITFIRE, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
+pub use crate::consts::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_BV206, KIND_CB90, KIND_COMMANDER, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PE2, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPITFIRE, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
 
 /// Whether `kind` is a drone: flown from a remote seat by whoever launched it (see the `Drones` mechanic).
 pub fn is_drone(kind: u8) -> bool {
@@ -450,8 +452,9 @@ messages! {
 
     /// Sent once on a reliable stream. `world_hash` is the FNV hash of the `world.msgpack` the server
     /// runs, and `build` that of the client build it hands out (0 when it hands out none, in
-    /// development): a page whose world or build differs must reload rather than play.
-    [S_WELCOME] Welcome { version: u8, id: u32, tick_rate: u8, snapshot_every: u8, world_hash: u32, build: u32, rules: u32 }
+    /// development): a page whose world or build differs must reload rather than play. `day_start` and
+    /// `day_seconds` are how its days go (`shared::day::Day`).
+    [S_WELCOME] Welcome { version: u8, id: u32, tick_rate: u8, snapshot_every: u8, world_hash: u32, build: u32, rules: u32, day_start: u16, day_seconds: u16 }
 
     /// Where a round met vehicle `vehicle`'s armour and what it left there (`MARK_*`): the point in the
     /// vehicle's own frame (+X right, +Y up, -Z forward) and the way the round was going in that frame,
@@ -663,9 +666,15 @@ messages! {
     /// A base or a point of a battle (GAME-MODES.md#the-battle): a circle `radius` round `(x, z)`. `owner` is the
     /// side holding it (`TEAM_BLUE`, `TEAM_RED`, or 0 for neither), `taker` the side taking it, 0 for
     /// nobody, `progress` how far they are with that, and `contested` whether both sides are in it.
-    /// Its flagpole stands at `(pole_x, pole_z)`.
+    /// Its flagpole stands at `(pole_x, pole_z)`. `home` is the side whose half it lies in, 0 for neither, as between
+    /// the bases of a line, and `alarm` what threatens it, `ALARM_*` bits.
     #[derive(Eq)]
-    [] FrontPlace { name: String, x: i32 as cm, z: i32 as cm, pole_x: i32 as cm, pole_z: i32 as cm, radius: u16 as cm, owner: u8, taker: u8, progress: u8 as byte, contested: bool }
+    [] FrontPlace { name: String, x: i32 as cm, z: i32 as cm, pole_x: i32 as cm, pole_z: i32 as cm, radius: u16 as cm, owner: u8, taker: u8, progress: u8 as byte, contested: bool, home: u8, alarm: u8 }
+
+    /// Something the reader's own side of a front has going, `ORDER_*`: those who carry it out are at `(x, z)`, and it
+    /// is about place `place` of `Front::places`. `left` is the seconds until they set out, 0 once they have.
+    #[derive(Copy, Eq)]
+    [] FrontOrder { kind: u8, place: u8, x: i32 as cm, z: i32 as cm, left: u8 }
 
     /// A vehicle of the player's own side, crewed or not, wherever it is, as a snapshot reaches only so far; or
     /// one of the enemy's that is in sight.
@@ -675,9 +684,10 @@ messages! {
     /// Sent on a reliable stream to everyone in a battle, twice a second and when a point is taken or the
     /// battle ends. `blue` and `red` are what the sides are called. `places` run from blue's base to red's, `left` is the seconds left to fight, and
     /// `outcome` the side that won, `BATTLE_DRAW` for neither, or 0 while it goes on. `vehicles` are
-    /// the side's own, and `seen` the enemy's that someone of the side has in sight, or had a moment ago.
+    /// the side's own, `seen` the enemy's that someone of the side has in sight, or had a moment ago, `orders`
+    /// what the side has going, in a front, and `next` which of its attacks is about to set out and when, in words, empty for none.
     #[derive(Eq)]
-    [S_FRONT] Front { blue: String, red: String, places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle> }
+    [S_FRONT] Front { blue: String, red: String, places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle>, orders: Vec<FrontOrder>, next: String }
 
     /// Sent on a reliable stream to everyone in a battle when player `id` rises to `rank`, an index in
     /// `ranks::RANKS`.
@@ -700,7 +710,7 @@ messages! {
     [S_TOLL] Toll { losses: Vec<Loss>, merit: u16 }
 
     /// Sent on a reliable stream to everyone when vehicles come out of a fuel station's wash, healed
-    /// (VEHICLES.md#fuel): the ids of those that did this tick, so every client takes the dents, holes, scorch
+    /// (VEHICLES.md#the-car-wash): the ids of those that did this tick, so every client takes the dents, holes, scorch
     /// and blood off them.
     #[derive(Eq)]
     [S_WASHED] Washed { vehicles: Vec<u32> }
@@ -864,6 +874,24 @@ pub const NOTICE_OBJECTIVE: u8 = 1;
 /// The scenario is over: won, or lost. It starts again a little later.
 pub const NOTICE_WON: u8 = 2;
 pub const NOTICE_LOST: u8 = 3;
+/// What the reader's side of a front is about to do, and what the enemy is seen to do to it (GAME-MODES.md#the-front): each
+/// shown for a few seconds, and heard.
+pub const NOTICE_ORDER: u8 = 4;
+pub const NOTICE_ALARM: u8 = 5;
+
+/// `FrontOrder` kinds: an attack on a place of the enemy's, one to win a place back, help for one that is being
+/// attacked, mortars that fire on one, a team with drones flown to one, and bombers.
+pub const ORDER_ATTACK: u8 = 0;
+pub const ORDER_COUNTER: u8 = 1;
+pub const ORDER_HELP: u8 = 2;
+pub const ORDER_SHELLING: u8 = 3;
+pub const ORDER_DRONES: u8 = 4;
+pub const ORDER_RAID: u8 = 5;
+
+/// `FrontPlace::alarm` bits: the enemy is at the place in force and has been seen there, which only the side that holds it
+/// is told; and bombers are on their way to this airfield, whose siren sounds.
+pub const ALARM_ATTACK: u8 = 1 << 0;
+pub const ALARM_BOMBERS: u8 = 1 << 1;
 
 /// `RTC_*` kinds: what an `Rtc` payload is.
 pub const RTC_OFFER: u8 = 0;

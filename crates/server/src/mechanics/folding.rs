@@ -10,7 +10,7 @@ use sim::CarControls;
 
 /// Machines with two forms (`VehicleDef::folds`, VEHICLES.md#folding): the Skua, a jet that folds into
 /// a walking robot. Its pilot's `BUTTON_FOLD`, on the press, swaps the vehicle for its other kind
-/// where it is: the same entity, with whoever is aboard, its health, its harm and its fuel, and a new
+/// where it is: the same entity, with whoever is aboard, its health and its harm, and a new
 /// body in the physics that keeps the old one's place and motion (`Physics::shift_car`). Each form
 /// keeps its own weapons' rounds and heat for when it is folded back.
 ///

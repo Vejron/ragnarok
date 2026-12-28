@@ -62,7 +62,7 @@ pub const DOWN: f64 = 0.6;
 pub mod flag {
     /// The listener sits in it: heard in their seat, with no distance or Doppler.
     pub const OWN: u32 = 1;
-    /// Someone drives it, it is not wrecked and it has fuel.
+    /// Someone drives it and it is not wrecked.
     pub const POWERED: u32 = 2;
     /// It has wheels or tracks to touch the ground with.
     pub const WHEELED: u32 = 4;
@@ -294,7 +294,10 @@ pub struct Audible {
     vehicles: Vec<Vehicle>,
     flying: Vec<Flying>,
     sirens: Vec<u32>,
+    raids: Vec<(u8, [f64; 3])>,
     scraped: Vec<u32>,
+    /// The places bombers are on their way to, and since when, on `clock`.
+    raided: Vec<(u8, f64)>,
     /// Each heard engine's revs, until it is out of earshot.
     revs: HashMap<u32, revs::Revs>,
     /// Until when each vehicle that scraped something grinds, on `clock`.
@@ -333,7 +336,9 @@ impl Audible {
             vehicles: Vec::new(),
             flying: Vec::new(),
             sirens: Vec::new(),
+            raids: Vec::new(),
             scraped: Vec::new(),
+            raided: Vec::new(),
             revs: HashMap::new(),
             scrapes: HashMap::new(),
             running: HashMap::new(),
@@ -366,6 +371,12 @@ impl Audible {
         self.sirens.push(id);
     }
 
+    /// Bombers are on their way to place `n` of the battle this frame, whose siren is up on the flagpole that stands at `foot`: it
+    /// wails for `AIR_RAID_LASTS` seconds from when it was first so.
+    pub fn air_raid(&mut self, n: u8, foot: [f64; 3]) {
+        self.raids.push((n, [foot[0], foot[1] + f64::from(crate::flag::POLE), foot[2]]));
+    }
+
     /// Vehicle `id` scrapes something: it grinds, running or not, for `SCRAPE` seconds from this frame.
     pub fn scrape(&mut self, id: u32) {
         self.scraped.push(id);
@@ -384,6 +395,8 @@ impl Audible {
         self.vehicles.clear();
         self.flying.clear();
         self.sirens.clear();
+        self.raids.clear();
+        self.raided.clear();
         self.scraped.clear();
         self.revs.clear();
         self.scrapes.clear();
@@ -424,6 +437,7 @@ impl Audible {
         self.vehicles.clear();
         self.flying.clear();
         self.sirens.clear();
+        self.raids.clear();
         let clock = self.clock;
         self.scrapes.retain(|_, until| *until > clock);
         Heard { voices: &self.voices, held: &self.held }

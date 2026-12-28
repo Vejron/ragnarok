@@ -1,4 +1,4 @@
-//! The fuel stations of a world (VEHICLES.md#fuel): where OpenStreetMap maps an `amenity=fuel`, as a point
+//! The fuel stations of a world (VEHICLES.md#fuel-stations): where OpenStreetMap maps an `amenity=fuel`, as a point
 //! or as the outline of the station or of its building. Each becomes a whole station of the game's
 //! own (`shared::station`): a lot turned to run along the nearest road and kept back from it
 //! (`lots`), cleared of OpenStreetMap's own buildings (`clear`), levelled as a building's pad is
@@ -214,7 +214,7 @@ pub fn lay(built: &mut Built, lots: &[Lot]) {
         heights.sort_by(f64::total_cmp);
         let base = heights.get(heights.len() / 2).copied().unwrap_or(0.0);
         level(built, lot, [f64::from(STATION_LOT[0]) / 2.0, f64::from(STATION_LOT[1]) / 2.0], base);
-        pave(built, &ring(lot));
+        pave(built, &[ring(lot)]);
         stations.push(FuelStation { at: [cm(lot.middle[0]), cm(lot.middle[1])], yaw: (lot.yaw * 1000.0).round() as i16, base: cm(base) });
     }
     for tile in built.tiles.values_mut() {
@@ -265,15 +265,16 @@ pub(crate) fn level(built: &mut Built, lot: &Lot, half_size: P, base: f64) {
     }
 }
 
-/// Lays `outline` (metres) as asphalt in the cover of every tile it reaches, over whatever cover was
+/// Lays `rings` (metres, filled even-odd) as asphalt in the cover of every tile they reach, over whatever cover was
 /// there: the ground under the paving is painted as a car park's, and no grass or forest floor grows through it.
-pub(crate) fn pave(built: &mut Built, outline: &[P]) {
+pub(crate) fn pave(built: &mut Built, rings: &[Vec<P>]) {
     let (half, tile) = (f64::from(built.manifest.half_extent) / 100.0, f64::from(built.manifest.tile_size) / 100.0);
     for (&(col, row), tile_data) in built.tiles.iter_mut() {
         let (x0, z0) = (-half + f64::from(col) * tile, -half + f64::from(row) * tile);
-        let part = crate::assemble::clip_ring(outline, [x0, z0, x0 + tile, z0 + tile]);
-        if part.len() >= 3 {
-            tile_data.cover.push(Cover { kind: COVER_ASPHALT, rings: vec![part.iter().map(|&[x, z]| [cm(x), cm(z)]).collect()] });
+        let parts = rings.iter().map(|ring| crate::assemble::clip_ring(ring, [x0, z0, x0 + tile, z0 + tile])).filter(|part| part.len() >= 3);
+        let rings: Vec<Vec<[i32; 2]>> = parts.map(|part| part.iter().map(|&[x, z]| [cm(x), cm(z)]).collect()).collect();
+        if !rings.is_empty() {
+            tile_data.cover.push(Cover { kind: COVER_ASPHALT, rings });
         }
     }
 }

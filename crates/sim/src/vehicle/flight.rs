@@ -12,10 +12,17 @@ pub(crate) fn pull(speed: f32, max: f32) -> f32 {
     ((max - speed.abs()) / (max * (1.0 - FULL_POWER))).clamp(0.0, 1.0)
 }
 
+/// How far below the horizon the nose of a plane that brakes comes before its wheels run free, as a sine: with
+/// its weight high over its front wheels it would go over on its nose.
+const EASES_BRAKES: f32 = 0.12;
+/// Slower than this it brakes as hard as it can all the same, m/s: it stands, or nearly.
+const STANDS: f32 = 1.0;
+
 /// A plane's wheels for one tick: no engine, the front pair steered towards where the pilot looks
-/// (and by A/D), and braked while the stick is pulled back or nobody is aboard.
+/// (and by A/D), and braked while the stick is pulled back or nobody is aboard: less as its tail comes up, so
+/// that it stops on its wheels.
 pub(crate) fn roll_plane(car: &mut Car, controls: CarControls, body: &RigidBody, speed: f32, mass: f32, dt: f32) {
-    let _ = body;
+    let nose = *body.rotation() * Vector::new(0.0, 0.0, -1.0);
     let wanted = if controls.powered { controls.steer.clamp(-1.0, 1.0) } else { 0.0 };
     let lock = car.spec.steer_lock / (1.0 + speed.abs() / car.spec.steer_fade);
     let target = wanted * lock;
@@ -23,13 +30,26 @@ pub(crate) fn roll_plane(car: &mut Car, controls: CarControls, body: &RigidBody,
     let step = STEER_RATE * if returning { STEER_RETURN } else { 1.0 } * dt;
     car.steer += (target - car.steer).clamp(-step, step);
     let braking = !controls.powered || controls.lift < -0.5;
-    let brake = if braking { 0.5 * BRAKE_PER_KG * mass } else { COAST_BRAKE_PER_KG * mass };
+    let eased = if speed.abs() > STANDS { (1.0 + nose.y / EASES_BRAKES).clamp(0.0, 1.0) } else { 1.0 };
+    let coasts = COAST_BRAKE_PER_KG * mass;
+    let brake = if braking { 0.5 * BRAKE_PER_KG * mass * eased } else { coasts };
     let steer = car.steer;
     for (index, wheel) in car.controller.wheels_mut().iter_mut().enumerate() {
         wheel.steering = if index < 2 { -steer } else { 0.0 };
         wheel.engine_force = 0.0;
-        wheel.brake = brake;
+        // The tail wheel has none: held, it would slide and let the tail swing round.
+        wheel.brake = if index < 2 { brake } else { coasts };
     }
+}
+
+/// How fast a plane rolling on its front wheels with its tail up is to turn, radians a second: as they are steered. Its weight is behind
+/// them, so by itself it would swing round; it is the pilot's feet on the rudder that keep it from that.
+/// `None` for one that is flying, or down on its tail wheel, which holds it straight.
+pub(crate) fn feet(car: &Car, speed: f32) -> Option<f32> {
+    let mut wheels = car.controller.wheels().iter().map(|wheel| wheel.raycast_info().is_in_contact);
+    let front = wheels.by_ref().take(2).filter(|&down| down).count();
+    let wheelbase = (car.spec.axles[1] - car.spec.axles[0]).abs().max(1.0);
+    (car.flight.powered && front > 0 && !wheels.any(|down| down)).then(|| -speed * car.steer.tan() / wheelbase)
 }
 
 /// Keeps a car planted and lets it be steered in the air: downforce while any wheel is down, and a
@@ -916,14 +936,11 @@ pub(crate) fn throttle_setting(throttle: f32, grounded: bool) -> f32 {
     }
 }
 
-/// The unit direction a pilot looking at `[yaw, pitch]` wants to fly, turned back towards the middle
-/// near the edge of a world `bound` metres from its centre to each side.
-pub(crate) fn aim_direction(aim: [f32; 2], position: Vector, bound: f32) -> Vector {
+/// The unit direction a pilot looking at `[yaw, pitch]` wants to fly, turned back from the edge of the
+/// world as far as it is into the margin before it, `edge` (`Edge::near`).
+pub(crate) fn aim_direction(aim: [f32; 2], [x, z]: [f32; 2]) -> Vector {
     let [yaw, pitch] = aim;
     let direction = Vector::new(-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos());
-    // How far into the margin it is along each axis, 0 to 1, towards the side it is on.
-    let into = |coordinate: f32| ((coordinate.abs() - (bound - PLANE_EDGE_MARGIN)) / PLANE_EDGE_MARGIN).clamp(0.0, 1.0) * coordinate.signum();
-    let (x, z) = (into(position.x), into(position.z));
     let near = x.abs().max(z.abs());
     if near == 0.0 {
         return direction;
@@ -932,12 +949,6 @@ pub(crate) fn aim_direction(aim: [f32; 2], position: Vector, bound: f32) -> Vect
     let inward = Vector::new(-x, 0.0, -z).normalize();
     let blended = direction * (1.0 - near) + inward * near;
     if blended.length() > 1e-3 { blended.normalize() } else { inward }
-}
-
-/// How deep into the edge margin `position` is, 0 (outside it) to 1 (at the wall).
-pub(crate) fn edge_depth(position: Vector, bound: f32) -> f32 {
-    let into = |coordinate: f32| ((coordinate.abs() - (bound - PLANE_EDGE_MARGIN)) / PLANE_EDGE_MARGIN).clamp(0.0, 1.0);
-    into(position.x).max(into(position.z))
 }
 
 /// How a skid-to-turn missile is steered towards `target` (a world direction), as `[pitch, yaw, roll]`
@@ -1097,7 +1108,7 @@ fn stick(pull: f32, steer: f32, mouse: Option<[f32; 3]>, level_pitch: f32, bank:
 /// with cruise when neither is held. Stick: `throttle` is the forward axis, W (+1) pushes the nose down and
 /// S pulls it up; with the stick centred the nose settles back to the horizon. A/D (`steer`) roll the
 /// wings, which level again when released, and a banked plane turns of its own accord with a little
-/// rudder from the stick. Authority is lost at low speed. Near the edge of the world the plane turns itself
+/// rudder from the stick. Authority is lost at low speed. Near the edge of the world (`edge`, `Edge::near`) the plane turns itself
 /// back, and with nobody aboard it glides. Everything is a function of the body's state and the controls
 /// alone, so the client can replay it. What differs between one aeroplane and the next is its `airframe`.
 ///
@@ -1105,9 +1116,12 @@ fn stick(pull: f32, steer: f32, mouse: Option<[f32; 3]>, level_pitch: f32, bank:
 /// Less of it on one side holds the plane up less, takes the stick's authority down to what the weaker
 /// side leaves, and rolls the plane over towards that side by itself, nose dropping and turning after it:
 /// with a side shot away it spins down out of control. With both gone nothing holds it up and nothing
-/// steers it, and it noses over along its path as it falls.
+/// steers it, and it noses over along its path as it falls. A side that is only hurt pulls far less, by the square of the
+/// difference: a pilot can hold it up, leaning a little, and bring the plane down to land.
+///
+/// `feet` is how fast it is to turn while it rolls with its tail up ([`feet`]): its rudder sees to that until it leaves the ground.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarControls, power: f32, lift: [f32; 2], grounded: bool, bound: f32, floor: f32, dt: f32) {
+pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarControls, power: f32, lift: [f32; 2], grounded: bool, feet: Option<f32>, edge: [f32; 2], floor: f32, dt: f32) {
     let rotation = *body.rotation();
     let nose = rotation * Vector::new(0.0, 0.0, -1.0);
     let up = rotation * Vector::Y;
@@ -1140,10 +1154,10 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
     let current = body.angvel();
     let wanted = if controls.powered || !grounded {
         let heading = (-nose.x).atan2(-nose.z);
-        let near = edge_depth(position, bound);
+        let near = edge[0].abs().max(edge[1].abs());
         // What the plane flies itself to do: glide on level (a little nose down with nobody aboard) and,
         // near the edge, turn back to the middle.
-        let hold = aim_direction([heading, if controls.powered { 0.0 } else { PLANE_GLIDE_PITCH }], position, bound);
+        let hold = aim_direction([heading, if controls.powered { 0.0 } else { PLANE_GLIDE_PITCH }], edge);
         let auto = autopilot(rotation, hold, airspeed, PLANE_MAX_BANK, false);
         let [pitch, yaw, roll] = if controls.powered {
             let bank = (-right.y).atan2(up.y);
@@ -1151,7 +1165,7 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
             let pull = (-controls.throttle).clamp(-1.0, 1.0);
             // With the mouse the plane turns itself towards where it points (`point`); the keys then take
             // an axis over while they are held, and with neither it flies level.
-            let mouse = controls.aim.map(|aim| point(rotation, aim_direction(aim, position, bound), airspeed, airframe));
+            let mouse = controls.aim.map(|aim| point(rotation, aim_direction(aim, edge), airspeed, airframe));
             let level_pitch = (-nose.y.clamp(-1.0, 1.0).asin() * PLANE_LEVEL_GAIN).clamp(-1.0, 1.0);
             let level_roll = (-bank * 2.0).clamp(-1.0, 1.0);
             let own = if controls.bombsight {
@@ -1173,6 +1187,7 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
         // Lopsided wings: the stronger side rises (+ about Z lifts the right wing), the nose drops and the
         // plane turns towards the weaker side (+ about Y turns left), the more the faster it goes.
         let pull = if grounded { 0.0 } else { (airspeed / airframe.stall_speed).min(1.5) };
+        let pull = pull * lopsided.abs();
         let lopsided = Vector::new(-PLANE_LOPSIDED_PITCH * lopsided.abs(), PLANE_LOPSIDED_YAW * lopsided, PLANE_LOPSIDED_ROLL * lopsided) * pull;
         rotation * (turn + lopsided) + stalled
     } else {
@@ -1180,5 +1195,9 @@ pub(crate) fn wing(body: &mut RigidBody, airframe: &Airframe, controls: CarContr
     };
     // On the ground the wheels steer, so the controls only take over as the plane lifts off.
     let response = (PLANE_RESPONSE * dt).min(1.0) * if grounded { flying } else { 1.0 };
-    body.set_angvel(current + (wanted - current) * response, true);
+    let mut turning = current + (wanted - current) * response;
+    if let Some(rate) = feet {
+        turning.y += (rate - turning.y) * (PLANE_RESPONSE * dt).min(1.0);
+    }
+    body.set_angvel(turning, true);
 }

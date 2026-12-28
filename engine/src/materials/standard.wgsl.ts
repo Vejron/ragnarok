@@ -120,6 +120,21 @@ fn vested(cloth: vec3f, role: f32, level: f32) -> vec3f {
   let upper = select(vestPart(role, below + 1.0), cloth, below + 1.0 > 4.5);
   return select(mix(lower, upper, t - below), cloth, t > 4.999);
 }
+
+// What the lace, the crossed belts and the cuffs of a blue coat are, linear (\`looks::figure::COAT_YELLOW\`).
+const COAT_YELLOW = vec3f(0.888, 0.468, 0.032);
+
+// A soldier's uniform, painted \`cloth\`, with its coat dyed \`dye\`. The picture's alpha, \`level\`, says what is
+// dyed (uniform.py's \`DYE\`): 1 the coat, 0.6 a cuff, which is but on a blue coat, and 0.2 what is painted as it is.
+// On a blue coat what is painted as light as lace is yellow, on any other white. Read between the picture's
+// pixels each goes over into the next, and none through a third.
+fn dyed(cloth: vec3f, dye: vec3f, level: f32) -> vec3f {
+  let coat = 2.0 * clamp((level - 0.2) / 0.8, 0.0, 1.0);
+  let blue = dye.b > max(4.0 * dye.r, dye.g);
+  let lace = smoothstep(0.16, 0.3, min(cloth.r, min(cloth.g, cloth.b)));
+  let painted = select(cloth, cloth * mix(vec3f(1.0), COAT_YELLOW, lace), blue);
+  return mix(painted, cloth * dye, clamp(select(coat, coat - 1.0, blue), 0.0, 1.0));
+}
 `)}
 ${when('normals', /* wgsl */ `// The face normal \`n\` (world, unit) bent by \`mapped\`, a tangent-space normal (x along the uv's u, y along
 // its v, z out of the face), in a frame worked out from how the world position and the uv change across
@@ -219,7 +234,12 @@ ${reflect ? `  if (frame.lightCount.z > 0.5 && dot(in.world, frame.mirror.xyz) <
   var rgb = select(in.color.rgb * texel.rgb, in.color.rgb, onGround);
   let vests = (flags & MAT_VESTS) != 0u;
 ${when('vests', `  if (vests) {
-    rgb = vested(rgb, in.color.a, texel.a);
+    // The uniform is marked 0.75 (uniform.py's \`MARK\`).
+    if (in.color.a > 0.6 && in.color.a < 0.9) {
+      rgb = dyed(texel.rgb, in.color.rgb, texel.a);
+    } else {
+      rgb = vested(rgb, in.color.a, texel.a);
+    }
   }`)}
 ${when('tone', `  if ((flags & MAT_NORMAL_TONE) != 0u) {
     rgb *= normalTexel.a * 2.0;

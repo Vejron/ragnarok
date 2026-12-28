@@ -13,6 +13,7 @@
 //! on its nerve until it gets down or breaks for cover (see `nerve` and `cover`). A crowd takes turns:
 //! only a few at a time really attack, while the rest flank or keep heads down (see `tokens`).
 
+mod airfield;
 mod cover;
 mod crew;
 mod evade;
@@ -22,17 +23,20 @@ mod march;
 mod operator;
 mod pilot;
 mod nerve;
+mod rest;
 mod rotor;
 mod screen;
 mod senses;
 mod tokens;
 mod wounded;
 
+pub use airfield::{Mission, Stage, Task};
 pub use crew::road_route;
 pub use grenade::Toss;
 pub use operator::Operator;
 pub use pilot::Sortie;
 pub use rotor::{Course, Flight, glide, skids_over};
+pub(super) use rest::startle;
 pub use screen::Screen;
 pub(crate) use senses::darkness;
 pub(crate) use crew::in_the_open;
@@ -46,7 +50,7 @@ use crate::entities::With;
 use super::combat::same_team;
 use super::life::open_ground;
 use super::npcs::turn_towards;
-use crate::game::{Bot, BotMode, Damaged, Noise, Player, Role, Squad, Threat, Walk, World};
+use crate::game::{Bot, BotMode, Damaged, Noise, Player, Rest, Role, Squad, Threat, Walk, World};
 use shared::consts::*;
 use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
 use shared::vehicles::vehicle_def;
@@ -1211,6 +1215,7 @@ impl Mechanic for Bots {
             .iter()
             .filter_map(|id| world.entities.get::<Player>(*id).filter(|p| world.entities.alive(*id) && p.seat.is_none()).map(|p| (*id, [p.character.position[0], p.character.position[2]])))
             .collect();
+        rest::settle(world, &ids, &noises, &dangers.movers);
         for id in ids {
             // Taken out to think with the world in hand, an empty mind in its place: what a bot thinks
             // reads only other bots' minds (a driver its gunner's).
@@ -1220,6 +1225,9 @@ impl Mechanic for Bots {
                 continue;
             }
             let Some(mut mind) = world.entities.get_mut::<Bot>(id) else { continue };
+            if mind.rest == Rest::Resting {
+                continue;
+            }
             let mut bot = std::mem::replace(&mut *mind, Bot::new([0.0; 2], Vec::new()));
             let input = think(world, id, &mut bot, dt, &noises, &crowd, &dangers, &mut budget, &mut rays, &mut throws);
             let input = if matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead) { input } else { reload(world, id, &bot, input) };

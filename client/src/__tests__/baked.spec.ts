@@ -82,24 +82,24 @@ it('refuses a file that is not a baked surface', () => {
   expect(() => unpack(new Uint8Array(200), true)).toThrow()
 })
 
-describe.each(BAKED)('the baked surface of $file', ({ file, surface, model: make, hull, wheel }) => {
-  it('unpacks to the same two channels for a GPU that reads blocks and for one that does not', () => {
-    for (const name of FILES) {
-      const packed = read(`public/models/${file}.${name}.ktx2`)
-      const [blocks, plain] = [unpack(packed, true), unpack(packed, false)]
-      expect(blocks.levels.length).toBe(Math.log2(blocks.width) + 1)
-      expect(plain.levels.map((level) => level.length)).toEqual(blocks.levels.map((_, level) => (blocks.width >> level) ** 2 * 2))
-      let most = 0
-      for (let i = 0; i < 5000; i++) {
-        const [x, y] = [(i * 7919) % blocks.width, (i * 104729) % blocks.height]
-        const at = (y * plain.width + x) * 2
-        texelOf(blocks, x, y).forEach((value, channel) => (most = Math.max(most, Math.abs(value - plain.levels[0]![at + channel]!))))
-      }
-      // BC5's own rounding.
-      expect(most).toBeLessThan(12)
+it.each([...BAKED.map(({ file }) => file), 'player'])('unpacks the baked surface of %s to the same two channels for a GPU that reads blocks and for one that does not', (file) => {
+  for (const name of FILES) {
+    const packed = read(`public/models/${file}.${name}.ktx2`)
+    const [blocks, plain] = [unpack(packed, true), unpack(packed, false)]
+    expect(blocks.levels.length).toBe(Math.log2(blocks.width) + 1)
+    expect(plain.levels.map((level) => level.length)).toEqual(blocks.levels.map((_, level) => (blocks.width >> level) ** 2 * 2))
+    let most = 0
+    for (let i = 0; i < 5000; i++) {
+      const [x, y] = [(i * 7919) % blocks.width, (i * 104729) % blocks.height]
+      const at = (y * plain.width + x) * 2
+      texelOf(blocks, x, y).forEach((value, channel) => (most = Math.max(most, Math.abs(value - plain.levels[0]![at + channel]!))))
     }
-  })
+    // BC5's own rounding.
+    expect(most).toBeLessThan(12)
+  }
+})
 
+describe.each(BAKED)('the baked surface of $file', ({ file, surface, model: make, hull, wheel }) => {
   it('is drawn on every solid part but the tracks, whose uvs count their links, glass, lamps and a pilot\'s cockpit', () => {
     const model = make()
     const cockpit = new Set<Node>()

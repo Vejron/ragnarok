@@ -8,7 +8,7 @@ import { Projectiles, type ProjectileWorld } from '@/entities/presenters/project
 import { PROJECTILE_SMOKE } from '@/net/codec'
 import { SceneFeed } from './snapshots'
 import type { Components } from '@/net/components.generated'
-import { FLAG_DEAD, FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, LIMB_LEGS, PART_HEAD, PART_TORSO } from '@/net/codec'
+import { FLAG_DEAD, FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, LIMB_LEGS, PART_HEAD, PART_TORSO } from '@/net/codec'
 
 const frame = (tick: number): Frame => ({ tick, dt: 1 / 60, now: tick * 16, localId: null })
 const rocket = (x: number): Components => ({ projectile: { kind: 1 }, place: { x: x * 100, y: 500, z: 0 }, velocity: { vx: 3000, vy: 0, vz: 0 } })
@@ -184,11 +184,12 @@ describe('a driver of the traffic', () => {
     const soldiers = presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: { draw: (id: number) => (drawn.push(id), avatar(id)) } as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
     const person = (kind: number): Components => ({ kind: { kind }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags: FLAG_GROUNDED, stance: 0, held: 0 } })
     const store = new SceneFeed()
-    store.push(10, new Map([[3, person(KIND_OFFICER)], [4, person(KIND_MEDIC)], [5, person(0)]]))
+    store.push(10, new Map([[3, person(KIND_OFFICER)], [4, person(KIND_MEDIC)], [5, person(0)], [6, person(KIND_COMMANDER)]]))
     presenters.run(store.sampleAll(10), frame(10))
-    expect(drawn).toEqual([3, 4, 5])
+    expect(drawn).toEqual([3, 4, 5, 6])
+    // An army's officer is one of the fighters: somebody's kill, and on the board.
     expect([...soldiers.civilians]).toEqual([3, 4])
-    expect([3, 4, 5].map((id) => avatars.get(id)!.look)).toEqual(['officer', 'medic', 'soldier'])
+    expect([3, 4, 5, 6].map((id) => avatars.get(id)!.look)).toEqual(['officer', 'medic', 'soldier', 'commander'])
   })
 })
 

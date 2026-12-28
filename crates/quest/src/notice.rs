@@ -1,12 +1,14 @@
 //! A word to the player hung in front of their eyes for a moment, such as that the ape's height
-//! has been measured again (APE.md). It is a panel of the HUD's, as the one on the wrist is.
+//! has been measured again (APE.md), or what is called out to their side of a front. It is a panel of the HUD's, as the
+//! one on the wrist is.
 
 use vkengine::hud::{Align, Line, Sheet, rgb};
 
-/// How long a notice is shown, seconds.
+/// How long a notice is shown, seconds, and what is called out to a side, which is more to read.
 pub const NOTICE: f64 = 1.5;
-/// How many that have come one after the other are shown at once.
-const MOST: usize = 3;
+const CALL: f64 = 3.5;
+/// How many lines that have come one after the other are shown at once.
+const MOST: usize = 4;
 /// How long before its end it starts to fade, seconds.
 const FADE: f64 = 0.5;
 /// How far ahead of the eyes it hangs, level with the ground, metres.
@@ -17,6 +19,8 @@ const UNDER: f32 = 0.12;
 const LETTER: f32 = 0.022;
 /// The plate's colour and the letters', as 0xRRGGBB.
 const PLATE: u32 = 0x10_14_18;
+/// The plate's colour under what is told of the enemy.
+const ALARM: u32 = 0xb7_1c_1c;
 const INK: u32 = 0xE8_F0_F4;
 
 /// The notice being shown, if any.
@@ -25,8 +29,10 @@ pub struct Notice {
     sheet: Sheet,
     /// What it says, a line each.
     lines: Vec<String>,
-    /// When it was shown, seconds of the app's clock.
-    shown: Option<f64>,
+    /// Its plate's colour.
+    plate: u32,
+    /// When it is gone, seconds of the app's clock.
+    until: Option<f64>,
 }
 
 /// Where a notice hangs and how much of it shows: its middle, metres, how it is turned (a unit
@@ -42,21 +48,36 @@ impl Notice {
 
     /// Shows `text` from `now` on, under whatever still is.
     pub fn add(&mut self, text: &str, now: f64) {
-        if self.shown.is_none_or(|shown| now - shown >= NOTICE) {
+        self.put(&[text], None, now + NOTICE, now);
+    }
+
+    /// Shows what is called out to the player's side, in place of whatever was shown, on red if it is about the enemy: what it is on
+    /// one line, and what comes after its colon on the next.
+    pub fn call(&mut self, text: &str, alarm: bool, now: f64) {
+        self.lines.clear();
+        let lines: Vec<&str> = text.split(": ").collect();
+        self.put(&lines, Some(if alarm { ALARM } else { PLATE }), now + CALL, now);
+    }
+
+    /// Shows `lines` under whatever still is, on a plate of the colour `plate` or the one there is, all of it until `until` at the least.
+    fn put(&mut self, lines: &[&str], plate: Option<u32>, until: f64, now: f64) {
+        let shown = self.until.filter(|&until| now < until);
+        if shown.is_none() {
             self.lines.clear();
         }
-        self.lines.push(text.to_owned());
+        self.plate = plate.or(shown.map(|_| self.plate)).unwrap_or(PLATE);
+        self.lines.extend(lines.iter().map(|&line| line.to_owned()));
         let surplus = self.lines.len().saturating_sub(MOST);
         self.lines.drain(..surplus);
         let width = self.lines.iter().map(|line| vkengine::hud::width_of(line, LETTER)).fold(0.0, f32::max);
         let (row, rows) = (LETTER * 1.6, self.lines.len() as f32);
         self.sheet.clear();
-        self.sheet.plate([0.0, 0.0], [width + 0.05, LETTER + row * rows], LETTER, 0.0, rgb(PLATE, 0.8));
+        self.sheet.plate([0.0, 0.0], [width + 0.05, LETTER + row * rows], LETTER, 0.0, rgb(self.plate, 0.8));
         for (n, line) in self.lines.iter().enumerate() {
             let middle = row * ((rows - 1.0) * 0.5 - n as f32);
             self.sheet.text([0.0, middle - LETTER * 0.5], LETTER, rgb(INK, 1.0), line, Align::Centre);
         }
-        self.shown = Some(now);
+        self.until = Some(shown.map_or(until, |shown| shown.max(until)));
     }
 
     /// What it says while it is shown.
@@ -65,19 +86,19 @@ impl Notice {
     }
 
     /// The notice at `now` for eyes at `eye` that look along `ahead`, about the same origin; `None`
-    /// once it has been shown for [`NOTICE`] seconds. It stays upright and ahead of the eyes as the
+    /// once it has been shown for long enough. It stays upright and ahead of the eyes as the
     /// head turns, and faces them.
     pub fn hung(&mut self, eye: [f32; 3], ahead: [f32; 3], now: f64) -> Option<Hung<'_>> {
-        let age = now - self.shown?;
-        if age >= NOTICE {
-            self.shown = None;
+        let left = self.until? - now;
+        if left <= 0.0 {
+            self.until = None;
             return None;
         }
         let length = ahead[0].hypot(ahead[2]).max(1e-3);
         let (x, z) = (ahead[0] / length, ahead[2] / length);
         // Turned about the vertical so that its face, its own +z, looks back at the eyes.
         let half = (-x).atan2(-z) * 0.5;
-        let fade = ((NOTICE - age) / FADE).min(1.0) as f32;
+        let fade = (left / FADE).min(1.0) as f32;
         Some(([eye[0] + x * AHEAD, eye[1] - UNDER, eye[2] + z * AHEAD], [0.0, half.sin(), 0.0, half.cos()], fade, &self.sheet.lines))
     }
 }
@@ -157,6 +178,17 @@ mod tests {
         assert!(notice.said().contains("Tank") && notice.said().contains("Junction"), "{}", notice.said());
         notice.add("+3 Junction held", 1.2 + NOTICE);
         assert_eq!(notice.said().trim(), "+3 Junction held");
+    }
+
+    #[test]
+    fn a_call_stands_longer_and_what_it_asks_of_the_player_on_a_line_of_its_own() {
+        let mut notice = Notice::default();
+        notice.add("+10 Tank destroyed", 1.0);
+        notice.call("Attack on The works: climb aboard at Grubbe airfield", false, 1.2);
+        assert_eq!(notice.lines, ["Attack on The works", "climb aboard at Grubbe airfield"]);
+        notice.add("+5 Junction taken", 2.0);
+        assert!(notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.2 + CALL - 0.1).is_some() && notice.said().contains("works"));
+        assert!(notice.hung([0.0; 3], [0.0, 0.0, -1.0], 1.2 + CALL).is_none());
     }
 
     #[test]

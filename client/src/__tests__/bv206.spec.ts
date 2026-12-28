@@ -109,7 +109,7 @@ describe('the Bv 206', () => {
 
   it('is solid where its bent rear car is drawn, for the predicted soldier', async () => {
     const motor = await SimMotor.create(manifestBytes(50, 100))
-    const pose: VehiclePose = { id: 3, kind: KIND_BV206, x: 0, y: 10, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, hp: 110, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, fuel: 1, bend: RIGHT }
+    const pose: VehiclePose = { id: 3, kind: KIND_BV206, x: 0, y: 10, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, hp: 110, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, bend: RIGHT }
     motor.setVehicles([pose])
     const at = rearOf(KIND_BV206, 0, 10, 0, STRAIGHT, RIGHT)!
     expect(at.x).toBeGreaterThan(0.8)
@@ -122,7 +122,7 @@ describe('the Bv 206', () => {
   it('is predicted bent as the snapshot has it', async () => {
     const motor = await SimMotor.create(manifestBytes(50, 100))
     const driver = new VehicleDriver(motor)
-    const pose: VehiclePose = { id: 3, kind: KIND_BV206, x: 0, y: 10, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, hp: 110, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, fuel: 1, bend: RIGHT }
+    const pose: VehiclePose = { id: 3, kind: KIND_BV206, x: 0, y: 10, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, hp: 110, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, bend: RIGHT }
     driver.reconcile(0, pose, { vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, steer: 0, spin: 0 }, undefined, null, [], null, [0, 0, 0])
     driver.pose(1, 0)!.bend.forEach((value, i) => expect(value).toBeCloseTo(RIGHT[i]!, 3))
     driver.dispose()

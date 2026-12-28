@@ -3,12 +3,12 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import './blanktrees'
 import { Craters, InstancedMesh } from '@ragnarok/engine'
-import { OBJ_LINE, OBJ_TREE } from '@/net/codec'
+import { OBJ_GRAVE, OBJ_LINE, OBJ_TREE } from '@/net/codec'
 import type { FallingTrees } from '@/render/falling'
 import { GROWN_CLEARED, GROWN_LOG, GROWN_SAPLING, GROWN_WHOLE, GROWN_YOUNG, TREE_SAPLING_SCALE, TREE_SINK_SECONDS, TREE_YOUNG_SCALE } from '@/sim/consts'
 import { Terrain } from '@/sim/terrain'
 import { WorldView, tileKey } from '@/worldview'
-import { decodeManifest, decodeTile, TREE_BUSH, TREE_FLAG, type TileData, type TileRef } from '@/world'
+import { decodeManifest, decodeTile, GRAVE_HEADSTONE, TREE_BUSH, TREE_FLAG, type TileData, type TileRef } from '@/world'
 
 // The committed synthetic world (`fixtures/world/`).
 const read = (path: string) => new Uint8Array(readFileSync(resolve(process.cwd(), '../fixtures/world', path)))
@@ -126,6 +126,31 @@ describe('regrowth', () => {
     view.destroyed([piece], false)
     expect(view.pristine).toBe(false)
     view.regrown([{ kind: OBJ_LINE, col: 0, row: 0, index: 0, stage: GROWN_WHOLE }])
+    expect(view.pristine).toBe(true)
+  })
+
+  it('lays a broken tombstone down, in a tile that streams in later too, and stands it up again', () => {
+    const { view, tiles } = city()
+    const [ref, bare] = [...tiles][0]!
+    const tile: TileData = { ...bare, graves: [{ x: 10, z: 20, base: 3, yaw: 0, kind: GRAVE_HEADSTONE }] }
+    /** How upright the tile's tombstone is drawn: 1 standing, 0 flat. */
+    const upright = (of: WorldView) => {
+      const group = (of as unknown as { groups: Map<number, { children: InstancedMesh[] }> }).groups.get(tileKey(ref.col, ref.row))!
+      return group.children.find((child) => child.userData.graves === GRAVE_HEADSTONE)!.matrices[5]!
+    }
+    const stone = { kind: OBJ_GRAVE, col: ref.col, row: ref.row, index: 0 }
+    view.attachTile(ref, tile)
+    expect(upright(view)).toBeCloseTo(1)
+    view.destroyed([{ ...stone, yaw: 0, force: 0.5, stage: GROWN_LOG }], true)
+    expect(upright(view)).toBeLessThan(0.1)
+    expect(view.pristine).toBe(false)
+    // As someone who joins is told of it, before the tile is here.
+    const joiner = city().view
+    joiner.destroyed([{ ...stone, yaw: 0, force: 0, stage: GROWN_LOG }], false)
+    joiner.attachTile(ref, tile)
+    expect(upright(joiner)).toBeLessThan(0.1)
+    view.regrown([{ ...stone, stage: GROWN_WHOLE }])
+    expect(upright(view)).toBeCloseTo(1)
     expect(view.pristine).toBe(true)
   })
 

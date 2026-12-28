@@ -358,14 +358,14 @@ impl ClientSim {
     /// Offers vehicle `id` of `kind` of the newest snapshot to be simulated beside the driven one at
     /// the next `driverReconcile`, which picks those near it (`client_core::drive::Neighbour`): where
     /// it is and how it is turned, its speed over the ground along x and z, m/s, its `steer`
-    /// component's steering and throttle, whether anyone is in its driver's seat, its health and
-    /// damage, and whether its fuel is out.
+    /// component's steering and throttle, whether anyone is in its driver's seat, and its health
+    /// and damage.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = driverOffer)]
-    pub fn driver_offer(&mut self, id: u32, kind: u8, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vz: f32, steer: f32, throttle: f32, driven: bool, hp: u8, damage: &[u8], dry: bool) {
+    pub fn driver_offer(&mut self, id: u32, kind: u8, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vz: f32, steer: f32, throttle: f32, driven: bool, hp: u8, damage: &[u8]) {
         let damage = wear(damage);
         let turret = damage[DAMAGE_TURRET] != TURRET_GONE;
-        self.candidates.push(Neighbour { id, kind, position: [x, y, z], rotation: [qx, qy, qz, qw], velocity: [vx, vz], steer, throttle, driven, hp, damage, dry, turret, bend: None });
+        self.candidates.push(Neighbour { id, kind, position: [x, y, z], rotation: [qx, qy, qz, qw], velocity: [vx, vz], steer, throttle, driven, hp, damage, turret, bend: None });
     }
 
     /// How the vehicle offered last is bent at its joint, for one built of two: its rear car's turn
@@ -405,8 +405,8 @@ impl ClientSim {
     /// Rewinds the driven vehicle `id` of `kind` to the newest snapshot as of input `ack`, at server
     /// tick `tick` if known, and drives everything newer again, with the vehicles offered since the
     /// last reconcile near it rewound and driven with it (`Driver::reconcile`). The snapshot gives
-    /// its pose, its `drive` component's motion, its tank (NaN for none), its health and damage, and
-    /// whether its fuel is out; a Titan's feet and fists, and the bend of a vehicle built of two, are
+    /// its pose, its `drive` component's motion, its tank (NaN for none), and its health and
+    /// damage; a Titan's feet and fists, and the bend of a vehicle built of two, are
     /// those given since the last reconcile.
     /// Says what came of it, as `driverApply` does.
     #[allow(clippy::too_many_arguments)]
@@ -434,7 +434,6 @@ impl ClientSim {
         tank: f32,
         hp: u8,
         damage: &[u8],
-        dry: bool,
         tick: Option<u32>,
     ) -> u32 {
         let damage = wear(damage);
@@ -447,7 +446,6 @@ impl ClientSim {
             tank: (!tank.is_nan()).then_some(tank),
             hp,
             damage,
-            dry,
             turret: damage[DAMAGE_TURRET] != TURRET_GONE,
             feet: self.feet.take(),
             fists: self.fists.take(),

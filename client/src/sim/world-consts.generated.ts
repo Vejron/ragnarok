@@ -1,7 +1,7 @@
 // GENERATED from crates/shared/src/world.rs by scripts/gen-consts.ts. Do not edit:
 // change the Rust and run `npm run gen:consts`.
 
-export const WORLD_VERSION = 48
+export const WORLD_VERSION = 49
 
 /** `Manifest::theme`: the world as it always was. */
 export const THEME_PLAIN = 0
@@ -329,6 +329,9 @@ export const GRAVE_CROSS = 1
 
 /** A low, wide slab leaning back on its base. */
 export const GRAVE_LOW = 2
+
+/** What a tombstone takes before it breaks: a round does it, or any blast near it. */
+export const GRAVE_HP = 10
 
 export const TREE_BIRCH = 0
 export const TREE_PINE = 1

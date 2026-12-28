@@ -25,6 +25,7 @@ use std::collections::HashMap;
 mod ape;
 pub mod cells;
 pub mod chains;
+mod edge;
 pub mod fences;
 pub mod waters;
 mod ragdoll;
@@ -41,13 +42,14 @@ pub use rapier3d::prelude::Collider;
 pub use ragdoll::{PARTS as RAGDOLL_PARTS, POSE_FLOATS as RAGDOLL_POSE_FLOATS, Ragdolls, SEGMENT_FLOATS as RAGDOLL_SEGMENT_FLOATS};
 pub use vehicle::{Breach, CarCondition, CarControls, CarImpact, CarMotion, CarPose, Contact, GiantPart, Hand, LIMB_GROUP, Limb, LimbsPose, Strike, breach, breach_velocity, half_extents, hull_mass};
 
-/// A destructible piece of the static world: a building, a tree or a piece of a fence or wall
-/// (`shared::world::line_pieces`), by tile and index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A destructible piece of the static world: a building, a tree, a piece of a fence or wall
+/// (`shared::world::line_pieces`) or a tombstone, by tile and index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Obj {
     Building(ObjId),
     Tree(ObjId),
     Line(ObjId),
+    Grave(ObjId),
 }
 
 /// Authoritative state of one soldier. Positions are the capsule centre, in metres.
@@ -161,8 +163,10 @@ pub struct Physics {
     /// The ground, `[min x, min z, max x, max z]` in metres, under every static collider taken out or
     /// reshaped since `take_changed` was last called: where the bots' walking grid is out of date.
     changed: Vec<[f32; 4]>,
-    /// How far the playable square reaches from the centre to each side, metres. Planes turn back near it.
+    /// How far the playable square reaches from the centre to each side, metres.
     bound: f32,
+    /// Where the land in it ends. Planes turn back near it.
+    edge: edge::Edge,
     /// The static colliders of each streamed tile (`add_tile`), by `(col, row)`. Empty on the server,
     /// which has every tile from the start.
     tiles: HashMap<(u16, u16), stream::StreamedTile>,
@@ -222,9 +226,15 @@ pub enum Stops {
     Every,
 }
 
-/// What a vehicle too heavy to be stopped by a tree touches: everything but felled-able trunks.
-pub fn plows_trees() -> InteractionGroups {
-    InteractionGroups::new(Group::ALL, Group::ALL.difference(TREE_GROUP), InteractionTestMode::And)
+/// The collision group of a tombstone. Every vehicle leaves it out of what it touches, and the server breaks the
+/// stones its hull goes through. Soldiers, rounds and sight meet it.
+pub const GRAVE_GROUP: Group = Group::GROUP_7;
+
+/// What a vehicle's hull and wheels touch: everything but tombstones, and for one too `heavy` to be stopped by a
+/// tree or a wall not those either.
+pub fn vehicle_groups(heavy: bool) -> InteractionGroups {
+    let through = if heavy { TREE_GROUP | GRAVE_GROUP } else { GRAVE_GROUP };
+    InteractionGroups::new(Group::ALL, Group::ALL.difference(through), InteractionTestMode::And)
 }
 
 /// The collision group of a fence's pieces (`fences`).
@@ -366,7 +376,7 @@ impl Physics {
 }
 
 /// The buildings, the rest of the collision mesh (bridges), the tree trunks, the fences and walls, the
-/// power poles and the tombstones of `world`, each building, tree or piece of a fence or wall with the [`Obj`] it is.
+/// power poles and the tombstones of `world`, each with the [`Obj`] it is if it can be broken.
 fn object_colliders(world: &WorldFile) -> Result<Vec<(Collider, Option<Obj>)>> {
     // Making every building's faces is most of the loading: spread over the cores.
     let buildings: Vec<usize> = (0..world.building_triangles.len().min(world.building_ids.len())).collect();
@@ -416,8 +426,8 @@ pub(crate) fn building_collider(world: &WorldFile, index: usize) -> Result<Optio
 }
 
 /// Everything of `world` that collides but its buildings: the rest of the collision mesh (bridges),
-/// the tree trunks, the fences and walls, the power poles and the tombstones, each tree or piece of
-/// a fence or wall with the [`Obj`] it is.
+/// the tree trunks, the fences and walls, the power poles and the tombstones, each with the [`Obj`] it is if
+/// it can be broken.
 pub(crate) fn static_object_colliders(world: &WorldFile) -> Result<Vec<(Collider, Option<Obj>)>> {
     let mut colliders = Vec::new();
     let mesh = &world.collision;
@@ -447,7 +457,7 @@ pub(crate) fn static_object_colliders(world: &WorldFile) -> Result<Vec<(Collider
     colliders.extend(fences::pole_colliders(&lines).into_iter().map(|pole| (pole, None)));
     // A fence or wall is a row of pieces, each broken on its own.
     colliders.extend(fences::piece_colliders(&world.lines).into_iter().map(|(piece, object)| (piece, Some(object))));
-    colliders.extend(world.graves.iter().map(|grave| (grave_collider(grave), None)));
+    colliders.extend(world.graves.iter().enumerate().map(|(index, grave)| (grave_collider(grave), world.grave_ids.get(index).map(|&id| Obj::Grave(id)))));
     Ok(colliders)
 }
 
@@ -470,8 +480,8 @@ pub fn tree_collider(tree: &shared::world::Tree, scale: f32) -> Collider {
 }
 
 /// The collider `object` has in `world` when standing whole, or as a young tree `scale` of its size:
-/// what a tree growing back or a piece of fence or wall mended is given (`Physics::restore`). None
-/// for anything else, or what `world` does not hold.
+/// what a tree growing back or a piece of fence or wall or a tombstone mended is given
+/// (`Physics::restore`). None for anything else, or what `world` does not hold.
 pub fn regrown_collider(world: &WorldFile, object: Obj, scale: f32) -> Option<Collider> {
     match object {
         Obj::Tree(id) => {
@@ -479,6 +489,7 @@ pub fn regrown_collider(world: &WorldFile, object: Obj, scale: f32) -> Option<Co
             world.trees.get(index).filter(|tree| tree.solid).map(|tree| tree_collider(tree, scale))
         }
         Obj::Line(id) => shared::world::line_pieces(&world.lines).iter().find(|piece| piece.id == id).map(fences::piece_collider),
+        Obj::Grave(id) => world.grave_ids.iter().position(|&grave| grave == id).and_then(|index| world.graves.get(index)).map(grave_collider),
         Obj::Building(_) => None,
     }
 }
@@ -486,13 +497,14 @@ pub fn regrown_collider(world: &WorldFile, object: Obj, scale: f32) -> Option<Co
 /// How deep a tombstone is sunk into the ground, metres, so it stands on a slope.
 const GRAVE_SUNK: f32 = 0.3;
 
-/// A tombstone's collider: the box of its kind (`GRAVE_KINDS`), turned to its heading. Like a rock it
-/// stops soldiers, vehicles and bullets, and it is no `Obj`: nothing breaks it.
-fn grave_collider(grave: &shared::world::Grave) -> Collider {
+/// A tombstone's collider: the box of its kind (`GRAVE_KINDS`), turned to its heading, in `GRAVE_GROUP`: it
+/// stops soldiers and rounds, and no vehicle.
+pub fn grave_collider(grave: &shared::world::Grave) -> Collider {
     let def = shared::world::grave_kind_def(grave.kind);
     let half_height = (def.height + GRAVE_SUNK) / 2.0;
     let centre = Vector::new(from_cm(grave.x), from_cm(grave.base) - GRAVE_SUNK + half_height, from_cm(grave.z));
-    ColliderBuilder::cuboid(def.half_width, half_height, def.half_depth).position(Pose::from_parts(centre, Rotation::from_rotation_y(grave.heading()))).build()
+    let groups = InteractionGroups::new(GRAVE_GROUP, Group::ALL, InteractionTestMode::And);
+    ColliderBuilder::cuboid(def.half_width, half_height, def.half_depth).position(Pose::from_parts(centre, Rotation::from_rotation_y(grave.heading()))).collision_groups(groups).build()
 }
 
 /// `f` of every item of `items`, in order, worked out on all the cores.
@@ -726,7 +738,7 @@ impl Physics {
     }
 
     fn built(world: &WorldFile) -> Result<Self> {
-        let mut physics = Self::empty(from_cm(world.half_extent));
+        let mut physics = Self::empty(world);
         physics.insert_static(slab(world, !world.ground.is_flat()), None);
         for (block, collider) in terrain_colliders(&world.ground, world.tile_size) {
             let handle = physics.insert_static(collider, None);
@@ -748,8 +760,8 @@ impl Physics {
         Ok(physics)
     }
 
-    /// A world with nothing in it yet, `bound` metres from the centre to each side.
-    fn empty(bound: f32) -> Self {
+    /// `world` with nothing in it yet.
+    fn empty(world: &WorldFile) -> Self {
         Self {
             bodies: RigidBodySet::new(),
             colliders: ColliderSet::new(),
@@ -785,7 +797,8 @@ impl Physics {
             terrain_cells: 0,
             terrain_shapes: Vec::new(),
             changed: Vec::new(),
-            bound,
+            bound: from_cm(world.half_extent),
+            edge: edge::Edge::of(world),
             tiles: HashMap::new(),
             obstacles: std::collections::BTreeMap::new(),
             neighbours: std::collections::BTreeMap::new(),
@@ -952,7 +965,7 @@ impl Physics {
         self.objects_near(point, radius).iter().any(|object| matches!(object, Obj::Building(_)))
     }
 
-    /// Every building, tree and piece of a fence or wall whose collider reaches within `radius` of `point`.
+    /// Every building, tree, piece of a fence or wall and tombstone whose collider reaches within `radius` of `point`.
     pub fn objects_near(&self, point: [f32; 3], radius: f32) -> Vec<Obj> {
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::exclude_dynamic());
         let ball = Ball::new(radius);
@@ -960,11 +973,7 @@ impl Physics {
             .intersect_shape(Pose::from_translation(Vector::from(point)), &ball)
             .filter_map(|(handle, _)| self.objects.get(&handle).copied())
             .collect();
-        found.sort_by_key(|object| match *object {
-            Obj::Building(id) => (0, id),
-            Obj::Tree(id) => (1, id),
-            Obj::Line(id) => (2, id),
-        });
+        found.sort();
         found.dedup();
         found
     }
@@ -1006,10 +1015,10 @@ impl Physics {
     }
 
     /// What of the static world in a box of half extents `half` centred at `centre`, unturned, stops a vehicle: the
-    /// ground itself, whose slope is another matter, and fences do not.
+    /// ground itself, whose slope is another matter, does not, nor do fences and tombstones.
     pub fn box_stops_vehicles(&self, centre: [f32; 3], half: [f32; 3]) -> Stops {
         let not_ground = |_: ColliderHandle, collider: &Collider| collider.shape().as_heightfield().is_none();
-        let filter = QueryFilter::exclude_dynamic().groups(past_fences()).predicate(&not_ground);
+        let filter = QueryFilter::exclude_dynamic().groups(vehicle_groups(false)).predicate(&not_ground);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         let mut stops = Stops::Nothing;
         for (_, collider) in queries.intersect_shape(Pose::from_translation(Vector::from(centre)), &Cuboid::new(Vector::from(half))) {
@@ -1022,17 +1031,17 @@ impl Physics {
     }
 
     /// Whether a vehicle's hull of half extents `half`, centred at `centre`, facing `yaw` and with its nose up by `pitch`, would stand in
-    /// something that stops it: not the ground itself nor a fence, nor a trunk or a wall if it `breaks` those.
+    /// something that stops it: not the ground itself, a fence or a tombstone, nor a trunk or a wall if it `breaks` those.
     pub fn hull_is_stopped(&self, centre: [f32; 3], half: [f32; 3], [yaw, pitch]: [f32; 2], breaks: bool) -> bool {
         let not_ground = |_: ColliderHandle, collider: &Collider| collider.shape().as_heightfield().is_none();
-        let filter = QueryFilter::exclude_dynamic().groups(if breaks { plows_trees() } else { past_fences() }).predicate(&not_ground);
+        let filter = QueryFilter::exclude_dynamic().groups(vehicle_groups(breaks)).predicate(&not_ground);
         let turned = Rotation::from_rotation_y(yaw) * Rotation::from_rotation_x(pitch);
         self.touches(&Cuboid::new(Vector::from(half)), Pose::from_parts(Vector::from(centre), turned), filter)
     }
 
     /// As [`Self::cast_ray_static`], and past the trunks and walls a heavy vehicle breaks.
     pub fn cast_ray_unbroken(&self, origin: [f32; 3], dir: [f32; 3], max: f32) -> Option<f32> {
-        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::exclude_dynamic().groups(plows_trees()));
+        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::exclude_dynamic().groups(vehicle_groups(true)));
         queries.cast_ray(&Ray::new(Vector::from(origin), Vector::from(dir)), max, true).map(|(_, distance)| distance)
     }
 
@@ -1268,6 +1277,12 @@ impl Physics {
         character.grounded = vertical.grounded && vy <= 0.0;
         character.vy = settle_vertical(vy, desired[1], end.y - start.y, character.grounded);
         character.yaw = shared::quant::from_mrad(input.yaw);
+    }
+
+    /// How far into the `margin` metres before the edge of the land `at` (`[x, z]`) is, and which way the edge lies
+    /// (`edge::Edge::near`).
+    pub fn near_edge(&self, at: [f32; 2], margin: f32) -> [f32; 2] {
+        self.edge.near(at, margin)
     }
 
     /// One tick of a ghost (`Character::ghost`): it flies at `ghost_velocity` through buildings,

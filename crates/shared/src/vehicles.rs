@@ -665,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn every_folding_kind_folds_into_one_that_folds_back_with_the_same_seats_health_fuel_and_parts() {
+    fn every_folding_kind_folds_into_one_that_folds_back_with_the_same_seats_health_and_parts() {
         let folding: Vec<&VehicleDef> = VEHICLES.iter().filter(|def| def.folds.is_some()).collect();
         assert_eq!(folding.len(), 2, "the Skua's two forms");
         for def in folding {
@@ -675,7 +675,7 @@ mod tests {
             assert_eq!(back.into, def.kind, "{}", def.name);
             assert_eq!(back.seconds, fold.seconds, "{}: a fold takes as long either way", def.name);
             assert_eq!(back.pose + fold.pose, 1, "{}: the two forms are the two ends of the model's fold", def.name);
-            assert_eq!((other.seats, other.hp, other.spec.fuel), (def.seats, def.hp, def.spec.fuel), "{}: the fold keeps who is aboard, its health and its fuel", def.name);
+            assert_eq!((other.seats, other.hp), (def.seats, def.hp), "{}: the fold keeps who is aboard and its health", def.name);
             // Each damage slot is the same sort of part in both forms, so what is hurt stays hurt.
             let slots = |def: &VehicleDef| -> Vec<(usize, u8)> { def.armor.modules.iter().filter_map(|module| Some((module.part.slot()?, module.hp))).collect() };
             assert_eq!(slots(def), slots(other), "{}: the same parts in the same slots", def.name);

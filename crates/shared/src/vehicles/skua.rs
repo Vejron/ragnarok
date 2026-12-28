@@ -334,7 +334,6 @@ pub(super) const SKUA: VehicleDef = VehicleDef {
         com_drop: 0.0,
         // The throttle its pilot has set, a share of full: it starts shut.
         tank: Some(0.0),
-        fuel: Some(480.0),
         buttons: Buttons::Drive,
         boost: Spec::NO_BOOST,
         // Its nose turns to where its pilot looks.
@@ -402,7 +401,6 @@ pub(super) const SKUA_ROBOT: VehicleDef = VehicleDef {
         com_drop: 0.0,
         // What its thrusters have left.
         tank: Some(SKUA_JET_FUEL),
-        fuel: Some(480.0),
         buttons: Buttons::Stride,
         boost: Spec::NO_BOOST,
         aims: false,

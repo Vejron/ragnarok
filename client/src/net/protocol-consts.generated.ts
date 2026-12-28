@@ -78,6 +78,9 @@ export const OBJ_BUILDING = 1
 /** A piece of a fence or wall (`shared::world::line_pieces`). */
 export const OBJ_LINE = 2
 
+/** A tombstone (`shared::world::Grave`). */
+export const OBJ_GRAVE = 3
+
 /** `replicated::Flags::flags` bits. */
 export const FLAG_GROUNDED = 1 << 0
 
@@ -516,6 +519,31 @@ export const NOTICE_OBJECTIVE = 1
 /** The scenario is over: won, or lost. It starts again a little later. */
 export const NOTICE_WON = 2
 export const NOTICE_LOST = 3
+
+/**
+ * What the reader's side of a front is about to do, and what the enemy is seen to do to it (GAME-MODES.md#the-front): each
+ * shown for a few seconds, and heard.
+ */
+export const NOTICE_ORDER = 4
+export const NOTICE_ALARM = 5
+
+/**
+ * `FrontOrder` kinds: an attack on a place of the enemy's, one to win a place back, help for one that is being
+ * attacked, mortars that fire on one, a team with drones flown to one, and bombers.
+ */
+export const ORDER_ATTACK = 0
+export const ORDER_COUNTER = 1
+export const ORDER_HELP = 2
+export const ORDER_SHELLING = 3
+export const ORDER_DRONES = 4
+export const ORDER_RAID = 5
+
+/**
+ * `FrontPlace::alarm` bits: the enemy is at the place in force and has been seen there, which only the side that holds it
+ * is told; and bombers are on their way to this airfield, whose siren sounds.
+ */
+export const ALARM_ATTACK = 1 << 0
+export const ALARM_BOMBERS = 1 << 1
 
 /** `RTC_*` kinds: what an `Rtc` payload is. */
 export const RTC_OFFER = 0

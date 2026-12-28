@@ -44,8 +44,14 @@ const IMPACT_HEARING = 60
 const DEBRIS_BIG = 2
 const COLLAPSE_CELL = 12
 const COLLAPSE_EVERY = 600
-/** A siren's tone as it starts, Hz: the hi-lo's low one. */
+/** The held sounds that are sirens (`client_core::audible::flights::Sound`): a vehicle's hi-lo, and an airfield's wail. */
+const HELD_SIREN = 3
+const HELD_AIR_RAID = 4
+/** The tone each starts on, Hz: the hi-lo's low one, and the lowest of the wail. */
 const SIREN_LOW = 435
+const WAIL_LOW = 190
+/** How each is made: its wave, the tone it starts on, Hz, and where the wave's edge is taken off, Hz. */
+const SIRENS = { [HELD_SIREN]: { wave: 'square', hz: SIREN_LOW, edge: 1800 }, [HELD_AIR_RAID]: { wave: 'sawtooth', hz: WAIL_LOW, edge: 1300 } } as const
 const SPEED_OF_SOUND = 343
 /**
  * How far the loud one-shots carry, metres: rifles and machine guns, a small blast, and a cannon or a
@@ -85,7 +91,7 @@ const CUT_LEVEL = 0.05
 
 /** The most records of each one `hear` writes (`MOST_VOICES` and `MOST_HELD` there). */
 const MOST_VOICES = 12
-const MOST_HELD = 14
+const MOST_HELD = 18
 const NO_RECORDS = new Float64Array(0)
 /** What a record's flags say (`client_core::audible::heard`). */
 export const HEARD = { START: 1, STOP: 2, OWN: 4, CUT: 8, CUT_CHANGED: 16, BLIP: 32, DROP: 64, BURNING: 128, CRACKLE: 256 } as const
@@ -518,8 +524,8 @@ class FlightVoice {
 }
 
 /**
- * One vehicle's siren: a two-tone European hi-lo, a square wave with its edge taken off, through a
- * panner at the vehicle, so it is heard from where it is and rises and falls as it passes.
+ * One siren: a vehicle's, a two-tone European hi-lo, a square wave with its edge taken off, or an airfield's wail, a
+ * saw; through a panner where it is, so it is heard from there and a vehicle's rises and falls as it passes.
  */
 class SirenVoice {
   private readonly source: OscillatorNode
@@ -529,14 +535,15 @@ class SirenVoice {
   private readonly placed: Placed
   private stopped = false
 
-  constructor(ctx: BaseAudioContext, master: AudioNode) {
+  constructor(ctx: BaseAudioContext, master: AudioNode, sound: keyof typeof SIRENS) {
+    const { wave, hz, edge } = SIRENS[sound]
     this.source = ctx.createOscillator()
-    this.source.type = 'square'
-    this.source.frequency.value = SIREN_LOW
+    this.source.type = wave
+    this.source.frequency.value = hz
     this.tone = new Eased(this.source.frequency)
     const filter = ctx.createBiquadFilter()
     filter.type = 'lowpass'
-    filter.frequency.value = 1800
+    filter.frequency.value = edge
     this.gain = ctx.createGain()
     this.gain.gain.value = 0
     this.level = new Eased(this.gain.gain)
@@ -715,6 +722,11 @@ export class VehicleSounds {
     this.hearing()?.projectile(id, kind, x, y, z, vx, vy, vz)
   }
 
+  /** Bombers are on their way to place `n` of the battle this frame, whose siren is up on the flagpole that stands at `(x, y, z)`, metres. */
+  airRaid(n: number, x: number, y: number, z: number) {
+    this.hearing()?.airRaid(n, x, y, z)
+  }
+
   /** Vehicle `id`, reported this frame, has its siren on. */
   siren(id: number) {
     this.hearing()?.siren(id)
@@ -785,7 +797,8 @@ export class VehicleSounds {
       const id = h[o]!
       const sound = h[o + 1]!
       const flags = h[o + 2]!
-      const voices: Map<number, FlightVoice | SirenVoice> = sound === 3 ? this.sirens : this.flights
+      const siren = sound === HELD_SIREN || sound === HELD_AIR_RAID
+      const voices: Map<number, FlightVoice | SirenVoice> = siren ? this.sirens : this.flights
       let voice = voices.get(id)
       if (flags & HEARD.STOP) {
         voice?.stop(t)
@@ -793,7 +806,7 @@ export class VehicleSounds {
         continue
       }
       if (!voice) {
-        voice = sound === 3 ? new SirenVoice(ctx, master) : new FlightVoice(ctx, master, HELD_SOUNDS[sound]!)
+        voice = siren ? new SirenVoice(ctx, master, sound) : new FlightVoice(ctx, master, HELD_SOUNDS[sound]!)
         voices.set(id, voice)
       }
       voice.apply(t, h[o + 3]!, h[o + 4]!, h[o + 5]!, h[o + 6]!, h[o + 7]!)
@@ -1506,6 +1519,11 @@ export class VehicleSounds {
   /** A hit you landed, heard in your own head: a bright tick, and a low thump under it if it finished them. */
   hit(kill: boolean) {
     this.sound(kill ? 'kill' : 'hit', null)
+  }
+
+  /** Something called out to your side of a battle over the radio, heard in your own head: an order, or the enemy (`alarm`). */
+  radio(alarm: boolean) {
+    this.sound(alarm ? 'alarm' : 'order', null)
   }
 
   /** `amount` hp of harm taken, heard in your own head: a dull thump, harder the more it hurt. */

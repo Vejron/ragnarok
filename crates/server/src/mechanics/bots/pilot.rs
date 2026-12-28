@@ -8,6 +8,7 @@ use super::crew::{controls, enemy_of};
 use super::*;
 use crate::game::{Mounts, Vehicle};
 use crate::mechanics::combat::position_of;
+use shared::mounts::Fire;
 use sim::CarPose;
 
 /// How far out it circles, metres, and how high over the highest ground round there: one of `LEVELS`
@@ -55,6 +56,22 @@ const CLEARANCE: f32 = 25.0;
 /// nearer to the edge than the second it turns back.
 const EDGE: f32 = CIRCLE + 80.0;
 const TURNS_BACK: f32 = 190.0;
+/// One sent to bomb a place flies over it this high, metres, each of `LEVELS` a little higher than the next, and lets a stick of so many bombs go on
+/// each run, the second of them on its mark, if it comes this near over that to one side, metres.
+const RAIDS_FROM: f32 = 75.0;
+const RAIDS_APART: f32 = 7.0;
+const STICK: f32 = 4.0;
+const STICK_ASIDE: f32 = 5.0;
+/// Its mark is whoever of the enemy within this of the place has the most of them within `CROWD` metres, a vehicle counting for as many as
+/// `VEHICLE` on foot, and none of its own side within `SPARES`.
+const MARKS: f32 = 110.0;
+const CROWD: f32 = 9.0;
+const VEHICLE: usize = 4;
+const SPARES: f32 = 22.0;
+/// An aircraft slower than this stands or taxies, m/s.
+const FLIES_AT: f32 = 10.0;
+/// It goes on straight over its mark until it is this far past it, metres, before it turns round for the next stick.
+const COMES_ROUND: f32 = 430.0;
 /// How long it goes after one target at most, seconds, and after armour, which it has to line up on.
 const RUN_FOR: f32 = 12.0;
 const BOMB_RUN_FOR: f32 = 20.0;
@@ -72,6 +89,8 @@ pub struct Sortie {
     pub turn: f32,
     /// Ticks until it bombs again.
     pub spares: u32,
+    /// Whether it is on its way out from the place it bombs, to come round again.
+    pub away: bool,
 }
 
 /// The angle between two directions, radians.
@@ -80,7 +99,7 @@ fn angle(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// The pitch, radians, that keeps the plane clear of what is ahead of it, if it has to climb for that.
-fn pulls_up(world: &World, vid: u32, pose: &CarPose) -> Option<f32> {
+pub(super) fn pulls_up(world: &World, vid: u32, pose: &CarPose) -> Option<f32> {
     let [x, y, z] = pose.position;
     let v = pose.velocity;
     let speed = vec3::length(v).max(1.0);
@@ -120,12 +139,94 @@ pub(super) fn gives_way(world: &World, vid: u32, pose: &CarPose) -> Option<f32> 
     soonest.map(|(_, pitch)| pitch)
 }
 
+/// `over`, or the nearest place to it that is far enough from the edge of the world to circle.
+fn clear_of_edge(world: &World, over: [f32; 2]) -> [f32; 2] {
+    let near = world.physics.near_edge(over, EDGE);
+    [over[0] - near[0] * EDGE, over[1] - near[1] * EDGE]
+}
+
+/// Whether it is near the edge of the world and heading out over it.
+fn leaves(world: &World, pose: &CarPose) -> bool {
+    let near = world.physics.near_edge([pose.position[0], pose.position[2]], TURNS_BACK);
+    near[0] * pose.velocity[0] + near[1] * pose.velocity[2] > 0.0
+}
+
+/// How fast the vehicle `player` is in goes, and which way, m/s: nothing for one on foot.
+fn rides(world: &World, player: &Player) -> [f32; 3] {
+    player.seat.filter(|seat| !seat.remote).and_then(|seat| world.physics.car_pose(seat.vehicle)).map_or([0.0; 3], |pose| pose.velocity)
+}
+
+/// Whom the pilot `id` who is to bomb the place `target` lays the next stick of bombs across. None if nobody is there, or their own side is too near them.
+fn mark(world: &World, id: u32, target: [f32; 2]) -> Option<u32> {
+    let near = |at: [f32; 3], other: [f32; 3], within: f32| distance_2d(at, other) < within;
+    let there: Vec<(u32, [f32; 3], bool, usize)> = world
+        .entities
+        .all::<Player>()
+        .filter(|&(other, _)| other != id && world.entities.alive(other))
+        .filter_map(|(other, player)| {
+            let at = position_of(world, other).filter(|&at| near(at, [target[0], 0.0, target[1]], MARKS + SPARES))?;
+            let flies = |seat: crate::game::Seat| world.entities.get::<Vehicle>(seat.vehicle).is_some_and(|vehicle| vehicle_def(vehicle.kind).body.flies) && vec3::length(rides(world, player)) > FLIES_AT;
+            (!player.seat.is_some_and(flies)).then(|| (other, at, enemy_of(world, id, other, player), if player.seat.is_some_and(|seat| seat.index == DRIVER) { VEHICLE } else { 1 }))
+        })
+        .collect();
+    let crowd = |at: [f32; 3]| there.iter().filter(|&&(_, other, theirs, _)| theirs && near(at, other, CROWD)).map(|&(.., counts)| counts).sum::<usize>();
+    let spared = |at: [f32; 3]| there.iter().any(|&(_, other, theirs, _)| !theirs && near(at, other, SPARES));
+    let marks = there.iter().filter(|&&(_, at, theirs, _)| theirs && near(at, [target[0], 0.0, target[1]], MARKS) && !spared(at));
+    marks.max_by_key(|&&(other, at, ..)| (crowd(at), std::cmp::Reverse(other))).map(|&(other, ..)| other)
+}
+
+/// The input of the pilot `id` of plane `vid`, who is to bomb the place `target`, whoever is there: level over their mark in it, or over the middle of it with
+/// nobody to be seen, a stick of bombs across that, on until it is well past and round again for the next.
+pub(super) fn raid(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPose, target: [f32; 2], idle: InputFrame) -> InputFrame {
+    let at = pose.position;
+    let sortie = &mut bot.sortie;
+    let pace = pose.velocity[0].hypot(pose.velocity[2]).max(1.0);
+    if !sortie.away && sortie.target.is_none_or(|target| !world.entities.alive(target)) && (world.tick + id).is_multiple_of(LOOK_EVERY) {
+        sortie.target = mark(world, id, target);
+    }
+    // Where they will be by the time it is over them.
+    let marked = sortie.target.and_then(|target| {
+        let there = position_of(world, target)?;
+        Some(vec3::along(there, rides(world, world.entities.get::<Player>(target)?), distance_2d(at, there) / pace))
+    });
+    let [x, z] = marked.map_or(target, |[x, _, z]| [x, z]);
+    let ground = world.map.ground.height_at(x, z);
+    let to = [x, ground, z];
+    let far = distance_2d(at, to);
+    let along = (-pose.velocity[0]).atan2(-pose.velocity[2]);
+    let past = (to[0] - at[0]) * pose.velocity[0] + (to[2] - at[2]) * pose.velocity[2] < 0.0;
+    let turned_back = leaves(world, pose);
+    if sortie.away && (far > COMES_ROUND || turned_back) {
+        // Each run has a mark of its own.
+        (sortie.away, sortie.target) = (false, None);
+    } else if !sortie.away && past && far < COMES_ROUND {
+        sortie.away = true;
+    }
+    let (sin, cos) = along.sin_cos();
+    // How far two bombs of a stick come down from each other.
+    let every = world.entities.get::<Vehicle>(vid).and_then(|vehicle| vehicle_def(vehicle.kind).mounts.iter().filter(|def| matches!(def.fire, Fire::Drop { .. })).map(|def| def.cooldown).min());
+    let apart = pace * every.unwrap_or(TICK_RATE) as f32 / TICK_RATE as f32;
+    let spares = || !world.entities.all::<Player>().any(|(other, player)| other != id && world.entities.alive(other) && !enemy_of(world, id, other, player) && position_of(world, other).is_some_and(|there| distance_2d(there, to) < SPARES));
+    let drops = lands(pose, ground).is_some_and(|(spot, _)| {
+        let off = vec3::sub(to, spot);
+        // How far short of the mark it would fall, along the way it flies.
+        let short = -(off[0] * sin + off[2] * cos);
+        (off[0] * cos - off[2] * sin).abs() < STICK_ASIDE && (-(STICK - 1.5) * apart..=apart).contains(&short) && spares()
+    });
+    let bombs = if drops { BUTTON_CROUCH } else { 0 };
+    let yaw = if sortie.away { along } else { heading(at, to) };
+    let high = ground + RAIDS_FROM + RAIDS_APART * (id % LEVELS) as f32;
+    let climb = pulls_up(world, vid, pose).or_else(|| gives_way(world, vid, pose));
+    let pitch = climb.unwrap_or(((high - at[1]) / 90.0).clamp(-0.3, 0.4));
+    let full = climb.is_some() || at[1] < high - 15.0;
+    InputFrame { yaw: to_mrad(yaw), pitch: to_mrad(pitch), buttons: bombs | if full { BUTTON_JUMP } else { 0 }, ..controls(0.0, 0.0, false, idle) }
+}
+
 /// The input of the pilot `id` of plane `vid`: over `bot.route`'s last point, or its home.
 pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFrame) -> InputFrame {
     let at = pose.position;
-    let half = world.map.half_extent as f32 / 100.0;
     // The whole of its circle, and the turns out of it, stay inside the world.
-    let over = bot.route.last().copied().unwrap_or(bot.home).map(|v| v.clamp(-(half - EDGE).max(0.0), (half - EDGE).max(0.0)));
+    let over = clear_of_edge(world, bot.route.last().copied().unwrap_or(bot.home));
     let nose = pose.world_dir([0.0, 0.0, -1.0]);
     let away = |to: [f32; 3]| angle(nose, vec3::sub(to, at));
     let sortie = &mut bot.sortie;
@@ -177,7 +278,7 @@ pub(super) fn fly(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPos
         }
     }
 
-    let leaves = (0..3).step_by(2).any(|i| at[i].abs() > half - TURNS_BACK && at[i] * pose.velocity[i] > 0.0);
+    let leaves = leaves(world, pose);
     let look = |yaw: f32, pitch: f32, throttle: f32, buttons: u32| InputFrame {
         yaw: to_mrad(if leaves { heading(at, [over[0], at[1], over[1]]) } else { yaw }),
         pitch: to_mrad(pitch),

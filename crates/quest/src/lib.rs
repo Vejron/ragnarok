@@ -6,6 +6,7 @@
 //! also builds on the Mac, so the workspace's tests and clippy cover it without an NDK, but it only
 //! runs on the headset.
 
+pub mod airfields;
 pub mod ambience;
 pub mod ape;
 pub mod cockpit;

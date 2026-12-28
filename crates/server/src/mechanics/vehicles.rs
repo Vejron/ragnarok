@@ -1,7 +1,7 @@
 use shared::vec3;
 use crate::entities::{Health, HurtBy, Hurtbox, Transform, With};
 use super::Mechanic;
-use crate::game::{Autopilot, Bot, Burning, Died, Doomed, Mounts, Player, Seat, Seats, Vehicle, World, Wreck};
+use crate::game::{Autopilot, Bot, Burning, Died, Doomed, Mounts, Player, Rest, Seat, Seats, Vehicle, World, Wreck};
 use sim::{CarCondition, CarControls, CarImpact, CarPose, Character, Obj, half_extents};
 use shared::consts::*;
 use shared::vehicles::vehicle_def;
@@ -42,6 +42,9 @@ const ROADKILL_LETHAL_SPEED: f32 = 25.0;
 const CAR_KNOCKDOWN_SPEED: f32 = 2.0;
 /// Ticks before the same player can be hit again, so one pass is one hit.
 const HIT_COOLDOWN: u32 = 12;
+/// A car slower than this, m/s, is parked: a bot whose post is under it takes the ground this much further from it for its post, metres.
+const PARKED: f32 = 0.5;
+const MOVES_OVER: f32 = 1.0;
 /// A car on its side or roof this long, and not moving, is set back on its wheels.
 const UNFLIP_TICKS: u32 = 3 * TICK_RATE;
 /// A floating hull (a boat or a submarine) slower than this, m/s, does not knock anyone over.
@@ -86,8 +89,6 @@ pub(super) fn add_vehicle(world: &mut World, kind: u8, position: [f32; 3], yaw: 
             siren: false,
             siren_held: false,
             doors: Default::default(),
-            fuel: 1.0,
-            dry_ticks: 0,
         },
         Health::full(vehicle_hp(kind)),
         Seats::empty(vehicle_def(kind).seats),
@@ -416,7 +417,7 @@ const CAR_PLOW_KEEP: f32 = 0.6;
 const TANK_PLOW_PAST_END: f32 = 0.6;
 const TANK_PLOW_PAST_SIDE: f32 = 0.5;
 
-/// Share of its speed a light vehicle keeps through the fence it breaks: wire and posts barely slow it.
+/// Share of its speed a light vehicle keeps through the fence or the tombstones it breaks: wire and posts barely slow it.
 const FENCE_KEEP: f32 = 0.95;
 
 /// Fells the trees and breaks the walls a car is driving into. Speed is taken from before the step, as the impact
@@ -460,8 +461,8 @@ fn run_down_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
 /// what its hull touches, and the client's prediction leaves them out the same way), and fells every
 /// one its hull overlaps, hard, in proportion to its speed.
 ///
-/// A fence is in nothing's way but a soldier's (`sim::fences`): every vehicle goes through it, and the
-/// pieces its hull overlaps break outright, taking a little off a light one's speed.
+/// A fence is in nothing's way but a soldier's (`sim::fences`), nor is a tombstone in a vehicle's: every one goes through, and the
+/// pieces and stones its hull overlaps break outright, taking a little off a light one's speed.
 fn plow_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
     let moving: Vec<(u32, u8)> = world.entities.all::<Vehicle>().filter(|&(vid, vehicle)| !is_drone(vehicle.kind) && !world.entities.dead(vid)).map(|(vid, vehicle)| (vid, vehicle.kind)).collect();
     for (vid, kind) in moving {
@@ -478,15 +479,11 @@ fn plow_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
         let (reach, spread) = if heavy { ((hz + TANK_PLOW_PAST_END - hx - TANK_PLOW_PAST_SIDE).max(0.0), hx + TANK_PLOW_PAST_SIDE) } else { ((hz - hx).max(0.0), hx + 0.1) };
         let along = |car: CarPose| [-reach, 0.0, reach].map(|along| [car.position[0] - car.yaw().sin() * along, car.position[1], car.position[2] - car.yaw().cos() * along]);
         let mut found: Vec<Obj> = std::iter::once(now).chain(now.rear()).flat_map(along).flat_map(|at| world.physics.objects_near(at, spread)).collect();
-        found.sort_by_key(|object| match *object {
-            Obj::Building(id) => (0, id),
-            Obj::Tree(id) => (1, id),
-            Obj::Line(id) => (2, id),
-        });
+        found.sort();
         found.dedup();
         let amount = (speed * TREE_RAM_DAMAGE_PER_SPEED * TANK_TREE_FACTOR) as u16;
         let driver = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0));
-        let mut fences = 0;
+        let mut slowed = false;
         for object in found {
             match object {
                 Obj::Building(_) => {}
@@ -498,13 +495,14 @@ fn plow_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
                     let Some(def) = world.line_piece(id).map(|piece| piece.def) else { continue };
                     if def.wall && heavy {
                         super::combat::damage_object(world, object, amount, now.position, None);
-                    } else if !def.wall && super::combat::damage_object(world, object, def.hp, now.position, None) {
-                        fences += 1;
+                    } else if !def.wall {
+                        slowed |= super::combat::damage_object(world, object, def.hp, now.position, None);
                     }
                 }
+                Obj::Grave(_) => slowed |= super::combat::damage_object(world, object, shared::world::GRAVE_HP, now.position, None),
             }
         }
-        if fences > 0 && !heavy && !vehicle_def(kind).body.flies {
+        if slowed && !heavy && !vehicle_def(kind).body.flies {
             let velocity = world.physics.car_pose(vid).map_or(now.velocity, |pose| pose.velocity);
             world.physics.set_car_velocity(vid, [velocity[0] * FENCE_KEEP, velocity[1], velocity[2] * FENCE_KEEP]);
         }
@@ -746,6 +744,7 @@ fn knock_players(world: &mut World) {
         if world.entities.get::<Vehicle>(hit.car).is_some_and(|vehicle| is_drone(vehicle.kind)) || slow_hull {
             continue;
         }
+        super::bots::startle(world, id);
         let mut player = world.entities.of_mut::<Player>(id);
         let speed = hit.velocity[0].hypot(hit.velocity[2]);
         let (knock, vy, down) = car_throw(hit.position, hit.velocity, player.character.position);
@@ -758,7 +757,13 @@ fn knock_players(world: &mut World) {
             player.interrupt();
         }
         player.hit_cooldown = HIT_COOLDOWN;
-        tracing::debug!(player = ?player.character.position, car = hit.car, speed, "player knocked");
+        let at = player.character.position;
+        // A bot whose post somebody has parked on would walk back in under the hull for ever: it takes the ground beside it instead.
+        if speed < PARKED && let Some(mut bot) = world.entities.get_mut::<Bot>(id) {
+            let push = knock[0].hypot(knock[1]).max(1e-3);
+            bot.moves_over([at[0] + knock[0] / push * MOVES_OVER, at[2] + knock[1] / push * MOVES_OVER]);
+        }
+        tracing::debug!(player = ?at, car = hit.car, speed, "player knocked");
         if speed > ROADKILL_MIN_SPEED {
             let amount = roadkill_damage(speed);
             run_down.push((id, amount, hit.car, hit.position));
@@ -859,17 +864,14 @@ impl Mechanic for Vehicles {
             let driver = world.entities.of::<Seats>(vid).rider(0).filter(|&driver| !world.entities.has::<Stepping>(driver)).and_then(|driver| world.entities.get::<Player>(driver)).filter(|driver| driver.seat.is_none_or(|seat| seat.vehicle == vid)).map(|driver| driver.input);
             let occupied = world.entities.of::<Seats>(vid).rider(0).is_some();
             let autopilot = world.entities.get::<Autopilot>(vid).map(|autopilot| autopilot.0);
-            // Fuel is a player's to run out of: a bot, a bus driver or the traffic drives on with none.
             let at_wheel = world.entities.of::<Seats>(vid).rider(0);
             let human = at_wheel.is_some_and(|id| super::human(world, id));
-            let spared = autopilot.is_some() || (at_wheel.is_some() && !human);
+            let rests = at_wheel.and_then(|id| world.entities.get::<Bot>(id)).is_some_and(|bot| bot.rest == Rest::Resting);
             let crewed = world.entities.of::<Seats>(vid).riders().next().is_some();
             // Someone aboard a helicopter with nobody at its controls: it holds a hover for them.
             let kind = world.entities.of::<Vehicle>(vid).kind;
             let hovering = driver.is_none() && autopilot.is_none() && crewed && vehicle_def(kind).spec.rotor.is_some();
             let player_aboard = world.entities.of::<Seats>(vid).riders().any(|id| super::human(world, id));
-            let boosting = world.physics.car_thrust(vid).is_some_and(|(_, flags)| flags & shared::protocol::THRUST_BOOST != 0);
-            let at_station = world.physics.car_pose(vid).is_some_and(|pose| super::fuel::at_station(&world.map.fuel_stations, pose.position));
             let mut vehicle = world.entities.of_mut::<Vehicle>(vid);
             // The driver switches the lamps; they go out when the seat is left or the vehicle is wrecked.
             let pressed = driver.is_some_and(|input| input.buttons() & BUTTON_LAMP != 0);
@@ -896,6 +898,8 @@ impl Mechanic for Vehicles {
                 match driver {
                     // A vehicle whose health is gone answers to nobody: it rolls on until it goes up.
                     _ if hp == 0 => CarControls::default(),
+                    // A bot that rests at the wheel (`bots::rest`) asks for nothing, and has the handbrake on.
+                    Some(input) if rests => CarControls { handbrake: true, ..CarControls::driven(vehicle.kind, &input) },
                     Some(input) => CarControls::driven(vehicle.kind, &input),
                     // A helicopter whose pilot has moved to another seat, or is gone with others still
                     // aboard, flies itself into a hover; left empty, its engine stops.
@@ -904,11 +908,8 @@ impl Mechanic for Vehicles {
                     None => autopilot.unwrap_or(CarControls { handbrake: true, ..Default::default() }),
                 }
             };
-            // A player at the wheel burns its fuel, and so does one aboard a helicopter flying itself.
-            let burning = ((human || hovering && player_aboard) && hp > 0).then_some(super::fuel::Burn { controls: vehicle.controls, boosting });
-            let dry = super::fuel::step(&mut vehicle, burning, at_station, crewed, dt) && !spared;
             let condition = CarCondition::of(vehicle.kind, hp, vehicle.damage);
-            world.physics.set_car_condition(vid, if dry { condition.dry() } else { condition });
+            world.physics.set_car_condition(vid, condition);
             world.physics.drive_car(vid, vehicle.controls, dt);
         }
         let before: BTreeMap<u32, CarPose> = world.entities.ids::<With<Vehicle>>().into_iter().filter_map(|vid| Some((vid, world.physics.car_pose(vid)?))).collect();
@@ -1004,31 +1005,7 @@ impl Mechanic for Vehicles {
     }
 }
 
-/// Takes home, whole and with a full tank, every vehicle that has stood out of fuel with nobody aboard
-/// for `FUEL_STRANDED_SECONDS` and has no player's `eyes` (`[x, z]`, metres) within `HEAL_CLEAR` of
-/// it: nobody sees it go. A car of the traffic or a bus that a player drove off is not taken home:
-/// the traffic and the buses clear away their own. One bought at a dealer has no home to go to, and
-/// is taken away.
-pub(crate) fn reclaim_stranded(world: &mut World, eyes: &[[f32; 2]]) {
-    for vid in world.entities.ids::<With<Vehicle>>() {
-        let stranded = world.entities.of::<Vehicle>(vid).dry_ticks >= FUEL_STRANDED_SECONDS * TICK_RATE;
-        if !stranded || world.entities.dead(vid) || world.entities.has::<super::traffic::Abandoned>(vid) || world.entities.has::<super::buses::Strayed>(vid) {
-            continue;
-        }
-        let Some(pose) = world.physics.car_pose(vid) else { continue };
-        let [x, _, z] = pose.position;
-        if eyes.iter().any(|eye| (eye[0] - x).hypot(eye[1] - z) < HEAL_CLEAR) {
-            continue;
-        }
-        if world.entities.has::<super::dealers::Bought>(vid) {
-            remove_vehicle(world, vid);
-            continue;
-        }
-        take_home(world, vid);
-    }
-}
-
-/// Puts vehicle `vid`, which nobody is in, back where it started, whole and with a full tank.
+/// Puts vehicle `vid`, which nobody is in, back where it started, whole.
 pub fn take_home(world: &mut World, vid: u32) {
     world.physics.detach(vid);
     let home = {

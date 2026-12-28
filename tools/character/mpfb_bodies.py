@@ -17,8 +17,8 @@ The file holds, for each look in `LOOKS`, a collection `look_<name>` with:
 each mesh skinned to the rig by MPFB's weights and carrying `role` (which of the game's materials it
 goes to: `skin`, `outfit` or `gear`) and `piece` (`body`, `clothes`, `eyes`, `hair`) as custom
 properties. The skins of each tone (`TONES`) are kept as images named `skin_<tone>_<sex>`, and each
-suit's ambient occlusion (MakeHuman's `<item>_ao.png`, where it has one) as `ao_<item>`, all packed
-into the file.
+suit's ambient occlusion (MakeHuman's `<item>_ao.png`, where it has one) as `ao_<item>`, and the normal
+maps the soldier's uniform takes its folds from as `normal_<item>` (`FOLDS`), all packed into the file.
 """
 
 import os
@@ -60,7 +60,6 @@ MADE_IN = "light"
 #: clothes recoloured by the build; the gear over them (helmet, vest, cap) is the build's own.
 LOOKS = {
     "soldier_man": ("man", [("male_casualsuit03", "gear"), ("shoes04", "gear")], "short04"),
-    "soldier_woman": ("woman", [("female_casualsuit01", "gear"), ("shoes04", "gear")], "short02"),
     "officer_man": ("man", [("male_casualsuit03", "gear"), ("shoes04", "gear")], "short04"),
     "officer_woman": ("woman", [("female_casualsuit01", "gear"), ("shoes04", "gear")], "short02"),
     "medic_man": ("man", [("male_casualsuit03", "gear"), ("shoes04", "gear")], "short04"),
@@ -73,6 +72,8 @@ LOOKS = {
     "civilian_jeans": ("woman", [("female_casualsuit01", "outfit"), ("shoes06", "gear")], "bob02"),
 }
 EYES = ("low-poly", "brown")
+#: The clothes whose normal maps, MakeHuman's folds and stitching, the uniform's bake reads.
+FOLDS = ("male_casualsuit03", "shoes04")
 
 
 def path(*parts):
@@ -163,11 +164,27 @@ def load_occlusion():
         print(f"AO {img.name}: {tuple(img.size)}")
 
 
+def load_folds():
+    """The normal maps of `FOLDS`, `normal_<item>`."""
+    for item in FOLDS:
+        img = bpy.data.images.load(path("clothes", item, item + "_normal.png"))
+        img.name = f"normal_{item}"
+        img.colorspace_settings.name = "Non-Color"
+        # As fine as the uniform is baked, and no finer: the file is large enough.
+        if img.size[0] > 2048:
+            img.scale(2048, 2048)
+        # Packed here, as it was scaled: `pack_all` would pack the file it was read from.
+        img.pack()
+        img.use_fake_user = True
+        print(f"NORMAL {img.name}: {tuple(img.size)}")
+
+
 clear()
 for name, (sex, wear, hair) in LOOKS.items():
     make_look(name, sex, wear, hair)
 load_skins()
 load_occlusion()
+load_folds()
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)

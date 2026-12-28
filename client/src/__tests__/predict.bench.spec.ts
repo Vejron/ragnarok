@@ -45,7 +45,7 @@ it.skipIf(!process.env.BENCH)('prediction hot paths', { timeout: 300_000 }, asyn
   }
 
   /** A vehicle of `kind` as a snapshot would have it, standing still at `(x, z)`. */
-  const parked = (id: number, kind: number, x: number, z: number): VehiclePose => ({ id, kind, x, y: 4, z, qx: 0, qy: 0, qz: 0, qw: 1, hp: 255, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null, fuel: 1 })
+  const parked = (id: number, kind: number, x: number, z: number): VehiclePose => ({ id, kind, x, y: 4, z, qx: 0, qy: 0, qz: 0, qw: 1, hp: 255, damage: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], air: null })
   const still: DriveState = { vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, steer: 0, spin: 0 }
   /** Six parked jeeps round the driven vehicle, within its reach, offered as the snapshot's others. */
   const around = (x: number, z: number): Neighbour[] => Array.from({ length: 6 }, (_, i) => ({ ...parked(10 + i, KIND_JEEP, x + Math.cos(i) * 12, z + Math.sin(i) * 12), vx: 0, vz: 0, steer: 0, throttle: 0, driven: false }))

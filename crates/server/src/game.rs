@@ -50,6 +50,7 @@ fn destroyed_entry(object: Obj, yaw: i16, force: u8, stage: u8) -> DestroyedObje
         Obj::Tree(id) => (OBJ_TREE, id),
         Obj::Building(id) => (OBJ_BUILDING, id),
         Obj::Line(id) => (OBJ_LINE, id),
+        Obj::Grave(id) => (OBJ_GRAVE, id),
     };
     DestroyedObject { kind, col: id.col, row: id.row, index: id.index, yaw, force, stage }
 }
@@ -134,9 +135,11 @@ impl Game {
         let mut game = Self {
             world: World {
                 tick: 0,
+                day: Default::default(),
                 physics: Physics::new(&map)?,
                 trees_by_id: map.tree_ids.iter().enumerate().filter(|&(index, _)| map.trees[index].solid).map(|(index, &id)| (id, index)).collect(),
                 lines_by_id: shared::world::line_pieces(&map.lines).into_iter().map(|piece| (piece.id, piece)).collect(),
+                graves_by_id: map.grave_ids.iter().enumerate().map(|(index, &id)| (id, index)).collect(),
                 buildings_by_id: map.building_ids.iter().enumerate().map(|(index, &id)| (id, index)).collect(),
                 built: squares::Squares::of(&map),
                 glazed: squares::Squares::glazed(&map),
@@ -252,7 +255,7 @@ impl Game {
             return None;
         }
         let id = self.world.alloc_id();
-        let welcome = encode(&Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: self.world_hash, build: self.build, rules: sim::RULES });
+        let welcome = encode(&Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: self.world_hash, build: self.build, rules: sim::RULES, day_start: self.world.day.start, day_seconds: self.world.day.seconds });
         if outbox.try_send(Outgoing::Reliable(welcome.into())).is_err() {
             return None;
         }
@@ -265,7 +268,7 @@ impl Game {
         let color = side.map(crate::battle::outfit).or(profile.color).unwrap_or((id % PLAYER_COLOR_COUNT as u32) as u8);
         let spawns: Vec<[i32; 2]> = profile.spawns.into_iter().filter(|&point| crate::mechanics::spawn_usable(&self.world, point)).collect();
         let spawns = match (side, &self.world.battle) {
-            (Some(side), Some(battle)) => crate::battle::entries(&self.world, &battle.bases[side]),
+            (Some(side), Some(battle)) => crate::battle::entries(&self.world, battle, side),
             _ => spawns,
         };
         let mut player = Player::new(name, color, side.map_or(TEAM_NONE, |side| crate::battle::SIDES[side]), spawns, loadout);
@@ -378,31 +381,35 @@ impl Game {
         self.world.battle = Some(planted);
     }
 
-    /// Tells everyone what has just changed in `battle`, where the sides `held` as many points as this: who
-    /// took what, or who won, to each side in its own words.
-    pub fn battle_news(&mut self, battle: &crate::battle::Battle, held: [usize; 2]) {
+    /// Tells everyone what has just changed in `battle`, by the `feats` of its sides: who took what, or who won, to each side in its own words;
+    /// and then how it stands, as `send_front` does.
+    pub fn battle_news(&mut self, battle: &crate::battle::Battle, feats: &[crate::battle::Feat], told: &[crate::battle::Told; 2]) {
         use crate::battle::{Outcome, SIDES};
         let names = &battle.names;
-        if let Some(side) = [0, 1].into_iter().find(|&side| battle.held[side] > held[side]) {
-            self.notice(NOTICE_SAY, &format!("{} has taken {}", names[side], battle.front(side).name));
+        for feat in feats.iter().filter(|feat| feat.taken && !battle.is_base(feat.place)) {
+            self.notice(NOTICE_SAY, &format!("{} has taken {}", names[feat.side], battle.place(feat.place).name));
         }
-        let Some((outcome, _)) = battle.ended else { return self.send_front(battle) };
+        let Some((outcome, _)) = battle.ended else { return self.send_front(battle, told) };
         let why = |winner: usize| {
-            if battle.taking[winner] >= 1.0 { format!("{} has taken {}", names[winner], battle.bases[1 - winner].name) } else { format!("Time is up: {} holds more of the line", names[winner]) }
+            if battle.is_front() && battle.left > 0 {
+                format!("{} has taken {}", names[winner], battle.bases[1 - winner].name)
+            } else if battle.is_front() {
+                format!("Night has fallen: {} holds more checkpoints", names[winner])
+            } else if battle.taking[winner] >= 1.0 { format!("{} has taken {}", names[winner], battle.bases[1 - winner].name) } else { format!("Time is up: {} holds more of the line", names[winner]) }
         };
         for (&id, outbox) in &self.outboxes {
             let side = self.world.entities.get::<Player>(id).and_then(|player| crate::battle::side_of(player.team));
             let (kind, text) = match outcome {
-                Outcome::Draw => (NOTICE_SAY, "Time is up: a draw".to_owned()),
+                Outcome::Draw => (NOTICE_SAY, if battle.is_front() { "Night has fallen: a draw" } else { "Time is up: a draw" }.to_owned()),
                 Outcome::Won(winner) => (if side.is_some_and(|side| SIDES[side] == SIDES[winner]) { NOTICE_WON } else { NOTICE_LOST }, why(winner)),
             };
             send_reliable(outbox, id, &Bytes::from(encode(&Notice { tag: S_NOTICE, kind, text })), &mut self.stalled);
         }
-        self.send_front(battle);
+        self.send_front(battle, told);
     }
 
-    /// Tells everyone how `battle` stands, each side with where its own vehicles are.
-    pub fn send_front(&mut self, battle: &crate::battle::Battle) {
+    /// Tells everyone how `battle` stands, each side with where its own vehicles are and what else it is `told`.
+    pub fn send_front(&mut self, battle: &crate::battle::Battle, told: &[crate::battle::Told; 2]) {
         use crate::battle::{Enlisted, Outcome, Spotted, SIDES, side_of};
         let last = battle.points.len() + 1;
         let place = |n: usize| {
@@ -411,7 +418,7 @@ impl Game {
                 _ if n == last => (&battle.bases[1], Some(1)),
                 _ => (&battle.points[n - 1], battle.owner(n - 1)),
             };
-            let taker = [0, 1].into_iter().filter(|&side| battle.target(side) == place && battle.taking[side] > 0.0).max_by(|&a, &b| battle.taking[a].total_cmp(&battle.taking[b]));
+            let taker = battle.taker(n);
             FrontPlace {
                 name: place.name.clone(),
                 x: to_cm(place.at[0]),
@@ -420,9 +427,11 @@ impl Game {
                 pole_z: to_cm(battle.poles[n][1]),
                 radius: (place.radius * 100.0) as u16,
                 owner: owner.map_or(0, |side| SIDES[side]),
-                taker: taker.map_or(0, |side| SIDES[side]),
-                progress: taker.map_or(0, |side| (battle.taking[side] * 255.0) as u8),
-                contested: [0, 1].into_iter().any(|side| battle.target(side) == place && battle.contested[side]),
+                taker: taker.map_or(0, |(side, _)| SIDES[side]),
+                progress: taker.map_or(0, |(_, far)| (far * 255.0) as u8),
+                contested: battle.fought_over(n),
+                home: battle.sectors.get(n).map_or(0, |sector| SIDES[sector.home]),
+                alarm: 0,
             }
         };
         let places: Vec<FrontPlace> = (0..=last).map(place).collect();
@@ -437,7 +446,7 @@ impl Game {
                 tag: S_FRONT,
                 blue: battle.names[0].clone(),
                 red: battle.names[1].clone(),
-                places: places.clone(),
+                places: places.iter().enumerate().map(|(n, place)| FrontPlace { alarm: told[side].alarms.get(n).copied().unwrap_or(0), ..place.clone() }).collect(),
                 left: battle.left.div_ceil(TICK_RATE) as u16,
                 blue_kills: battle.kills[0] as u16,
                 red_kills: battle.kills[1] as u16,
@@ -448,6 +457,8 @@ impl Game {
                 },
                 vehicles: vehicles.filter_map(|(id, _)| where_is(id)).collect(),
                 seen: seen.filter_map(|(id, _)| where_is(id)).collect(),
+                orders: told[side].orders.clone(),
+                next: told[side].next.clone(),
             };
             Bytes::from(encode(&front))
         });
@@ -777,6 +788,14 @@ impl Game {
         }
     }
 
+    /// A notice for everyone on `side` of a battle (`battle::SIDES`).
+    pub fn tell_side(&mut self, side: usize, kind: u8, text: &str) {
+        let theirs = |id: &u32| self.world.entities.get::<Player>(*id).is_some_and(|player| player.team == crate::battle::SIDES[side]);
+        for id in self.outboxes.keys().copied().filter(theirs).collect::<Vec<_>>() {
+            self.tell(id, kind, text);
+        }
+    }
+
     /// What the times in `took` are of: the mechanics in order, then what comes after them (`AFTER`).
     pub(crate) fn parts(&self) -> Vec<&'static str> {
         self.mechanics.iter().map(|mechanic| mechanic.name()).chain(AFTER).collect()
@@ -928,8 +947,6 @@ impl Game {
             return;
         }
         let (eyes, things) = self.watchers();
-        // A vehicle left out of fuel goes home by the same rule: when nobody is near enough to see it go (VEHICLES.md#fuel).
-        crate::mechanics::reclaim_stranded(&mut self.world, &eyes);
         if self.world.dug_tiles.is_empty() && !self.world.regrowing() {
             return;
         }
@@ -1246,6 +1263,15 @@ mod tests {
         assert_eq!(caught_up.len(), 1);
         assert!(!caught_up[0].0, "state, not news");
         assert_eq!(caught_up[0].1.len(), 1);
+    }
+
+    #[test]
+    fn a_bomb_on_an_airfields_strip_leaves_its_mark_and_no_hole() {
+        let mut game = hilly_game();
+        game.world.map.airfields = vec![shared::world::Airfield { at: [0, 0], yaw: 0, base: 300 }];
+        let before = game.world.map.ground.height_at(33.0, 0.0);
+        assert!(game.world.dig_crater([33.0, before, 0.0], 7.0, 0.9, Strike::DOWN));
+        assert!((game.world.map.ground.height_at(33.0, 0.0) - before).abs() < 0.02);
     }
 
     /// The `Dug` tiles in `outgoing`.

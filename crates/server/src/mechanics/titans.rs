@@ -245,7 +245,7 @@ fn strike(world: &mut World, vid: u32, point: [f32; 3], radius: f32, velocity: [
             Obj::Building(id) => {
                 super::combat::ram_building(world, id, point, speed, KIND_TITAN);
             }
-            Obj::Tree(_) | Obj::Line(_) => {
+            Obj::Tree(_) | Obj::Line(_) | Obj::Grave(_) => {
                 super::combat::damage_object(world, object, (speed * TREE_DAMAGE_PER_SPEED) as u16, point, pilot);
             }
         }

@@ -51,7 +51,7 @@ const OFFICER_HARASS_WAIT: [f32; 2] = [1.0, 2.0];
 /// A vehicle on the move: where it is, a Titan where its feet are; how fast it goes which way, m/s;
 /// and how near its path it is dodged, metres.
 pub(super) struct Mover {
-    at: [f32; 3],
+    pub at: [f32; 3],
     velocity: [f32; 3],
     near: f32,
 }

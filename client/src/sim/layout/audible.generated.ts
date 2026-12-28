@@ -10,7 +10,7 @@
 export const VOICE = 26
 
 /**
- * How many numbers a held record holds: id, sound (0 motor, 1 whistle, 2 bomb, 3 siren), flags,
+ * How many numbers a held record holds: id, sound (0 motor, 1 whistle, 2 bomb, 3 siren, 4 air raid), flags,
  * where it is (three), Hz and level.
  */
 export const HELD = 8

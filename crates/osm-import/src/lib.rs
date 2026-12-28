@@ -1,5 +1,6 @@
 //! The importer as a library: the `osm-import` command and the map editor's server share it.
 
+pub mod airfield;
 pub mod assemble;
 pub mod barrier;
 pub mod bridge;

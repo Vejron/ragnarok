@@ -102,6 +102,20 @@ pub fn anti_tank_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     hotbar_of(BOT_LOADOUT.map(|item| if item == shared::items::ITEM_FLARE { shared::items::ITEM_CARL_GUSTAF } else { item }))
 }
 
+/// The same for one who guards a post from afar, with the sniper rifle and a revolver, and for one who guards it from close by, with a
+/// shotgun and a revolver.
+pub fn marksman_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
+    hotbar_of(BOT_LOADOUT.map(|item| if item == shared::items::ITEM_AK5 { shared::items::ITEM_REVOLVER } else { item }))
+}
+
+pub fn shotgun_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
+    hotbar_of(BOT_LOADOUT.map(|item| match item {
+        shared::items::ITEM_AK5 => shared::items::ITEM_SHOTGUN,
+        shared::items::ITEM_SNIPER => shared::items::ITEM_REVOLVER,
+        other => other,
+    }))
+}
+
 /// The same for the crew of an ambulance, who are unarmed.
 pub fn medic_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     let mut items = [0; HOTBAR_SLOTS];
@@ -207,7 +221,7 @@ pub const TEAM_NONE: u8 = 0;
 /// The team bots are on unless placed on another.
 pub const TEAM_BOTS: u8 = 1;
 /// Bots a room holds, on top of the `MAX_PLAYERS` people: bots never take a person's place.
-pub const MAX_BOTS: usize = 128;
+pub const MAX_BOTS: usize = 256;
 /// How good a shot a bot is unless placed with another skill: 0 is a raw recruit, 1 a marksman.
 pub const DEFAULT_SKILL: f32 = 0.5;
 
@@ -309,14 +323,21 @@ pub struct Bot {
     pub hit_from: Option<[f32; 3]>,
     /// Under orders in a battle: it goes down its route once, without dawdling, and stays at its end.
     pub march: bool,
+    /// Told to stay where they are until something happens: whether they rest while they do.
+    pub rest: Rest,
     /// Under orders at the wheel: how to go down the route.
     pub drill: Drill,
     /// Under orders on foot: the squad it fights in.
     pub squad: Option<Squad>,
     /// At the stick of a plane: whom it is after, and for how long yet.
     pub sortie: crate::mechanics::Sortie,
+    /// Based at an airfield with an aircraft: what they are to do with it, and how far they have come.
+    pub mission: Option<crate::mechanics::Mission>,
     /// At the stick of a helicopter: where to, and what it is doing.
     pub flight: crate::mechanics::Flight,
+    /// A place of the enemy's that a mortar's gunner drops bombs on and a drone operator sends drones to whether or not anyone of their side
+    /// sees somebody there: its middle and how wide it is, metres.
+    pub fires_on: Option<([f32; 2], f32)>,
     /// A drone operator's own mind, for one of those in a battle.
     pub operator: Option<crate::mechanics::Operator>,
     /// The vehicle it crews and its seat there, when it is one of a crew.
@@ -368,6 +389,18 @@ pub struct Bot {
     pub screen: Option<crate::mechanics::Screen>,
     /// Its hand grenades, and anyone else's it has to get away from.
     pub toss: crate::mechanics::Toss,
+}
+
+/// How a soldier told to stay where they are takes it (`bots::rest`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rest {
+    /// They are not told to.
+    #[default]
+    Never,
+    /// On their guard, until this tick at the least.
+    Awake(u32),
+    /// At rest: they neither think nor move.
+    Resting,
 }
 
 /// What a soldier in a battle knows of their squad.
@@ -498,6 +531,17 @@ pub struct Crew {
 }
 
 impl Bot {
+    /// It has its post, the end of its way, `beside` where it was from now on, if it stands there: a vehicle has been parked on it.
+    pub fn moves_over(&mut self, beside: [f32; 2]) {
+        const THERE: f32 = 5.0;
+        if self.march
+            && self.next + 1 >= self.route.len()
+            && let Some(post) = self.route.last_mut().filter(|post| (post[0] - beside[0]).hypot(post[1] - beside[1]) < THERE)
+        {
+            *post = beside;
+        }
+    }
+
     pub fn new(home: [f32; 2], route: Vec<[f32; 2]>) -> Self {
         Self {
             home,
@@ -516,10 +560,13 @@ impl Bot {
             strafe_last: 0,
             hit_from: None,
             march: false,
+            rest: Rest::Never,
             drill: Drill::default(),
             squad: None,
             sortie: Default::default(),
+            mission: None,
             flight: Default::default(),
+            fires_on: None,
             operator: None,
             crew: None,
             medic: false,
@@ -691,12 +738,6 @@ pub struct Vehicle {
     pub siren_held: bool,
     /// Its doors (`VehicleDef::doors`): what each has taken, which stand open, and which have come off.
     pub doors: DoorState,
-    /// The fuel left in its tank, a share of full, for a kind that burns any (`Spec::fuel`): see
-    /// `mechanics::fuel`. Full on a kind that burns none.
-    pub fuel: f32,
-    /// Ticks it has stood with its tank empty and nobody aboard: `fuel::reclaim` takes it home after
-    /// `FUEL_STRANDED_SECONDS` of it.
-    pub dry_ticks: u32,
 }
 
 /// What a vehicle's doors are doing, by the index of each in `VehicleDef::doors` (VEHICLES.md#doors).
@@ -747,14 +788,12 @@ impl Vehicle {
         std::array::from_fn(|slot| armor.module(slot).map_or(0, |module| module.hp))
     }
 
-    /// Put back as new: no damage, its turret on, every part whole and its tank full.
+    /// Put back as new: no damage, its turret on and every part whole.
     pub fn renew(&mut self) {
         self.damage = [0; shared::protocol::DAMAGE_SLOTS];
         self.turret_hp = shared::consts::TANK_TURRET_HP;
         self.parts = Vehicle::fresh_parts(self.kind);
         self.doors = DoorState::default();
-        self.fuel = 1.0;
-        self.dry_ticks = 0;
     }
 }
 
@@ -964,6 +1003,8 @@ pub(super) fn battery_byte(drone: &Drone) -> u8 {
 /// Everything mechanics may read and change.
 pub struct World {
     pub tick: u32,
+    /// How its days go, by that tick.
+    pub day: shared::day::Day,
     pub map: WorldFile,
     pub physics: Physics,
     /// The families moved to components so far: players (and bots' minds, a `Bot` on the player's
@@ -991,6 +1032,8 @@ pub struct World {
     pub(super) trees_by_id: HashMap<ObjId, usize>,
     /// The pieces of the fences and walls by identity.
     pub(super) lines_by_id: HashMap<ObjId, shared::world::LinePiece>,
+    /// The tombstones by identity.
+    pub(super) graves_by_id: HashMap<ObjId, usize>,
     /// Buildings by identity.
     pub(super) buildings_by_id: HashMap<ObjId, usize>,
     /// The buildings, and those with glass in them, by place.
@@ -1087,6 +1130,11 @@ impl World {
     /// The piece of a fence or wall `id` names.
     pub fn line_piece(&self, id: ObjId) -> Option<&shared::world::LinePiece> {
         self.lines_by_id.get(&id)
+    }
+
+    /// The tombstone `id` names.
+    pub fn grave(&self, id: ObjId) -> Option<&shared::world::Grave> {
+        self.graves_by_id.get(&id).and_then(|&index| self.map.graves.get(index))
     }
 
     /// How badly the standing building `object` is hurt: 0 (not at all) to `DAMAGE_STAGES`.

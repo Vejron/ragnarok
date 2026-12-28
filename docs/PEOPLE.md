@@ -15,6 +15,7 @@ is [SOLDIER.md](SOLDIER.md). This doc is how they look and move.
 |---|---|
 | `tools/character/mpfb_bodies.py` | Makes the men and women with MPFB 2 (MakeHuman), dressed for each look, into `.cache/characters/mpfb/people.blend` |
 | `tools/character/people.py` | Reads that file, fits every body onto the game's skeleton, weights, textures and dresses it (`BODIES`, `STUMP_CUTS`, `LODS`) |
+| `tools/character/uniform.py` | The soldiers' uniform: made on the soldier's body, laid out, drawn and baked ([below](#the-soldiers-uniform)) |
 | `tools/character/build_character.py` | The whole build: the source rig and its clips posed in code, the guns, the retargeting, the export |
 | `tools/character/dummy.py` | The game's skeleton (`PARENT`), its bone names and order |
 | `crates/looks/src/figure.rs` | One table for both clients: who wears which body, skin tones, colours, held weapons, paces, gait tuning, seat and lying offsets, detail levels |
@@ -30,8 +31,9 @@ is [SOLDIER.md](SOLDIER.md). This doc is how they look and move.
 
 | Look (`looks::figure`) | Kind | Bodies (one picked by id) | Wears |
 |---|---|---|---|
-| `SOLDIER` | soldiers, bots | `soldier_man`, `soldier_woman` | An olive uniform and a helmet, with the player's colour on the outfit's patches |
-| `OFFICER` | `KIND_OFFICER` | `officer_man`, `officer_woman` | A navy uniform and peaked cap, a yellow high-visibility vest with grey reflective bands |
+| `SOLDIER` | soldiers, bots | `soldier_man` | [The uniform](#the-soldiers-uniform): a coat in the player's colour, and a helmet with a band of its cloth |
+| `COMMANDER` | `KIND_COMMANDER`, an army's officer | `commander_man` | The same uniform, with a peaked cap of the coat's cloth |
+| `OFFICER` | `KIND_OFFICER`, the police | `officer_man`, `officer_woman` | A navy uniform and peaked cap, a yellow high-visibility vest with grey reflective bands |
 | `MEDIC` | `KIND_MEDIC` | `medic_man`, `medic_woman` | A green uniform, a green-yellow high-visibility vest with bands and a white cross on the back |
 | `CIVILIAN` | `KIND_CIVILIAN`, zombies | `civilian_tee`, `_jacket`, `_shirt`, `_blouse`, `_sport`, `_jeans` | Their own clothes, the top tinted per person from `CIVILIAN_TOPS`; a zombie wears one in rags |
 
@@ -60,10 +62,11 @@ build then needs no MPFB.
   rest from one atlas (`ATLAS`): clothes in greys under their vertex colours (`CLOTHES`), shoes, hair and
   eyes in their own colours. Logos printed on MakeHuman's clothes are painted out (`LOGOS`). Each
   suit's ambient-occlusion map (`ao_<item>`) is baked into its picture before it is greyed
-  (`OCCLUSION`), shading the armpits, collars and the edges of one layer over another; there are no
-  normal maps.
-- **Dresses it**: a soldier's helmet and an officer's cap are lofted over the head. The
-  high-visibility vests are not geometry: the shirt carries a pattern in its picture's alpha (`VEST`:
+  (`OCCLUSION`), shading the armpits, collars and the edges of one layer over another. Only the
+  soldiers' uniform has a normal map.
+- **Dresses it**: a soldier and an army officer, who is made from the soldier's look (`BORROWS`), in the
+  uniform, with the skin and hair it hides taken away (`bare`). A police officer's cap is lofted over the
+  head. The high-visibility vests are not geometry: the shirt carries a pattern in its picture's alpha (`VEST`:
   the vest, the cross, the bands) and a role mark in its vertex colours' alpha (`ROLE`), and both
   clients' shaders paint the role's vest colours there (`Material.vests` and `standard.wgsl.ts` in the
   browser, `bodies.slang` on the Quest).
@@ -71,16 +74,39 @@ build then needs no MPFB.
 People stand 1.70 m tall, as the capsule a soldier moves with. The skeleton is `dummy.PARENT`, the bone
 names the browser, the ragdoll, the gibs and the Quest find bones by.
 
+### The soldiers' uniform
+
+A coat to the middle of the thigh with lace on its edges, two belts crossed over it, a webbing belt with six
+pouches, olive trousers bloused over gaiters, and a brimmed helmet with a band knotted behind. The coat says whose
+side one is on from as far off as they are seen, so it is the one part in the side's colour. `uniform.py` makes it:
+
+- **Its shape** is MakeHuman's suit and shoes, cut at the belt and under the knee, shaped (`shaped`) and thinned,
+  and a few solids built to the body as measured (`Piece`, `sheet`, `dome`): the skirt, open in front and weighted
+  from the hips to each thigh so it follows the legs, its lining (both clients cull back faces), collar, belt,
+  pouches, gaiters, helmet and cap. Only what is seen from its edge is a solid. A soldier is about 6,000 triangles.
+- **Everything finer is baked**, once, by the vehicles' baker ([VEHICLES.md](VEHICLES.md#baked-surfaces)): lace,
+  crossed belts, buttons, cuffs, seams, pockets, flaps and straps (`Drawn`'s `draw_<piece>`, each its relief and its
+  colour together), over the folds of MakeHuman's own normal maps (`Folded`). It gives `player.normal.ktx2` and
+  `player.surface.ktx2` (the normal map, and the ambient occlusion and roughness), and a picture of the colours in
+  `player.glb`. Seams and part of the shade are in the colours too, for the Quest, which does not draw the relief.
+- **Its coat is dyed by the clients** (`dyed` in `standard.wgsl.ts` and `bodies.slang`) where the vertex colours'
+  alpha has the uniform's mark (`uniform.MARK`, 0.75). The picture's alpha says what (`DYE`): 1 the coat, 0.6 a cuff,
+  0.2 what is painted as it is. A blue coat has yellow lace, belts and whole cuffs (`COAT_YELLOW`), any other has
+  white lace, bone belts and cuffs of its own cloth.
+- **The dye** is the player's colour (`looks::figure::coat`), but for the two sides' colours in a battle, whose cloth
+  is a scarlet and a royal blue (`COATS`): the coral and the bright blue themselves are for the maps and the bars. In
+  a battle the server gives everyone their side's colour; elsewhere each coat is the colour its player picked.
+
 ### Materials
 
-Three, so up to three draws a body, each a character's own copy:
+Four, of which a body has three, so up to three draws, each a character's own copy:
 
-- `outfit`: greys tinted per person: a soldier's patches in the player's colour, a civilian's top,
-  white on a uniform, rags (`ZOMBIE_RAGS`) on a zombie.
+- `outfit`: greys tinted per person: a civilian's top, rags (`ZOMBIE_RAGS`) on a zombie.
+- `uniform`: a soldier's and an army officer's clothes and headgear, dyed as above and drawn with the baked surface.
 - `gear`: the final colours, dulled on a zombie (`ZOMBIE_DIRT`).
 - `skin`: the person's skin texture, tinted grey-green on a zombie (`ZOMBIE_SKIN`).
 
-A hit's flash whitens all three for `HIT_FLASH` (0.14 s).
+A hit's flash whitens them all for `HIT_FLASH` (0.14 s).
 
 ### Lost limbs and the head
 
@@ -102,7 +128,7 @@ takes them out of the model and gives them to the far crowd (`coarsen` in `chara
 ### Adding a body or a look
 
 1. Add the look to `LOOKS` in `mpfb_bodies.py` and run it, then add the body to `people.BODIES` (and its
-   colours to `CLOTHES`).
+   colours to `CLOTHES`, or its kind to `UNIFORMED`).
 2. Add the body to the look's list in `looks::figure` (`SOLDIER`, `OFFICER`, `MEDIC`, `CIVILIAN`), and
    to `WOMEN` if it is a woman's, then run `UPDATE_PARITY=1 cargo test -p looks`, which writes it into
    `looks.generated.json` for the browser (`PERSON.people`); the Quest reads it as it is.
@@ -112,8 +138,12 @@ takes them out of the model and gives them to the far crowd (`coarsen` in `chara
 
 ```sh
 Blender -b -P tools/character/mpfb_bodies.py          # only when the bodies change
-Blender -b -P tools/character/build_character.py [-- --out x.glb --preview DIR --only soldier --strip walk_fwd --zoom --gun sniper]
+Blender -b -P tools/character/build_character.py [-- --out x.glb --preview DIR --only soldier --strip walk_fwd --zoom --gun sniper --plain --keep DIR]
 ```
+
+It writes `player.glb` and the uniform's two pictures beside it. `--plain` leaves out the uniform's bake, for a look at
+a shape or a clip (its colours are then in its vertices, so the file is not for the game), and `--keep DIR` leaves the
+bake's pictures there as PNGs.
 
 The build also needs Quaternius' Universal Animation Library 1 and 2, the free Standard tier (CC0).
 itch.io will not hand them to a script, so download both zips by hand from

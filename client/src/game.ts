@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import {
-  FLAG_GROUNDED, NOTICE_SAY, encodeInput, encodePing, toAxis, toMrad, type ClientHands, type InputFrame, type ServerMessage } from './net/codec'
+  ALARM_BOMBERS, FLAG_GROUNDED, NOTICE_ALARM, NOTICE_ORDER, NOTICE_SAY, encodeInput, encodePing, toAxis, toMrad, type ClientHands, type InputFrame, type ServerMessage } from './net/codec'
 import type { DriveState, Entity } from './entities/units'
 import init, { Audible, Backoff, Flinch, Mounted, Others, People as WasmPeople, RttEstimator, ServerClock, TitanGuard } from './sim/wasm/sim'
 import { ConnectionHealth } from './net/health'
@@ -35,7 +35,7 @@ import { GhostClouds } from './render/ghost'
 import { Ghosts } from './entities/presenters/ghosts'
 import { SkuaModel } from './render/skua'
 import { TitanModel } from './render/titan'
-import { dayPhase, nightAt } from './render/daynight'
+import { dayPhase, keepDays, nightAt } from './render/daynight'
 import { DamageNumbers } from './render/damagenumbers'
 import { Particles } from './render/particles'
 import { iced, setIced, setWinter, winter } from './render/season'
@@ -138,7 +138,7 @@ import { BattleFlags } from './render/flags'
 import { ChainsView } from './render/chains'
 import { FuelStations } from './render/fuelstations'
 import { Dealers } from './render/dealers'
-import { fuelGauge } from './fuel'
+import { Airfields } from './render/airfields'
 import { LiftView } from './render/lifts'
 import { Seating } from './entities/presenters/seating'
 import { poseOf, Vehicles, type Placed, type VehicleWorld } from './entities/presenters/vehicles'
@@ -584,6 +584,7 @@ export class Game {
   private chains: BasketChains | null = null
   private chainsView: ChainsView | null = null
   private teePads: TeePads | null = null
+  private airfields: Airfields | null = null
   /** Where the local soldier is drawn this frame. */
   private localAt: readonly number[] | null = null
   /** Predicts the vehicle the local player drives. */
@@ -906,6 +907,8 @@ export class Game {
     this.sounds.attach(new Audible(), memory)
     // The ragdolls' copies of the scenery are the old world's.
     this.crowd.people?.clearRagdolls()
+    this.airfields = new Airfields(world.airfields ?? [])
+    this.scene.scene.add(this.airfields.root)
     this.teePads = new TeePads(world.discGolf ?? [])
     this.scene.scene.add(this.teePads.root)
     // Before the first tile is attached, so its baskets are known.
@@ -1066,6 +1069,7 @@ export class Game {
         this.rejoining = null
         this.backoff.reset()
         this.localId = this.avatars.localId = message.id
+        keepDays(message.dayStart, message.daySeconds)
         // The server introduces this session's voice channel afresh, right after the welcome.
         this.voice.reset()
         this.awaitingCatchUp = true
@@ -1169,6 +1173,7 @@ export class Game {
         break
       case 'notice':
         this.notices.receive(message.kind, message.text, now)
+        if (message.kind === NOTICE_ORDER || message.kind === NOTICE_ALARM) this.sounds.radio(message.kind === NOTICE_ALARM)
         break
       case 'backpack': {
         if (message.carrier !== 0) this.board.held(message.carrier, message.held)
@@ -1519,6 +1524,7 @@ export class Game {
     this.teePads?.update(eye, this.scene.scene.fog?.far ?? Infinity, (x, z) => this.terrain?.sample(x, z) ?? null)
     this.fuelStations?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.vehicles.placed.values(), this.halo)
     this.dealers?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.vehicles.placed.values(), this.halo)
+    this.airfields?.update(eye, this.scene.scene.fog?.far ?? Infinity, nightAt(this.scene.phase), dt, this.halo)
 
     const seat = this.seat
     const view = seat ? crewedSeatView(seat.kind, seat.index, this.vehicles.placed.get(seat.vehicle)?.seats ?? []) : null
@@ -1542,6 +1548,10 @@ export class Game {
     t = lap('frame.tiles', t)
     this.events.play(renderTick)
     this.flying.run(sampled, entityFrame)
+    // The airfields that bombers are on their way to: their sirens wail.
+    this.front?.places.forEach(({ alarm, poleX, poleZ }, n) => {
+      if (alarm & ALARM_BOMBERS) this.sounds.airRaid(n, poleX, this.terrain?.sample(poleX, poleZ) ?? 0, poleZ)
+    })
     // Every vehicle, projectile and siren has been reported: what is heard of them is heard.
     this.sounds.hear(dt)
     // After the discs are placed, so the chains meet a disc where it is drawn.
@@ -2139,7 +2149,6 @@ export class Game {
       ...(ride && rideView(ride.kind).rack !== undefined ? { rack: rideView(ride.kind).rack } : {}),
       air: gauges?.includes('air') ? (this.driver?.thrust?.air ?? null) : null,
       boost: gauges?.includes('boost') ? (this.driver?.thrust?.air ?? null) : null,
-      fuel: ride?.fuel != null ? fuelGauge(ride.fuel, this.fuelStations?.points ?? [], ride.x, ride.z) : null,
       fuelStations: this.fuelStations?.points ?? [],
       dealers: this.dealers?.points ?? [],
       stamina: !seated && able ? { left: 1 - local.spent / STAMINA_FULL, winded: local.winded } : null,

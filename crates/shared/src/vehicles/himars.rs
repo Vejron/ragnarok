@@ -118,7 +118,6 @@ pub(super) const HIMARS: VehicleDef = VehicleDef {
         // A tall load on a truck: its weight is held low, or it goes over at full lock.
         com_drop: 0.5,
         tank: Some(BOOST_FULL),
-        fuel: Spec::FUEL,
         buttons: Buttons::Boost,
         boost: Some(Boost::HEAVY),
         aims: false,

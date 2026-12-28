@@ -521,7 +521,9 @@ from square on), so nothing is fixed in the view. It shows the body coloured by 
 part, the health, kills and deaths, what is in hand, the hotbar with the browser's icons, the seat's
 vehicle and gun, the link's trouble, the last kills, who speaks on the voice channel, and death or the
 ghost. In a battle it also has one's rank with its insignia, the front, and under that what each side has
-lost; what one has just earned comes before the eyes for a moment (`notice.rs`), as "+5 Junction taken".
+lost; what one has just earned comes before the eyes for a moment (`notice.rs`), as "+5 Junction taken", and so
+does what is called out to one's side at [the front](GAME-MODES.md#what-is-called-out). The front's fourteen
+places are too many for one row as wide as an arm, so each side has a row of its own (`front_rows`).
 **The map** is a disc showing 480 m round the player, held to the world (`wrist::north`) so
 left on the map is left in the world.
 
@@ -607,9 +609,10 @@ Most of it is the browser's look ported to the engine; each module's header name
   shared gait and its near layer ([PEOPLE.md](PEOPLE.md)), which `figures.rs` tells what the browser's
   presenters tell. Each part is culled where its pose carries it, by the joint most of its weight
   follows (`anchor_of`): culled where it was bound, the gun in one's own hand vanished when looked at.
-- **Paint**: the `outfit` and `paint` materials are marked so a player's colour or a vehicle's paint,
+- **Paint**: the `outfit`, `uniform` and `paint` materials are marked so a player's colour or a vehicle's paint,
   picked by id with the browser's lists and hash (`models::pick`), tints them, and both clients see the
-  same red Volvo. Vehicles' panes are as see-through as the browser's (`models::seen_through`), a list
+  same red Volvo. Of a uniform only the coat is dyed, as its picture says (`dyed` in `bodies.slang`), and a piece
+  thrown off keeps the mark on its coat alone (`models::bake`). Vehicles' panes are as see-through as the browser's (`models::seen_through`), a list
   of their own (`PANES`) after the glass, writing no depth, and they and the windows' glass mirror the
   sky and glint as the browser's glass does (`glazed`; `Finish::clear` marks what is glass).
 - **Moving parts** (`spin.rs`): `wheel_*`, `rotor`, `tail_rotor`, `prop`, `steering` and `ski_F*` nodes

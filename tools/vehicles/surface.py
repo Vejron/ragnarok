@@ -758,15 +758,17 @@ class Bake:
         base = np.array(colours, dtype=np.float32)[np.clip(of, 0, len(colours) - 1)]
         coat = skin.Coat(base, of, part, self.images["place"][covered], self.images["facing"][covered], self.sky, self.height, self.behind, self.edge)
         paint(coat)
-        picture = np.zeros((*covered.shape, 3), dtype=np.float32)
-        picture[covered] = np.clip(coat.colour, 0.0, 1.0)
+        picture = np.zeros((*covered.shape, 4), dtype=np.float32)
+        picture[covered] = np.clip(np.column_stack([coat.colour, coat.alpha]), 0.0, 1.0)
         small, there = shrink(picture, covered, FINER)
         small = spread(small, there, blank=tuple(small[there].mean(axis=0)), rounds=16)
         side = small.shape[0]
-        image = bpy.data.images.new("skin", side, side, alpha=False)
-        pixels = np.ones((side, side, 4), dtype=np.float32)
+        image = bpy.data.images.new("skin", side, side, alpha=bool((coat.alpha < 1.0).any()))
+        # The colours beside the alpha, not multiplied by it: they are drawn whatever it says.
+        image.alpha_mode = "CHANNEL_PACKED"
         # The picture's bytes are sRGB.
-        pixels[..., :3] = np.where(small <= 0.0031308, 12.92 * small, 1.055 * np.maximum(small, 1e-6) ** (1 / 2.4) - 0.055)
+        pixels = small.copy()
+        pixels[..., :3] = np.where(small <= 0.0031308, 12.92 * small, 1.055 * np.maximum(small, 1e-6) ** (1 / 2.4) - 0.055)[..., :3]
         image.pixels.foreach_set(pixels.ravel())
         if keep:
             image.filepath_raw, image.file_format = os.path.join(keep, "skin.png"), "PNG"

@@ -423,21 +423,24 @@ def lumps(at, seed=0, octaves=3):
 class Coat:
     """A model's colours (`colour`, linear RGB) at every texel of a baked surface, to paint on: `of` is its material's number
     and `part` its object's, `place` and `facing` where it is on the vehicle and the way it looks, `sky` how open it is,
-    `height` the relief there, metres, `behind` how far in under a louvre's slat, and `edge` how far its surface bends off its face, 0 on the flat."""
+    `height` the relief there, metres, `behind` how far in under a louvre's slat, and `edge` how far its surface bends off its face, 0 on the flat.
+    `alpha` goes into the picture's alpha, which has one if any of it is under 1."""
 
     FIELDS = ("colour", "of", "part", "place", "facing", "sky", "height", "behind", "edge")
 
     def __init__(self, *fields):
         for name, field in zip(self.FIELDS, fields):
             setattr(self, name, field)
+        self.alpha = np.ones(len(self.of), dtype=np.float32)
 
     @contextlib.contextmanager
     def on(self, part):
         """The coat of the object of the number `part` alone."""
         found = np.nonzero(self.part == part)[0]
         own = Coat(*(getattr(self, name)[found] for name in self.FIELDS))
+        own.alpha = self.alpha[found]
         yield own
-        self.colour[found] = own.colour
+        self.colour[found], self.alpha[found] = own.colour, own.alpha
 
     def lay(self, amount, rgb):
         """Blends `rgb` in by `amount`, a number for each texel."""

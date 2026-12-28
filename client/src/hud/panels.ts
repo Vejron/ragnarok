@@ -1,8 +1,8 @@
 import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
-import { WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
-import { NOBODY, enemyOf, sideColor, sideName, type FrontView, type Toll } from '@/front'
+import { NOTICE_ALARM, NOTICE_ORDER, WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
+import { FOUGHT, NOBODY, blinks, enemyOf, sideColor, sideName, type FrontView, type Toll } from '@/front'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
 import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, KIND_SOLDIER, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
@@ -12,6 +12,8 @@ import { miniBottom, miniSize } from './map'
 import { GREEN_CSS, INK as INK_LINE, INK_CSS as INK, MARGIN, RED, TEAL, TEXT, type Painter, type TextStyle } from './paint'
 
 const ORANGE = 0xff8c00
+/** What the enemy is seen to be up to is told in white on this. */
+const ALARM = 0xc62828
 /** How long a seat's keys, the objective and the backpack's news are shown in full before they shrink or fade, ms. */
 const FRESH_MS = 6000
 const OBJECTIVE_MS = 8000
@@ -143,7 +145,7 @@ export class Panels {
     // On a wide screen the front has the top to itself, between the pills and the map. The scoreboard covers it, and
     // on a low screen what an ended battle cost takes its room.
     const low = p.height < LOW
-    if (s.front && !s.board.length && !(over && low)) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, p.width > WIDE ? 12 : pillsBottom + 10))
+    if (s.front && !s.board.length && !(over && low)) pillsBottom = Math.max(pillsBottom, frontBar(p, s.front, now, p.width > WIDE ? 12 : pillsBottom + 10))
     // What was just earned goes under the rank, or on a narrow screen under the front, whose room it is once the battle is over.
     const wide = p.width > WIDE
     const earnedBottom = wide || !over ? earnings(p, s.notices.earned, (wide ? rankBottom : pillsBottom) + 6) : pillsBottom
@@ -226,7 +228,10 @@ export class Panels {
     }
     const delivery = s.delivery && deliveryLine(s.delivery, s.x, s.z)
     if (delivery) put(delivery, { size: TEXT.sm, weight: 700, color: '#fff' }, BAG, 0.95, null)
-    for (const text of s.notices.messages) put(text, { size: 14, weight: 700, color: INK }, 0xffffff, 0.85, null)
+    for (const { text, kind } of s.notices.messages) {
+      const alarm = kind === NOTICE_ALARM
+      put(text, { size: 14, weight: 700, color: alarm ? '#fff' : INK }, alarm ? ALARM : 0xffffff, alarm ? 0.92 : 0.85, kind === NOTICE_ORDER ? sideColor(s.front?.side ?? 0) : null)
+    }
   }
 }
 
@@ -235,25 +240,49 @@ const WIDE = 900
 /** A screen lower than this has no room for the front over a battle's losses, and sets their rows closer over the scoreboard, layout pixels. */
 const LOW = 520
 
+/** How far apart the front's places stand along its bar where there is room, the border between the halves of a front, and what the kills take beside them, at the least and where there is room, layout pixels. */
+const STEP = 34
+const BORDER = 20
+const BESIDE = [84, 150] as const
+
+/** Where each of the front's places stands along a bar at most `room` wide, from the first, with the border between the halves of a front; how wide the bar is; and how far apart they are but for that. */
+export function alongBar(places: readonly { home: number }[], room: number): { along: number[]; width: number; step: number } {
+  const borders: number[] = places.map((place, n) => (n > 0 && place.home !== places[n - 1]!.home ? BORDER : 0))
+  const gaps = Math.max(1, places.length - 1)
+  const spare = room - borders.reduce((sum, border) => sum + border, 0)
+  const beside = Math.max(BESIDE[0], Math.min(BESIDE[1], spare - STEP * gaps))
+  const step = Math.min(STEP, (spare - beside) / gaps)
+  let at = -step
+  const along = places.map((_, n) => (at += step + borders[n]!))
+  return { along, width: along[along.length - 1]! + beside, step }
+}
+
 /**
  * The front along the top: the bases as squares and the points between them as discs in the colours of who
- * holds them, with a bar under each being taken, each side's kills at its end, the clock, and the name
- * of what is being fought over. Returns where it ends, downwards.
+ * holds them, with a bar under each being taken and a ring blinking round each the enemy is on its way to, each
+ * side's kills at its end, the clock, and the name of what is being fought over; and under it the attack that
+ * is about to set out. Returns where it ends, downwards.
  */
-function frontBar(p: Painter, front: FrontView, top: number): number {
-  const step = 34
-  const inner = (front.places.length - 1) * step
-  const [w, h] = [inner + 150, 58]
+function frontBar(p: Painter, front: FrontView, now: number, top: number): number {
+  // Clear of the minimap on a wide screen, which has the bar beside it.
+  const { along, width: w, step } = alongBar(front.places, p.width - (p.width > WIDE ? 2 * (miniSize(p.width, p.height) + 28) : 2 * MARGIN))
+  const inner = along[along.length - 1]!
+  const h = 58
+  const r = Math.min(9, step * 0.45)
   const x = p.width / 2 - inner / 2
   const y = top + 22
   p.box(p.width / 2 - w / 2, top, w, h, 12, 0xffffff, 0.88, 2, sideColor(front.side), 0.9)
-  p.line(x, y, x + inner, y, 2, INK_LINE, 0.25)
   front.places.forEach((place, n) => {
-    const at = x + n * step
+    // The line between them breaks at the border.
+    if (n > 0 && place.home === front.places[n - 1]!.home) p.line(x + along[n - 1]!, y, x + along[n]!, y, 2, INK_LINE, 0.25)
+  })
+  front.places.forEach((place, n) => {
+    const at = x + along[n]!
     const color = sideColor(place.owner)
-    if (n === 0 || n === front.places.length - 1) p.round(at - 9, y - 9, 18, 18, 4, color)
-    else p.dot(at, y, 9, color)
-    if (place.contested) p.ring(at, y, 12, 2, 0xf3a712)
+    if (n === 0 || n === front.places.length - 1) p.round(at - r, y - r, 2 * r, 2 * r, 4, color)
+    else p.dot(at, y, r, color)
+    if (place.contested) p.ring(at, y, r + 3, 2, FOUGHT)
+    else if (place.alarm && blinks(now)) p.ring(at, y, r + 3.5, 3, FOUGHT)
     if (place.taker) {
       p.rect(at - 12, y + 13, 24, 4, NOBODY, 0.5)
       p.rect(at - 12, y + 13, 24 * place.progress, 4, sideColor(place.taker))
@@ -264,8 +293,17 @@ function frontBar(p: Painter, front: FrontView, top: number): number {
   p.label(String(front.redKills), x + inner + 20, y, kills)
   const fought = front.places.filter((place) => place.taker || place.contested).map((place) => place.name)
   const over = front.outcome === BATTLE_DRAW ? 'Draw' : front.outcome ? `${sideName(front.outcome, front)} won` : null
-  p.label(over ?? [clock(front.left), ...fought].join(' · '), p.width / 2, top + h - 10, { size: TEXT.xs, weight: 700, color: INK }, 'center')
-  return top + h
+  const small: TextStyle = { size: TEXT.xs, weight: 700, color: INK }
+  // As many of the names as there is room for.
+  let line = [clock(front.left), ...fought].join(' · ')
+  for (let named = fought.length - 1; named >= 0 && p.measure(line, small) > w - 24; named--) line = [clock(front.left), ...fought.slice(0, named), `${fought.length - named} more`].join(' · ')
+  p.label(over ?? line, p.width / 2, top + h - 10, small, 'center')
+  if (over || !front.next) return top + h
+  const style: TextStyle = { size: TEXT.sm, weight: 700, color: '#fff' }
+  const wide = p.measure(front.next, style) + 24
+  p.pill(p.width / 2 - wide / 2, top + h + 5, wide, 24, sideColor(front.side), 0.95)
+  p.label(front.next, p.width / 2, top + h + 17, style, 'center')
+  return top + h + 29
 }
 
 /**

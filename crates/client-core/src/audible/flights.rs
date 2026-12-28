@@ -1,5 +1,6 @@
 //! Sounds that last while what makes them does: a rocket's motor roaring, a shell's whistle, a falling
-//! bomb's whistle dropping with it, and a siren's hi-lo. The nearest few of each are held, each told
+//! bomb's whistle dropping with it, a siren's hi-lo and the wail over an airfield that bombers are on their
+//! way to. The nearest few of each are held, each told
 //! every frame where it is, how high and how loud (`Told`); the browser's `FlightVoice` and
 //! `SirenVoice` and the Quest's `flights::Held` make them.
 
@@ -20,6 +21,17 @@ pub const SIREN_TONE_TIME: f64 = 0.55;
 /// without drowning it.
 pub const SIREN_LEVEL: f32 = 0.3;
 
+/// How far the siren of an airfield is heard, metres, and how loud it is, about the same all over the field.
+pub const AIR_RAID_HEARING: f64 = 900.0;
+const AIR_RAID_LEVEL: f64 = 0.17;
+/// Its wail, the lowest and the highest tone, Hz, how long it takes to go up and down again, and how long it goes on
+/// for once bombers are on their way, seconds: long enough to be told and to take cover.
+pub const AIR_RAID_TONES: [f64; 2] = [190.0, 430.0];
+const AIR_RAID_WAIL: f64 = 7.0;
+pub const AIR_RAID_LASTS: f64 = 38.0;
+/// The ids they are held by: those of the battle's places from here, past every vehicle's.
+const AIR_RAID_IDS: u32 = u32::MAX - 255;
+
 /// How a held sound sounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
@@ -31,16 +43,19 @@ pub enum Sound {
     Bomb,
     /// A siren's hi-lo.
     Siren,
+    /// The wail of an airfield's siren.
+    AirRaid,
 }
 
 impl Sound {
-    /// Its number in a record: 0 motor, 1 whistle, 2 bomb, 3 siren.
+    /// Its number in a record: 0 motor, 1 whistle, 2 bomb, 3 siren, 4 air raid.
     pub fn index(self) -> u8 {
         match self {
             Sound::Motor => 0,
             Sound::Whistle => 1,
             Sound::Bomb => 2,
             Sound::Siren => 3,
+            Sound::AirRaid => 4,
         }
     }
 }
@@ -59,6 +74,12 @@ pub fn of(projectile: u8) -> Option<Sound> {
 /// The tone a hi-lo siren sounds at `t` seconds, Hz: the low one first.
 pub fn siren_tone(t: f64) -> f32 {
     SIREN_TONES[(t / SIREN_TONE_TIME).floor() as usize % 2]
+}
+
+/// The tone an airfield's siren sounds `t` seconds into its wail, Hz: up, and down again.
+pub fn wail(t: f64) -> f64 {
+    let [low, high] = AIR_RAID_TONES;
+    low + (high - low) * (0.5 - 0.5 * (t / AIR_RAID_WAIL * std::f64::consts::TAU).cos())
 }
 
 /// How a held sound should sound now: where it is, its pitch, Hz, and how loud at its source.
@@ -80,7 +101,8 @@ pub struct HeldSound {
 }
 
 /// How `sound` sounds `distance` metres off, closing on the listener at `closing` m/s and `above`
-/// metres over them, `flicker` 0 to 1 a draw of chance; at `now` seconds, for a siren's tone.
+/// metres over them, `flicker` 0 to 1 a draw of chance; at `now` seconds, for a siren's tone: by the clock, or
+/// for an airfield's since it began.
 pub fn told(sound: Sound, at: [f64; 3], distance: f64, closing: f64, above: f64, flicker: f64, now: f64) -> Told {
     let near = (1.0 - distance / FLIGHT_HEARING).max(0.0);
     let doppler = |most: f64, low: f64, high: f64| (SPEED_OF_SOUND / (SPEED_OF_SOUND - closing.min(most))).clamp(low, high);
@@ -89,6 +111,9 @@ pub fn told(sound: Sound, at: [f64; 3], distance: f64, closing: f64, above: f64,
         Sound::Bomb => ((500.0 + above.clamp(0.0, 120.0) * 14.0) * doppler(300.0, 0.6, 1.6), 0.3 * near),
         Sound::Whistle => (1100.0 * doppler(300.0, 0.6, 1.6), 0.28 * near * near * if closing > 0.0 { 1.0 } else { 0.4 }),
         Sound::Siren => (f64::from(siren_tone(now)) * doppler(250.0, 0.8, 1.25), f64::from(SIREN_LEVEL)),
+        // Its level makes up for what both clients take off for the distance (8 m halved at 13 m and so on, to 250 m), so
+        // that it is heard all over the field, and dies away towards where it is no longer.
+        Sound::AirRaid => (wail(now), AIR_RAID_LEVEL * (1.0 - distance / AIR_RAID_HEARING).max(0.0) * (1.0 + 0.2 * (distance.clamp(8.0, 250.0) - 8.0))),
     };
     Told { at, hz: hz as f32, level: level as f32 }
 }
@@ -133,6 +158,20 @@ impl Audible {
             let closing = if distance > 0.5 { self.closing(ear, vehicle.at, vehicle.velocity, distance) } else { 0.0 };
             let told = told(Sound::Siren, vehicle.at, distance, closing, 0.0, 0.5, self.clock);
             self.keep(id, Sound::Siren, told);
+        }
+        // The airfields that bombers are on their way to, each until its siren has gone on for long enough.
+        self.raided.retain(|(place, _)| self.raids.iter().any(|(told, _)| told == place));
+        for index in 0..self.raids.len() {
+            let (place, at) = self.raids[index];
+            if self.raided.iter().all(|&(known, _)| known != place) {
+                self.raided.push((place, self.clock));
+            }
+            let since = self.raided.iter().find(|&&(known, _)| known == place).map_or(0.0, |&(_, from)| self.clock - from);
+            let to: [f64; 3] = std::array::from_fn(|k| at[k] - ear[k]);
+            let distance = dot(to, to).sqrt();
+            if since < AIR_RAID_LASTS && distance <= AIR_RAID_HEARING {
+                self.keep(AIR_RAID_IDS + u32::from(place), Sound::AirRaid, told(Sound::AirRaid, at, distance, 0.0, 0.0, 0.5, since));
+            }
         }
         // Those no longer held are let go.
         for &(id, sound) in &self.holding {

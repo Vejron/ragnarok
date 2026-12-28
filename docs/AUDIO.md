@@ -125,7 +125,7 @@ In flight, the four projectiles nearest the listener within 200 m each have a vo
 - **A shell, a cannon round or a mortar bomb** whistles, loud as it comes and faint once past.
 - **A dropped bomb's** whistle falls as it comes down.
 
-The three nearest sirens are held the same way (`SirenVoice`).
+The three nearest sirens are held the same way (`SirenVoice`): a vehicle's, a two-tone hi-lo, and an airfield's, which wails up and down on its flagpole for 38 s when bombers set out for it, and carries 900 m ([GAME-MODES.md](GAME-MODES.md#what-is-called-out)).
 
 Someone else's round that passes within 6 m of the listener cracks once. `client_core::rounds` (`Rounds::fly`, which both clients run) tests the segment it truly flew each frame, since a round covers 10 to 15 m a frame; the browser hears it in `Events.drawBullets` (`client/src/events.ts`).
 

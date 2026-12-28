@@ -50,9 +50,9 @@ const ROUGH: f32 = 0.12;
 const VEHICLE_AT_ONCE: f32 = 40.0;
 const VEHICLE: f32 = 3.0;
 
-/// How dark it is at `tick`, 0 by day and 1 at night. The same clock the client's sky runs on.
-pub(crate) fn darkness(tick: u32) -> f32 {
-    let phase = shared::day::phase(f64::from(tick));
+/// How dark it is, 0 by day and 1 at night. The same clock the client's sky runs on.
+pub(crate) fn darkness(world: &World) -> f32 {
+    let phase = world.day.phase(f64::from(world.tick));
     (((phase - 0.5).abs() - 0.25) / DUSK).clamp(0.0, 1.0) as f32
 }
 
@@ -155,7 +155,7 @@ pub(super) fn notice(world: &World, bot: &mut Bot, other: u32, at: [f32; 3], eye
         return true;
     }
     let size = if seated { VEHICLE } else { 1.0 };
-    let rate = size * visibility(player, distance, darkness(world.tick), crop_cover(world, player, eye)) * if alert { ALERT_RATE } else { 1.0 };
+    let rate = size * visibility(player, distance, darkness(world), crop_cover(world, player, eye)) * if alert { ALERT_RATE } else { 1.0 };
     bot.sight.aware = (bot.sight.aware + rate * LOOK_EVERY as f32 / TICK_RATE as f32 / FILL).min(1.0);
     if bot.sight.aware < 1.0 {
         if bot.mode == BotMode::Patrol {

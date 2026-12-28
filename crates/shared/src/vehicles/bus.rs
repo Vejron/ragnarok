@@ -94,7 +94,6 @@ pub(super) const BUS: VehicleDef = VehicleDef {
         // Its engine and frame are low under a tall, light body.
         com_drop: 0.3,
         tank: Some(BOOST_FULL),
-        fuel: Some(840.0),
         buttons: Buttons::Boost,
         boost: Some(Boost::HEAVY),
         aims: false,

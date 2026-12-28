@@ -1,5 +1,5 @@
 import { CRATER_FADE, Group, type Mesh, type Scene, type Vector3 } from '@ragnarok/engine'
-import { OBJ_LINE, OBJ_TREE, type Built, type CarvedBuilding, type GateState, type CraterEntry, type DamagedBuilding, type DestroyedObject, type DugTile, type HealedTile, type RegrownObject } from './net/codec'
+import { OBJ_GRAVE, OBJ_LINE, OBJ_TREE, type Built, type CarvedBuilding, type GateState, type CraterEntry, type DamagedBuilding, type DestroyedObject, type DugTile, type HealedTile, type RegrownObject } from './net/codec'
 import type { Effects } from './render/effects'
 import { FallingTrees, type TreeFx, type TreeNoise } from './render/falling'
 import { BuildingDamage } from './render/damage'
@@ -13,6 +13,7 @@ import { winter } from './render/season'
 import { buildWater, disposeWater } from './render/water'
 import { Glazing } from './render/glazing'
 import { GateView } from './render/gates'
+import { layGrave } from './render/graves'
 import { DeckTracks } from './render/decktrack'
 import { Debris } from './render/debris'
 import { shellOf } from './sim/carve'
@@ -32,7 +33,7 @@ import type { Stones } from './render/stones'
 import { Smoulders } from './render/smoulder'
 import { clock, lap, span } from './spans'
 import type { BasketChains } from './sim/chains'
-import { lineKindDef, TREE_BASKET, TREE_BUSH, TREE_FLAG, type Point2, type TileData, type TileRef, type WorldData } from './world'
+import { graveKindDef, lineKindDef, TREE_BASKET, TREE_BUSH, TREE_FLAG, type Point2, type TileData, type TileRef, type WorldData } from './world'
 
 /** Tiles are keyed by `row * 65536 + col`, as the server names the objects in them. */
 export const tileKey = (col: number, row: number) => row * 65536 + col
@@ -179,6 +180,8 @@ export class WorldView {
   private readonly fellTrees = new Map<number, Map<number, { yaw: number; stage: number }>>()
   /** The pieces of fences and walls that are broken (`linePieceIndex`), by tile. Kept like `fellTrees`. */
   private readonly brokenLines = new Map<number, Set<number>>()
+  /** The tombstones that are broken and the way each was struck, by tile. Kept like `fellTrees`. */
+  private readonly brokenGraves = new Map<number, Map<number, number>>()
   private readonly fallingTrees = new FallingTrees()
   /**
    * The cells drawn as gone because the driven vehicle was predicted to break them (`rammed`) that
@@ -835,6 +838,10 @@ export class WorldView {
         for (const index of broken) this.motor?.breakLine(ref.col, ref.row, index)
         rebuildLines(group, tile, ground, broken)
       }
+      for (const [index, yaw] of this.brokenGraves.get(key) ?? []) {
+        this.motor?.breakGrave(ref.col, ref.row, index)
+        layGrave(group, tile.graves, index, yaw)
+      }
     }
     if (this.motor) this.motor.batch(replay)
     else replay()
@@ -886,7 +893,7 @@ export class WorldView {
   }
 
   /**
-   * The server says these trees are down and these pieces of fences and walls broken. `animate` is
+   * The server says these trees are down and these pieces of fences and walls and tombstones broken. `animate` is
    * false for the catch-up on joining.
    */
   destroyed(objects: readonly DestroyedObject[], animate: boolean) {
@@ -902,6 +909,16 @@ export class WorldView {
         this.motor?.breakLine(object.col, object.row, object.index)
         if (this.groups.has(key)) redraw.add(key)
         if (animate) this.shatterLine(key, object.index, object.yaw, object.force)
+        continue
+      }
+      if (object.kind === OBJ_GRAVE) {
+        const broken = this.brokenGraves.get(key) ?? new Map<number, number>()
+        this.brokenGraves.set(key, broken)
+        if (broken.has(object.index)) continue
+        broken.set(object.index, object.yaw)
+        this.motor?.breakGrave(object.col, object.row, object.index)
+        this.placeGrave(key, object.index)
+        if (animate) this.shatterGrave(key, object.index, object.yaw, object.force)
         continue
       }
       if (object.kind !== OBJ_TREE) continue
@@ -922,7 +939,7 @@ export class WorldView {
 
   /**
    * The server says these felled trees have sunk into the ground, which is seen, or have grown back a
-   * stage and these broken pieces of fences and walls are mended, where this player could not see it
+   * stage and these broken pieces of fences and walls and tombstones are mended, where this player could not see it
    * happen (DESTRUCTION.md#regrowth).
    */
   regrown(objects: readonly RegrownObject[]) {
@@ -934,6 +951,13 @@ export class WorldView {
         if (this.brokenLines.get(key)!.size === 0) this.brokenLines.delete(key)
         this.motor?.mendLine(object.col, object.row, object.index)
         if (this.groups.has(key)) redraw.add(key)
+        continue
+      }
+      if (object.kind === OBJ_GRAVE) {
+        if (!this.brokenGraves.get(key)?.delete(object.index)) continue
+        if (this.brokenGraves.get(key)!.size === 0) this.brokenGraves.delete(key)
+        this.motor?.mendGrave(object.col, object.row, object.index)
+        this.placeGrave(key, object.index)
         continue
       }
       if (object.kind !== OBJ_TREE) continue
@@ -1118,7 +1142,7 @@ export class WorldView {
 
   /** Whether the world is as its files have it: nothing a server said has changed it. */
   get pristine() {
-    return this.fellTrees.size === 0 && this.brokenLines.size === 0 && this.damage.untouched && this.glazing.untouched && this.gateView.untouched && this.dugTiles.size === 0 && this.marked.length === 0 && this.construct.size === 0
+    return this.fellTrees.size === 0 && this.brokenLines.size === 0 && this.brokenGraves.size === 0 && this.damage.untouched && this.glazing.untouched && this.gateView.untouched && this.dugTiles.size === 0 && this.marked.length === 0 && this.construct.size === 0
   }
 
   /**
@@ -1128,6 +1152,7 @@ export class WorldView {
   reset() {
     this.fellTrees.clear()
     this.brokenLines.clear()
+    this.brokenGraves.clear()
     this.fallingTrees.clear()
     this.damage.reset()
     this.glazing.reset()
@@ -1203,6 +1228,21 @@ export class WorldView {
     const [a, b] = [line?.points[segment], line?.points[segment + 1]]
     if (!line || !def || !a || !b) return
     this.fallingTrees.shatter([a[0], line.base[segment] ?? 0, a[1]], [b[0], line.base[segment + 1] ?? 0, b[1]], def.height, def.wall, yaw, force)
+  }
+
+  /** Draws tombstone `index` of tile `key` as it is now, if the tile is loaded: standing, or lying where it broke. */
+  private placeGrave(key: number, index: number) {
+    const [group, loaded] = [this.groups.get(key), this.loaded.get(key)]
+    if (group && loaded) layGrave(group, loaded.tile.graves, index, this.brokenGraves.get(key)?.get(index) ?? null)
+  }
+
+  /** Throws the chips and dust of tombstone `index` of tile `key`, if the tile is loaded. */
+  private shatterGrave(key: number, index: number, yaw: number, force: number) {
+    const grave = this.loaded.get(key)?.tile.graves?.[index]
+    if (!grave) return
+    const { halfWidth, height } = graveKindDef(grave.kind)
+    const [dx, dz] = [Math.cos(grave.yaw) * halfWidth, -Math.sin(grave.yaw) * halfWidth]
+    this.fallingTrees.shatter([grave.x - dx, grave.base, grave.z - dz], [grave.x + dx, grave.base, grave.z + dz], height, true, yaw, force)
   }
 
   /** The buildings of tile `key` its own drawing leaves out: those drawn as shards instead. */

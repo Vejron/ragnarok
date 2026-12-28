@@ -137,6 +137,18 @@ fn take_on(world: &mut World, operator: &mut Operator, skill: f32, target: u32, 
     (operator.wide, operator.dives, operator.lost) = ([off * turn.cos(), off * turn.sin()], false, false);
 }
 
+/// Whom operator `id` knows of: whoever its side has in sight, and those in the `place` it was sent to harry, if it was.
+fn told(world: &World, id: u32, place: Option<([f32; 2], f32)>) -> Vec<u32> {
+    let mut told = known(world, id);
+    if let Some(([x, z], radius)) = place {
+        let there = |other: u32| position_of(world, other).is_some_and(|at| (at[0] - x).hypot(at[2] - z) < radius);
+        told.extend(world.entities.all::<Player>().filter(|&(other, player)| enemy_of(world, id, other, player) && there(other)).map(|(other, _)| other));
+        told.sort_unstable();
+        told.dedup();
+    }
+    told
+}
+
 /// One tick of operator `id` on its feet at `at` with nobody to fight: getting a drone ready and sending it up. `None` when it has
 /// none, no one to send it at, or is too near the fighting.
 pub(super) fn launch(world: &mut World, id: u32, bot: &mut Bot, at: [f32; 3], idle: InputFrame, dt: f32) -> Option<InputFrame> {
@@ -150,7 +162,7 @@ pub(super) fn launch(world: &mut World, id: u32, bot: &mut Bot, at: [f32; 3], id
         if !(world.tick + id).is_multiple_of(LOOK_EVERY) {
             return None;
         }
-        let seen = known(world, id);
+        let seen = told(world, id, bot.fires_on);
         let there = operator.stand.is_some_and(|[x, z]| distance_2d(at, [x, 0.0, z]) < AT_STAND);
         if !there && seen.iter().any(|&other| position_of(world, other).is_some_and(|other| distance_2d(at, other) < FAR_BEHIND)) {
             return None;
@@ -182,7 +194,7 @@ pub(super) fn launch(world: &mut World, id: u32, bot: &mut Bot, at: [f32; 3], id
 /// What the drone of operator `id`, with `left` seconds in its battery, does about its mark at every look: keeps after them, finds
 /// another, or, with no one left, gives up.
 #[allow(clippy::too_many_arguments)]
-fn look(world: &mut World, id: u32, operator: &mut Operator, skill: f32, vid: u32, left: f32, at: [f32; 3], body: [f32; 3]) {
+fn look(world: &mut World, id: u32, operator: &mut Operator, skill: f32, place: Option<([f32; 2], f32)>, vid: u32, left: f32, at: [f32; 3], body: [f32; 3]) {
     if vec3::distance(at, operator.mark) < COMMITTED && operator.dives {
         return;
     }
@@ -192,7 +204,7 @@ fn look(world: &mut World, id: u32, operator: &mut Operator, skill: f32, vid: u3
     let since = world.tick.wrapping_sub(operator.seen) as f32 / TICK_RATE as f32;
     if let Some((target, there)) = mark {
         let near = distance_2d(at, there);
-        if (near < SEES && sees(world, target, there)) || (near > OVER && known(world, id).contains(&target)) {
+        if (near < SEES && sees(world, target, there)) || (near > OVER && told(world, id, place).contains(&target)) {
             let moved = vec3::sub(there, operator.mark).map(|v| v / since.max(1e-3));
             operator.velocity = if since < 1.0 && vec3::length(moved) < TOP_DRIVING { moved } else { [0.0; 3] };
             (operator.mark, operator.seen, operator.lost) = (there, world.tick, false);
@@ -203,7 +215,7 @@ fn look(world: &mut World, id: u32, operator: &mut Operator, skill: f32, vid: u3
         }
     }
     // Whoever its side sees, and whom the drone does.
-    let told = known(world, id);
+    let told = told(world, id, place);
     let reach = ((left - TO_SPARE) * DRONE_SPEED).max(0.0);
     let about: Vec<u32> = world.entities.all::<Player>().filter_map(|(other, _)| Some((other, position_of(world, other)?))).filter(|&(other, there)| distance_2d(body, there) < DRONE_RANGE && (told.contains(&other) || (distance_2d(at, there) < FINDS && sees(world, other, there)))).map(|(other, _)| other).collect();
     match pick(world, id, operator, at, &about, [0.0, reach], false) {
@@ -226,7 +238,7 @@ pub(super) fn fly(world: &mut World, id: u32, bot: &mut Bot, vid: u32, idle: Inp
     let at = pose.position;
     (bot.mode, bot.sight.sees) = (BotMode::Patrol, false);
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
-        look(world, id, &mut operator, bot.aim.skill, vid, left, at, body);
+        look(world, id, &mut operator, bot.aim.skill, bot.fires_on, vid, left, at, body);
     }
     let Some(target) = operator.target else {
         // Nobody to fly it at: it is given up, and the next is on its way.

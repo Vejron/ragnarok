@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::terrain::Ground;
 
-pub const WORLD_VERSION: u8 = 48;
+pub const WORLD_VERSION: u8 = 49;
 
 /// `Manifest::theme`: the world as it always was.
 pub const THEME_PLAIN: u8 = 0;
@@ -150,8 +150,8 @@ pub struct Manifest {
     /// without it. Only drawn.
     pub tint_all: bool,
     /// The fuel stations, whole for the same reason as the lifts: they stand from the start
-    /// (`shared::station`), the server fills the tank of a vehicle within `FUEL_STATION_REACH` of one
-    /// and heals whatever goes through its wash, and the client draws them and marks them on the map.
+    /// (`shared::station`), the server heals whatever goes through the wash
+    /// of one, and the client draws them and marks them on the map.
     /// From OpenStreetMap's `amenity=fuel`.
     pub fuel_stations: Vec<FuelStation>,
     /// The vehicle dealers (`shared::dealer`, GAME-MODES.md#vehicle-dealers), whole for the same reason: each a carport
@@ -162,6 +162,23 @@ pub struct Manifest {
     /// counts throws from their tees into their baskets, and the client lays a pad on every tee. Their
     /// baskets also stand in the tiles, as `TREE_BASKET`s. From OpenStreetMap's `disc_golf=*`.
     pub disc_golf: Vec<DiscHole>,
+    /// The military airfields (`crate::airfield`, GAME-MODES.md#the-front), whole for the same reason: the
+    /// server's pilots taxi, take off and land by them and an army is parked on them, and the client draws
+    /// what is painted and stands about on them. Their strips, their asphalt and their buildings are in the
+    /// tiles. From the world's `area.json`.
+    pub airfields: Vec<Airfield>,
+}
+
+/// A military airfield (`crate::airfield`), laid out in its own frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Airfield {
+    /// The middle of the site, centimetres.
+    pub at: [i32; 2],
+    /// The way aircraft take off and land, milliradians, as a vehicle's heading: 0 towards -Z and
+    /// positive to the left.
+    pub yaw: i16,
+    /// Height of the site, which is level, centimetres.
+    pub base: i32,
 }
 
 /// A disc golf hole: from any of its tees into any of its baskets (a course often has a short and a
@@ -411,7 +428,7 @@ pub struct Tile {
     /// collided with is these, with the windows cut out and the pieces in blasted cells gone
     /// (`facade`). Empty when no building of the tile has one.
     pub look: Look,
-    /// The tombstones of the graveyards in the tile (`Grave`): solid, and nothing breaks them.
+    /// The tombstones of the graveyards in the tile (`Grave`): solid, and easily broken.
     pub graves: Vec<Grave>,
 }
 
@@ -720,15 +737,20 @@ pub struct WorldFile {
     /// The disc golf holes, from the manifest.
     #[serde(skip)]
     pub disc_golf: Vec<DiscHole>,
+    /// The military airfields, from the manifest.
+    #[serde(skip)]
+    pub airfields: Vec<Airfield>,
     /// Every ski track. Filled by `assemble`.
     #[serde(skip)]
     pub ski: Vec<SkiTrail>,
     /// Every fence, wall and power line, in its tile's order, with the `(col, row)` of the tile it came in. Filled by `assemble`.
     #[serde(skip)]
     pub lines: Vec<(u16, u16, Line)>,
-    /// Every tombstone. Filled by `assemble`.
+    /// Every tombstone, and `graves[i]`'s identity. Filled by `assemble`.
     #[serde(skip)]
     pub graves: Vec<Grave>,
+    #[serde(skip)]
+    pub grave_ids: Vec<ObjId>,
     /// Each tile's stony ground (`Tile::stones`), by its `(col, row)`; tiles without any are left out.
     /// Filled by `assemble`.
     #[serde(skip)]
@@ -1296,7 +1318,8 @@ pub struct Tree {
     pub solid: bool,
 }
 
-/// One tombstone of a graveyard. It stands upright on the ground, is solid, and nothing breaks it.
+/// One tombstone of a graveyard. It stands upright on the ground. It stops soldiers and rounds, and it is easily
+/// broken (`GRAVE_HP`): whatever drives into it goes on through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grave {
     /// Where it stands, centimetres.
@@ -1343,6 +1366,9 @@ pub const GRAVE_KINDS: [GraveKindDef; 3] = [
 pub fn grave_kind_def(kind: u8) -> &'static GraveKindDef {
     GRAVE_KINDS.iter().find(|def| def.kind == kind).unwrap_or(&GRAVE_KINDS[0])
 }
+
+/// What a tombstone takes before it breaks: a round does it, or any blast near it.
+pub const GRAVE_HP: u16 = 10;
 
 impl Grave {
     /// The way its face looks, radians.
@@ -1549,6 +1575,7 @@ impl WorldFile {
             fuel_stations: manifest.fuel_stations.clone(),
             dealers: manifest.dealers.clone(),
             disc_golf: manifest.disc_golf.clone(),
+            airfields: manifest.airfields.clone(),
             ..Default::default()
         };
         let grid = manifest.grid() as usize;
@@ -1574,6 +1601,7 @@ impl WorldFile {
         for (col, row, tile) in tiles {
             world.ski.extend(tile.ski.iter().cloned());
             world.lines.extend(tile.lines.iter().map(|line| (col, row, line.clone())));
+            world.grave_ids.extend((0..tile.graves.len()).map(|index| ObjId { col, row, index: index as u32 }));
             world.graves.extend(tile.graves.iter().copied());
             if !tile.stones.is_empty() {
                 world.stones.push((col, row, tile.stones.clone()));
@@ -1762,6 +1790,7 @@ mod tests {
             fuel_stations: vec![FuelStation { at: [1_200, -3_400], yaw: 1_571, base: 250 }],
             dealers: vec![Dealer { at: [-5_000, 800], yaw: -3_000, base: 410 }],
             disc_golf: vec![DiscHole { number: 3, par: 4, tees: vec![[100, 200], [-300, 250]], baskets: vec![[9_000, -4_000]] }],
+            airfields: vec![Airfield { at: [39_000, -120_800], yaw: -1_833, base: 1_590 }],
         };
         assert_eq!(Manifest::decode(&manifest.encode()).unwrap(), manifest);
         // A bus line knows its length, and where it is and which way it runs any distance along it.

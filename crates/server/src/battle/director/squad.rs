@@ -47,13 +47,15 @@ impl Stand {
 }
 
 /// Puts those of `posts` who fight on foot into squads. Those who walk come first, then those who are flown in: they have no carrier, and get the
-/// places in the middle.
+/// places in the middle. The walkers of a garrison are a squad of their own, and those who have a place of their own to be at are in none.
 pub(super) fn muster(posts: &mut [Post], units: &[Unit]) {
     let mut walkers = 0;
     let mut keys = Vec::with_capacity(posts.len());
     for post in posts.iter() {
         keys.push(match post.unit {
-            None if !post.operator => {
+            _ if post.operator || !post.beat.is_empty() => None,
+            None if post.garrison.is_some() => post.garrison.map(|garrison| (0, garrison)),
+            None => {
                 walkers += 1;
                 Some((0, (walkers - 1) / FOOT_SQUAD))
             }
@@ -89,10 +91,10 @@ impl Director {
             let spot = Stand { at: spot?, look };
             return Some(Stand { at: spot.off(-BEHIND_IT, 0.0), look });
         }
-        let takes = goal.at == battle.target(side).at;
+        let takes = battle.places().position(|place| place.at == goal.at).is_some_and(|n| battle.can_take(side, n));
         let look = platoon::out_from(battle, side, goal, !takes).map(|v| if takes { -v } else { v });
-        // From the middle out, one to the right and one to the left.
-        let (row, n) = (member.squad / ABREAST, member.squad % ABREAST);
+        // From the middle out, one to the right and one to the left. On a front few squads ever come to one place.
+        let (row, n) = (if battle.is_front() { 0 } else { member.squad / ABREAST }, member.squad % ABREAST);
         let aside = n.div_ceil(2) as f32 * SQUADS_APART * if n % 2 == 1 { 1.0 } else { -1.0 };
         let ahead = goal.radius * if takes { -FIRST_ROW } else { FIRST_ROW } - row as f32 * ROWS_APART;
         let most = goal.radius * FURTHEST_OUT / ahead.hypot(aside).max(goal.radius * FURTHEST_OUT);
@@ -106,7 +108,7 @@ impl Director {
         let (unit, (place, holds)) = (&self.units[side][u], platoon.place.as_ref()?);
         let fights = platoon.state == platoon::State::Fighting && unit.out && !unit.left;
         (fights && self.driver(world, side, u).is_some() && !disabled(world, unit.vid)).then(|| {
-            let out = platoon::turned(platoon::out_from(battle, side, place, *holds), if *holds { 0.0 } else { platoon.wing.turn() });
+            let out = platoon.faces(battle, side, place, *holds);
             (unit.spot, if *holds { out } else { out.map(|v| -v) })
         })
     }

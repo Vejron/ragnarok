@@ -97,7 +97,9 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | Clouds | `engine/src/passes/sky.ts` | `vkengine/src/clouds.rs` | Checks generated from the browser's: the cloud map byte for byte, the drift within a centimetre |
 | Shaders | `engine/src/**/*.wgsl.ts`, inline WGSL | `vkengine/src/shaders/*.slang` | Hand, and meant to differ (one pass on a tiled GPU; grass and bark read from textures worked out once) |
 | A battle's flags and emblems | `render/flags.ts`, `presenters/emblems.ts` | `quest/colours.rs` | Which flag is up, how far and how it ripples is `client_core::flag`, one copy; where the emblems are is `looks::emblems`; both draw `battle.glb`. The drawing by hand |
-| A battle's front: the bar, the maps' points and vehicles, the side picked | `front.ts`, `hud/panels.ts`, `hud/map.ts`, `App.vue` | `quest/wrist.rs`, `menu.rs` | Hand; what they draw is the `front` message |
+| A battle's front: the bar, the maps' points and vehicles, a side's orders and what threatens it, the side picked | `front.ts`, `hud/panels.ts`, `hud/map.ts`, `App.vue` | `quest/wrist.rs`, `menu.rs` | Hand; what they draw is the `front` message. An order that has not set out yet is dashed in the browser and faint on the Quest, whose bar has a front's halves in a row each |
+| What is called out to a side of a front | `notices.ts`, `hud/panels.ts` | `quest/world.rs`, `notice.rs` | Hand; the words are the server's (`notice`), the sounds `looks::sounds`' |
+| What is painted on an airfield, its lamps and its windsock | `render/airfields.ts`, through `airfieldFittings` | `quest/airfields.rs` | What there is and where is `shared::airfield::fittings`, one copy; the drawing by hand |
 | A battle's losses, ranks and insignia | `scoreboard.ts`, `hud/panels.ts`, `hud/paint.ts` | `quest/wrist.rs` | The ranks are `shared::ranks` and the insignia `looks::ranks`, one copy each; the table and the drawing by hand |
 | What has just been earned in a battle | `notices.ts`, `hud/panels.ts` | `quest/world.rs`, `notice.rs` | Hand: the browser lists it under the rank, the Quest shows it before the eyes, but for what is worth only 1, as a bot killed. The words are the server's (`earned`) |
 | HUD, minimap | `hud/`, `blips.ts` | `quest/wrist.rs` | Hand |
@@ -180,9 +182,10 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
   - A crater has no scorch, and what stands by it stays at the old ground. A Titan's footprint is bare earth in the shape of its sole, without the browser's pressed walls, bars and squeezed soil.
   - Seams at dug tiles.
 - **Buildings:** what is fitted to them (`Finish::Full` in `worldmesh::buildings`: window bars and sills, gutters and downpipes, parapets, ridge caps, balconies, roof boxes, shop signs, canopies and steps), the soft shade under eaves and in inner corners, and the baked relief of boards, brick and tiles (`worldmesh::surfaces::walls`). The Quest asks for `Finish::Plain` and works its patterns out as flat lines (`walls_look`).
+- **Graveyards:** the tombstones (`render/graves.ts`), which stop a soldier there without being seen.
 - **The ground:** its grain (`worldmesh::surfaces`: tufts, soil and stones at any distance), of which the Quest has only strokes of grass near the eye; road dust; turf blades and sedge; the forest floor's plants and timber; the gardens' plants and flower beds; wheat stalks and the crop lid; rock detail near the eye.
 - **Water:** a river's look (its current, foam, stir and stain), the wave field and wakes, the refined water near the eye, and spray.
-- **People:** a zombie's green skin and dirt.
+- **People:** a zombie's green skin and dirt, and the relief, shine and part of the shade baked for the soldiers' uniform (`player.normal.ktx2`, `player.surface.ktx2`; [PEOPLE.md](PEOPLE.md#the-soldiers-uniform)). Its colours, dye and seams are drawn.
 - **Trees and rocks:** a rock tipped and stretched by its place, and its moss, lichen and winter snow; trees swaying in the wind and leaves shivering.
 - **Not yet heard or tried on the headset:** sound's second pass, and voice chat (which has no TURN server).
 

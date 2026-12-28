@@ -4,7 +4,7 @@ use crate::entities::{Health, HurtBy};
 use crate::game::{Command, Game, Outgoing};
 use sim::STANDING_Y;
 use shared::protocol::{FLAG_LAMP, FLAG_SIREN, InputFrame, KIND_AIR_AMBULANCE, KIND_DRONE, KIND_POLICE_CAR, THRUST_AIR, THRUST_BOOST, THRUST_LIFT};
-use shared::world::{Road, WORLD_VERSION, WorldFile};
+use shared::world::{ObjId, Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
 /// A flat world with one road along X, and spawn points on it.
@@ -753,7 +753,8 @@ fn a_gentle_landing_does_no_harm() {
     let pose = game.world.physics.car_pose(vid).unwrap();
     // Coming in at 22 m/s and sinking at a metre and a half a second.
     game.world.physics.set_car_dive(vid, [pose.position[0], 3.0, pose.position[2]], pose.yaw(), -0.07, 22.0);
-    let events = crash_events(&mut game, 180);
+    // It may hop once before it settles.
+    let events = crash_events(&mut game, 300);
     assert_eq!(game.world.entities.of::<Health>(vid).hp, vehicle_hp(KIND_PLANE), "{events:?}");
     let landed = game.world.physics.car_pose(vid).unwrap();
     assert!(landed.up_y > 0.95 && landed.position[1] < PLANE_MAIN_FOOT + 0.2, "it is down on its wheels: {landed:?}");
@@ -847,19 +848,16 @@ fn a_gullwing_driver_brakes_on_jump_and_boosts_on_run() {
     assert!(vec3::length(pose.velocity) < moving - 3.0, "it brakes: {} from {moving}", vec3::length(pose.velocity));
 }
 
-/// A game with one pine just in front of where a vehicle of `kind` is set down facing it, and the
-/// vehicle's speed (m/s) one tick before and the tick the tree fell, and what it lost the tick before
+/// A vehicle of `kind` driven at `speed` m/s into what `world` has standing at (15, 1), just in front of it, in
+/// tile (2, 3): its speed (m/s) one tick before and the tick something of it broke, and what it lost the tick before
 /// that, which is only the brake of a vehicle with nobody in it.
-fn drive_into_a_pine(kind: u8, speed: f32) -> Option<(f32, f32, f32)> {
-    use shared::world::{ObjId, TREE_PINE, Tree};
+fn drive_into(kind: u8, speed: f32, world: WorldFile) -> Option<(f32, f32, f32)> {
     let map = WorldFile {
         version: WORLD_VERSION,
         half_extent: 30_000,
         spawns: (0..14).map(|i| [i * 2500 - 15_000, 20_000]).collect(),
         placed_vehicles: vec![shared::world::PlacedVehicle { kind, at: [0, 20_000], yaw: 0.0 }],
-        trees: vec![Tree { x: 1500, z: 100, base: 0, height: 1600, crown: 300, kind: TREE_PINE, solid: true }],
-        tree_ids: vec![ObjId { col: 2, row: 3, index: 0 }],
-        ..Default::default()
+        ..world
     };
     let mut game = Game::new(map, 0).unwrap();
     let vid = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == kind).unwrap().0;
@@ -880,6 +878,13 @@ fn drive_into_a_pine(kind: u8, speed: f32) -> Option<(f32, f32, f32)> {
         braked = before - after;
     }
     None
+}
+
+/// `drive_into` a pine.
+fn drive_into_a_pine(kind: u8, speed: f32) -> Option<(f32, f32, f32)> {
+    use shared::world::{TREE_PINE, Tree};
+    let pine = Tree { x: 1500, z: 100, base: 0, height: 1600, crown: 300, kind: TREE_PINE, solid: true };
+    drive_into(kind, speed, WorldFile { trees: vec![pine], tree_ids: vec![ObjId { col: 2, row: 3, index: 0 }], ..Default::default() })
 }
 
 #[test]
@@ -897,39 +902,10 @@ fn a_jeep_is_jolted_by_the_tree_it_fells() {
     assert!(after < before * 0.8, "{before} -> {after}");
 }
 
-/// As `drive_into_a_pine`, with a fence or wall of `line` across the vehicle's way in 3 m pieces
-/// instead of the pine: its speeds one tick before and the tick the first piece broke, and what it
-/// lost the tick before that.
+/// `drive_into` a fence or wall of `line` across its way, in 3 m pieces.
 fn drive_into_a_line(kind: u8, speed: f32, line: u8) -> Option<(f32, f32, f32)> {
     let points: Vec<[i32; 2]> = (0..=10).map(|i| [i * 300, 100]).collect();
-    let map = WorldFile {
-        version: WORLD_VERSION,
-        half_extent: 30_000,
-        spawns: (0..14).map(|i| [i * 2500 - 15_000, 20_000]).collect(),
-        placed_vehicles: vec![shared::world::PlacedVehicle { kind, at: [0, 20_000], yaw: 0.0 }],
-        lines: vec![(2, 3, shared::world::Line { kind: line, base: vec![0; points.len()], points, end: true })],
-        ..Default::default()
-    };
-    let mut game = Game::new(map, 0).unwrap();
-    let vid = game.world.entities.all::<Vehicle>().find(|(_, vehicle)| vehicle.kind == kind).unwrap().0;
-    game.world.physics.reset_car(vid, [15.0, 1.3, 3.55 + sim::half_extents(kind)[2]], 0.0);
-    for _ in 0..60 {
-        Vehicles.on_tick(&mut game.world, TICK_DT);
-    }
-    game.world.physics.kick_car(vid, [0.0, 0.0, -speed]);
-    let flat = |velocity: [f32; 3]| velocity[0].hypot(velocity[2]);
-    let mut braked = 0.0;
-    for _ in 0..120 {
-        let before = flat(game.world.physics.car_pose(vid)?.velocity);
-        Vehicles.on_tick(&mut game.world, TICK_DT);
-        let after = flat(game.world.physics.car_pose(vid)?.velocity);
-        if !game.world.destroyed.is_empty() {
-            assert!(game.world.destroyed.iter().all(|felled| matches!(felled.object, Obj::Line(id) if (id.col, id.row) == (2, 3))));
-            return Some((before, after, braked));
-        }
-        braked = before - after;
-    }
-    None
+    drive_into(kind, speed, WorldFile { lines: vec![(2, 3, shared::world::Line { kind: line, base: vec![0; points.len()], points, end: true })], ..Default::default() })
 }
 
 #[test]
@@ -945,6 +921,17 @@ fn a_car_breaks_the_fence_it_drives_through_and_barely_slows() {
     // A tank does not feel it at all.
     let (before, after, braked) = drive_into_a_line(KIND_TANK, 8.0, LINE_FENCE).expect("the tank broke the fence");
     assert!(before - after < braked + 0.05, "{before} -> {after}, against {braked} the tick before");
+}
+
+#[test]
+fn a_car_knocks_over_the_tombstone_it_drives_into_and_barely_slows() {
+    use shared::world::{GRAVE_CROSS, Grave};
+    let stone = || WorldFile { graves: vec![Grave { x: 1500, z: 100, base: 0, yaw: 0, kind: GRAVE_CROSS }], grave_ids: vec![ObjId { col: 2, row: 3, index: 0 }], ..Default::default() };
+    let (before, after, braked) = drive_into(KIND_JEEP, 10.0, stone()).expect("the jeep broke the stone");
+    let lost = before - after - braked;
+    assert!(lost > 0.2 && lost < 1.0, "{before} -> {after}, against {braked} the tick before");
+    // Slowly too, braking as it comes: it is in no vehicle's way.
+    assert!(drive_into(KIND_JEEP, 6.0, stone()).is_some());
 }
 
 #[test]
@@ -1138,7 +1125,7 @@ fn a_car_grazing_a_guard_rail_slides_along_it_unhurt_and_a_square_hit_breaks_it(
 
 /// A 10 m house 6 m tall round `(60, 0)`, on flat ground with nothing else: its near wall faces -X at x = 55.
 fn game_with_a_house() -> (Game, shared::world::ObjId) {
-    use shared::world::{Building, CollisionMesh, ObjId};
+    use shared::world::{Building, CollisionMesh};
     let v = |x: f32, y: f32, z: f32| [(x * 100.0) as i32, (y * 100.0) as i32, (z * 100.0) as i32];
     let vertices = vec![v(55.0, 0.0, -5.0), v(65.0, 0.0, -5.0), v(65.0, 0.0, 5.0), v(55.0, 0.0, 5.0), v(55.0, 6.0, -5.0), v(65.0, 6.0, -5.0), v(65.0, 6.0, 5.0), v(55.0, 6.0, 5.0)];
     let triangles = vec![[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2]];

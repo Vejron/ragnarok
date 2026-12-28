@@ -96,11 +96,11 @@ fn in_a_battle_a_persons_vehicle_mends_once_it_has_been_left_alone_and_its_track
     let track = shared::armor::Part::TrackLeft.slot().unwrap();
     let full = game.world.entities.of::<Health>(vid).max;
     game.world.entities.of_mut::<Health>(vid).hp = 1;
-    crate::mechanics::for_tests::hit_part(&mut game.world, vid, track, 200.0);
+    crate::mechanics::for_tests::hit_part(&mut game.world, vid, track, 200.0, None);
     let part = |game: &Game| game.world.entities.of::<Vehicle>(vid).parts[track];
     run(&mut game, VEHICLE_DELAY - 0.2);
     assert_eq!((hp(&game, vid), part(&game)), (1, 0), "not while the hurt is fresh");
-    run(&mut game, 0.2 + MEND_SECONDS / 2.0);
+    run(&mut game, 0.2 + VEHICLE_SECONDS / 2.0);
     assert!((i32::from(hp(&game, vid)) - 1 - i32::from(full) / 2).abs() <= 2 && part(&game) > 20, "half way: {} and {}", hp(&game, vid), part(&game));
     // With nobody in it, it stays as it is.
     crate::mechanics::alight(&mut game.world, id);
@@ -121,7 +121,7 @@ fn outside_a_battle_a_vehicle_does_not_mend() {
 fn a_fire_in_a_persons_vehicle_goes_out_in_a_battle_and_burns_it_down_elsewhere() {
     for (at_war, lives) in [(true, true), (false, false)] {
         let (mut game, _, vid) = in_a_tank(at_war);
-        crate::mechanics::for_tests::hit_part(&mut game.world, vid, shared::armor::Part::Fuel.slot().unwrap(), 200.0);
+        crate::mechanics::for_tests::hit_part(&mut game.world, vid, shared::armor::Part::Fuel.slot().unwrap(), 200.0, None);
         assert!(game.world.entities.has::<Burning>(vid));
         run(&mut game, 7.0);
         assert_eq!(game.world.entities.has::<Burning>(vid), !lives);

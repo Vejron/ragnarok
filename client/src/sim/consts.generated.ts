@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 141
+export const PROTOCOL_VERSION = 143
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -310,6 +310,12 @@ export const KIND_PE2 = 68
 
 /** The army jeep: a short, open four-by-four with a roll cage and four seats. */
 export const KIND_ARMY_JEEP = 69
+
+/**
+ * A soldier who is an army's officer (GAME-MODES.md#the-front): replicated as a soldier is, and drawn in
+ * a peaked cap and a dark tunic, so they can be told from the rest.
+ */
+export const KIND_COMMANDER = 70
 
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
@@ -1528,7 +1534,10 @@ export const CROUCH_DROP = CROUCH_EYE_DROP
 export const PRONE_HURT_HALF_LENGTH = 0.47
 export const PRONE_HURT_RADIUS = 0.38
 
-/** A whole day and night, seconds (an hour), and where in it (0 midnight, 0.5 noon) tick 0 falls. */
+/**
+ * A whole day and night, seconds (an hour), and where in it (0 midnight, 0.5 noon) tick 0 falls, in a
+ * world whose scenario says nothing else (`day::Day`).
+ */
 export const DAY_SECONDS = 3600.0
 export const DAY_START_PHASE = 0.36
 
@@ -1733,36 +1742,6 @@ export const WRECK_TOPPLE_TICKS = 3 * TICK_RATE
 
 /** How fast (m/s) a heavy wreck is jolted upwards as it goes up: enough to be seen, not to leave the ground. */
 export const WRECK_JOLT = 2.0
-
-/** How many times faster a vehicle burns its fuel while its driver holds the boost. */
-export const FUEL_BOOST_BURN = 2.0
-
-/**
- * What an engine burns with a player at the wheel and the throttle at rest, a share of what it
- * burns flat out.
- */
-export const FUEL_IDLE_BURN = 0.05
-
-/**
- * How long a full tank takes to run out through a holed fuel tank (the part hurt), seconds. It
- * leaks whether the vehicle is driven or parked.
- */
-export const FUEL_LEAK_HURT_SECONDS = 120.0
-
-/** How long a full tank takes to run out of a fuel tank shot to pieces (the part gone), seconds. */
-export const FUEL_LEAK_GONE_SECONDS = 20.0
-
-/** How long a fuel station takes to fill an empty tank, seconds. */
-export const FUEL_FILL_SECONDS = 10.0
-
-/** How near a fuel station a vehicle fills up, metres on the ground plane. */
-export const FUEL_STATION_REACH = 30.0
-
-/**
- * How long a vehicle stands empty of fuel and of crew before it is taken back to where it was
- * placed, seconds. It goes only while no player is within `HEAL_CLEAR` of it.
- */
-export const FUEL_STRANDED_SECONDS = 5 * 60
 
 /**
  * How far apart two fuel stations of a map are at least, metres: the importer makes one of the
@@ -4212,8 +4191,8 @@ export const PLANE_STALL_DROP = 1.5
 
 /**
  * What lopsided wings do by themselves, rad/s with one side gone at the stall speed (more faster, up to
- * half as much again, and in proportion with one side only hurt): the roll over towards the weaker side,
- * the turn after it and the nose dropping. A wing shot away spins the plane down out of control.
+ * half as much again, and by the square of what it has lost with one side only hurt): the roll over towards the weaker side,
+ * the turn after it and the nose dropping. A wing shot away spins the plane down out of control; one that is hurt can be held up.
  */
 export const PLANE_LOPSIDED_ROLL = 3.5
 export const PLANE_LOPSIDED_YAW = 0.9

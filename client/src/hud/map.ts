@@ -1,10 +1,10 @@
 import { circleOnMap } from '@/sim/minimap'
 import type { MapTiles } from './maptiles'
 import { INK_CSS } from './paint'
-import { enemyOf, sideColor, type FrontView } from '@/front'
+import { FOUGHT, enemyOf, sideColor, type FrontView } from '@/front'
 import { AMBULANCE_COLOR, type Blip } from '@/blips'
 import { cssColor } from '@/profile'
-import { KIND_BV206 } from '@/net/codec'
+import { KIND_BV206, ORDER_ATTACK, ORDER_COUNTER, ORDER_HELP } from '@/net/codec'
 
 /** The paper colour of the map picture, the importer's `LAND`. */
 export const PAPER = '#e9e5d9'
@@ -32,13 +32,13 @@ export interface MapMarks {
   circle: { x: number; z: number; radius: number } | null
   /** Where the delivery job in hand sends the reader (GAME-MODES.md#deliveries), if anywhere. */
   target?: { x: number; z: number } | null
-  /** The world's fuel stations, metres (VEHICLES.md#fuel). */
+  /** The world's fuel stations, metres (VEHICLES.md#fuel-stations). */
   stations?: readonly (readonly [number, number])[]
   /** The world's vehicle dealers, metres (GAME-MODES.md#vehicle-dealers). */
   dealers?: readonly (readonly [number, number])[]
   /** The battle, if there is one (GAME-MODES.md#the-battle). */
   front?: FrontView | null
-  /** 0..1, for the pulse of the backpack's circle. */
+  /** 0..1, for the pulse of the backpack's circle and of what is fought over. */
   pulse: number
 }
 
@@ -112,10 +112,19 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
       const { left, top, r, pip } = circleOnMap(place.x, place.z, place.radius, cx, cz, perMetre, width, height)
       const color = cssColor(sideColor(place.owner))
       const fought = place.taker !== 0 || place.contested
+      // The enemy is on its way there, which blinks twice a pulse.
+      const alarm = place.alarm !== 0 && (marks.pulse * 2) % 1 < 0.6
       if (pip) {
         // Off the map, only the one being fought over is pointed to.
-        if (fought) disc(g, pip.left, pip.top, 5 * scale, cssColor(sideColor(place.taker || place.owner)), 1.5 * scale)
+        if (fought || alarm) disc(g, pip.left, pip.top, 5 * scale, fought ? cssColor(sideColor(place.taker || place.owner)) : cssColor(FOUGHT), 1.5 * scale)
         continue
+      }
+      if (alarm) {
+        g.beginPath()
+        g.arc(left, top, Math.max(4 * scale, r) + 4 * scale, 0, Math.PI * 2)
+        g.lineWidth = 3 * scale
+        g.strokeStyle = cssColor(FOUGHT)
+        g.stroke()
       }
       g.beginPath()
       g.arc(left, top, Math.max(4 * scale, r), 0, Math.PI * 2)
@@ -127,6 +136,11 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
       g.strokeStyle = fought && place.taker ? cssColor(sideColor(place.taker)) : color
       g.stroke()
       g.globalAlpha = 1
+    }
+    // The side's own orders: from where whoever has each is now to the place it is for.
+    for (const order of marks.front.orders) {
+      const place = marks.front.places[order.place]
+      if (place) orderArrow(g, at(order.x, order.z), at(place.x, place.z), place.radius * perMetre, order.kind, order.left > 0, cssColor(sideColor(marks.front.side)), scale)
     }
     // The side's own vehicles, and over them the enemy's that it has in sight, each in its own side's colour.
     for (const [vehicles, side] of [[marks.front.vehicles, marks.front.side], [marks.front.seen, enemyOf(marks.front.side)]] as const) {
@@ -186,6 +200,43 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
 
   const [ax, ay] = at(marks.x, marks.z)
   arrow(g, ax, ay, -marks.yaw, scale, marks.front?.side ? cssColor(sideColor(marks.front.side)) : ARROW)
+}
+
+/**
+ * An order of the side's own on the map: an arrow from (`fx`, `fz`) to the edge of the circle `radius` px round (`tx`, `tz`), edged
+ * in white. Those on the ground have a heavy one, dashed for as long as they are `waiting` to set out; what is flown or fired there a thin one.
+ */
+function orderArrow(g: CanvasRenderingContext2D, [fx, fz]: [number, number], [tx, tz]: [number, number], radius: number, kind: number, waiting: boolean, color: string, scale: number) {
+  const length = Math.hypot(tx - fx, tz - fz) - Math.max(6 * scale, radius)
+  const onGround = kind === ORDER_ATTACK || kind === ORDER_COUNTER || kind === ORDER_HELP
+  const [wide, head] = onGround ? [3 * scale, 8 * scale] : [1.6 * scale, 6 * scale]
+  if (length <= head) return
+  g.save()
+  g.translate(fx, fz)
+  g.rotate(Math.atan2(tz - fz, tx - fx))
+  g.lineCap = 'butt'
+  g.lineJoin = 'round'
+  for (const [width, ink] of [[wide + 2 * scale, '#fff'], [wide, color]] as const) {
+    g.strokeStyle = g.fillStyle = ink
+    g.lineWidth = width
+    g.setLineDash(waiting ? [7 * scale, 5 * scale] : [])
+    g.beginPath()
+    g.moveTo(0, 0)
+    g.lineTo(length - head, 0)
+    g.stroke()
+    g.setLineDash([])
+    g.beginPath()
+    g.moveTo(length, 0)
+    g.lineTo(length - head, head * 0.6)
+    g.lineTo(length - head, -head * 0.6)
+    g.closePath()
+    if (ink === '#fff') {
+      g.lineWidth = 2 * scale
+      g.stroke()
+    }
+    g.fill()
+  }
+  g.restore()
 }
 
 /** The reader's arrow: a triangle of `color` pointing where they look (up, north, at yaw 0), edged in white. */

@@ -1,7 +1,7 @@
 # Vehicle kinds
 
 One section per vehicle kind: what it is, what sets it apart to drive or to fight, and its seats and
-weapons in words. What all vehicles share (the driving model, seats and cabins, lamps, damage, fuel,
+weapons in words. What all vehicles share (the driving model, seats and cabins, lamps, damage,
 flight in general, drones and the overview sheet) is in [VEHICLES.md](VEHICLES.md). The Titan has a
 document of its own, [TITAN.md](TITAN.md).
 
@@ -464,10 +464,11 @@ take off along.
   warning blinks near the stall speed.
 - **Forward guns.** Two 20 mm cannon on the cowling, the Pbv's round (`pbv::CANNON`), fire in turn
   along the nose (`Aim::Fixed`, `Muzzle::Turns`), heat and jam.
-- **Bombs.** C drops one from the belly rack (`Fire::Drop`), only above a minimum height
-  (`Need::Height`). A bomb leaves with the plane's speed and bursts on what it meets. The pilot sees
-  its fall as a ribbon ([VEHICLES.md](VEHICLES.md), the bomb sight). The rack holds four
-  and gets one back every 30 s, in the air or on the ground (`Refill::Regrow`).
+- **Bombs.** C drops one from the belly rack (`Fire::Drop`), only above a minimum height (`Need::Height`). A
+  bomb leaves with the plane's speed and bursts on what it meets. The pilot sees its fall as a ribbon
+  ([VEHICLES.md](VEHICLES.md), the bomb sight). The rack holds four and gets one back every 30 s, in the air
+  or on the ground (`Refill::Regrow`), but in a world with [airfields](GAME-MODES.md#the-airfield) only
+  standing on an apron.
 - **On the ground** it sits back on its tail skid with its nose up, as `Spec::tail_up` hangs the rear wheels
   higher in the hull than the main pair.
 - **Sound.** A buzzy rotary whose note follows airspeed and throttle, a propeller beat, the wind in the
@@ -501,8 +502,10 @@ constants: the autopilot, the throttle settings, the ceiling and the turn back f
   does not roll the sights off a target. Further off it goes over to `autopilot`, which banks into a
   turn and pulls once banked.
 - **Nobody aboard**: no thrust, and the autopilot holds it in a gentle glide down.
-- **The edge**: near the world's edge the autopilot takes the controls and turns it back towards the
-  middle (`PLANE_EDGE_MARGIN`).
+- **The edge**: near where the world's land ends (`sim::edge`), which need not fill its square, the autopilot
+  takes the controls and turns it back (`PLANE_EDGE_MARGIN`).
+- **On its wheels**: rolling with its tail up it goes where the front wheels are steered, as if the pilot held it
+  straight with the rudder, and the brakes ease off as the nose drops, so it lands and stops without going over.
 
 #### Loops
 
@@ -550,8 +553,8 @@ far more slowly than the Spitfire and takes much more to bring down. It wants ab
 straight, flat run of 120 m to take off along.
 
 - **Bombs.** Twelve of the Camel's: four under the wing roots and eight in an open bay in the belly. Held, C
-  drops four a second, so a full load falls in a line some 130 m long at cruise. One comes back every 10 s, in the
-  air or on the ground. The bomb sight and the ribbon are the Camel's.
+  drops four a second, so a full load falls in a line some 130 m long at cruise. One comes back every 10 s, as
+  the Camel's do. The bomb sight and the ribbon are the Camel's.
 - **Nose guns.** Two 20 mm firing in turn straight ahead, more slowly than the fighters'.
 - **Rear gun.** The seaplane's machine gun behind the canopy, which rests over the tail and swings 120 degrees to
   either side of it (`PE2_REAR_YAW_LIMIT`), so never through the canopy. Its
@@ -805,7 +808,7 @@ that give little under it and take a blast beside it without falling, its arms
   as it lands. Fallen over it fires nothing, and its legs lie limp along it. It walks on roofs as on
   the ground.
 
-Each form keeps its own guns' heat and its own missiles, so folding is no reload; health, fuel and
+Each form keeps its own guns' heat and its own missiles, so folding is no reload; health and
 damage are the machine's. A wing shot off the jet is that leg of the robot.
 
 Both forms are plated all round with `SKUA_ARMOUR_MM` (50 mm): rifles, machine guns, autocannon (its own

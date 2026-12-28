@@ -1,7 +1,7 @@
 //! The browser's copy of the looks, `client/src/render/looks.generated.json`.
 
 use crate::blasts::{AFTERGLOW, BLASTS, BURN, Blast, BlastLight, COOK_OFFS, FLASH, SIZE_BOUNDS, SIZE_RADIUS, STRUCK_HIGH, THROWN, VARY, WEAPON_BLASTS};
-use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, LIE_BACK, pick};
+use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, COATS, COAT_YELLOW, LIE_BACK, pick};
 use crate::footfall::{PAD_ROUND, PADS, SMASHED, STEP_DUST, STEP_FELT, STEP_HEARD, STEP_SHAKE};
 use crate::engines::{ChopFilter, Drive, KINDS as SOUNDS, SynthSpec};
 use crate::effects::{BARE, BLOOD, BOLT_GREEN, BLOOD_THIN, CROWD, CROWD_SHARES, DUST, GROUND_THROWN, HALO, HAZE_SHARE, MIST, SNOW_THROWN, SPLASH_DROPS, SPLASH_RANGE, SPRAY, STRUCK, Soil, THRUSTER_RATE, WATER_THROWN, WRECK_HAZE, WRECK_THROWN};
@@ -178,6 +178,7 @@ fn figure_json() -> String {
         format!("\"people\": {{{}}}", list(PEOPLE, |people| format!("\"{}\": [{}]", people.name, names(people.bodies)))),
         format!("\"women\": [{}], \"tones\": [{}]", names(&WOMEN), names(&TONES)),
         format!("\"civilianTops\": [{}]", list(CIVILIAN_TOPS, |top| top.to_string())),
+        format!("\"coats\": [{}], \"coatYellow\": {COAT_YELLOW}", list(COATS, |(colour, cloth)| format!("[{colour}, {cloth}]"))),
         format!("\"zombie\": {{\"rags\": {ZOMBIE_RAGS}, \"skin\": {ZOMBIE_SKIN}, \"dirt\": {ZOMBIE_DIRT}, \"walkSpeed\": {ZOMBIE_WALK_SPEED}, \"stepsFrom\": {ZOMBIE_STEPS_FROM}}}"),
         format!("\"salts\": {{\"body\": {SALT_BODY}, \"top\": {SALT_TOP}, \"tone\": {SALT_TONE}}}"),
         format!("\"pickChecks\": [{}]", list(PICK_CASES, |(id, salt, n)| format!("[{id}, {salt}, {n}, {}]", pick(id, salt, n)))),

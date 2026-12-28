@@ -610,7 +610,7 @@ fn rehearsed_stroke(tick: u32) -> [[f32; 3]; 2] {
 /// Noon with no server, and until the clock has heard from it.
 fn day_phase(pinned: Option<f32>, link: Option<&Link>, now: f64) -> f32 {
     pinned.unwrap_or_else(|| match link {
-        Some(link) if link.client.clock.synced() => shared::day::phase(link.client.clock.tick_at(now) - link.client.clock.interp_delay()) as f32,
+        Some(link) if link.client.clock.synced() => link.client.day.phase(link.client.clock.tick_at(now) - link.client.clock.interp_delay()) as f32,
         _ => 0.5,
     })
 }
@@ -816,6 +816,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut streamer = Streamer::new(&manifest, Box::new(read));
 
     // The models of what moves, from beside the world's files, if there is a game to see them in.
+    let airfields = crate::airfields::Airfields::load(&mut engine, &manifest.airfields)?;
     let mut models = if options.server.is_some() { Models::load(&mut engine, &options.dir.with_file_name("models")) } else { Models::default() };
     let mut gunfire = Fire::new(&mut engine)?;
     let mut harm = Harm::new(&mut engine)?;
@@ -1680,6 +1681,14 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     }
                     // What is worth only 1, as a bot killed, would be before the eyes all the time: it counts on the wrist alone.
                     ServerMessage::Earned(earned) if earned.merit > 1 => notice.add(&format!("+{} {}", earned.merit, earned.what), now),
+                    // What is called out to the player's side of a front is read before their eyes, and heard.
+                    ServerMessage::Notice(called) if matches!(called.kind, shared::protocol::NOTICE_ORDER | shared::protocol::NOTICE_ALARM) => {
+                        let alarm = called.kind == shared::protocol::NOTICE_ALARM;
+                        notice.call(&called.text, alarm, now);
+                        if let Some(sound) = &mut sound {
+                            sound.radio(alarm);
+                        }
+                    }
                     ServerMessage::Marks(marks) => hull_marks.told(&marks.marks),
                     ServerMessage::Kill(kill) => {
                         harm.killed(&kill);
@@ -2140,7 +2149,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     let flags = shown.entity.flags.clone().unwrap_or_default();
                     // Someone on foot splashes into the water and out of it, and an ape is heard working
                     // its gun (a soldier's gait has them heard as it reloads, below).
-                    if matches!(shown.kind, KIND_APE | shared::consts::KIND_SOLDIER | shared::consts::KIND_ZOMBIE) && shown.entity.seated.is_none() {
+                    if matches!(shown.kind, KIND_APE | shared::consts::KIND_SOLDIER | shared::consts::KIND_COMMANDER | shared::consts::KIND_ZOMBIE) && shown.entity.seated.is_none() {
                         let centre = if shown.kind == KIND_APE && shown.entity.reach.is_some() { APE_CENTRE } else { STAND_CENTRE };
                         let level = link.client.world.physics.water_surface(x as f32, z as f32);
                         splashes.wade(shown.id, [x, y - f64::from(centre), z], level, seconds);
@@ -2386,8 +2395,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                 // The drawn tyres' slip, rolled just now; locked wheels slide without
                                 // running the revs away: the clutch is in.
                                 slip: if shown.entity.steer.as_ref().is_some_and(|steer| steer.slip < 0) { 0.0 } else { tyres.slip(shown.id) },
-                                // A towed gun has no engine, and an engine out of fuel does not run.
-                                powered: driven_ids.contains(&shown.id) && hp > 0.0 && !def.body.towed && shown.entity.fuel.as_ref().is_none_or(|fuel| fuel.level != 0),
+                                // A towed gun has no engine.
+                                powered: driven_ids.contains(&shown.id) && hp > 0.0 && !def.body.towed,
                                 hp,
                                 max_hp: f32::from(def.hp),
                                 wheels,
@@ -3012,6 +3021,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     for at in fired_rockets {
                         sound.launch(at, crate::sound::Launch::Rocket);
                     }
+                    for (n, [x, z]) in flying_flags.raided() {
+                        engines.air_raid(n, [x, link.client.world.ground_at(x, z).unwrap_or(0.0), z]);
+                    }
                     engines.hear(sound, &heard_vehicles, seconds);
                     for splash in splashes.heard.drain(..) {
                         sound.splash(splash.at, splash.size, splash.speed);
@@ -3037,6 +3049,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 bleeds.sweep();
                 wears.sweep();
                 shed.sweep();
+                if let Some(airfields) = &airfields {
+                    airfields.draw(std::array::from_fn(|k| floor[k] + f64::from(head[k])), night, seconds, &mut bodies, &mut engine.particles);
+                }
                 if let Some(colours) = &models.colours {
                     let eye = std::array::from_fn(|k| floor[k] + f64::from(head[k]));
                     let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();

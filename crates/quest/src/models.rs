@@ -56,9 +56,11 @@ fn paint_of(kind: u8) -> looks::Paint {
 /// Every kind that is drawn, each from the file the browser draws it from too. A prize lying about to
 /// be picked up is drawn larger than its file, which is as it is worn (`looks::prizes`).
 const MODELS: &[Named] = &[
-    // The bodies each kind of person comes in, one picked by their id (`looks::figure`): a man and a
-    // woman in each uniform, and six civilians in their own clothes. A zombie wears a civilian's, in rags.
+    // The bodies each kind of person comes in, one picked by their id (`looks::figure`): the army's
+    // men, a man and a woman in each other uniform, and six civilians in their own clothes. A zombie wears a
+    // civilian's, in rags.
     person(KIND_SOLDIER, figure::SOLDIER.bodies),
+    person(KIND_COMMANDER, figure::COMMANDER.bodies),
     person(KIND_ZOMBIE, figure::CIVILIAN.bodies),
     person(KIND_CIVILIAN, figure::CIVILIAN.bodies),
     person(KIND_OFFICER, figure::OFFICER.bodies),
@@ -1111,6 +1113,23 @@ mod tests {
                 assert!(model.picture_of(&format!("skin_{tone}_{sex}")).is_some(), "skin_{tone}_{sex}");
             }
         }
+    }
+
+    #[test]
+    fn everyone_on_foot_and_what_they_hold_fits_the_engines_room_for_figures() {
+        // Past it the headset draws no people at all (`Engine::add_figure`).
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models");
+        let bytes = ["player.glb", "ape.glb"].map(|file| std::fs::read(dir.join(file)).expect(file));
+        let [people, ape] = bytes.each_ref().map(|bytes| Model::read(bytes).unwrap());
+        let mut names: Vec<String> = figure::PEOPLE.iter().flat_map(|people| people.bodies).flat_map(|body| [String::new(), "_lod1".into(), "_lod2".into()].map(|level| format!("{body}{level}"))).collect();
+        names.extend(figure::WEAPONS.iter().map(|(_, node)| (*node).to_string()));
+        names.sort_unstable();
+        names.dedup();
+        let mut figures: Vec<_> = names.iter().map(|node| people.figure(|name| name == node).unwrap_or_else(|error| panic!("{node}: {error:#}"))).collect();
+        figures.push(ape.figure(|name| name == "body_ape").unwrap());
+        let vertices: usize = figures.iter().map(|figure| figure.mesh.vertices.len()).sum();
+        let indices: usize = figures.iter().map(|figure| figure.mesh.indices.len()).sum();
+        assert!(vertices <= vkengine::engine::FIGURE_VERTICES && indices <= vkengine::engine::FIGURE_INDICES, "{vertices} vertices, {indices} indices");
     }
 
     #[test]

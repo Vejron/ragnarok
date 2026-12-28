@@ -187,6 +187,12 @@ impl NavGrid {
         (!ground.floor.is_nan() && (!ground.rough || self.breaks)).then_some(ground.floor)
     }
 
+    /// How high the floor is at `at`, on a bridge too, whoever can be there. None where nobody can.
+    pub fn level(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2]) -> Option<f32> {
+        let cell = self.cell_of(at);
+        Some(self.ground(physics, map, cell).floor).filter(|floor| !floor.is_nan())
+    }
+
     /// Whether there is room at `at` and `round` it (metres), with no tree, wall or ditch in the way.
     pub fn room(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2], round: f32) -> bool {
         // Its own box takes a cell some way past its edge.

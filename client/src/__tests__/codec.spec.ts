@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encode } from '@msgpack/msgpack'
-import { decodeServer, tagOf, NOTICE_OBJECTIVE, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, toMrad, DEATH_ROADKILL, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
+import { decodeServer, tagOf, ALARM_ATTACK, NOTICE_OBJECTIVE, ORDER_RAID, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, toMrad, DEATH_ROADKILL, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
 import { S_SNAPSHOT } from '@/net/messages.generated'
 import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, TEAM_BLUE, TEAM_RED, WHY_SNAPPED } from '@/sim/consts'
 import fixture from './messages.fixture.json'
@@ -50,13 +50,15 @@ describe('codec', () => {
       type: 'front',
       blue: 'Umeås',
       red: 'Röda',
-      places: [{ name: 'Åkern', x: -123.45, z: 678.9, poleX: -121, poleZ: 680, radius: 45, owner: TEAM_BLUE, taker: TEAM_RED, progress: 0.2, contested: true }],
+      places: [{ name: 'Åkern', x: -123.45, z: 678.9, poleX: -121, poleZ: 680, radius: 45, owner: TEAM_BLUE, taker: TEAM_RED, progress: 0.2, contested: true, home: TEAM_BLUE, alarm: ALARM_ATTACK }],
       left: 754,
       blueKills: 12,
       redKills: 9,
       outcome: 0,
       vehicles: [{ id: 70_000, kind: 2, x: 40, z: -700 }],
       seen: [{ id: 70_001, kind: 3, x: -3, z: 0.05 }],
+      orders: [{ kind: ORDER_RAID, place: 13, x: -2010, z: 104, left: 45 }],
+      next: 'Attack on Åkern',
     })
     expect(decodeServer(encode([12, 1]))).toBeNull()
     expect(decodeServer(encode([12, 1, 5]))).toBeNull()
@@ -85,7 +87,7 @@ describe('codec', () => {
   })
 
   it('decodes the welcome, pongs and leaving', () => {
-    expect(decodeServer(bytes('welcome'))).toEqual({ type: 'welcome', version: PROTOCOL_VERSION, id: 70000, tickRate: 60, snapshotEvery: 2, worldHash: 0xdeadbeef, build: 0x12345678, rules: 0x0badcafe })
+    expect(decodeServer(bytes('welcome'))).toEqual({ type: 'welcome', version: PROTOCOL_VERSION, id: 70000, tickRate: 60, snapshotEvery: 2, worldHash: 0xdeadbeef, build: 0x12345678, rules: 0x0badcafe, dayStart: 250, daySeconds: 4528 })
     expect(decodeServer(bytes('pong'))).toEqual({ type: 'pong', nonce: 5 })
     expect(decodeServer(bytes('leave'))).toEqual({ type: 'leave', id: 9 })
     expect(decodeServer(encode([0, 1, 2, 3, 4]))).toBeNull()

@@ -152,8 +152,6 @@ export interface VehiclePose {
   damage: readonly number[]
   /** Air, stamina or battery left, 0..1, for a vehicle that has any. */
   air: number | null
-  /** The fuel left in its tank, 0..1: 0 is dry, and its engine gives nothing. Null for a kind that burns none. */
-  fuel: number | null
   /** How the rear car of one built of two is turned against its front one; none for any other. */
   bend?: Turn
 }
@@ -278,6 +276,20 @@ export class SimMotor {
   growTree(col: number, row: number, index: number, scale: number) {
     timed(() => {
       if (this.sim.growTree(col, row, index, scale)) this.refresh()
+    })
+  }
+
+  /** Breaks tombstone `index` of tile `(col, row)`. */
+  breakGrave(col: number, row: number, index: number) {
+    timed(() => {
+      if (this.sim.breakGrave(col, row, index)) this.refresh()
+    })
+  }
+
+  /** Stands tombstone `index` of tile `(col, row)` up again. */
+  mendGrave(col: number, row: number, index: number) {
+    timed(() => {
+      if (this.sim.mendGrave(col, row, index)) this.refresh()
     })
   }
 
@@ -422,7 +434,7 @@ export class SimMotor {
   /** Puts simulated vehicle `id` in a state of the caller's making, the rest as it is when new; for tests. */
   placeCar(id: number, state: { position: Vec3; rotation?: [number, number, number, number]; linvel?: Vec3; angvel?: Vec3; hp?: number; damage?: readonly number[]; turret?: boolean }) {
     const { position, rotation = [0, 0, 0, 1], linvel = [0, 0, 0], angvel = [0, 0, 0], hp = 255, damage = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], turret = true } = state
-    this.sim.setCarState(id, ...position, ...rotation, ...linvel, ...angvel, 0, 0, Number.NaN, hp, Uint8Array.from(damage), false, turret)
+    this.sim.setCarState(id, ...position, ...rotation, ...linvel, ...angvel, 0, 0, Number.NaN, hp, Uint8Array.from(damage), turret)
   }
 
   /**

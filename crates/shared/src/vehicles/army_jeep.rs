@@ -70,7 +70,6 @@ pub(super) const ARMY_JEEP: VehicleDef = VehicleDef {
         // It is as tall as it is wide: its weight hangs low, or it goes over at full lock.
         com_drop: 0.42,
         tank: Some(BOOST_FULL),
-        fuel: Spec::FUEL,
         buttons: Buttons::Boost,
         boost: Some(Boost::CAR),
         aims: false,

@@ -4,8 +4,8 @@ How much of the 60 Hz tick (16.7 ms) the server uses, how that is measured from 
 what has been learnt about where its time goes, and how to put a world back after a test. The client's
 side is [PERFORMANCE.md](PERFORMANCE.md).
 
-In short: a full room of 64 players moving and firing costs about 1.5 to 2.5 ms of the tick, and fifty
-real connections fighting in one spot a little over 4 ms. Movement is nearly all of the mechanics' cost,
+In short: a full room of 64 players moving and firing costs about 1.5 to 2.5 ms of the tick, a battle or a front
+with all its bots about as much, and fifty real connections fighting in one spot a little over 4 ms. Movement is nearly all of the mechanics' cost,
 world size barely matters, and snapshots are cheap once shedding works out sizes rather than encoding.
 Always measure a `--release` build: a debug server runs past its tick as soon as a rocket carves a
 building, and says nothing about play.
@@ -36,16 +36,19 @@ tasks, a slow client or memory, which the [load test](#the-load-test) covers. `d
 `DEMOLITION_OUT=<file>` writes its cuts for the client's `frame-bench.mjs --scenario demolish` and
 `destruction.bench`.
 
-**A battle** is the dearest thing the live server runs, and `a_battle_of_the_armies_alone`
-(`battle/tests.rs`, [GAME-MODES.md](GAME-MODES.md#trying-the-balance)) measures it: the mean of every part of
-the tick and its worst, the twelve slowest ticks with the three dearest parts of each, and how many soldiers are on foot.
+**A battle or a front** is the dearest thing the live server runs, and `a_battle_of_the_armies_alone`
+(`battle/tests.rs`, [GAME-MODES.md](GAME-MODES.md#trying-the-balance)) measures whichever its world is set up for: the mean
+of every part of the tick and its worst, the twelve slowest ticks with the three dearest parts of each, and how many
+soldiers are on foot.
 
 ```sh
 SEED=1 MINUTES=6 RAGNAROK_WORLD=$PWD/worlds/grubbe/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone
 ```
 
 A change to the bots or the physics makes it another battle, and where the fighting happens to be moves the
-mean by a fifth: compare several seeds, and the parts rather than the whole.
+mean by a fifth: compare several seeds, and the parts rather than the whole. Have nothing else running, or play what you
+compare at the same time: beside a build the slowest ticks take more than twice as long, in parts that cost
+nothing by themselves.
 
 Other benches: `buses_on_a_real_world` (`mechanics/buses/tests.rs`, `WORLD=… MINUTES=20`, and `NO_BUSES=1`
 for the comparison) runs a world's buses with nobody connected, about 0.025 ms a bus a tick; traffic's
@@ -67,6 +70,9 @@ are in [TRAFFIC.md](TRAFFIC.md).
 - **In a battle** a third to a half is soldiers on foot, a third or so the vehicles (half of it their wheels' rays,
   half Rapier's step), and a sixth the bots' minds. The slowest ticks are the
   first cut of a big building and the new colliders of one that is shot to pieces.
+- **A front costs little more than a battle**, with nearly twice the bots and vehicles: about 2.5 ms a tick against
+  2.2, and some 4 ms in the slowest hundredth of the ticks of either. About 110 of its 240 bots are on foot at a time,
+  and three in four of those stand still, most of them [at rest](#those-who-wait).
 
 ### One trap: a buried character
 
@@ -87,12 +93,23 @@ controller as its `QueryDispatcher`, on the server and in both clients' predicti
 controller's own look at whether it stands on something (`detect_grounded_status_and_apply_friction`) always asks
 Parry, and is the biggest single thing in a step: getting at it takes a controller of our own.
 
+### Those who wait
+
+Most of a front's soldiers guard a checkpoint or wait at an airfield, half a kilometre or more from any enemy. One who is
+told to stay where they are, with nobody near, rests ([BOTS.md](BOTS.md#resting)): `Bots` leaves out their thinking and
+`Movement` their step, and a look at who is near, twice a second, decides whether it stays that way. Without it the tick
+of a front takes 1 ms more, which is 40% of it, nearly all of it movement.
+
 ### Ground the bots have not walked
 
 A chunk of the walking grid takes about half a millisecond to build, as long as a search looking at several thousand
 cells. A search pays for each as it builds it and is cut short when its budget is gone, to go on the next
 tick ([BOTS.md](BOTS.md#finding-the-way)), and a battle has the ground round its points built before it starts
 (`NavGrid::prepare`).
+
+A front's ways across the whole country (`director/country.rs`) are searched for a part at a time as well, 6,000 cells a
+tick. One such search looks at so much ground that it takes up to 7 ms, two platoons need one each, and it is done again for
+every spot where the way it found turns out to be blocked.
 
 ### Buildings near a place
 

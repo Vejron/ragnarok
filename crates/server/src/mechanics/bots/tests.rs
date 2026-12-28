@@ -50,6 +50,21 @@ fn run(game: &mut Game, seconds: f32) {
 }
 
 #[test]
+fn a_bot_under_orders_whose_post_is_parked_on_takes_the_ground_beside_the_vehicle() {
+    let mut game = game(false);
+    let id = game.add_bot([20.0, -10.0], TEAM_BOTS, vec![[20.0, -10.0]]).unwrap();
+    game.world.entities.get_mut::<Bot>(id).unwrap().march = true;
+    crate::mechanics::vehicles::park(&mut game.world, shared::protocol::KIND_PBV, [21.5, -10.0], 0.0).unwrap();
+    run(&mut game, 6.0);
+    let stood = feet(&game, id);
+    for _ in 0..4 * TICK_RATE {
+        game.step();
+        assert_eq!(game.world.entities.of::<Player>(id).hit_cooldown, 0, "still pushed about");
+    }
+    assert!(distance_2d(stood, feet(&game, id)) < 0.1 && distance_2d(stood, [20.0, 0.0, -10.0]) < 5.0, "it stands beside it, at {stood:?}");
+}
+
+#[test]
 fn a_bot_is_a_player_on_the_bot_team_seen_as_a_soldier_at_home() {
     let mut game = game(false);
     let id = game.add_bot([20.0, -10.0], 0, vec![]).unwrap();
@@ -785,6 +800,33 @@ fn time_to_see(buttons: u32, lamp: bool, tick: u32) -> Option<f32> {
         put(&mut game, human, [0.0, -45.0]);
         game.world.entities.of::<Bot>(bot).sight.sees.then_some(step as f32 / TICK_RATE as f32)
     })
+}
+
+#[test]
+fn a_soldier_told_to_stay_put_rests_while_all_is_quiet_and_a_noise_a_car_against_them_or_an_enemy_wakes_them() {
+    let mut game = game(false);
+    let id = game.add_bot([20.0, -10.0], TEAM_BOTS, vec![[20.0, -10.0]]).unwrap();
+    {
+        let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+        (bot.march, bot.rest) = (true, Rest::Awake(0));
+    }
+    let rests = |game: &Game| game.world.entities.of::<Bot>(id).rest == Rest::Resting;
+    run(&mut game, 4.0);
+    assert!(rests(&game), "nobody is near");
+    make_noise(&mut game.world, [60.0, 0.0, -10.0], None, HEAR_SHOT);
+    run(&mut game, 0.1);
+    assert!(!rests(&game), "a shot wakes it");
+    run(&mut game, 15.0);
+    assert!(rests(&game), "and it is quiet again");
+    crate::mechanics::vehicles::park(&mut game.world, shared::protocol::KIND_PBV, [21.5, -10.0], 0.0).unwrap();
+    run(&mut game, 3.0);
+    assert!(distance_2d(feet(&game, id), [20.0, 0.0, -10.0]) > 0.5, "it gets out from under a car: {:?}", feet(&game, id));
+    run(&mut game, 15.0);
+    assert!(rests(&game), "and rests where it stands now");
+    let enemy = join(&mut game);
+    put(&mut game, enemy, [-60.0, 40.0]);
+    run(&mut game, 1.0);
+    assert!(!rests(&game), "someone is about");
 }
 
 const MIDNIGHT: u32 = (shared::consts::DAY_SECONDS * 0.64 * TICK_RATE as f32) as u32;

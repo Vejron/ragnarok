@@ -117,6 +117,8 @@ export interface Welcome {
   worldHash: number
   build: number
   rules: number
+  dayStart: number
+  daySeconds: number
 }
 
 export interface HullMark {
@@ -378,6 +380,16 @@ export interface FrontPlace {
   taker: number
   progress: number
   contested: boolean
+  home: number
+  alarm: number
+}
+
+export interface FrontOrder {
+  kind: number
+  place: number
+  x: number
+  z: number
+  left: number
 }
 
 export interface FrontVehicle {
@@ -398,6 +410,8 @@ export interface Front {
   outcome: number
   vehicles: FrontVehicle[]
   seen: FrontVehicle[]
+  orders: FrontOrder[]
+  next: string
 }
 
 export interface Promoted {
@@ -667,7 +681,7 @@ function decodeJobState(r: unknown): JobState | undefined {
 }
 
 function decodeFrontPlace(r: unknown): FrontPlace | undefined {
-  if (!Array.isArray(r) || r.length !== 10) return undefined
+  if (!Array.isArray(r) || r.length !== 12) return undefined
   const name = w.text(r[0])
   const x = w.int(r[1])
   const z = w.int(r[2])
@@ -678,8 +692,21 @@ function decodeFrontPlace(r: unknown): FrontPlace | undefined {
   const taker = w.int(r[7])
   const progress = w.int(r[8])
   const contested = w.bool(r[9])
-  if (name === undefined || x === undefined || z === undefined || poleX === undefined || poleZ === undefined || radius === undefined || owner === undefined || taker === undefined || progress === undefined || contested === undefined) return undefined
-  return { name, x: x / 100, z: z / 100, poleX: poleX / 100, poleZ: poleZ / 100, radius: radius / 100, owner, taker, progress: progress / 255, contested }
+  const home = w.int(r[10])
+  const alarm = w.int(r[11])
+  if (name === undefined || x === undefined || z === undefined || poleX === undefined || poleZ === undefined || radius === undefined || owner === undefined || taker === undefined || progress === undefined || contested === undefined || home === undefined || alarm === undefined) return undefined
+  return { name, x: x / 100, z: z / 100, poleX: poleX / 100, poleZ: poleZ / 100, radius: radius / 100, owner, taker, progress: progress / 255, contested, home, alarm }
+}
+
+function decodeFrontOrder(r: unknown): FrontOrder | undefined {
+  if (!Array.isArray(r) || r.length !== 5) return undefined
+  const kind = w.int(r[0])
+  const place = w.int(r[1])
+  const x = w.int(r[2])
+  const z = w.int(r[3])
+  const left = w.int(r[4])
+  if (kind === undefined || place === undefined || x === undefined || z === undefined || left === undefined) return undefined
+  return { kind, place, x: x / 100, z: z / 100, left }
 }
 
 function decodeFrontVehicle(r: unknown): FrontVehicle | undefined {
@@ -703,7 +730,7 @@ function decodeLoss(r: unknown): Loss | undefined {
 }
 
 function decodeWelcome(r: readonly unknown[]): Welcome | undefined {
-  if (r.length !== 8) return undefined
+  if (r.length !== 10) return undefined
   const version = w.int(r[1])
   const id = w.int(r[2])
   const tickRate = w.int(r[3])
@@ -711,8 +738,10 @@ function decodeWelcome(r: readonly unknown[]): Welcome | undefined {
   const worldHash = w.int(r[5])
   const build = w.int(r[6])
   const rules = w.int(r[7])
-  if (version === undefined || id === undefined || tickRate === undefined || snapshotEvery === undefined || worldHash === undefined || build === undefined || rules === undefined) return undefined
-  return { type: 'welcome', version, id, tickRate, snapshotEvery, worldHash, build, rules }
+  const dayStart = w.int(r[8])
+  const daySeconds = w.int(r[9])
+  if (version === undefined || id === undefined || tickRate === undefined || snapshotEvery === undefined || worldHash === undefined || build === undefined || rules === undefined || dayStart === undefined || daySeconds === undefined) return undefined
+  return { type: 'welcome', version, id, tickRate, snapshotEvery, worldHash, build, rules, dayStart, daySeconds }
 }
 
 function decodePong(r: readonly unknown[]): Pong | undefined {
@@ -862,7 +891,7 @@ function decodeJobs(r: readonly unknown[]): Jobs | undefined {
 }
 
 function decodeFront(r: readonly unknown[]): Front | undefined {
-  if (r.length !== 10) return undefined
+  if (r.length !== 12) return undefined
   const blue = w.text(r[1])
   const red = w.text(r[2])
   const places = w.list(r[3], decodeFrontPlace)
@@ -872,8 +901,10 @@ function decodeFront(r: readonly unknown[]): Front | undefined {
   const outcome = w.int(r[7])
   const vehicles = w.list(r[8], decodeFrontVehicle)
   const seen = w.list(r[9], decodeFrontVehicle)
-  if (blue === undefined || red === undefined || places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined) return undefined
-  return { type: 'front', blue, red, places, left, blueKills, redKills, outcome, vehicles, seen }
+  const orders = w.list(r[10], decodeFrontOrder)
+  const next = w.text(r[11])
+  if (blue === undefined || red === undefined || places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined || orders === undefined || next === undefined) return undefined
+  return { type: 'front', blue, red, places, left, blueKills, redKills, outcome, vehicles, seen, orders, next }
 }
 
 function decodePromoted(r: readonly unknown[]): Promoted | undefined {

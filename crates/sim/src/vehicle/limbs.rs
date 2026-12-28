@@ -15,7 +15,7 @@
 //! [`Physics::giant_parts`].
 
 use super::*;
-use crate::{FENCE_GROUP, HOUSE_GROUP, TREE_GROUP};
+use crate::{FENCE_GROUP, GRAVE_GROUP, HOUSE_GROUP, TREE_GROUP};
 use shared::vehicles::titan::{bend, gun_line, laid};
 use shared::vehicles::{Feet, Step};
 
@@ -30,12 +30,12 @@ fn limb_groups() -> InteractionGroups {
 
 /// What the hull of a kind with limbs touches: neither a limb nor what it goes through, breaking it.
 pub(super) fn giant_groups() -> InteractionGroups {
-    InteractionGroups::new(Group::ALL.difference(LIMB_GROUP), Group::ALL.difference(TREE_GROUP | HOUSE_GROUP | LIMB_GROUP), InteractionTestMode::And)
+    InteractionGroups::new(Group::ALL.difference(LIMB_GROUP), Group::ALL.difference(TREE_GROUP | GRAVE_GROUP | HOUSE_GROUP | LIMB_GROUP), InteractionTestMode::And)
 }
 
 /// What holds a giant's foot up: the ground, a bridge, a rock, a mast, but nothing it can break.
 fn footing() -> InteractionGroups {
-    InteractionGroups::new(Group::ALL, Group::ALL.difference(TREE_GROUP | HOUSE_GROUP | FENCE_GROUP | LIMB_GROUP), InteractionTestMode::And)
+    InteractionGroups::new(Group::ALL, Group::ALL.difference(TREE_GROUP | GRAVE_GROUP | HOUSE_GROUP | FENCE_GROUP | LIMB_GROUP), InteractionTestMode::And)
 }
 
 /// Whether `collider` is some giant's limb.

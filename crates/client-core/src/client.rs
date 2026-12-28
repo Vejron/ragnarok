@@ -13,6 +13,7 @@ use crate::entities::Entities;
 use crate::session::{Incoming, Session};
 use crate::world::World;
 use shared::consts::*;
+use shared::day::Day;
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE};
 use shared::protocol::*;
 use shared::quant::{from_axis, from_cm, from_cm_i16, from_mrad, to_axis, to_cm_i16, to_mrad, to_tenth_mrad, unpack_quat};
@@ -83,6 +84,8 @@ pub struct Client {
     /// The snapshots rebuilt so far and every entity in them, drawn from by `others`.
     pub entities: Entities,
     pub clock: ServerClock,
+    /// How the server's days go, by that clock.
+    pub day: Day,
     pub rtt: RttEstimator,
     pub health: ConnectionHealth,
     pub predictor: Predictor,
@@ -132,6 +135,7 @@ impl Client {
             session: None,
             entities: Entities::default(),
             clock: ServerClock::default(),
+            day: Day::default(),
             rtt: RttEstimator::default(),
             health: ConnectionHealth::default(),
             predictor: Predictor::new(Character::default()),
@@ -333,6 +337,7 @@ impl Client {
                     self.local_id = Some(welcome.id);
                     self.entities.forget_baselines();
                     self.clock.reset();
+                    self.day = Day { start: welcome.day_start, seconds: welcome.day_seconds };
                     self.health.welcomed(now);
                     self.status = Status::Playing;
                 }
@@ -345,6 +350,7 @@ impl Client {
                     let obj = match object.kind {
                         OBJ_TREE => Obj::Tree(id),
                         OBJ_BUILDING => Obj::Building(id),
+                        OBJ_GRAVE => Obj::Grave(id),
                         _ => Obj::Line(id),
                     };
                     self.world.destroy(obj);
@@ -429,7 +435,6 @@ impl Client {
                     driven: driven.contains(id),
                     hp: entity.health.as_ref().map_or(0, |health| health.hp),
                     damage,
-                    dry: entity.fuel.as_ref().is_some_and(|fuel| fuel.level == 0),
                     turret,
                     bend,
                 });
@@ -487,7 +492,6 @@ impl Client {
             tank: entity.thrust.as_ref().map(|thrust| share(thrust.air) * SCANNER_AIR),
             hp: entity.health.as_ref().map_or(0, |health| health.hp),
             damage,
-            dry: entity.fuel.as_ref().is_some_and(|fuel| fuel.level == 0),
             turret: damage[DAMAGE_TURRET] != TURRET_GONE,
             // A Titan stands on its feet, so its replay starts from where the server has those too.
             feet: entity.titan.as_ref().map(|titan| Feet {
@@ -573,7 +577,7 @@ mod tests {
     }
 
     fn welcome(client: &Client) -> Welcome {
-        Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id: 7, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: client.world.hash, build: 0, rules: sim::RULES }
+        Welcome { tag: S_WELCOME, version: PROTOCOL_VERSION, id: 7, tick_rate: TICK_RATE as u8, snapshot_every: SNAPSHOT_EVERY as u8, world_hash: client.world.hash, build: 0, rules: sim::RULES, day_start: 250, day_seconds: 4528 }
     }
 
     #[test]

@@ -1,0 +1,45 @@
+{
+  "front": {
+    "minutes": 40,
+    "day": [0.25, 0.78],
+    "sides": ["Grubbes demokratiska front", "Backens frihetskämpar"],
+    "army": {
+      "platoons": [
+        ["tank", "tank", "strf"],
+        ["tank", "tank", "pbv"],
+        ["strf", "pbv", "rg32"],
+        ["tank", "strf"],
+        ["amv", "amv"]
+      ],
+      "planes": 0,
+      "infantry": 4,
+      "drones": 0,
+      "ambulances": 2,
+      "helicopters": 1
+    },
+    "blue": {
+      "airfield": 1,
+      "name": "Grubbe airfield",
+      "checkpoints": [
+        {"name": "The lay-by", "lat": 63.843271, "lon": 20.177170, "radius": 45},
+        {"name": "Spruce woods", "lat": 63.842402, "lon": 20.183360, "radius": 45},
+        {"name": "Wood's edge", "lat": 63.838494, "lon": 20.184663, "radius": 45},
+        {"name": "The roundabout", "lat": 63.836468, "lon": 20.187595, "radius": 45},
+        {"name": "Long terraces", "lat": 63.834586, "lon": 20.191505, "radius": 45},
+        {"name": "The barley field", "lat": 63.831546, "lon": 20.194763, "radius": 45}
+      ]
+    },
+    "red": {
+      "airfield": 0,
+      "name": "Umedalen airfield",
+      "checkpoints": [
+        {"name": "Terraced houses", "lat": 63.843271, "lon": 20.157295, "radius": 45},
+        {"name": "Yellow flats", "lat": 63.840810, "lon": 20.159902, "radius": 45},
+        {"name": "Old hospital", "lat": 63.838349, "lon": 20.160879, "radius": 45},
+        {"name": "The works", "lat": 63.836613, "lon": 20.165441, "radius": 45},
+        {"name": "The school", "lat": 63.834007, "lon": 20.166092, "radius": 45},
+        {"name": "The church", "lat": 63.831166, "lon": 20.169961, "radius": 45}
+      ]
+    }
+  }
+}

@@ -11,13 +11,13 @@ use wasm_bindgen::prelude::*;
 /// squeal, squeal Hz, ground, ground Hz, the grit's rate, level, Hz, ring and length, hiss, grind, fire
 /// and the crackle's level.
 pub const VOICE: usize = 26;
-/// How many numbers a held record holds: id, sound (0 motor, 1 whistle, 2 bomb, 3 siren), flags,
+/// How many numbers a held record holds: id, sound (0 motor, 1 whistle, 2 bomb, 3 siren, 4 air raid), flags,
 /// where it is (three), Hz and level.
 pub const HELD: usize = 8;
 /// The most records of each a frame can write: the voices heard and those stopped, the held sounds
 /// kept and those let go.
 const MOST_VOICES: usize = audible::MAX_VOICES * 2;
-const MOST_HELD: usize = (audible::flights::MAX_FLIGHTS + audible::flights::MAX_SIRENS) * 2;
+const MOST_HELD: usize = (audible::flights::MAX_FLIGHTS + audible::flights::MAX_SIRENS + 2) * 2;
 
 #[wasm_bindgen]
 pub struct Audible {
@@ -106,6 +106,13 @@ impl Audible {
     /// Vehicle `id`, reported this frame, has its siren on.
     pub fn siren(&mut self, id: u32) {
         self.audible.siren(id);
+    }
+
+    /// Bombers are on their way to place `n` of the battle this frame, whose siren is up on the flagpole that stands
+    /// at `(x, y, z)`, metres.
+    #[wasm_bindgen(js_name = airRaid)]
+    pub fn air_raid(&mut self, n: u8, x: f64, y: f64, z: f64) {
+        self.audible.air_raid(n, [x, y, z]);
     }
 
     /// Vehicle `id` scrapes something: it grinds for a moment, running or not.
@@ -259,6 +266,9 @@ mod tests {
             ("SPEED_OF_SOUND", audible::SPEED_OF_SOUND.to_string()),
             ("CUT_LEVEL", audible::CUT_LEVEL.to_string()),
             ("SIREN_LOW", audible::flights::SIREN_TONES[0].to_string()),
+            ("WAIL_LOW", audible::flights::AIR_RAID_TONES[0].to_string()),
+            ("HELD_SIREN", audible::flights::Sound::Siren.index().to_string()),
+            ("HELD_AIR_RAID", audible::flights::Sound::AirRaid.index().to_string()),
         ];
         for (name, value) in numbers {
             assert!(browser.contains(&format!("const {name} = {value}\n")), "vehicleaudio.ts's {name} is not {value}");

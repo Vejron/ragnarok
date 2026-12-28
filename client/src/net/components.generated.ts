@@ -157,10 +157,6 @@ export interface Seated {
   step: number
 }
 
-export interface Fuel {
-  level: number
-}
-
 export interface Damage {
   parts: number[]
 }
@@ -265,7 +261,6 @@ export interface Components {
   projectile?: Projectile
   pickup?: Pickup
   seated?: Seated
-  fuel?: Fuel
   damage?: Damage
   limbs?: Limbs
   carry?: Carry
@@ -314,7 +309,6 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 18, name: 'projectile', diff: false, owner: false, fields: [{ name: 'kind' }] },
   { id: 19, name: 'pickup', diff: false, owner: false, fields: [{ name: 'item' }] },
   { id: 20, name: 'seated', diff: false, owner: false, fields: [{ name: 'vehicle' }, { name: 'seat' }, { name: 'step', unit: 'byte' }] },
-  { id: 21, name: 'fuel', diff: false, owner: false, fields: [{ name: 'level', unit: 'byte' }] },
   { id: 22, name: 'damage', diff: false, owner: false, fields: [{ name: 'parts' }] },
   { id: 23, name: 'limbs', diff: false, owner: false, fields: [{ name: 'lost' }] },
   { id: 24, name: 'carry', diff: false, owner: false, fields: [{ name: 'what' }] },

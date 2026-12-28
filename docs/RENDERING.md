@@ -75,7 +75,7 @@ scene:
 | Ground plane | `world.ts` `buildGround` | One grass plane under the world; shows only where a tile is late. |
 | Tiles | `world.ts` `buildTile` | Terrain mesh, buildings (from their own walls and roofs, `Tile.look`), roads and trees of one 250 m tile, streamed in and out round the player ([TILE-STREAMING.md](TILE-STREAMING.md)). |
 | Vehicles | `car.ts`, `tank.ts`, `heli.ts`, `plane.ts`, `walker.ts`, `strvs.ts`, `mortar.ts` and the rest | glTF models from `client/public/models/`, one clone per vehicle; each kind's presentation is in `client/src/kinds/`. |
-| People | `character.ts`, `people.ts` | Skinned clones of one shared model (`Crowd`), posed by the WASM ([PEOPLE.md](PEOPLE.md)). |
+| People | `character.ts`, `people.ts` | Skinned clones of one shared model (`Crowd`), posed by the WASM ([PEOPLE.md](PEOPLE.md)). The soldiers' uniform is drawn by a baked surface as the vehicles are, near and far, and its coat is dyed in the shader. |
 | Items, pickups, rockets | `items.ts`, `pickups.ts`, `rockets.ts` | Small hand-built meshes. |
 | Effects | `effects.ts`, `particles.ts`, `trails.ts` | Flashes, tracers, sparks, smoke: [below](#effects). |
 | Skidmarks | `skidmarks.ts` | A ring of quads with a birth time, faded in the shader. |
@@ -458,8 +458,8 @@ pays nothing (bloom cost about a tenth of a 3 ms frame, every frame).
   colour; only the coloured one has a halo (`heart` in `Effects.flash`), so a gun's glow is orange. A flash
   that is white alone (a spark off steel) keeps a white halo.
 - **Fire and lamps.** A blast has a halo round its fireball while it burns (`explosion.ts`). A wreck's fire,
-  a burning flare and the lamps under a fuel station's canopy or a dealer's carport spawn a halo every frame
-  that lives two frames (`lampHalo`), so they are as bright at any frame rate; lamps within
+  a burning flare and the lamps under a fuel station's canopy or a dealer's carport and along an airfield's
+  strips (`render/airfields.ts`) spawn a halo every frame that lives two frames (`lampHalo`), so they are as bright at any frame rate; lamps within
   `LAMP_HALO_RANGE` (160 m), by night.
 - **Sheaths** (`sheath` in `render/trails.ts`). Each hot ribbon behind a rocket, shell or flare (`Ribbon::sheath`; a round's thin tracer has none) has a
   second, `soft` ribbon `SHEATH.width` (5) times as wide and `SHEATH.glow` (0.12) as bright
@@ -511,8 +511,9 @@ out when the lamps are smashed (`LIGHTS_BREAK`) or the vehicle is wrecked ([VEHI
 
 ### Day and night
 
-The day lasts an hour (`DAY_SECONDS` in `crates/shared/src/consts.rs`), counted from the server's tick, so
-every player sees the same time. A fresh server opens at noon. `skyAt(phase, palette)` gives the light
+The day lasts an hour and starts in the morning (`DAY_SECONDS` and `DAY_START_PHASE` in
+`crates/shared/src/consts.rs`) unless the world's scenario says otherwise (`shared::day::Day`, which
+`welcome` carries), counted from the server's tick, so every player sees the same time. `skyAt(phase, palette)` gives the light
 for a phase of the day (0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset) and `Scene.setTimeOfDay`
 applies it to the sun, hemisphere, sky, fog and water. `Game` calls it every frame once the clock has
 synced; the editor never does, so it stays at noon.

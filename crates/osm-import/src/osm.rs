@@ -45,6 +45,9 @@ pub struct Osm {
     /// The yards inside a building that is mapped as a multipolygon, by the id of its way in `ways`:
     /// each a closed ring, open to the sky.
     pub yards: HashMap<u64, Vec<Vec<LatLon>>>,
+    /// The ids of the buildings the importer stands itself (`airfield`): no laser has seen them, so their
+    /// roofs are what their tags say.
+    pub stood: HashSet<u64>,
 }
 
 /// Set in the id of a way of `Osm::ways` that is the outline of a building relation, over the
@@ -135,7 +138,7 @@ impl Data {
                 Area { id: relation.id, tags: relation.tags.clone(), outer, inner }
             })
             .collect();
-        Osm { ways, areas, pois: self.nodes.iter().filter(|node| is_poi(&node.tags)).cloned().collect(), yards }
+        Osm { ways, areas, pois: self.nodes.iter().filter(|node| is_poi(&node.tags)).cloned().collect(), yards, stood: HashSet::new() }
     }
 }
 

@@ -44,11 +44,6 @@ export interface HudStats {
   air: number | null
   /** The driver of a car, a tank, a boat or a snowmobile: the boost left that run spends, 0..1; null elsewhere. */
   boost: number | null
-  /**
-   * Anyone in a vehicle that burns fuel: what is left in its tank, 0..1, and whether a fuel station
-   * is filling it (VEHICLES.md#fuel); null elsewhere.
-   */
-  fuel: { left: number; filling: boolean } | null
   /** The world's fuel stations, metres, for the map. */
   fuelStations: readonly (readonly [number, number])[]
   /** The world's vehicle dealers, metres, for the map (GAME-MODES.md#vehicle-dealers). */

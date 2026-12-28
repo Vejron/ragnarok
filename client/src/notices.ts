@@ -1,11 +1,17 @@
-import { NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_SAY, NOTICE_WON } from './net/codec'
+import { NOTICE_ALARM, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_ORDER, NOTICE_SAY, NOTICE_WON } from './net/codec'
+
+/** A message, and what it is: something said, an order called out to the player's side of a front, or the enemy (`NOTICE_*`). */
+export interface Message {
+  text: string
+  kind: number
+}
 
 /** What the scenario has to say, as drawn. */
 export interface NoticeView {
   /** What to do now; empty when nothing. */
   objective: string
   /** Recent messages, oldest first. */
-  messages: string[]
+  messages: Message[]
   /** Just won or lost, and how. */
   outcome: { won: boolean; text: string } | null
   /** What the player has just earned in a battle and what for, newest first, and how strongly each shows, 0..1. */
@@ -24,7 +30,7 @@ export const EARNED = 5
 /** The objective, the recent messages and the end of a world's scenario, from its `notice` messages. */
 export class Notices {
   private objective = ''
-  private messages: { text: string; at: number }[] = []
+  private messages: (Message & { at: number })[] = []
   private outcome: { won: boolean; text: string; at: number } | null = null
   private earnings: { merit: number; what: string; at: number }[] = []
 
@@ -41,8 +47,8 @@ export class Notices {
   }
 
   receive(kind: number, text: string, now: number) {
-    if (kind === NOTICE_SAY) {
-      this.messages.push({ text, at: now })
+    if (kind === NOTICE_SAY || kind === NOTICE_ORDER || kind === NOTICE_ALARM) {
+      this.messages.push({ text, kind, at: now })
       this.messages = this.messages.slice(-MESSAGES)
     } else if (kind === NOTICE_OBJECTIVE) {
       this.objective = text
@@ -58,7 +64,7 @@ export class Notices {
     this.earnings = this.earnings.filter((earned) => now - earned.at < EARNED_MS)
     return {
       objective: this.objective,
-      messages: this.messages.map((m) => m.text),
+      messages: this.messages.map(({ text, kind }) => ({ text, kind })),
       outcome: this.outcome && { won: this.outcome.won, text: this.outcome.text },
       earned: this.earnings.map(({ merit, what, at }) => ({ merit, what, alpha: Math.min(1, (at + EARNED_MS - now) / EARNED_FADE_MS) })),
     }

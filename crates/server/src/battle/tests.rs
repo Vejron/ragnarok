@@ -6,6 +6,15 @@ fn battle() -> Battle {
     Battle::new([place("blue", 0.0), place("red", 400.0)], vec![place("a", 100.0), place("b", 200.0), place("c", 300.0)], 10.0)
 }
 
+/// A front for ten minutes, with a checkpoint more a side than open an airfield: "blue 1" and on from blue's airfield, and "red 1" and on from there to
+/// red's.
+fn front() -> Battle {
+    let each = OPENS_AT + 1;
+    let place = |name: String, n: usize| Place { name, at: [100.0 * n as f32, 0.0], radius: 20.0 };
+    let half = |side: &str, from: usize| (1..=each).map(|n| place(format!("{side} {n}"), from + n)).collect();
+    Battle::front_between([place("blue".into(), 0), place("red".into(), 2 * each + 1)], [half("blue", 0), half("red", each)], 10.0)
+}
+
 /// Runs `seconds` with `there` saying who is in each place, by name.
 fn run(battle: &mut Battle, seconds: f32, there: impl Fn(&str) -> [usize; 2]) {
     for _ in 0..(seconds * TICK_RATE as f32).round() as u32 {
@@ -14,7 +23,7 @@ fn run(battle: &mut Battle, seconds: f32, there: impl Fn(&str) -> [usize; 2]) {
 }
 
 /// Only at `name`, `who` of each side.
-fn only(name: &'static str, who: [usize; 2]) -> impl Fn(&str) -> [usize; 2] {
+fn only(name: &str, who: [usize; 2]) -> impl Fn(&str) -> [usize; 2] {
     move |place| if place == name { who } else { [0, 0] }
 }
 
@@ -83,11 +92,46 @@ fn the_base_falls_only_with_every_point_held_and_after_a_minute() {
 #[test]
 fn when_time_runs_out_the_most_points_win_then_the_most_kills_and_else_nobody() {
     for (held, kills, outcome) in [([2, 1], [0, 9], Outcome::Won(0)), ([1, 1], [4, 5], Outcome::Won(1)), ([1, 1], [5, 5], Outcome::Draw)] {
-        let mut battle = battle();
-        (battle.held, battle.kills, battle.left) = (held, kills, 2);
-        run(&mut battle, 0.1, only("", [0, 0]));
-        assert_eq!(battle.ended.map(|(outcome, _)| outcome), Some(outcome), "{held:?} {kills:?}");
+        for mut battle in [battle(), front()] {
+            (battle.held, battle.kills, battle.left) = (held, kills, 2);
+            run(&mut battle, 0.1, only("", [0, 0]));
+            assert_eq!(battle.ended.map(|(outcome, _)| outcome), Some(outcome), "{held:?} {kills:?}");
+        }
     }
+}
+
+#[test]
+fn any_checkpoint_of_a_front_can_be_taken_whoever_has_those_before_it_and_be_won_back() {
+    let mut front = front();
+    let each = front.held[0];
+    let furthest = format!("red {each}");
+    run(&mut front, 21.0, only(&furthest, [1, 0]));
+    assert_eq!((front.held, front.holder(2 * each)), ([each + 1, each - 1], Some(0)));
+    // Both sides at once, each at a place of the other's.
+    run(&mut front, 21.0, |place| if place == furthest || place == "blue 1" { [0, 1] } else if place == "red 2" { [1, 0] } else { [0, 0] });
+    assert_eq!((front.held, front.holder(2 * each), front.holder(1), front.holder(each + 2)), ([each, each], Some(1), Some(1), Some(0)));
+}
+
+#[test]
+fn an_airfield_can_be_taken_only_while_the_enemy_has_enough_of_its_checkpoints() {
+    let mut front = front();
+    for n in 1..OPENS_AT {
+        run(&mut front, 21.0, only(&format!("red {n}"), [1, 0]));
+    }
+    run(&mut front, 90.0, only("red", [9, 0]));
+    assert!(!front.at_bay(1) && front.ended.is_none(), "one too few of them are taken");
+    run(&mut front, 21.0, only(&format!("red {OPENS_AT}"), [1, 0]));
+    assert!(front.at_bay(1) && !front.at_bay(0));
+    run(&mut front, 40.0, only("red", [9, 0]));
+    // One of them won back shuts it again, and what had been gained is lost.
+    run(&mut front, 21.0, only("red 1", [0, 1]));
+    run(&mut front, 90.0, only("red", [9, 0]));
+    assert!(!front.at_bay(1) && front.ended.is_none());
+    run(&mut front, 21.0, only("red 1", [1, 0]));
+    run(&mut front, 59.0, only("red", [9, 0]));
+    assert_eq!(front.ended, None);
+    run(&mut front, 2.0, only("red", [9, 0]));
+    assert_eq!(front.ended.map(|(outcome, _)| outcome), Some(Outcome::Won(0)));
 }
 
 #[test]
@@ -223,7 +267,12 @@ struct Driving {
     drove: u32,
     stuck: u32,
     was: std::collections::HashMap<u32, [f32; 2]>,
+    /// Vehicles that have got nowhere for a while: where, since when, and for how many seconds of that their driver tried.
+    fast: std::collections::HashMap<u32, ([f32; 2], u32, u32)>,
 }
+
+/// One is stuck fast once it has tried for so many seconds without getting this far, metres.
+const STUCK_FAST: (u32, f32) = (20, 6.0);
 
 /// What a vehicle touched that is no vehicle, and its backing, in `Driving::last`: no entity is numbered so.
 const A_HOUSE: u32 = u32::MAX;
@@ -289,6 +338,17 @@ impl Driving {
             if driver.input.forward.unsigned_abs().max(driver.input.strafe.unsigned_abs()) > 30 && parts[..4].iter().all(|&part| part != shared::armor::State::Gone) {
                 self.drove += 1;
                 self.stuck += u32::from((at[0] - was[0]).hypot(at[1] - was[1]) < 0.7);
+                let seconds = world.tick / TICK_RATE;
+                let fast = self.fast.entry(vid).or_insert((at, seconds, 0));
+                if (at[0] - fast.0[0]).hypot(at[1] - fast.0[1]) > STUCK_FAST.1 {
+                    *fast = (at, seconds, 0);
+                }
+                fast.2 += 1;
+                if fast.2 == STUCK_FAST.0 {
+                    let bot = world.entities.get::<crate::game::Seats>(vid).and_then(|seats| seats.rider(0)).and_then(|id| world.entities.get::<crate::game::Bot>(id));
+                    let ahead = bot.and_then(|bot| bot.route.get(bot.next)).copied().unwrap_or_default();
+                    println!("      {:2}:{:02} {} stuck fast at {:.0},{:.0} on its way to {:.0},{:.0}, {}", seconds / 60, seconds % 60, vehicle_def(world.entities.of::<Vehicle>(vid).kind).name, at[0], at[1], ahead[0], ahead[1], if game.director.as_ref().unwrap().marching(side).contains(&vid) { "on the march" } else { "in the fight" });
+                }
             }
             if !battle.bases[side].holds(at) && game.director.as_ref().unwrap().marching(side).contains(&vid) {
                 self.marched += 1;
@@ -515,8 +575,7 @@ fn print_merit(world: &World) {
 }
 
 /// Not a regression test: a whole battle of the armies alone, minute by minute, on world
-/// `RAGNAROK_WORLD` with the scenario beside it. `SEED` numbers its first entity, which makes it
-/// another battle, and `MINUTES` cuts it short.
+/// `RAGNAROK_WORLD` with the scenario beside it. `SEED` makes it another battle, and `MINUTES` cuts it short.
 /// `RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone`
 #[test]
 #[ignore]
@@ -527,6 +586,8 @@ fn a_battle_of_the_armies_alone() {
     let (map, hash) = crate::read_world(&path).expect("a world");
     let mut game = Game::starting_at(map, hash, setting("SEED", 1)).unwrap();
     let mut scenario = crate::scenario::load(&path.with_file_name("scenario.json"), &game.world.map).unwrap().expect("a scenario");
+    game.world.day = scenario.day();
+    game.world.rng = crate::rng::Rng::from_seed(0x9e37_79b9_7f4a_7c15u64.wrapping_mul(2 * u64::from(setting("SEED", 1)) - 1));
     let (battle, army) = scenario.take_battle().expect("a battle");
     let started = std::time::Instant::now();
     game.start_battle(battle, army);
@@ -547,6 +608,9 @@ fn a_battle_of_the_armies_alone() {
     let mut drones = Drones::default();
     let mut ambulances = Ambulances::default();
     let mut hueys = Hueys::default();
+    let mut story = Story::default();
+    let mut toll = Toll::default();
+    let mut flights = Flights::default();
     while seconds < setting("MINUTES", 21) * 60 {
         for _ in 0..TICK_RATE {
             let started = std::time::Instant::now();
@@ -559,6 +623,8 @@ fn a_battle_of_the_armies_alone() {
             drones.tick(&game.world);
             ambulances.tick(&game);
             hueys.tick(&game);
+            toll.tick(&game.world);
+            flights.tick(&game.world);
             let now = game.world.battle.as_ref().unwrap().held;
             if now != held {
                 held = now;
@@ -572,6 +638,7 @@ fn a_battle_of_the_armies_alone() {
             still += usize::from(player.input.forward == 0 && player.input.strafe == 0 && player.character.grounded);
         }
         looks.at(&game.world);
+        story.at(&game, seconds);
         driving.at(&game);
         mortars.at(&game.world);
         let battle = game.world.battle.as_ref().unwrap();
@@ -605,6 +672,9 @@ fn a_battle_of_the_armies_alone() {
         }
     }
     println!("FRONT moved {moved} times");
+    story.print();
+    toll.print();
+    flights.print();
     looks.print();
     driving.print();
     grenades.print();
@@ -633,6 +703,144 @@ fn a_battle_of_the_armies_alone() {
     println!("mean {:?}", took.iter().sum::<std::time::Duration>() / ticks as u32);
     took.sort();
     println!("a tick: p50 {:?} p99 {:?} worst {:?}", took[took.len() / 2], took[took.len() * 99 / 100], took[took.len() - 1]);
+}
+
+/// Whom each kind of vehicle killed and wrecked, by what whoever did it rode in and with what: soldiers and vehicles.
+#[derive(Default)]
+struct Toll {
+    heard: bevy_ecs::message::MessageCursor<crate::game::Damaged>,
+    by: std::collections::BTreeMap<String, [u32; 2]>,
+}
+
+impl Toll {
+    fn tick(&mut self, world: &World) {
+        for hit in self.heard.read(world.events::<crate::game::Damaged>()).filter(|hit| hit.killed) {
+            let ridden = hit.attacker.and_then(|id| world.entities.get::<Player>(id)?.seat).and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle));
+            let what = ridden.map_or_else(|| if hit.attacker.is_none() { "nobody".into() } else { format!("on foot, {}", hit.weapon) }, |vehicle| format!("{}, {}", vehicle_def(vehicle.kind).name, hit.weapon));
+            self.by.entry(what).or_default()[usize::from(!world.entities.has::<Player>(hit.victim))] += 1;
+        }
+    }
+
+    fn print(&self) {
+        let mut by: Vec<_> = self.by.iter().collect();
+        by.sort_by_key(|(_, [men, vehicles])| std::cmp::Reverse(men + 3 * vehicles));
+        println!("TOLL {}", by.iter().map(|(what, [men, vehicles])| format!("{what}: {men}+{vehicles}")).collect::<Vec<_>>().join(" | "));
+    }
+}
+
+/// What became of the aircraft that fly from an airfield: how often one took off, landed again and cost the enemy something, and what each
+/// that was lost was doing.
+#[derive(Default)]
+struct Flights {
+    heard: bevy_ecs::message::MessageCursor<crate::game::Damaged>,
+    /// The stage each was at last, how high over the ground it was and how fast, by its id.
+    last: std::collections::HashMap<u32, (crate::mechanics::Stage, f32, f32)>,
+    /// How often one took off, landed, was seen to and stood ready again, and did harm on its way, by its kind.
+    counts: std::collections::BTreeMap<&'static str, [u32; 4]>,
+    /// Those that have done the enemy no harm yet since they took off.
+    harmless: std::collections::HashSet<u32>,
+}
+
+impl Flights {
+    fn tick(&mut self, world: &World) {
+        use crate::game::Seats;
+        use crate::mechanics::Stage;
+        let team = |id: u32| world.entities.get::<Player>(id).map(|player| player.team).or_else(|| world.entities.get::<Enlisted>(id).map(|enlisted| enlisted.0));
+        for hit in self.heard.read(world.events::<crate::game::Damaged>()) {
+            let from = hit.attacker.filter(|&by| team(by) != team(hit.victim)).and_then(|by| world.entities.get::<Player>(by)?.seat).map(|seat| seat.vehicle);
+            if let Some(vid) = from.filter(|vid| self.harmless.remove(vid)) {
+                self.counts.entry(vehicle_def(world.entities.of::<Vehicle>(vid).kind).name).or_default()[3] += 1;
+            }
+            if !hit.killed {
+                continue;
+            }
+            let (Some(vehicle), Some((stage, high, fast))) = (world.entities.get::<Vehicle>(hit.victim), self.last.get(&hit.victim)) else { continue };
+            let ridden = hit.attacker.and_then(|id| world.entities.get::<Player>(id)?.seat).and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle));
+            let by = ridden.map_or_else(|| if hit.attacker.is_none() { "nobody" } else { "someone on foot" }, |vehicle| vehicle_def(vehicle.kind).name);
+            println!("      {:2}:{:02} {} lost to {by}: {stage:?}, {high:.0} m up, {fast:.0} m/s", world.tick / TICK_RATE / 60, world.tick / TICK_RATE % 60, vehicle_def(vehicle.kind).name);
+        }
+        for (vid, vehicle) in world.entities.all::<Vehicle>() {
+            let Some(mission) = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(crate::mechanics::DRIVER)).and_then(|id| world.entities.get::<crate::game::Bot>(id)?.mission) else { continue };
+            let Some(pose) = world.physics.car_pose(vid) else { continue };
+            let [x, y, z] = pose.position;
+            let was = self.last.insert(vid, (mission.stage, y - world.map.ground.height_at(x, z), shared::vec3::length(pose.velocity)));
+            let counts = self.counts.entry(vehicle_def(vehicle.kind).name).or_default();
+            match (was.map(|(stage, ..)| stage), mission.stage) {
+                (Some(Stage::TakesOff), Stage::Flies) => {
+                    counts[0] += 1;
+                    self.harmless.insert(vid);
+                }
+                (Some(Stage::Lands), Stage::TaxiesIn) => counts[1] += 1,
+                (Some(Stage::TaxiesIn), Stage::Stands) => counts[2] += 1,
+                _ => {}
+            }
+        }
+    }
+
+    fn print(&self) {
+        println!("FLIGHTS {}", self.counts.iter().map(|(name, [up, down, home, harm])| format!("{name}: {up} took off, {down} landed, {home} home, {harm} did harm")).collect::<Vec<_>>().join(" | "));
+    }
+}
+
+/// Something a staff has going: what, on which place, how far it has come, and how many platoons and aircraft are on it.
+type Going = (String, usize, String, [usize; 2]);
+
+/// What the staffs of a front had their sides do, told as it happens.
+#[derive(Default)]
+struct Story {
+    going: [Vec<Going>; 2],
+    /// How many of each kind there have been, and the seconds they took to get there and in all.
+    kinds: std::collections::BTreeMap<String, [u32; 2]>,
+    since: std::collections::HashMap<(usize, String, usize), u32>,
+    there_after: Vec<(String, u32)>,
+    /// Seconds a platoon on the road was looked at, and the metres its first vehicle went in them.
+    road: (u32, f32),
+    was: std::collections::HashMap<u32, [f32; 2]>,
+}
+
+impl Story {
+    fn at(&mut self, game: &crate::game::Game, seconds: u32) {
+        let (Some(director), Some(battle)) = (&game.director, &game.world.battle) else { return };
+        for side in [0, 1] {
+            let now = director.operations(side);
+            let clock = format!("{:2}:{:02} {}", seconds / 60, seconds % 60, ["blue", "red "][side]);
+            for (kind, place, phase, [platoons, aircraft]) in &now {
+                let key = (side, kind.clone(), *place);
+                let was = self.going[side].iter().find(|(other, at, ..)| other == kind && at == place);
+                if was.is_none() {
+                    println!("      {clock} {kind} on {} with {platoons} platoons, {aircraft} aircraft", battle.place(*place).name);
+                    self.kinds.entry(kind.clone()).or_default()[side] += 1;
+                    self.since.insert(key, seconds);
+                } else if was.is_some_and(|(.., was, _)| was != phase) {
+                    let after = seconds - self.since.get(&key).copied().unwrap_or(seconds);
+                    println!("      {clock} {kind} on {}: {phase} after {after} s, {platoons} platoons", battle.place(*place).name);
+                    if phase == "There" {
+                        self.there_after.push((kind.clone(), after));
+                    }
+                }
+            }
+            for (kind, place, phase, _) in &self.going[side] {
+                if !now.iter().any(|(other, at, ..)| other == kind && at == place) {
+                    let after = seconds - self.since.get(&(side, kind.clone(), *place)).copied().unwrap_or(seconds);
+                    println!("      {clock} {kind} on {} over ({phase}) after {after} s", battle.place(*place).name);
+                }
+            }
+            self.going[side] = now;
+            for vid in director.marching(side) {
+                let Some(at) = game.world.physics.car_pose(vid).map(|pose| [pose.position[0], pose.position[2]]) else { continue };
+                if let Some(was) = self.was.insert(vid, at).filter(|was| (was[0] - at[0]).hypot(was[1] - at[1]) < 40.0) {
+                    self.road = (self.road.0 + 1, self.road.1 + (was[0] - at[0]).hypot(was[1] - at[1]));
+                }
+            }
+        }
+    }
+
+    fn print(&self) {
+        if self.kinds.is_empty() {
+            return;
+        }
+        println!("STAFF {:?} | took {:?} | on the road {:.1} m/s", self.kinds, self.there_after, self.road.1 / self.road.0.max(1) as f32);
+    }
 }
 
 /// What the ambulances of both sides did.
@@ -805,7 +1013,7 @@ fn join(game: &mut crate::game::Game, side: &'static str) -> u32 {
 }
 
 /// Joins on `side`, with what the server sends them.
-fn joined(game: &mut crate::game::Game, side: &'static str) -> (u32, tokio::sync::mpsc::Receiver<crate::game::Outgoing>) {
+pub(super) fn joined(game: &mut crate::game::Game, side: &'static str) -> (u32, tokio::sync::mpsc::Receiver<crate::game::Outgoing>) {
     let (outbox, inbox) = tokio::sync::mpsc::channel(1 << 16);
     let (reply, mut response) = tokio::sync::oneshot::channel();
     game.handle(crate::game::Command::Join { outbox, reply, profile: crate::profile::Profile::from_query([("side", side)]) });
@@ -819,7 +1027,7 @@ fn strength(game: &crate::game::Game, side: usize) -> [usize; 2] {
     [people, ids.len() - people]
 }
 
-fn steps(game: &mut crate::game::Game, seconds: f32) {
+pub(super) fn steps(game: &mut crate::game::Game, seconds: f32) {
     for _ in 0..(seconds * TICK_RATE as f32) as u32 {
         game.step();
     }
@@ -1005,7 +1213,7 @@ fn a_rocket_launcher_and_a_jeep_for_people_stand_in_each_base_clear_of_the_plane
 }
 
 /// Takes red's bots and vehicles out of the fight, so that blue does as it is told undisturbed.
-fn no_enemy(game: &mut crate::game::Game) {
+pub(super) fn no_enemy(game: &mut crate::game::Game) {
     let vehicles: Vec<u32> = game.world.entities.all::<Enlisted>().filter(|(_, side)| side.0 == TEAM_RED).map(|(vid, _)| vid).collect();
     for vid in vehicles {
         crate::mechanics::remove_vehicle(&mut game.world, vid);
@@ -1020,7 +1228,7 @@ fn no_enemy(game: &mut crate::game::Game) {
     }
 }
 
-fn army_of(platoons: &[&[u8]]) -> Army {
+pub(super) fn army_of(platoons: &[&[u8]]) -> Army {
     Army { platoons: platoons.iter().map(|kinds| kinds.to_vec()).collect(), planes: 0, infantry: 0, drones: 0, ambulances: 0, helicopters: 0 }
 }
 
@@ -1071,6 +1279,24 @@ fn a_lost_vehicle_waits_at_the_rally_until_a_platoon_leaves_from_there() {
         }
     }
     assert!(back > 20, "its crew never got back in it");
+}
+
+#[test]
+fn a_crew_leaves_a_vehicle_that_rocks_to_and_fro_in_a_ruin_and_gets_nowhere() {
+    use shared::consts::{KIND_TANK, TANK_RIDE_HEIGHT};
+    // Four walls, with room between them to back and turn in, and no way out.
+    let ruin = [[-112, 48, -88, 50], [-112, 66, -88, 68], [-112, 50, -110, 66], [-90, 50, -88, 66]];
+    let place = |name: &str, x: f32, radius: f32| Place { name: name.into(), at: [x, 0.0], radius };
+    let battle = Battle::new([place("blue", -200.0, 40.0), place("red", 200.0, 40.0)], vec![place("middle", 0.0, 30.0)], 10.0);
+    let mut game = built(army_of(&[&[KIND_TANK]]), 600, |_, _| 0, battle, Vec::new(), &ruin);
+    no_enemy(&mut game);
+    let tank = blues(&game)[0].0;
+    assert!(until(&mut game, 60, |game| middle(game, tank)[0] > -140.0), "it sets out");
+    game.world.physics.reset_car(tank, [-100.0, TANK_RIDE_HEIGHT, 58.0], 0.0);
+    let crewed = |game: &crate::game::Game| !game.world.entities.of::<crate::game::Seats>(tank).vacant();
+    assert!(!until(&mut game, 45, |game| !crewed(game)), "they try to get it out first");
+    assert!(until(&mut game, 45, |game| !crewed(game)), "and then they leave it");
+    assert!(until(&mut game, 90, |game| middle(game, tank)[0] < -150.0), "it is back at the base in time: {:?}", middle(&game, tank));
 }
 
 #[test]
@@ -1242,7 +1468,7 @@ fn a_carrier_that_cannot_move_any_more_is_left_by_its_troops_and_then_by_its_cre
     // On the road, still far from the point.
     assert!(until(&mut game, 60, |game| middle(game, carrier)[0] > -130.0), "it sets out");
     assert_eq!(aboard(&game), vehicle_def(KIND_PBV).seats);
-    crate::mechanics::for_tests::hit_part(&mut game.world, carrier, shared::armor::Part::Engine.slot().unwrap(), 255.0);
+    crate::mechanics::for_tests::hit_part(&mut game.world, carrier, shared::armor::Part::Engine.slot().unwrap(), 255.0, None);
     assert!(until(&mut game, 5, |game| aboard(game) == 2), "its troops go on on foot: {} aboard", aboard(&game));
     assert!(crate::mechanics::disabled(&game.world, carrier));
     // Nobody is there for the crew to fight.
@@ -1652,6 +1878,19 @@ fn a_vehicle_lost_to_nobody_and_a_soldier_who_falls_are_losses_to_no_ones_credit
 }
 
 #[test]
+fn a_plane_that_comes_down_with_its_wing_shot_off_is_to_the_credit_of_whoever_shot_it() {
+    use shared::armor::Part;
+    let mut game = field_of(Army { planes: 1, ..army_of(&[]) }, 300);
+    let blue = join(&mut game, "blue");
+    let plane = game.world.entities.all::<Enlisted>().find(|&(vid, enlisted)| enlisted.0 == TEAM_RED && game.world.entities.of::<Vehicle>(vid).kind == shared::consts::KIND_PLANE).unwrap().0;
+    put_down(&mut game, blue, [-280.0, 280.0]);
+    game.world.physics.place_car(plane, [0.0, 90.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+    crate::mechanics::for_tests::hit_part(&mut game.world, plane, Part::WingLeft.slot().unwrap(), 255.0, Some(blue));
+    assert!(until(&mut game, 20, |game| game.world.entities.dead(plane)), "it still flies");
+    assert_eq!(merit_of(&game.world, blue).points, shared::ranks::LOSSES[shared::ranks::loss_of(shared::consts::KIND_PLANE).unwrap()].1);
+}
+
+#[test]
 fn every_vehicle_an_army_can_have_is_counted_when_it_is_lost() {
     let game = field_of(Army { platoons: vec![KINDS.map(|(_, kind)| kind).to_vec()], planes: 1, infantry: 0, drones: 0, ambulances: 1, helicopters: 1 }, 300);
     for (vid, _) in game.world.entities.all::<Enlisted>() {
@@ -1707,7 +1946,7 @@ fn hurt_rifleman(game: &mut crate::game::Game, at: [f32; 2], lost: u8, hp: u8) -
     id
 }
 
-fn put_down(game: &mut crate::game::Game, id: u32, [x, z]: [f32; 2]) {
+pub(super) fn put_down(game: &mut crate::game::Game, id: u32, [x, z]: [f32; 2]) {
     game.world.entities.of_mut::<Player>(id).character.position = [x, sim::STANDING_Y, z];
 }
 

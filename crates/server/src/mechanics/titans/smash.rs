@@ -127,6 +127,10 @@ fn break_through(world: &mut World, sweep: &Sweep, pilot: Option<u32>) -> (usize
                 let Some(at) = world.line_piece(id).map(|piece| piece.centre()) else { continue };
                 crate::mechanics::combat::damage_object(world, object, fell, behind(at), pilot);
             }
+            Obj::Grave(id) => {
+                let Some(at) = world.grave(id).map(|grave| [grave.x, grave.base, grave.z].map(shared::quant::from_cm)) else { continue };
+                crate::mechanics::combat::damage_object(world, object, fell, behind(at), pilot);
+            }
         }
     }
     if cubes {

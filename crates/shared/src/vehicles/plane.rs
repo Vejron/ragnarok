@@ -62,8 +62,8 @@ pub const PLANE_RESPONSE: f32 = 6.0;
 /// How hard a stalled plane drops its nose towards where it is going, rad/s.
 pub const PLANE_STALL_DROP: f32 = 1.5;
 /// What lopsided wings do by themselves, rad/s with one side gone at the stall speed (more faster, up to
-/// half as much again, and in proportion with one side only hurt): the roll over towards the weaker side,
-/// the turn after it and the nose dropping. A wing shot away spins the plane down out of control.
+/// half as much again, and by the square of what it has lost with one side only hurt): the roll over towards the weaker side,
+/// the turn after it and the nose dropping. A wing shot away spins the plane down out of control; one that is hurt can be held up.
 pub const PLANE_LOPSIDED_ROLL: f32 = 3.5;
 pub const PLANE_LOPSIDED_YAW: f32 = 0.9;
 pub const PLANE_LOPSIDED_PITCH: f32 = 0.7;
@@ -198,7 +198,6 @@ pub(super) const PLANE: VehicleDef = VehicleDef {
         linear_damping: 0.0,
         com_drop: 0.0,
         tank: None,
-        fuel: Some(540.0),
         buttons: Buttons::Drive,
         boost: Spec::NO_BOOST,
         aims: true,

@@ -119,7 +119,6 @@ pub(super) const RG32: VehicleDef = VehicleDef {
         // Its weight is in the floor and the running gear: a tall body, but it does not go over flat out at full lock.
         com_drop: 0.45,
         tank: Some(BOOST_FULL),
-        fuel: Spec::FUEL,
         buttons: Buttons::Boost,
         boost: Some(Boost::HEAVY),
         aims: false,

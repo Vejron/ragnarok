@@ -1225,6 +1225,12 @@ impl Sound {
         self.play(if kill { "kill" } else { "hit" }, None, 1.0, 1.0, HEARING);
     }
 
+    /// Something called out to the listener's side of a battle over the radio, heard in their own head: an order, or
+    /// the enemy (`alarm`).
+    pub fn radio(&mut self, alarm: bool) {
+        self.play(if alarm { "alarm" } else { "order" }, None, 1.0, 1.0, HEARING);
+    }
+
     /// `amount` hp of harm taken, heard in the listener's own head: a dull thump, harder the more
     /// it hurt.
     pub fn hurt(&mut self, amount: f32) {

@@ -81,10 +81,9 @@ pub struct Driven {
     pub motion: CarMotion,
     /// The air or stamina in its tank, for a kind that has one.
     pub tank: Option<f32>,
-    /// Its health and its parts' damage, as the snapshot carries them, and whether its fuel is out.
+    /// Its health and its parts' damage, as the snapshot carries them.
     pub hp: u8,
     pub damage: [u8; DAMAGE_SLOTS],
-    pub dry: bool,
     /// Whether a tank still has its turret.
     pub turret: bool,
     /// A Titan's feet.
@@ -113,10 +112,9 @@ pub struct Neighbour {
     pub throttle: f32,
     /// Whether someone is in its driver's seat: with nobody it holds its handbrake.
     pub driven: bool,
-    /// Its health and its parts' damage, as the snapshot carries them, and whether its fuel is out.
+    /// Its health and its parts' damage, as the snapshot carries them.
     pub hp: u8,
     pub damage: [u8; DAMAGE_SLOTS],
-    pub dry: bool,
     /// Whether a tank still has its turret.
     pub turret: bool,
     /// The turn of its rear car against its front one, for one built of two.
@@ -181,12 +179,6 @@ pub struct Driver {
     /// mended, before the breaches waiting are drawn: a forget drops those made before it, so any
     /// still waiting came after it, and are open in the physics.
     pub forgotten: u32,
-}
-
-/// What a vehicle of `kind` can do as a snapshot shows it: its health and `damage`, and its fuel out (`dry`).
-fn condition(kind: u8, hp: u8, damage: [u8; DAMAGE_SLOTS], dry: bool) -> CarCondition {
-    let condition = CarCondition::of(kind, hp, damage);
-    if dry { condition.dry() } else { condition }
 }
 
 impl Driver {
@@ -363,7 +355,7 @@ impl Driver {
                 CarControls { handbrake: true, ..CarControls::IDLE }
             };
             let [vx, vz] = other.velocity;
-            let condition = condition(other.kind, other.hp, other.damage, other.dry);
+            let condition = CarCondition::of(other.kind, other.hp, other.damage);
             if physics.set_neighbour(other.id, other.kind, other.position, other.rotation, [vx, 0.0, vz], other.steer, controls, condition, other.turret) {
                 if let Some(turn) = other.bend {
                     physics.bend_car(other.id, turn, [0.0; 3]);
@@ -424,7 +416,7 @@ impl Driver {
         if let Some(bent) = vehicle.bent {
             physics.bend_car(self.id, bent.turn, bent.swing);
         }
-        physics.set_car_condition(self.id, condition(vehicle.kind, vehicle.hp, vehicle.damage, vehicle.dry));
+        physics.set_car_condition(self.id, CarCondition::of(vehicle.kind, vehicle.hp, vehicle.damage));
         physics.set_turret(self.id, vehicle.turret);
         if let Some(feet) = vehicle.feet {
             physics.set_feet(self.id, feet.at, feet.step, feet.weight);
@@ -551,13 +543,13 @@ mod tests {
     /// A whole vehicle of `kind` at the origin, for a snapshot to fill in.
     fn snapshot_of(kind: u8) -> Driven {
         let motion = CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
-        Driven { id: 9, kind, position: [0.0; 3], rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None, bent: None }
+        Driven { id: 9, kind, position: [0.0; 3], rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], turret: true, feet: None, fists: None, bent: None }
     }
 
     /// The server's jeep as a snapshot would have it.
     fn snapshot(server: &Physics) -> Driven {
         let (pose, motion) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap());
-        Driven { id: 9, kind: KIND_JEEP, position: pose.position, rotation: pose.rotation, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None, bent: None }
+        Driven { id: 9, kind: KIND_JEEP, position: pose.position, rotation: pose.rotation, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], turret: true, feet: None, fists: None, bent: None }
     }
 
     #[test]
@@ -752,7 +744,7 @@ mod tests {
         let snapshot = |server: &Physics| {
             let (pose, motion, limbs) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap(), server.limbs(9).unwrap());
             let feet = Some(Feet { at: limbs.planted, step: limbs.step, weight: limbs.weight });
-            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists), bent: None }
+            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], turret: true, feet, fists: Some(limbs.fists), bent: None }
         };
         let mut driver = Driver::default();
         driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), Some(0), &[]);
@@ -802,7 +794,7 @@ mod tests {
         let snapshot = |server: &Physics| {
             let (pose, motion, limbs) = (server.car_pose(9).unwrap(), server.car_motion(9).unwrap(), server.limbs(9).unwrap());
             let feet = Some(Feet { at: limbs.planted, step: limbs.step, weight: limbs.weight });
-            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet, fists: Some(limbs.fists), bent: None }
+            Driven { id: 9, kind: KIND_TITAN, position: pose.position, rotation: pose.rotation, motion, tank: Some(1.0), hp: 255, damage: [0; DAMAGE_SLOTS], turret: true, feet, fists: Some(limbs.fists), bent: None }
         };
         let mut driver = Driver::default();
         driver.reconcile(&mut client.physics, 0, &snapshot(&server.physics), Some(0), &[]);
@@ -839,7 +831,7 @@ mod tests {
     /// Vehicle `id` of `kind` as a snapshot would have it, standing at `at` facing -z.
     fn standing(id: u32, kind: u8, at: [f32; 3]) -> Driven {
         let motion = CarMotion { linvel: [0.0; 3], angvel: [0.0; 3], steer: 0.0, spin: 0.0 };
-        Driven { id, kind, position: at, rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, feet: None, fists: None, bent: None }
+        Driven { id, kind, position: at, rotation: NO_TURN, motion, tank: None, hp: 255, damage: [0; DAMAGE_SLOTS], turret: true, feet: None, fists: None, bent: None }
     }
 
     /// A vehicle of `kind` standing empty `ahead` metres along -z from `from` and `aside` along x, a
@@ -847,7 +839,7 @@ mod tests {
     fn parked(physics: &Physics, from: [f32; 3], id: u32, kind: u8, ahead: f32, aside: f32) -> Neighbour {
         let (x, z) = (from[0] + aside, from[2] - ahead);
         let y = physics.ground_under([x, 0.0, z]).map_or(from[1], |ground| ground + 1.0);
-        Neighbour { id, kind, position: [x, y, z], rotation: NO_TURN, velocity: [0.0; 2], steer: 0.0, throttle: 0.0, driven: false, hp: 255, damage: [0; DAMAGE_SLOTS], dry: false, turret: true, bend: None }
+        Neighbour { id, kind, position: [x, y, z], rotation: NO_TURN, velocity: [0.0; 2], steer: 0.0, throttle: 0.0, driven: false, hp: 255, damage: [0; DAMAGE_SLOTS], turret: true, bend: None }
     }
 
     fn ids(near: &[&Neighbour]) -> Vec<u32> {

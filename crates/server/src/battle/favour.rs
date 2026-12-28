@@ -8,9 +8,9 @@ use crate::mechanics::human;
 use shared::vehicles::vehicle_def;
 
 /// How much of a bot's harm to a person's vehicle, its turret and its parts is done, to anyone shut in there with them, and to
-/// a person in the open.
-const VEHICLE: f32 = 0.5;
-const SHUT_IN: f32 = 0.3;
+/// a person in the open. With 0.4 for those shut in, one shell can kill them.
+const VEHICLE: f32 = 0.7;
+const SHUT_IN: f32 = 0.38;
 const IN_THE_OPEN: f32 = 0.67;
 /// Their ammunition goes off only once the hull has no more than this share of its health left.
 const COOKS_OFF_BELOW: f32 = 0.5;

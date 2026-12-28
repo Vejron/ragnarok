@@ -164,6 +164,12 @@ const KILL: &[Layer] = &[HIT[0], HIT[1], ping(Sine, 160.0, 60.0, 0.28, 0.6).afte
 /// Harm taken at its hardest, heard in the player's own head: a dull thump.
 const HURT: &[Layer] = &[ping(Sine, 130.0, 50.0, 0.22, 0.8), burst(Low, 1100.0, 250.0, 0.16, 0.55)];
 
+/// An order called out over the radio, heard in the player's own head: the key's click and hiss, two soft
+/// tones going up, and the key let go.
+const ORDER: &[Layer] = &[burst(Band, 2100.0, 1500.0, 0.08, 0.16), ping(Sine, 880.0, 880.0, 0.14, 0.15).after(0.07), ping(Sine, 1175.0, 1175.0, 0.22, 0.15).after(0.2), burst(Band, 1900.0, 1300.0, 0.06, 0.1).after(0.42)];
+/// The enemy called out: the same key, and three hard tones, each rising.
+const ALARM: &[Layer] = &[burst(Band, 2100.0, 1500.0, 0.08, 0.16), ping(Square, 560.0, 880.0, 0.2, 0.09).after(0.07).times(3, 0.21), burst(Band, 1900.0, 1300.0, 0.06, 0.1).after(0.76)];
+
 /// A vehicle striking a tree at its loudest: a dull wooden whump and a shiver of leaves.
 const TREE_HIT: &[Layer] = &[ping(Sine, 140.0, 50.0, 0.25, 0.9), burst(Low, 900.0, 200.0, 0.22, 0.8), burst(High, 3000.0, 2000.0, 0.5, 0.2).after(0.03)];
 /// A tree splitting at its foot: a crack, a groan, and four splinters.
@@ -267,6 +273,8 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { name: "hit", seconds: 0.5, layers: HIT },
     Recipe { name: "kill", seconds: 0.5, layers: KILL },
     Recipe { name: "hurt", seconds: 0.5, layers: HURT },
+    Recipe { name: "order", seconds: 0.6, layers: ORDER },
+    Recipe { name: "alarm", seconds: 0.9, layers: ALARM },
     Recipe { name: "tree_hit", seconds: 1.0, layers: TREE_HIT },
     Recipe { name: "tree_crack", seconds: 1.0, layers: TREE_CRACK },
     Recipe { name: "tree_thud", seconds: 1.2, layers: TREE_THUD },

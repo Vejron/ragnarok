@@ -87,7 +87,6 @@ fn a_battered_wanted_car_driven_through_the_wash_comes_out_whole_and_its_driver_
     let vehicle = game.world.entities.of::<Vehicle>(car);
     assert!(vehicle.damage[..8].iter().all(|&slot| slot == 0), "no dents and sound wheels: {:?}", vehicle.damage);
     assert_eq!(vehicle.doors.gone, 0, "its door back on");
-    assert_eq!(vehicle.fuel, 1.0);
     assert_eq!(wanted_stars(&game.world, id), 0, "and its driver is wanted no more");
 }
 

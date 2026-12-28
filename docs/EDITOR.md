@@ -65,9 +65,9 @@ colour.
 A squad has one team, skill and loadout for all its bots; set them in the panel. Nothing is in the game
 until a trigger spawns the squad (a trigger with **the scenario starts** does it at once). The scenario,
 `scenario.json` beside `area.json`, holds the areas, squads and triggers; problems are listed before
-saving, and deleting the world deletes the scenario too. A `battle` in it is kept as it stands: it is
-written by hand. [GAME-MODES.md](GAME-MODES.md) has how to
-write one, and [BOTS.md](BOTS.md) the reference.
+saving, and deleting the world deletes the scenario too. A `battle` or a `front` in it is kept as it
+stands, and so are the `airfields` in `area.json`: they are written by hand.
+[GAME-MODES.md](GAME-MODES.md) has how to write one, and [BOTS.md](BOTS.md) the reference.
 
 ## Managing worlds
 

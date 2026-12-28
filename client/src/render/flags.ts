@@ -17,8 +17,8 @@ import { litMaterial } from './lit'
 const REACH = 1500
 const FLAT_FROM = 250
 
-/** The most places a battle has: nine points and two bases. */
-const PLACES = 11
+/** The most places a battle has: eight checkpoints a side, and two bases. */
+const PLACES = 18
 
 export class BattleFlags {
   readonly root = new Group()

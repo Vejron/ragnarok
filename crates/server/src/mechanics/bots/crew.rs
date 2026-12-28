@@ -370,6 +370,9 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
         if let Some(rotor) = vehicle_def(kind).spec.rotor.as_ref().filter(|_| bot.march) {
             return super::rotor::fly(world, bot, vid, rotor, &pose, idle);
         }
+        if bot.mission.is_some() && vehicle_def(kind).body.flies {
+            return super::airfield::work(world, id, bot, vid, &pose, idle);
+        }
         if bot.march && vehicle_def(kind).body.flies {
             return super::pilot::fly(world, id, bot, vid, &pose, idle);
         }

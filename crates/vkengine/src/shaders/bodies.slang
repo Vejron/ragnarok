@@ -182,7 +182,8 @@ struct Clothed {
     [[vk::location(5)]] float4 wear;
     [[vk::location(6)]] float2 uv;
     [[vk::location(7)]] nointerpolation int layer;
-    // The role its shirt is marked with, for the vest painted over it (`vest_colour`); 1 for none.
+    // The role its shirt is marked with, for the vest painted over it (`vested`), or the uniform's mark, whose coat is
+    // dyed (`dyed`); 1 for neither.
     [[vk::location(8)]] nointerpolation float role;
 }
 
@@ -213,7 +214,8 @@ Clothed figure_vs(Skinned v, uint index : SV_VulkanInstanceID, uint view : SV_Vi
     output.wear = lit.wear;
     output.paint = pow(v.colour.rgb, float3(2.2));
     // The normal's fourth is 1 on the outfit, which the figure's own colour tints where it has one:
-    // the model's outfit is white but for its shading, as the browser's is.
+    // the model's outfit is white but for its shading, as the browser's is. A soldier's uniform is
+    // white, and what dyes its coat (`dyed`).
     if ((step(0.5, v.normal.w) * step(0.0, body.finish.x) > 0.5)) {
         output.paint *= body.finish.rgb;
     }
@@ -246,6 +248,21 @@ float3 vest_part(float role, float step) {
     return VEST_BAND;
 }
 
+// What the lace, the crossed belts and the cuffs of a blue coat are, linear (`looks::figure::COAT_YELLOW`), as the
+// browser's `standard.wgsl.ts` has it.
+static const float3 COAT_YELLOW = float3(0.888, 0.468, 0.032);
+
+// A soldier's uniform, painted `cloth`, with its coat dyed `dye`, as the browser's `standard.wgsl.ts` has it. The
+// picture's alpha, `level`, says what is dyed: 1 the coat, 0.6 a cuff, which is but on a blue coat, and 0.2 what is
+// painted as it is. On a blue coat what is painted as light as lace is yellow, on any other white.
+float3 dyed(float3 cloth, float3 dye, float level) {
+    let coat = 2.0 * clamp((level - 0.2) / 0.8, 0.0, 1.0);
+    let blue = dye.b > max(4.0 * dye.r, dye.g);
+    let lace = smoothstep(0.16, 0.3, min(cloth.r, min(cloth.g, cloth.b)));
+    let painted = select(blue, cloth * lerp(float3(1.0), COAT_YELLOW, lace), cloth);
+    return lerp(painted, cloth * dye, clamp(select(blue, coat - 1.0, coat), 0.0, 1.0));
+}
+
 // `cloth` with a vest painted over it on a shirt marked for `role`, where the picture's alpha is
 // `level`: between two parts it blends their colours, as the alpha is blended between the picture's
 // pixels, so the vest's edges are smooth.
@@ -260,7 +277,7 @@ float3 vested(float3 cloth, float role, float level) {
     return select(t > 4.999, cloth, lerp(lower, upper, t - below));
 }
 
-// A figure: its colour times its picture's, where it has one, and a vest over a marked shirt.
+// A figure: its colour times its picture's, where it has one, a vest over a marked shirt, and a soldier's coat dyed.
 [shader("fragment")]
 float4 figure_fs(Clothed input) : SV_Target {
     // Read whether or not it is used: a read under a branch could not choose its level of detail.
@@ -273,7 +290,12 @@ float4 figure_fs(Clothed input) : SV_Target {
     lit.shadow = input.shadow;
     lit.paint = input.paint * select(input.layer < 0, float3(1.0), texel);
     if (input.layer >= 0) {
-        lit.paint = vested(lit.paint, input.role, picture.a);
+        // The uniform is marked 0.75 (uniform.py's `MARK`).
+        if (input.role > 0.6 && input.role < 0.9) {
+            lit.paint = dyed(texel, input.paint, picture.a);
+        } else {
+            lit.paint = vested(lit.paint, input.role, picture.a);
+        }
     }
     lit.horizon = input.horizon;
     lit.wear = input.wear;

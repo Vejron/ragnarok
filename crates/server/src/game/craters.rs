@@ -6,12 +6,16 @@
 //! to see it and nothing stands on it to be buried (`Healed`, "Healing").
 
 use super::*;
+use shared::airfield::Field;
 use shared::protocol::{CraterEntry, DugTile, HealedTile};
 use shared::world::NO_WATER;
 
 use crate::entities::Transform;
 use crate::mechanics;
 
+/// How deep a blast goes into an airfield's strips, taxiways and apron, metres: they are marked, and no wheel is
+/// caught in a hole.
+const SEALED_DEPTH: f32 = 0.01;
 /// How far over the ground, metres, something may be and still be lying on it: an item floats half a
 /// metre up, and a parcel or the backpack lies on its feet.
 const LYING_ABOVE: f32 = 1.0;
@@ -78,6 +82,8 @@ impl World {
         if self.over_water(point[0], point[2]) {
             return false;
         }
+        let sealed = self.map.airfields.iter().any(|airfield| Field::of(airfield).rolled_on([point[0], point[2]], radius));
+        let depth = if sealed { depth.min(SEALED_DEPTH) } else { depth };
         let (yaw, dip) = Strike::heading(strike.dir);
         let contact = (1.0 - above / CRATER_REACH) * if strike.direct { CRATER_DIRECT_CONTACT } else { 1.0 };
         let crater = CraterEntry {

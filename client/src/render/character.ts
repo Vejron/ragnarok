@@ -4,10 +4,12 @@ import { DOLL_LYING, DOLL_MADE, DOLL_MOVING, HANDLINGS, LOCAL, NEWS_ARMS_ONLY, N
 import { Tell, type People as WasmPeople } from '@/sim/wasm/sim'
 import { Canopy } from './canopy'
 import { FIGURE, litMaterial } from './lit'
+import { loadSurface, plainSurface } from './baked'
+import { surfaced } from './models'
 import { ITEM_AK5, itemDef, type ItemDef } from '@/sim/items'
 import { type Limb, poseLimb, splitLimbs } from './gibs'
 import { colorFor } from '@/profile'
-import { KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, LIMB_ALL, LIMB_ARMS, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
+import { KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, LIMB_ALL, LIMB_ARMS, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
 import { buildBackpack } from './backpack'
 import { buildParcel } from './parcel'
 import { Headlamp } from './headlamp'
@@ -27,13 +29,17 @@ export const MODEL_URL = assetUrl('models/player.glb')
 /** A zombie's rags, whatever colour it had, the grey-green of its skin and the dirt its clothes and shoes are dulled with (`looks::figure`). */
 const { rags: ZOMBIE_RAGS, skin: ZOMBIE_SKIN, dirt: ZOMBIE_DIRT } = PERSON.zombie
 
+/** What the soldiers' uniform is baked into (`tools/character/uniform.py`): plain until it has loaded. */
+export const UNIFORM_SURFACE = plainSurface()
+
 /**
- * What a person wears (`tools/character/people.py`, PEOPLE.md): a soldier's uniform and helmet,
- * with their colour round it, a civilian's own clothes, a police officer's cap and hi-vis vest or an
- * ambulance medic's vest, the vests painted over their shirts (`Material.vests`).
+ * What a person wears (`tools/character/people.py`, PEOPLE.md): a soldier's uniform and helmet, its coat
+ * in their colour, an army officer's the same with a peaked cap, a civilian's own clothes, a police
+ * officer's cap and hi-vis vest or an ambulance medic's vest, the vests painted over their shirts
+ * (`Material.vests`).
  */
-export type Look = 'soldier' | 'civilian' | 'officer' | 'medic'
-/** The model's bodies for each look: a person wears the one picked by their id, a man or a woman. */
+export type Look = 'soldier' | 'commander' | 'civilian' | 'officer' | 'medic'
+/** The model's bodies for each look: a person wears the one picked by their id. */
 const BODIES_OF: Record<Look, readonly string[]> = PERSON.people
 /** The bodies that are women's: they wear a woman's skin. */
 const WOMEN = new Set(PERSON.women)
@@ -41,12 +47,14 @@ const WOMEN = new Set(PERSON.women)
 const TONES = PERSON.tones
 /** The colours a civilian's top comes in, picked by id: muted, as people dress. */
 const CIVILIAN_TOPS = PERSON.civilianTops
+/** The cloth a soldier's coat is dyed for a player's colour that is not worn as it is: the two sides' of a battle. */
+const COATS = new Map(PERSON.coats as [number, number][])
 /** The spreads a person's body, a civilian's top and their tone are picked by, so they vary apart. */
 const SALT = PERSON.salts
 
-/** What a person of entity kind `kind` wears: a soldier's uniform unless they are a civilian, a police officer or a medic. */
+/** What a person of entity kind `kind` wears: a soldier's uniform unless they are a civilian, an army officer, a police officer or a medic. */
 export function lookOf(kind: number | undefined): Look {
-  return kind === KIND_CIVILIAN ? 'civilian' : kind === KIND_OFFICER ? 'officer' : kind === KIND_MEDIC ? 'medic' : 'soldier'
+  return kind === KIND_CIVILIAN ? 'civilian' : kind === KIND_COMMANDER ? 'commander' : kind === KIND_OFFICER ? 'officer' : kind === KIND_MEDIC ? 'medic' : 'soldier'
 }
 
 /** How the arms hold what is in hand, or `free` with nothing in them: the arms hang and swing. */
@@ -181,7 +189,8 @@ export async function parseCharacter(data: ArrayBuffer): Promise<CharacterAsset>
   holder?.removeFromParent()
   gltf.scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
-    node.material = litMaterial({ vertexColors: true, name: node.material.name, map: node.material.map, vests: true, ...FIGURE })
+    const { name, map } = node.material
+    node.material = litMaterial({ vertexColors: true, name, map, vests: true, ...FIGURE, ...surfaced(name === 'uniform' ? UNIFORM_SURFACE : null) })
     node.castShadow = true
   })
   return { scene: gltf.scene, clips: new Map(gltf.clips.map((clip) => [clip.name, clip])), skins, textures: [...textures.values()], bytes: new Uint8Array(data) }
@@ -190,7 +199,9 @@ export async function parseCharacter(data: ArrayBuffer): Promise<CharacterAsset>
 export async function loadCharacter(url = MODEL_URL): Promise<CharacterAsset> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
-  return parseCharacter(await response.arrayBuffer())
+  const asset = await parseCharacter(await response.arrayBuffer())
+  void loadSurface('player', UNIFORM_SURFACE)
+  return asset
 }
 
 /**
@@ -325,7 +336,7 @@ const NOTHING = new Geometry({ positions: new Float32Array(9), joints: new Uint8
 
 /**
  * Has `far` draw each of the model's body meshes by its coarser copies further off: the copy's mesh of
- * the same material (outfit, gear or skin), from the nodes `coarse` took out of the model.
+ * the same material (outfit, uniform, gear or skin), from the nodes `coarse` took out of the model.
  */
 function coarsen(far: FarCrowd, model: Node, coarse: Map<string, Node>) {
   far.meshesOf(model).forEach((mesh, index) => {
@@ -416,17 +427,20 @@ export class Character implements FarFigure {
   readonly position = new Vector3()
   private readonly object: Node
   /**
-   * Its own materials: `outfit` tinted per look (a soldier's patches, a civilian's top), `kit` (the `gear` material) in its
-   * final colours (white, but dulled on a zombie) and `skin` tinted with a skin tone.
+   * Its own materials: `outfit` tinted per look (a civilian's top), `uniform` a soldier's and an army officer's, its coat
+   * dyed the player's colour, `kit` (the `gear` material) in its final colours (white, but dulled on a zombie) and `skin`
+   * tinted with a skin tone.
    */
   private readonly outfit: Material
+  private readonly uniform: Material
   private readonly kit: Material
   private readonly skin: Material
+  private readonly materials: readonly Material[]
   /** The model's bodies by name, one shown for the look worn. */
   private readonly bodies = new Map<string, Node>()
   /** Where each body hangs in the model. Only the one worn is left there: the rest are out of the scene, so a crowd does not place a dozen bodies a soldier that nobody sees. */
   private readonly bodyParents = new Map<Node, Node>()
-  /** What it wears, and the player's colour, which a soldier shows on their patches. */
+  /** What it wears, and the player's colour, which a soldier's coat is dyed for. */
   private worn: Look = 'soldier'
   private color: number
   private readonly neck: Node | null
@@ -569,18 +583,20 @@ export class Character implements FarFigure {
     this.object = asset.scene.clone()
     this.color = colorFor(id)
     this.outfit = litMaterial({ vertexColors: true, color: this.color, name: 'outfit', vests: true, ...FIGURE })
+    this.uniform = litMaterial({ vertexColors: true, color: this.color, name: 'uniform', vests: true, ...FIGURE, ...surfaced(UNIFORM_SURFACE) })
     this.kit = litMaterial({ vertexColors: true, color: 0xffffff, name: 'gear', vests: true, ...FIGURE })
     this.skin = litMaterial({ vertexColors: true, color: 0xffffff, name: 'skin', vests: true, ...FIGURE })
-    const own: Record<string, Material> = { outfit: this.outfit, gear: this.kit, skin: this.skin }
+    this.materials = [this.outfit, this.uniform, this.kit, this.skin]
+    const own = Object.fromEntries(this.materials.map((material) => [material.name, material]))
     this.object.traverse((node) => {
       if (node instanceof Mesh && own[node.material.name]) {
-        // The atlas the outfit and gear are drawn by is the model's; the skin is put on by `dress`.
+        // The pictures the clothes and gear are drawn by are the model's; the skin is put on by `dress`.
         own[node.material.name]!.map ??= node.material.map
         node.material = own[node.material.name]!
       }
       if (node.name.startsWith('body_') && !this.bodies.has(node.name) && !(node.parent?.name === node.name)) this.bodies.set(node.name, node)
     })
-    for (const material of [this.outfit, this.kit, this.skin]) crowd.outfits.add(material)
+    for (const material of this.materials) crowd.outfits.add(material)
     this.object.traverse((node) => {
       if (node instanceof SkinnedMesh) this.skinned.push(node)
     })
@@ -662,8 +678,8 @@ export class Character implements FarFigure {
   }
 
   /**
-   * The player's colour, which can arrive after their soldier: on a soldier's patches and on the
-   * canopy. Anyone else's clothes keep their own colours.
+   * The player's colour, which can arrive after their soldier: of a soldier's and an army officer's coat,
+   * and on the canopy. Anyone else's clothes keep their own colours.
    */
   setColor(hex: number) {
     this.color = hex
@@ -694,9 +710,9 @@ export class Character implements FarFigure {
   }
 
   /**
-   * Shows the body of the look worn and tints it: a soldier's patches in the player's colour, a
-   * civilian's top in a colour of their own, and a uniform as it is. A zombie wears a civilian's cut in
-   * rags, its skin grey-green.
+   * Shows the body of the look worn and tints it: a soldier's and an army officer's coat dyed for the
+   * player's colour (`COATS`), a civilian's top in a colour of their own, and any other uniform as it is.
+   * A zombie wears a civilian's cut in rags, its skin grey-green.
    */
   private dress() {
     const body = this.dressed
@@ -705,12 +721,13 @@ export class Character implements FarFigure {
       if (!node.visible) node.removeFromParent()
       else if (!node.parent) this.bodyParents.get(node)?.add(node)
     }
-    const top = this.undead ? ZOMBIE_RAGS : this.worn === 'soldier' ? this.color : this.worn === 'civilian' ? CIVILIAN_TOPS[pickPerson(this.id, SALT.top, CIVILIAN_TOPS.length)]! : 0xffffff
+    const top = this.undead ? ZOMBIE_RAGS : this.worn === 'soldier' || this.worn === 'commander' ? (COATS.get(this.color) ?? this.color) : this.worn === 'civilian' ? CIVILIAN_TOPS[pickPerson(this.id, SALT.top, CIVILIAN_TOPS.length)]! : 0xffffff
     this.outfit.color.setHex(top)
+    this.uniform.color.setHex(top)
     this.kit.color.setHex(this.undead ? ZOMBIE_DIRT : 0xffffff)
     this.skin.color.setHex(this.undead ? ZOMBIE_SKIN : 0xffffff)
     this.skin.map = this.crowd.asset?.skins.get(this.skinName) ?? this.skin.map
-    for (const material of [this.outfit, this.kit, this.skin]) material.needsUpdate()
+    for (const material of this.materials) material.needsUpdate()
   }
 
   /**
@@ -1069,7 +1086,7 @@ export class Character implements FarFigure {
     this.flashLeft = Math.max(0, this.flashLeft - dt)
     // Faint: the wound is what shows where it was hit; this only says it was.
     const glow = (this.flashLeft / HIT_FLASH) * 0.35
-    for (const material of [this.outfit, this.kit, this.skin]) {
+    for (const material of this.materials) {
       material.emissive.set(glow, glow, glow)
       material.needsUpdate()
     }
@@ -1688,7 +1705,7 @@ export class Character implements FarFigure {
     this.people.release(this.key)
     this.canopy.dispose()
     this.object.removeFromParent()
-    for (const material of [this.outfit, this.kit, this.skin]) {
+    for (const material of this.materials) {
       this.crowd.outfits.delete(material)
       material.dispose()
     }

@@ -70,7 +70,6 @@ pub(super) const ROADSTER: VehicleDef = VehicleDef {
         linear_damping: 0.05,
         com_drop: 0.02,
         tank: Some(BOOST_FULL),
-        fuel: Some(480.0),
         buttons: Buttons::Boost,
         boost: Some(Boost::CAR),
         aims: false,

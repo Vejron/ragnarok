@@ -1,7 +1,8 @@
 //! The wounded and the ambulance of a side (GAME-MODES.md#the-ambulance). It stands behind the platoons,
 //! nearer them than the mortars. A soldier on foot who is badly hurt, with no enemy in sight, goes to it and comes back to the
 //! fight when they are whole. Those who have lost a leg it fetches: it drives to them when there is no enemy near
-//! them, stands by them until they are whole, and goes back. What it does for whoever is beside it is `mechanics::aid`.
+//! them, stands by them until they are whole, and goes back. On a front, where most of the wounded lie at checkpoints far from any attack,
+//! one of a side goes round those. What it does for whoever is beside it is `mechanics::aid`.
 
 use super::*;
 use crate::entities::Health;
@@ -35,6 +36,8 @@ const BY_THEM: f32 = aid::AID_REACH - 1.0;
 /// whoever it gave up alone for `AGAIN`.
 const STANDS_BY: u32 = 35;
 const ON_ITS_WAY: u32 = 90;
+/// On its rounds it leaves a checkpoint after this long there, seconds, whoever still lies about, so that the others have their turn.
+const STAYS_AT: u32 = 240;
 
 /// A wounded soldier an ambulance is out to fetch.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +89,31 @@ impl Director {
     #[cfg(test)]
     pub fn walking_wounded(&self, side: usize) -> usize {
         self.posts[side].iter().filter(|post| post.care.is_some()).count()
+    }
+
+    /// Where the ambulances of `side` of a front go. The first stands behind the attack that set out last. Another goes on its rounds, and so does
+    /// the first while there is no attack: to the checkpoint of its own where the most lie who have lost a leg, once the enemy leaves that alone, and
+    /// then to the next. Home, when there is none.
+    pub(super) fn send_ambulances(&mut self, world: &World, battle: &Battle, side: usize) {
+        let ambulances: Vec<(usize, Option<[f32; 2]>)> = (0..self.platoons[side].len()).filter(|&p| self.ambulance(side, p)).map(|p| (p, flat(world, self.units[side][self.platoons[side][p].units[0]].vid))).collect();
+        let Some(desk) = self.front.as_mut().map(|front| &mut front.desks[side]) else { return };
+        let ours = |&(id, player): &(u32, &Player)| player.team == SIDES[side] && player.seat.is_none() && world.entities.alive(id) && legless(world, id);
+        let wounded: Vec<[f32; 2]> = world.entities.all::<Player>().filter(ours).filter_map(|(id, _)| flat_of(world, id)).collect();
+        let lie = |n: usize| wounded.iter().filter(|&&at| battle.place(n).holds(at)).count();
+        desk.rounds.resize(ambulances.len(), None);
+        for (n, &(p, here)) in ambulances.iter().enumerate() {
+            let attack = desk.attacks().filter(|_| n == 0);
+            let calls = |at: usize| !battle.is_base(at) && battle.holder(at) == Some(side) && desk.attacked.iter().all(|&(attacked, _)| attacked != at) && lie(at) > 0;
+            let others = |at: usize| desk.rounds.iter().enumerate().any(|(other, round)| other != n && round.is_some_and(|(there, _)| there == at));
+            let was = desk.rounds[n].filter(|_| attack.is_none());
+            let there = |at: usize| here.is_some_and(|here| far(here, battle.place(at).at) < FETCHES);
+            let stays = was.filter(|&(at, since)| calls(at) && since < STAYS_AT * TICK_RATE).map(|(at, since)| (at, since + if there(at) { EVERY } else { 0 }));
+            // Back to the one it has just left only when there is no other.
+            let next = || (0..battle.points.len() + 2).filter(|&at| calls(at) && !others(at)).max_by_key(|&at| (was.is_none_or(|(last, _)| last != at), lie(at))).map(|at| (at, 0));
+            let round = if attack.is_some() { None } else { stays.or_else(next) };
+            desk.rounds[n] = round;
+            self.platoons[side][p].orders = attack.or(round.map(|(at, _)| at)).map(|at| (battle.place(at).clone(), true));
+        }
     }
 
     /// Half a second of ambulance `u`, which is out: whether it has the wounded to see to rather than a stand to go to. It

@@ -98,7 +98,6 @@ pub(super) const SCANNER: VehicleDef = VehicleDef {
         // Low enough that it stays on its wheels at full lock flat out (measured in vehicle/tests.rs).
         com_drop: 0.2,
         tank: Some(SCANNER_AIR),
-        fuel: Some(480.0),
         buttons: Buttons::Stunt,
         boost: Spec::NO_BOOST,
         aims: false,

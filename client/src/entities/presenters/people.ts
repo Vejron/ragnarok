@@ -2,7 +2,7 @@ import type { GunHandling } from '@/vehicleaudio'
 import { Vector3 } from '@ragnarok/engine'
 import { lookOf, type Character } from '@/render/character'
 import type { Gripped } from '@/net/components.generated'
-import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE, LIMB_LEGS } from '@/net/codec'
+import { FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE, LIMB_LEGS } from '@/net/codec'
 import { CARRY_BACKPACK, CARRY_PARCEL, CARRY_LAMP, CARRY_POLING, CARRY_SKIS, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM } from '@/sim/consts'
 import type { Apes } from '../apes'
 import type { Avatars } from '../avatars'
@@ -24,6 +24,8 @@ export interface Nearby {
  * of their car, a police officer and an ambulance medic.
  */
 const BYSTANDERS = new Set([KIND_CIVILIAN, KIND_OFFICER, KIND_MEDIC])
+/** The kinds of the players and of the bots that fight as they do: soldiers, an army's officers, apes and zombies. */
+const FIGHTERS = new Set([KIND_SOLDIER, KIND_COMMANDER, KIND_APE, KIND_ZOMBIE])
 
 export interface PeopleWorld {
   avatars: Avatars
@@ -60,8 +62,8 @@ const PALM = new Vector3()
  * their flags say, holding what they hold. One in an ape's hands (`gripped`, APE.md) hangs limp, the
  * limb or the head in each hand drawn to it once every ape is where it is this frame (`end`). Someone who plays from a headset is an ape, with a model
  * of its own (`Apes`). A zombie is a soldier too, drawn in rags and clawing when
- * its flags say so, and a driver of the traffic who is out of their car is one with nothing in hand, as
- * are a police officer and an ambulance medic. A ghost is drawn by `Ghosts` instead. The local player is drawn from their prediction instead,
+ * its flags say so, as is an army's officer, in a cap, and a driver of the traffic who is out of their
+ * car is one with nothing in hand, as are a police officer and an ambulance medic. A ghost is drawn by `Ghosts` instead. The local player is drawn from their prediction instead,
  * riders by `Riders`, in their seats, and those on a ski lift by `LiftRiders`, on its chairs.
  */
 export class Soldiers implements Presenter<Frame> {
@@ -77,7 +79,7 @@ export class Soldiers implements Presenter<Frame> {
   constructor(private readonly world: PeopleWorld) {}
 
   wants(entity: Entity, id: number, frame: Frame) {
-    return id !== frame.localId && (entity.kind?.kind === KIND_SOLDIER || entity.kind?.kind === KIND_APE || entity.kind?.kind === KIND_ZOMBIE || (entity.kind !== undefined && BYSTANDERS.has(entity.kind.kind))) && entity.orientation === undefined && entity.place !== undefined && entity.flags !== undefined && entity.lifted === undefined && !ghostly(entity.flags.stance)
+    return id !== frame.localId && entity.kind !== undefined && (FIGHTERS.has(entity.kind.kind) || BYSTANDERS.has(entity.kind.kind)) && entity.orientation === undefined && entity.place !== undefined && entity.flags !== undefined && entity.lifted === undefined && !ghostly(entity.flags.stance)
   }
 
   begin() {

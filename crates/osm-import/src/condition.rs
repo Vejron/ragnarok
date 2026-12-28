@@ -34,7 +34,7 @@ const BLOCK: i32 = 32;
 
 /// How far a building's ground is moved towards its level, metres. A house on a steeper slope keeps
 /// the rest of the slope, so a hillside is not dug out for a shed.
-const PAD_MAX: f64 = 1.0;
+pub const PAD_MAX: f64 = 1.0;
 /// The share of the ground under a building that lies below its level: the low quartile, so the
 /// pad sits in the ground on a slope rather than on a plinth.
 const PAD_QUANTILE: f64 = 0.25;
@@ -145,11 +145,20 @@ pub struct Passage {
     pub railway: bool,
 }
 
+/// Ground that is levelled for what stands on it.
+#[derive(Clone, Debug)]
+pub struct Pad {
+    /// Its outline, an open ring.
+    pub ring: Vec<P>,
+    /// How far the ground is moved to level it at most, metres: `PAD_MAX` for a building.
+    pub most: f64,
+}
+
 /// What the ground is shaped to, in local metres.
 #[derive(Clone, Debug, Default)]
 pub struct Features {
-    /// Building outlines, each an open ring.
-    pub pads: Vec<Vec<P>>,
+    /// The buildings, and whatever else stands on level ground.
+    pub pads: Vec<Pad>,
     /// Streams' and ditches' centre lines, drawn downstream as OpenStreetMap draws them.
     pub streams: Vec<Vec<P>>,
     /// Roads and rails, narrowest first, so the wider way wins where two meet.
@@ -176,7 +185,7 @@ impl Features {
                 let mut ring = line(way);
                 if ring.len() >= 4 && ring.first() == ring.last() {
                     ring.pop();
-                    features.pads.push(ring);
+                    features.pads.push(Pad { ring, most: PAD_MAX });
                 }
                 continue;
             }
@@ -449,8 +458,8 @@ impl Shaping {
     /// where there is no data) to `features`.
     pub fn new(features: &Features, model: impl Fn(f64, f64) -> Option<f64>) -> Self {
         let mut shaping = Shaping::default();
-        for ring in &features.pads {
-            shaping.pad(ring, &model);
+        for pad in &features.pads {
+            shaping.pad(pad, &model);
         }
         for line in &features.streams {
             shaping.stream(line, &model);
@@ -502,11 +511,11 @@ impl Shaping {
         h.is_finite().then_some(f64::from(h))
     }
 
-    fn pad(&mut self, ring: &[P], model: &impl Fn(f64, f64) -> Option<f64>) {
+    fn pad(&mut self, Pad { ring, most }: &Pad, model: &impl Fn(f64, f64) -> Option<f64>) {
         if ring.len() < 3 {
             return;
         }
-        let reach = PAD_MAX / PAD_SLOPE;
+        let reach = most / PAD_SLOPE;
         let (min, max) = ring.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
         let (lo, hi) = (cell_at([min[0] - reach, min[1] - reach]), cell_at([max[0] + reach, max[1] + reach]));
         let mut cells = Vec::new();
@@ -537,7 +546,7 @@ impl Shaping {
         under.sort_by(f64::total_cmp);
         let level = under[((under.len() - 1) as f64 * PAD_QUANTILE).round() as usize];
         for (at, out) in cells {
-            let pull = PAD_MAX - out * PAD_SLOPE;
+            let pull = most - out * PAD_SLOPE;
             let (_, h) = self.cell(at, model);
             if h.is_finite() {
                 let off = f64::from(*h) - level;
@@ -737,7 +746,7 @@ mod tests {
         // Half-metre bumps every few metres over flat ground at 10 m.
         let model = |x: f64, z: f64| Some(10.0 + 0.5 * (x * 1.3).sin() * (z * 1.7).cos());
         let ring = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]];
-        let shaping = Shaping::new(&Features { pads: vec![ring], ..Default::default() }, model);
+        let shaping = Shaping::new(&Features { pads: vec![Pad { ring, most: PAD_MAX }], ..Default::default() }, model);
         let inside: Vec<f64> = (1..10).flat_map(|x| (1..8).map(move |z| (x, z))).map(|(x, z)| at(&shaping, model, f64::from(x), f64::from(z))).collect();
         let (low, high) = inside.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
         assert!(high - low < 1e-4, "the pad is flat: {low}..{high}");
@@ -911,7 +920,7 @@ mod tests {
     fn the_offset_is_a_mean_over_the_box() {
         let model = |_: f64, _: f64| Some(0.0);
         let ring = vec![[-0.4, -0.4], [0.4, -0.4], [0.4, 0.4], [-0.4, 0.4]];
-        let mut shaping = Shaping::new(&Features { pads: vec![ring], ..Default::default() }, model);
+        let mut shaping = Shaping::new(&Features { pads: vec![Pad { ring, most: PAD_MAX }], ..Default::default() }, model);
         // Flat ground needs no shaping at all.
         assert!(shaping.blocks.is_empty());
         shaping.blocks.insert((0, 0), Block { model: vec![0.0; (BLOCK * BLOCK) as usize], shaped: vec![0.0; (BLOCK * BLOCK) as usize] });

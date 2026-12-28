@@ -33,7 +33,6 @@ export function readEntity(v: Float64Array, i: number, lo: number, hi: number, w
     projectile: lo & 0x40000 ? (was?.projectile && was.projectile.kind === v[i] ? ((i += 1), was.projectile) : { kind: v[i++]! }) : undefined,
     pickup: lo & 0x80000 ? (was?.pickup && was.pickup.item === v[i] ? ((i += 1), was.pickup) : { item: v[i++]! }) : undefined,
     seated: lo & 0x100000 ? (was?.seated && was.seated.vehicle === v[i] && was.seated.seat === v[i + 1] && was.seated.step === v[i + 2] ? ((i += 3), was.seated) : { vehicle: v[i++]!, seat: v[i++]!, step: v[i++]! }) : undefined,
-    fuel: lo & 0x200000 ? (was?.fuel && was.fuel.level === v[i] ? ((i += 1), was.fuel) : { level: v[i++]! }) : undefined,
     damage: lo & 0x400000 ? (was?.damage && was.damage.parts[0] === v[i] && was.damage.parts[1] === v[i + 1] && was.damage.parts[2] === v[i + 2] && was.damage.parts[3] === v[i + 3] && was.damage.parts[4] === v[i + 4] && was.damage.parts[5] === v[i + 5] && was.damage.parts[6] === v[i + 6] && was.damage.parts[7] === v[i + 7] && was.damage.parts[8] === v[i + 8] && was.damage.parts[9] === v[i + 9] && was.damage.parts[10] === v[i + 10] ? ((i += 11), was.damage) : { parts: [v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!, v[i++]!] }) : undefined,
     limbs: lo & 0x800000 ? (was?.limbs && was.limbs.lost === v[i] ? ((i += 1), was.limbs) : { lost: v[i++]! }) : undefined,
     carry: lo & 0x1000000 ? (was?.carry && was.carry.what === v[i] ? ((i += 1), was.carry) : { what: v[i++]! }) : undefined,

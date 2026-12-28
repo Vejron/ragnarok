@@ -1,6 +1,6 @@
 # Game modes
 
-What a world can be played as, beyond everyone against everyone: scenarios told with bots, a battle between two armies, the backpack to fight over, food deliveries, vehicle dealers, golf and disc golf, zombies at night, and winter on skis. Each is turned on per world, in its `scenario.json` or `area.json`, and several can run at once. The phone the soldier carries is here too, since deliveries and dealers are played on it.
+What a world can be played as, beyond everyone against everyone: scenarios told with bots, a battle between two armies, a day at the front between two airfields, the backpack to fight over, food deliveries, vehicle dealers, golf and disc golf, zombies at night, and winter on skis. Each is turned on per world, in its `scenario.json` or `area.json`, and several can run at once. The phone the soldier carries is here too, since deliveries and dealers are played on it.
 
 ## Turning a mode on
 
@@ -10,6 +10,7 @@ A world's `worlds/<name>/scenario.json`, next to its `area.json`, holds the scen
 |---|---|
 | `areas`, `squads`, `triggers`, `restart` | A scenario ([Scenarios](#scenarios)) |
 | `"battle": { … }` | [The battle](#the-battle) |
+| `"front": { … }` | [The front](#the-front) |
 | `"backpack": { "lat", "lon" }` | [The backpack](#the-backpack) |
 | `"deliveries": {}` or `{ "jobs": 10 }` | [Deliveries](#deliveries) |
 | `"zombies": { … }` | [Zombies](#zombies) |
@@ -170,7 +171,7 @@ The page has to load the same world as the server: without `VITE_WORLD_BASE` it 
 
 Everyone in a battle, bots as well, starts as a menig and rises through the Swedish army's 21 ranks to general by **merit**. There is so much for each of the enemy's they kill or destroy:
 
-| Bot | Person | RG-32 | PBV 302 | AMV | Camel, Spitfire, Huey | Strf 90, HIMARS | Tank |
+| Bot | Person | RG-32 | PBV 302 | AMV | Camel, Spitfire, Huey | Strf 90, HIMARS | Tank, Pe-2 |
 |---|---|---|---|---|---|---|---|
 | 1 | 3 | 4 | 5 | 6 | 8 | 8 | 10 |
 
@@ -184,7 +185,7 @@ And so much for what they do for their side:
 | Helping: taking a quarter of the health of someone or something that another of their side finishes within 20 s | half its worth, rounded down |
 | Spotting, for people only: having been alone in having a vehicle in sight that another of their side destroys while it is still marked | 2 |
 
-- **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. The crew that goes up with a vehicle counts as well, each by themselves. Those in aircraft and ambulances do not count in a circle.
+- **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. An aircraft that flies into the ground within 20 s of being hit is whoever's hit it last. The crew that goes up with a vehicle counts as well, each by themselves. Those in aircraft and ambulances do not count in a circle.
 - **An attack** counts as one once it has got a quarter of the way, or four of the enemy's fighters have been in the circle at once (a squad, or two tanks). It is beaten off when none of them is left there and what they had gained is gone.
 - **Healing** is worth 1 for a limb put back and 1 for every 100 health, to whoever is at the wheel of the [ambulance](#the-ambulance), but not for healing themselves. An ambulance and its crew are worth nothing to whoever destroys them.
 - **What the ranks take** rises from 2 for a vicekorpral over 20 for a sergeant and 78 for a fänrik to 300 for a general. In a battle of bots alone the best ends about a förvaltare or a fänrik.
@@ -197,8 +198,8 @@ The bots are many and shoot well, so a battle gives the people in it more of a c
 
 - **Noticed late.** A gunner takes 1 s to notice a person's vehicle within 60 m and up to 4 s at 250 m, half as long again if it is well off where the gun points, and a third of that if it has just fired. Until then the gunner fires at others.
 - **Aimed at with patience.** The first two shells, bursts or rockets go past the vehicle and the next close in, with longer between them than at a bot's. No more than two gunners and anti-tank soldiers further off than 30 m fire at it at once, one plane at a time bombs it, and the mortars would rather have someone else. So would the drone operators, and once one of them has sent a drone at a person, no other comes for that person for a minute.
-- **Harder to kill.** Bots do half the harm to the vehicle, its turret and its parts, 0.3 of it to anyone shut in there, and two thirds to a person on foot or in an open vehicle. The ammunition does not go off while the hull has more than half its health, so no one shell ends it, and a fire goes out after 6 s. Going up with the vehicle still kills.
-- **Mending.** A person's vehicle that has not been hurt for 8 s mends, from nothing to whole in 60 s ([VEHICLES.md](VEHICLES.md#mending)).
+- **Harder to kill.** Bots do 0.7 of the harm to the vehicle, its turret and its parts, 0.38 of it to anyone shut in there, and two thirds to a person on foot or in an open vehicle. The ammunition does not go off while the hull has more than half its health, so no one shell ends it, and a fire goes out after 6 s. Going up with the vehicle still kills.
+- **Mending.** A person's vehicle that has not been hurt for 12 s mends, from nothing to whole in 90 s ([VEHICLES.md](VEHICLES.md#mending)).
 - **Enemies marked.** An enemy's vehicle that anyone of your side has in sight is marked for all of it, and for 4 s after (`battle/spotting.rs`). A person sees all round out to 300 m, so whoever fires at you from in sight is marked, even behind you. Hills, buildings, trees and smoke hide them.
 - **A platoon follows you.** Push on past the last point your side holds, towards the next and within 450 m of it, and the nearest platoon within 250 m, or the one whose vehicle you are in, goes with you, and you are told so. Whatever its orders were, it sets out without waiting its turn, goes in when you do and does not turn back when it is down to one vehicle. When you have stopped pushing on for 5 s it waits at the last point, and after 20 s, when you die or when you are 600 m away, it goes back to its orders. A person has one platoon at a time.
 
@@ -266,7 +267,7 @@ A flagpole, 8 m tall, stands at every point and in both bases, flying the flag o
 `Director` (`crates/server/src/battle/director.rs`) gives each bot a post, with a vehicle and a seat or on foot, and tells it where to go; the platoons are in `director/platoon.rs`, the squads on foot in `director/squad.rs`, the ambulance and the wounded in `director/aid.rs`, and the Huey in `director/lift.rs`. How a crew drives and a pilot flies is in [BOTS.md](BOTS.md#in-a-battle).
 
 - **Platoons.** A platoon makes ready together at the rally, and one at a time they set out, 20 s apart. It drives in a column, 20 m between vehicles, and the first waits for the last. 150 m from where it is going, or 300 m once a gunner sees the enemy, it leaves the road for a line with 27 m between vehicles, and the troops get out and go in behind their carrier. Whoever is furthest along leads the column, and each takes the place in the line nearest where it is, so that nobody crosses in front of another. With the enemy in sight half the platoon stands and fires while the other half drives, turn and turn about. When one vehicle is left it throws smoke towards the enemy, if it is a tank, and goes back, or stays where it stands if it cannot get there, and the platoon makes ready again. What was lost waits for the next platoon to leave, and never drives out alone.
-- **Vehicles that go no further.** One with its engine, transmission or a track shot out, or stuck fast for a minute, is left by its troops at once and by its crew after 20 s with no enemy in sight, unless a person is in it. It comes back whole with what the side has lost.
+- **Vehicles that go no further.** One with its engine, transmission or a track shot out is left by its troops at once and by its crew after 20 s with no enemy in sight, and one that has got nowhere for a minute, though it may still rock to and fro in what it has stuck in, by all of them, unless a person is in it. It comes back whole with what the side has lost.
 - **Squads.** The troops of a carrier, the Huey's four and those who walk from the base, in fours, are each a squad with one place. While their carrier is in the fight that is 8 m behind it. Without one it is in the circle: on the near side of a point to be taken and the far side of one to be held, with the squads 14 m apart. The men stand 5 m from each other, facing the enemy. How they cover each other is in [BOTS.md](BOTS.md#in-a-battle).
 - **Mortars.** A platoon of AMVs is a battery. It sets out once another platoon is out, and stands beside the road 240 m short of the place being fought over, or of the point its side defends, 100 m and more behind the others. There it fires over them at whoever its side sees ([BOTS.md](BOTS.md#in-a-battle)), until the front moves. It goes back when nobody is ahead of it or an enemy's vehicle comes within 100 m, and stays in the base when that is all its side has left.
 - **Drone operators** stand a little further off the road than the mortars, as far back, and move up when the front does. From there, and on the way when no enemy is known within 150 m, they fly FPV drones at whoever their side sees up to 375 m off, mostly at people on foot ([BOTS.md](BOTS.md#in-a-battle)). The drone can be heard coming and one shot brings it down, running or a roof may save you, and any harm to the operator, who kneels in the open meanwhile, cuts the link. With only the base left they fly from there.
@@ -298,6 +299,134 @@ SEED=1 RAGNAROK_WORLD=$PWD/worlds/holmsund/world.msgpack cargo test --release -p
 ### Not done
 
 People cannot give the bots orders or choose what is in an army, and what they have earned over their battles ([ACCOUNTS.md](ACCOUNTS.md)) unlocks nothing. The ambulance does not heal the crews of other vehicles where they sit, nor mend vehicles. Since bots leave everyone in it alone, a person can drive healthy friends up to the front in it unshot; they are fired at like anyone once they get out.
+
+## The front
+
+A day at the front between two armies, each with an airfield for its home and six checkpoints out by the border between them. There is no line to fight along, as there is in [the battle](#the-battle): all day the staff of each side sends out attacks, bombers, mortars and teams with drones wherever it likes, and calls them out to its own side, so that people can go along or be ready. `worlds/grubbe-front` is set up for it:
+
+```sh
+RAGNAROK_WORLD=$PWD/worlds/grubbe-front/world.msgpack cargo run --release -p server
+cd client && VITE_WORLD_BASE=/worlds/grubbe-front/ npm run dev   # in another terminal
+```
+
+It is a battle with other rules and orders. Picking a side, seats, ghosts, people's drones, [the ranks](#ranks), [what favours people](#people-in-it), [the ambulance](#the-ambulance) and the 20 s after the end are as they are there.
+
+### The rules of a front
+
+- **The checkpoints.** Each side starts with its own, circles of 45 m about 500 m from the border. Any of the enemy's can be taken at any time, whichever others are held, by the side with more living fighters in the circle and as fast as a point of a battle.
+- **The airfield** can be taken once the enemy has four of the checkpoints its side started with, and only for as long as it has. Taking it, in 60 s, wins the day.
+- **Nightfall.** The match is 40 minutes and one day long: it starts at dawn and is over as the night falls, so the light says how much is left of it. Then the side with more checkpoints wins, then the one with more kills, and otherwise it is a draw.
+- **Coming back.** What falls comes back at the airfield, a bot after 25 s by the barracks and a vehicle after 60 s in the car park, and has the whole way out again. A crew that outlived its vehicle far out comes back with it, if no person is within 200 m to see them go. People come on by the headquarters, out of the way of the planes, and a person's ghost can take shape anywhere at the airfield, or at a checkpoint their side holds with no enemy in it.
+
+### What each side has
+
+About 120 fighters and 39 vehicles.
+
+- **At the airfield** the main force: two platoons of two tanks and a troop carrier (a Strf 90 or a PBV 302), one of a Strf 90, a PBV 302 and an RG-32, one of a tank and a Strf 90, a battery of two AMV mortar carriers and two [ambulances](#the-ambulance). On the apron stand four Camels, two Pe-2s and a Huey with a team of four, two of them with drones. Four guards stand about. A Spitfire, a HIMARS and an army jeep are there for people, and no bot takes them.
+- **At each checkpoint** a PBV 302, an RG-32 and four to six soldiers, with a Carl Gustaf, marksman's rifles, rifles and a shotgun between them. One or two of a side's checkpoints have a tank too.
+- **Officers**, in their side's coat with a peaked cap in place of the helmet. They are worth a good deal to whoever kills them, and do not come back:
+
+| Officer | Where | Merit |
+|---|---|---|
+| The general | Outside the headquarters, with two guards | 25 |
+| The colonel | On rounds of the airfield | 15 |
+| Two majors | Each at one of the checkpoints | 10 |
+
+When a general falls everyone is told, and that side starts nothing new for 3 minutes: it only helps its own and wins back what it has lost. The same goes for the colonel who takes over.
+
+### The airfield
+
+Two strips of 380 m lie side by side, one to take off from and one to land on, with a taxiway, an apron with a stand for each aircraft and a car park at either end of it. Behind a service road are two hangars, a tower, the headquarters, four barracks and a mess. A windsock stands between the strips, and lamps are lit along them by night. How one is laid out in a world is in [WORLD.md](WORLD.md#airfields).
+
+- **Bombs come from here.** An aircraft that stands on the apron is mended and has its bombs hung again, all of it within 25 s, whoever flies it. In a world with airfields bombs come from nowhere else, so a bomber has to get home to drop more.
+- **The bots fly from here too.** They taxi out, take off, do what they were sent to and come home to land when their bombs are gone, when they are badly hit or after 4½ minutes ([BOTS.md](BOTS.md#pilots-of-an-airfield)). One that is shot down stands on its stand again after a minute.
+- **Blasts leave no holes** where aircraft roll.
+
+### What the staffs do
+
+Each side has at most one of each of these going, or two attacks in the last 6 minutes, when everything goes forward.
+
+| What | How often | Who, and where |
+|---|---|---|
+| An attack | Every 150–250 s, in the last 6 minutes every 50–90 s | One or two platoons, on the checkpoint that is near and weakly held, with a good deal of chance in it, or on the airfield once it is open. In three out of five a Camel covers them |
+| A counterattack | 50–140 s after a checkpoint is lost | Up to two platoons |
+| Help | When a place of its own is really attacked | The nearest platoon, or all of them for the airfield |
+| The mortars | Every 370–500 s | Both AMVs, with a platoon round them. They stand 240 m from a checkpoint and shell it for 170 s, whether anyone is seen there or not, then go on to one more within 800 m |
+| A team with drones | Every 260–400 s | The Huey sets them down 270 m from a checkpoint, keeps 550 m back while they harry it, and fetches them after 200 s |
+| A raid | Every 200–320 s | The Pe-2s with up to two Camels, on a checkpoint, and the second and every third after it on the enemy's airfield. Seven times out of ten the enemy sends up fighters |
+
+- **An attack waits for you.** It is called out 45 s before it sets out, a counterattack 15 s, and where to climb aboard with it.
+- **After it** those who took a checkpoint hold it for up to 4½ minutes, or until a garrison is there. Then they wait near by for more, as long as two of their vehicles are left, or go home to their car park.
+- **Garrisons.** Whoever falls drives out again as soon as the vehicle is crewed, without waiting for the others, so a checkpoint that has been raided is weak for some minutes. A garrison that has lost its checkpoint mans one its side has taken.
+- **The ambulances.** One goes along on the attacks and stands behind them. The other goes round the checkpoints: to the one where most of its side lie who have lost a leg, for as long as there are any but no more than 4 minutes, then to the next.
+- **Across country.** The platoons need not follow the roads. Each has a way of its own, round houses, woods, steep slopes and the enemy's other checkpoints, and two on the same errand come from different sides. So an attack may come from anywhere.
+
+### What is called out
+
+Only your own side hears it, one thing at a time and at least 10 s apart, the enemy first:
+
+- **What your side sets out to do**, on its colour: an attack, a counterattack or help with where to climb aboard, the bombers, the mortars and the drone team, each with where they go.
+- **What the enemy is up to**, on red: a checkpoint that is under attack, once one of your side has seen it, by four of the enemy within 110 m of its edge; and bombers on their way to your airfield, for which the siren there sounds.
+
+### What is on screen
+
+As in [a battle](#on-screen), and besides:
+
+- **The bar** at the top has all the places, with a gap at the border. A ring blinks round one the enemy is on its way to. The attack that is about to set out counts down under the bar.
+- **The maps** have an arrow from wherever those with an order are to the place they are for: heavy for platoons, and dashed until they set out, thin for what is flown or fired there. The same rings blink on them.
+- **On the Quest** both are on the wrist, with the bar in two rows, a side in each, and an arrow is faint rather than dashed until its platoon sets out. What is called out is read before your eyes.
+
+### Setting up a front
+
+The world needs two airfields, in its `area.json` ([WORLD.md](WORLD.md#airfields)). Then `"front"` in `scenario.json`, which goes with none of the other modes there:
+
+```json
+{
+  "front": {
+    "minutes": 40,
+    "day": [0.25, 0.78],
+    "sides": ["Grubbes demokratiska front", "Backens frihetskämpar"],
+    "army": {
+      "platoons": [["tank", "tank", "strf"], ["tank", "tank", "pbv"], ["amv", "amv"]],
+      "planes": 0, "drones": 0, "infantry": 4, "ambulances": 2, "helicopters": 1
+    },
+    "blue": {
+      "airfield": 1,
+      "name": "Grubbe airfield",
+      "checkpoints": [ { "name": "The lay-by", "lat": 63.843271, "lon": 20.177170, "radius": 45 } ]
+    },
+    "red": { "airfield": 0, "name": "Umedalen airfield", "checkpoints": [ … ] }
+  }
+}
+```
+
+- **`day`** is the part of a day it lasts from and to, 0 and 1 being midnight and 0.5 noon. The sky's clock goes at the pace that takes, 40 minutes if `minutes` is left out.
+- **`airfield`** is the side's, by its number among the `airfields` of `area.json`, from 0. What has to be held to take it is its middle, between the apron and the barracks.
+- **`checkpoints`**, four to eight a side, want to be beside a road, on ground open and level enough for three vehicles, and about as far from the border on both sides.
+- **`army`** is the main force and is written as a battle's. The garrisons and the officers come besides, and so do the aircraft, since the airfields have stands for them: `planes` has to be 0. `infantry` is how many guards an airfield has.
+
+### How a front works
+
+- **Rules.** `Battle` holds both: a front has a `Sector` for each place, and `Battle::step_front` takes them. The places are numbered from blue's airfield over blue's checkpoints and red's to red's airfield.
+- **The staff** (`director/staff.rs`) is what a front has instead of a battle's orders. Each thing it has going is an `Operation`, with who is on it and how far it has come, and its `Desk` says when the next is due. The platoons, squads, helicopter and ambulance do what they are told by the same code as in a battle.
+- **What a side has** is `director/front.rs`, the garrisons `director/garrison.rs` and the aircraft `director/wings.rs`, whose pilots are `bots/airfield.rs`. An officer is a soldier with a `Commander`, sent to the clients as `KIND_COMMANDER`.
+- **The country** (`director/country.rs`) is a grid of 8 m over the whole of it, made at the start, with how hard each cell is to drive over: by how steep it is, its trees, houses and water, and whether a road crosses it. A way is searched for over that and looked over on the grid of [the vehicles](BOTS.md#finding-the-way), both a little each tick, and searched for again round what that finds in the way.
+- **Resting.** Many of the 240 bots stand guard or wait where nobody is, so they rest until something comes near ([BOTS.md](BOTS.md#resting)). That is what lets a front have so many.
+- **What is told** is `director/calls.rs`: `notice` for what is called out, and in `front` the side's own `orders`, each place's `alarm` and `next`, the attack about to set out ([NETWORKING.md](NETWORKING.md)).
+- **The airfield** is one table, `shared::airfield`, in a frame of its own (`Field`). The importer lays the ground and the buildings by it, the pilots taxi by it, the staff parks by it, and both clients draw its paint, lamps and windsock from `fittings` (`render/airfields.ts`, `quest/airfields.rs`). `mechanics/apron.rs` sees to the aircraft.
+- **The day** is `shared::day::Day`, which `welcome` tells the clients.
+
+### Trying a front's balance
+
+`a_battle_of_the_armies_alone` plays a front as it does [a battle](#trying-the-balance), and also prints what the staffs did, how the flights went and where vehicles stuck:
+
+```sh
+SEED=1 RAGNAROK_WORLD=$PWD/worlds/grubbe-front/world.msgpack cargo test --release -p server -- --ignored --nocapture a_battle_of_the_armies_alone
+```
+
+### Not done in a front
+
+People cannot give orders. An airfield cannot be placed in the editor, only written in `area.json`, and its windsock always shows the same wind.
 
 ## The backpack
 
@@ -388,7 +517,7 @@ The soldier carries a phone, held in both hands in front of the eyes when raised
 
 - The Map app and the minimap draw the importer's map tiles (`maptiles/`, [WORLD.md](WORLD.md#map-tiles)): each fetches the few squares it shows, at the level its zoom needs (`client/src/hud/maptiles.ts`).
 - The map opens on about 800 m across. Its zoom runs from about 8 km to 130 m across, in ten steps of about 1.6 times.
-- It shows what the minimap does: your arrow, the blips, the backpack's circle, the delivery pin (with a pip on the edge when off the screen), the dealers and your golf ball or disc. It also has a scale bar, north, and along the top the line of the delivery in hand.
+- It shows what the minimap does: your arrow, the blips, the backpack's circle, the delivery pin (with a pip on the edge when off the screen), the dealers and your golf ball or disc, and in [a battle](#on-screen) its places by name with your side's orders. It also has a scale bar, north, and along the top the line of the delivery in hand.
 
 ### How it works
 
@@ -423,7 +552,7 @@ Some stores sell vehicles. A dealer is an OpenStreetMap store, those with the bi
 - A dealer sells no planes, no walkers (the walker, the hen and Tupp), no boats or submarine, and not the Titan. Drones and missiles are not for sale either.
 - Tapping a price sends `Phone { action: PHONE_ORDER, job: kind }`. When the server takes the order, it sends `Ordered` to everyone: the buyer's cash goes down on the scoreboard, the buyer is told that the vehicle is ready, and that carport's roller door rolls up for a few seconds.
 - There is no limit for each player. An order is refused, and nothing is paid, when the buyer is dead, seated, on a lift, or not within reach of a dealer; the kind is not sold, or the cash is short; the world already has `MAX_VEHICLES`; another vehicle still stands within 7 m of where the new one would go; or the new one would not fit there (`Physics::car_fits`). A carport holds one vehicle at a time, so drive the last one out first.
-- A bought vehicle is like any other while it lasts, but it is `Bought`. Once it has burnt out, fallen out of the world, or stood stranded with an empty tank, it is gone for good, not put back as new as a placed vehicle is at its home (`mechanics::vehicles`, `reclaim_stranded`).
+- A bought vehicle is like any other while it lasts, but it is `Bought`. Once it has burnt out or fallen out of the world, it is gone for good, not put back as new as a placed vehicle is at its home (`mechanics::vehicles`).
 
 ### Selling
 

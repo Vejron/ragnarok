@@ -57,7 +57,7 @@ pub use crate::vehicles::pe2::*;
 pub use crate::vehicles::army_jeep::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 141;
+pub const PROTOCOL_VERSION: u8 = 143;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -236,6 +236,9 @@ pub const KIND_GMLRS: u8 = 67;
 pub const KIND_PE2: u8 = 68;
 /// The army jeep: a short, open four-by-four with a roll cage and four seats.
 pub const KIND_ARMY_JEEP: u8 = 69;
+/// A soldier who is an army's officer (GAME-MODES.md#the-front): replicated as a soldier is, and drawn in
+/// a peaked cap and a dark tunic, so they can be told from the rest.
+pub const KIND_COMMANDER: u8 = 70;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 
@@ -1034,7 +1037,8 @@ pub const CROUCH_DROP: f32 = CROUCH_EYE_DROP;
 /// from the centre to the centre of either end, and this thick. 1.7 m long and under 0.8 m high.
 pub const PRONE_HURT_HALF_LENGTH: f32 = 0.47;
 pub const PRONE_HURT_RADIUS: f32 = 0.38;
-/// A whole day and night, seconds (an hour), and where in it (0 midnight, 0.5 noon) tick 0 falls.
+/// A whole day and night, seconds (an hour), and where in it (0 midnight, 0.5 noon) tick 0 falls, in a
+/// world whose scenario says nothing else (`day::Day`).
 pub const DAY_SECONDS: f32 = 3600.0;
 pub const DAY_START_PHASE: f32 = 0.36;
 /// A prone soldier lies along the way they face with the hips over the capsule centre and the head at
@@ -1193,23 +1197,6 @@ pub const WRECK_TOPPLE_TICKS: u32 = 3 * TICK_RATE;
 /// How fast (m/s) a heavy wreck is jolted upwards as it goes up: enough to be seen, not to leave the ground.
 pub const WRECK_JOLT: f32 = 2.0;
 
-/// How many times faster a vehicle burns its fuel while its driver holds the boost.
-pub const FUEL_BOOST_BURN: f32 = 2.0;
-/// What an engine burns with a player at the wheel and the throttle at rest, a share of what it
-/// burns flat out.
-pub const FUEL_IDLE_BURN: f32 = 0.05;
-/// How long a full tank takes to run out through a holed fuel tank (the part hurt), seconds. It
-/// leaks whether the vehicle is driven or parked.
-pub const FUEL_LEAK_HURT_SECONDS: f32 = 120.0;
-/// How long a full tank takes to run out of a fuel tank shot to pieces (the part gone), seconds.
-pub const FUEL_LEAK_GONE_SECONDS: f32 = 20.0;
-/// How long a fuel station takes to fill an empty tank, seconds.
-pub const FUEL_FILL_SECONDS: f32 = 10.0;
-/// How near a fuel station a vehicle fills up, metres on the ground plane.
-pub const FUEL_STATION_REACH: f32 = 30.0;
-/// How long a vehicle stands empty of fuel and of crew before it is taken back to where it was
-/// placed, seconds. It goes only while no player is within `HEAL_CLEAR` of it.
-pub const FUEL_STRANDED_SECONDS: u32 = 5 * 60;
 /// How far apart two fuel stations of a map are at least, metres: the importer makes one of the
 /// pumps, the canopy and the shop that OpenStreetMap maps for the same station.
 pub const FUEL_STATION_APART: f32 = 60.0;

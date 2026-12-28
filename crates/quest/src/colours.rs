@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use client_core::flag::{self, Flags, STRIPS};
 use looks::emblems::Laid;
 use shared::consts::{TEAM_BLUE, TEAM_RED};
-use shared::protocol::Front;
+use shared::protocol::{ALARM_BOMBERS, Front};
 use std::path::Path;
 use vkengine::engine::{Body, Engine, Finish, ShapeId};
 use vkengine::models::Model;
@@ -88,6 +88,8 @@ pub struct Flying {
     flags: Flags,
     /// Where each pole stands, `[x, z]` metres.
     poles: Vec<[f64; 2]>,
+    /// The places that bombers are on their way to.
+    raided: Vec<u8>,
     heard: f64,
 }
 
@@ -97,6 +99,12 @@ impl Flying {
         self.heard = now;
         self.flags.told(front.places.iter().map(|place| flag::flown(place.owner, place.taker, f32::from(place.progress) / 255.0)));
         self.poles = front.places.iter().map(|place| [place.pole_x, place.pole_z].map(|cm| f64::from(cm) / 100.0)).collect();
+        self.raided = (0..).zip(&front.places).filter(|(_, place)| place.alarm & ALARM_BOMBERS != 0).map(|(n, _)| n).collect();
+    }
+
+    /// The places that bombers are on their way to, whose sirens wail, and where the flagpole of each stands, `[x, z]` metres.
+    pub fn raided(&self) -> impl Iterator<Item = (u8, [f64; 2])> {
+        self.raided.iter().map(|&n| (n, self.poles[usize::from(n)]))
     }
 
     /// Draws them `seconds` on at `now`, seen from `eye` at server tick `tick`, each pole on the ground `ground`

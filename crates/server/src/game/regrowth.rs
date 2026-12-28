@@ -1,5 +1,5 @@
 //! Regrowth (DESTRUCTION.md#regrowth): a felled tree soon sinks into the ground, and then trees grow back, a stage at
-//! a time, and broken pieces of fences and walls are mended, each only where no player can see it happen and
+//! a time, and broken pieces of fences and walls and tombstones are mended, each only where no player can see it happen and
 //! nothing stands in the way. The physics gets the colliders back, and everyone is told (`Regrown`).
 //! Trees cleared to make room for an army (`World::clear_trees`) stay gone.
 
@@ -7,14 +7,14 @@ use super::*;
 use shared::protocol::RegrownObject;
 
 /// When `stage` may follow on something felled `since`, ticks after it fell, for what it is: a tree
-/// grows through every stage, a piece of fence or wall is mended whole at once, a building never.
+/// grows through every stage, a piece of fence or wall or a tombstone is mended whole at once, a building never.
 fn next_stage(object: Obj, stage: u8) -> Option<(u8, u32)> {
     let seconds = match (object, stage) {
         (Obj::Tree(_), GROWN_LOG) => (GROWN_CLEARED, LOG_CLEAR_SECONDS),
         (Obj::Tree(_), GROWN_CLEARED) => (GROWN_SAPLING, REGROW_SAPLING_SECONDS),
         (Obj::Tree(_), GROWN_SAPLING) => (GROWN_YOUNG, REGROW_YOUNG_SECONDS),
         (Obj::Tree(_), GROWN_YOUNG) => (GROWN_WHOLE, REGROW_WHOLE_SECONDS),
-        (Obj::Line(_), GROWN_LOG) => (GROWN_WHOLE, LINE_MEND_SECONDS),
+        (Obj::Line(_) | Obj::Grave(_), GROWN_LOG) => (GROWN_WHOLE, LINE_MEND_SECONDS),
         _ => return None,
     };
     Some((seconds.0, seconds.1 * TICK_RATE))
@@ -70,6 +70,7 @@ impl World {
             let (kind, id) = match felled.object {
                 Obj::Tree(id) => (OBJ_TREE, id),
                 Obj::Line(id) => (OBJ_LINE, id),
+                Obj::Grave(id) => (OBJ_GRAVE, id),
                 Obj::Building(id) => (OBJ_BUILDING, id),
             };
             grown.push(RegrownObject { kind, col: id.col, row: id.row, index: id.index, stage });
@@ -100,7 +101,7 @@ impl World {
     }
 
     /// Where `object` stands, `(x, z)` metres, and how far it reaches from there, metres: a tree's
-    /// trunk, a piece of fence or wall from its middle to its ends.
+    /// trunk, a tombstone, a piece of fence or wall from its middle to its ends.
     fn footprint(&self, object: Obj) -> Option<([f32; 2], f32)> {
         match object {
             Obj::Tree(id) => self.tree(id).map(|tree| ([from_cm(tree.x), from_cm(tree.z)], from_cm(tree.trunk_radius()))),
@@ -108,6 +109,7 @@ impl World {
                 let [x, _, z] = piece.centre();
                 ([x, z], (piece.b[0] - piece.a[0]).hypot(piece.b[1] - piece.a[1]) / 2.0)
             }),
+            Obj::Grave(id) => self.grave(id).map(|grave| ([from_cm(grave.x), from_cm(grave.z)], shared::world::grave_kind_def(grave.kind).half_width)),
             Obj::Building(_) => None,
         }
     }
@@ -117,6 +119,7 @@ impl World {
         match object {
             Obj::Tree(id) => self.tree(id).filter(|tree| tree.solid).map(|tree| sim::tree_collider(tree, scale)),
             Obj::Line(id) => self.line_piece(id).map(sim::fences::piece_collider),
+            Obj::Grave(id) => self.grave(id).map(sim::grave_collider),
             Obj::Building(_) => None,
         }
     }

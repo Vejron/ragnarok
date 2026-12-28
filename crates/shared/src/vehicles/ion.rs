@@ -163,7 +163,6 @@ pub(super) const ION: VehicleDef = VehicleDef {
         com_drop: 0.0,
         // The throttle its pilot has set, a share of full: it starts shut.
         tank: Some(0.0),
-        fuel: Some(480.0),
         buttons: Buttons::Drive,
         boost: Spec::NO_BOOST,
         // Its nose turns to where its pilot looks.

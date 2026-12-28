@@ -54,6 +54,10 @@ impl Game {
             if self.world.entities.has::<crate::mechanics::Officer>(id) {
                 shown.kind = Some(wire::Kind { kind: crate::mechanics::OFFICER_KIND });
             }
+            // An army's officer wears a cap, so the other side can tell whom to shoot (GAME-MODES.md#the-front).
+            if self.world.entities.has::<crate::battle::Commander>(id) {
+                shown.kind = Some(wire::Kind { kind: KIND_COMMANDER });
+            }
             if crate::mechanics::is_zombie(&self.world, id) && player.embodied() {
                 shown.kind = Some(wire::Kind { kind: KIND_ZOMBIE });
                 if let Some(flags) = &mut shown.flags
@@ -278,7 +282,6 @@ impl Game {
                 let flags = if vehicle.lamp { FLAG_LAMP } else { 0 } | if vehicle.siren { FLAG_SIREN } else { 0 } | if entities.has::<Wreck>(id) { FLAG_WRECKED } else { 0 };
                 (flags != 0).then_some(wire::Flags { flags, stance: STANCE_STANDING, held: 0 })
             },
-            fuel: def.spec.fuel.map(|_| wire::Fuel { level: crate::mechanics::fuel_byte(vehicle.fuel) }),
             health: Some(wire::Health { hp: entities.get::<Health>(id).map_or(0, |health| health.hp) }),
             damage: (vehicle.damage != [0; shared::protocol::DAMAGE_SLOTS]).then_some(wire::Damage { parts: vehicle.damage }),
             doors: (vehicle.doors.open | vehicle.doors.gone != 0).then(|| {

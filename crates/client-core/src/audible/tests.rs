@@ -4,7 +4,7 @@
 use shared::consts::*;
 use shared::protocol::{PROJECTILE_BOMB, PROJECTILE_GRENADE, PROJECTILE_ROCKET, PROJECTILE_SHELL};
 
-use super::flights::{MAX_FLIGHTS, MAX_SIRENS, Sound, siren_tone, told};
+use super::flights::{AIR_RAID_LASTS, MAX_FLIGHTS, MAX_SIRENS, Sound, siren_tone, told};
 use super::revs::{Drive, RevState, Revs, SoundInput, gas_of, mix_of, motor_of, sound_of};
 use super::*;
 
@@ -511,4 +511,25 @@ fn a_vehicle_forgotten_is_not_stopped_again_and_starts_afresh() {
     audible.forget(1);
     assert_eq!(hear(&mut audible, &[]), []);
     assert_eq!(hear(&mut audible, &[jeep(1, [20.0, 0.0, 0.0])]), [(1, heard::START)]);
+}
+
+#[test]
+fn the_siren_of_an_airfield_wails_for_a_while_once_bombers_are_on_their_way_and_again_for_the_next() {
+    let mut audible = Audible::new();
+    let mut wail = |seconds: f64, raided: bool| -> Vec<f32> {
+        (0..(seconds * 10.0) as u32)
+            .flat_map(|_| {
+                if raided {
+                    audible.air_raid(13, [120.0, 10.0, 0.0]);
+                }
+                audible.hear([0.0; 3], [0.0; 3], 0.1).held.iter().filter(|held| held.sound == Sound::AirRaid && held.flags & heard::STOP == 0).map(|held| held.told.hz).collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let heard = wail(AIR_RAID_LASTS + 30.0, true);
+    assert!((heard.len() as f64 / 10.0 - AIR_RAID_LASTS).abs() < 0.3, "it goes on for {} s", heard.len() as f64 / 10.0);
+    let (low, high) = heard.iter().fold((f32::MAX, f32::MIN), |(low, high), &hz| (low.min(hz), high.max(hz)));
+    assert!(low < 200.0 && high > 420.0, "up and down: {low} to {high} Hz");
+    assert!(wail(5.0, false).is_empty());
+    assert!(!wail(5.0, true).is_empty(), "and for the next raid");
 }

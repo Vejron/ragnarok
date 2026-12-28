@@ -105,6 +105,9 @@ pub const PAINT: &str = "paint";
 /// The name of the material the people's clothes are made of, white but for its shading: what a
 /// soldier's colour or a civilian's own tints (`Figure::outfit`), as the browser's does.
 pub const OUTFIT: &str = "outfit";
+/// The name of the material of the soldiers' uniform, whose picture says in its alpha what of it a soldier's colour
+/// dyes (`dyed` in `bodies.slang`).
+pub const UNIFORM: &str = "uniform";
 /// The name of the material the models' window panes are made of.
 pub const GLASS: &str = "glass";
 /// The name of the material the people's skin is made of, white in the model as the browser tints it.
@@ -119,6 +122,9 @@ pub const BARE: u16 = u16::MAX;
 /// Anything less is the layer of `Model::pictures` it is painted from, with where in it in
 /// `extra[0]` and `extra[1]`, 0 to 1 across as 0 to 65535.
 pub const SKINNED: u16 = u16::MAX - 1;
+/// The least the alpha of the uniform's picture is where a soldier's colour dyes it: between what is painted as it is,
+/// 0.2, and a cuff, 0.6 (uniform.py's `DYE`).
+const DYED: u8 = 102;
 /// What a vehicle's vertex holds in `Vertex::extra[3]` where it is painted by a picture, which
 /// `extra` then names as a figure's does; 0 everywhere else, where the rest of `extra` is unused.
 pub const PICTURED: u16 = 1;
@@ -193,7 +199,8 @@ fn pictured(uv: Option<&Vec<f32>>, skin: bool, placed: Option<&Placed>) -> [u16;
 
 /// `figure` with the pictures it is painted from painted into its vertices' colours instead, its
 /// skin from layer `skin`, read at each vertex: for what is drawn without pictures, the pieces a
-/// body is blown into.
+/// body is blown into. Of a uniform only what its picture dyes stays paint, which the wearer's colour
+/// goes on: the coat, and not the belts or the trousers.
 pub fn bake(figure: &FigureData, pictures: &[Vec<u8>], skin: u16) -> FigureData {
     let side = PICTURE_SIDE as usize;
     let mut baked = figure.clone();
@@ -205,10 +212,13 @@ pub fn bake(figure: &FigureData, pictures: &[Vec<u8>], skin: u16) -> FigureData 
         };
         if let Some(texels) = layer.and_then(|layer| pictures.get(usize::from(layer))) {
             let at = |k: usize| ((f32::from(vertex.extra[k]) / 65535.0 * side as f32) as usize).min(side - 1);
-            let texel = &texels[(at(1) * side + at(0)) * 4..][..3];
+            let texel = &texels[(at(1) * side + at(0)) * 4..][..4];
             // The shaders take a byte to the power 2.2, so two of them multiplied are their colours multiplied.
-            for (channel, &picture) in vertex.colour.iter_mut().zip(texel) {
+            for (channel, &picture) in vertex.colour.iter_mut().zip(&texel[..3]) {
                 *channel = (u32::from(*channel) * u32::from(picture) / 255) as u8;
+            }
+            if texel[3] < DYED {
+                vertex.normal[3] = 0;
             }
         }
         vertex.extra = [0, 0, BARE, 0];
@@ -393,7 +403,7 @@ impl<'a> Model<'a> {
                 let skin_of = material["name"].as_str() == Some(SKIN);
                 let placed = primitive["material"].as_u64().and_then(|material| file.image_of(material as usize)).and_then(|image| self.layout.placed.get(&image));
                 let uvs = if !(skinned || placed.is_some()) || attributes["TEXCOORD_0"].is_null() { Vec::new() } else { file.rows(&attributes["TEXCOORD_0"])? };
-                let painted = matches!(material["name"].as_str(), Some(PAINT | OUTFIT));
+                let painted = matches!(material["name"].as_str(), Some(PAINT | OUTFIT | UNIFORM));
                 let first = data.vertices.len() as u32;
                 for (at, p) in positions.iter().enumerate() {
                     let position = std::array::from_fn(|k| matrix[k] * p[0] + matrix[4 + k] * p[1] + matrix[8 + k] * p[2] + matrix[12 + k]);
@@ -605,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn an_officers_and_a_medics_shirt_is_marked_with_their_role_where_the_picture_has_a_vests_pattern_and_a_soldiers_is_not() {
+    fn an_officers_and_a_medics_shirt_is_marked_with_their_role_where_the_picture_has_a_vests_pattern_and_a_civilians_is_not() {
         let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
         let bytes = std::fs::read(&path).expect("the soldier");
         let model = Model::read(&bytes).unwrap();
@@ -625,8 +635,30 @@ mod tests {
             assert!(marked.iter().any(|v| alpha(v).abs_diff(204) < 13), "{body}: no vest");
             assert!(marked.iter().any(|v| alpha(v) == 255), "{body}: all vest");
         }
-        for body in ["body_soldier_man", "body_civilian_shirt", "body_soldier_woman"] {
-            assert!(model.figure(|name| name == body).unwrap().mesh.vertices.iter().all(|v| v.colour[3] == 255), "{body}");
+        assert!(model.figure(|name| name == "body_civilian_shirt").unwrap().mesh.vertices.iter().all(|v| v.colour[3] == 255));
+    }
+
+    #[test]
+    fn a_soldiers_coat_is_dyed_and_their_trousers_are_not_whole_or_in_pieces() {
+        let path = format!("{}/../../client/public/models/player.glb", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).expect("the soldier");
+        let model = Model::read(&bytes).unwrap();
+        let pictures = model.pictures().unwrap();
+        let own = model.picture_of(UNIFORM).expect("the uniform's picture");
+        for body in ["body_soldier_man", "body_commander_man", "body_soldier_man_lod2"] {
+            let figure = model.figure(|name| name == body).unwrap();
+            let baked = bake(&figure, &pictures, own);
+            // The uniform is what is marked for the dye (uniform.py's `MARK`, 0.75), all of it painted from its picture.
+            let uniform: Vec<(&Vertex, &Vertex)> = figure.mesh.vertices.iter().zip(&baked.mesh.vertices).filter(|(v, _)| v.colour[3].abs_diff(191) <= 1).collect();
+            assert!(!uniform.is_empty() && uniform.iter().all(|(v, _)| v.extra[2] == own && v.normal[3] == 127), "{body}");
+            // The chest is coat or the belts over it, and the leg from the knee down none of it.
+            let coat = uniform.iter().filter(|(v, _)| (1.1..1.4).contains(&v.position[1]) && v.position[0].abs() < 0.5);
+            let (mut dyed, mut plain) = (0, 0);
+            for (_, baked) in coat {
+                *(if baked.normal[3] == 127 { &mut dyed } else { &mut plain }) += 1;
+            }
+            assert!(dyed > plain && plain > 0, "{body}: {dyed} dyed, {plain} plain");
+            assert!(uniform.iter().filter(|(v, _)| v.position[1] < 0.5).all(|(_, baked)| baked.normal[3] == 0), "{body}: a dyed leg");
         }
     }
 
@@ -636,7 +668,7 @@ mod tests {
         let bytes = std::fs::read(&path).expect("the soldier");
         let model = Model::read(&bytes).unwrap();
         let pictures = model.pictures().unwrap();
-        // The clothes' atlas of 2048 × 1280 in three, and six skins.
+        // The clothes' atlas of 2048 × 1280 in three, the uniform and six skins.
         assert_eq!(pictures.len(), crate::engine::PEOPLE_PICTURES as usize);
         assert!(pictures.iter().all(|layer| layer.len() == (PICTURE_SIDE * PICTURE_SIDE * 4) as usize));
         let mut skins: Vec<u16> = ["light", "medium", "dark"].iter().flat_map(|tone| ["man", "woman"].map(|sex| model.picture_of(&format!("skin_{tone}_{sex}")).unwrap_or_else(|| panic!("no {tone} {sex}")))).collect();

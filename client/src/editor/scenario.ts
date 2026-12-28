@@ -105,6 +105,8 @@ export interface Scenario {
   deliveries?: ScenarioDeliveries
   /** Two armies and the points between them (GAME-MODES.md#the-battle), kept as the file has it. */
   battle?: unknown
+  /** Two armies and the checkpoints between their airfields (GAME-MODES.md#the-front), kept likewise. */
+  front?: unknown
 }
 
 /** The most police cars a scenario may put on patrol (`fleet::POLICE`). */

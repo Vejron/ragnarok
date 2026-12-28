@@ -6,18 +6,18 @@
 //! the last kills and news, and anything wrong with the link to the server; under it, in a battle, its
 //! front and what it has cost each side. Beside it, towards the elbow, is
 //! the map round the player (the browser's minimap), turned to the world as a map held to the
-//! ground is, with the player's arrow, their allies, where others have just fired, and the police
-//! and ambulances about.
+//! ground is, with the player's arrow, their allies, where others have just fired, the police
+//! and ambulances about, and in a battle its places and what the player's side has going.
 //!
 //! It is all shapes, letters, icons and the map of `vkengine::hud`, laid out here afresh each frame.
 
-use shared::consts::{BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_BV206, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
+use shared::consts::{BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_BV206, KIND_COMMANDER, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_LOITER, ITEM_NONE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use client_core::messages::ServerMessage;
 use shared::consts::TICK_DT;
 use shared::vehicles::submarine::SUB_LAUNCH_DEPTH;
 use shared::mounts::{Aim, Fire, Refill, Show};
-use shared::protocol::{Front, Toll, ItemSlot, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
+use shared::protocol::{Front, FrontPlace, Toll, ItemSlot, ORDER_ATTACK, ORDER_COUNTER, ORDER_HELP, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
 use shared::replicated::Replicated;
 use shared::quant::from_cm;
 use shared::quat::{rotate, times};
@@ -82,6 +82,11 @@ const POLICE: u32 = 0x2456c8;
 const AMBULANCE: u32 = 0xd62839;
 /// A battle not heard of for this long is over, seconds: the server tells of one every second.
 const FRONT_STALE: f64 = 5.0;
+/// How far apart a battle's places stand under the panel, and its rows of them, metres.
+const FRONT_STEP: f32 = 0.0095;
+/// How long the ring round a place the enemy is on its way to takes to come and go, and how long of that it shows, seconds (`blinks`
+/// in `front.ts`).
+const BLINK: [f64; 2] = [0.9, 0.55];
 /// The players' outfit colours, by the index a profile gives.
 const OUTFITS: [u32; shared::consts::PLAYER_COLOR_COUNT as usize] = crate::menu::PLAYER_COLORS;
 
@@ -406,8 +411,8 @@ impl Wrist {
         if self.front.is_none() {
             self.toll = None;
         }
-        self.draw_front();
-        self.draw_toll();
+        let foot = self.draw_front(now);
+        self.draw_toll(foot);
         if let Some(around) = &seen.map {
             self.draw_map(around, me, now);
         }
@@ -605,14 +610,43 @@ impl Wrist {
         let inside = |p: [f32; 2], margin: f32| (p[0] - centre[0]).hypot(p[1] - centre[1]) < radius - margin;
 
         // The battle's places, each a ring as wide as it is in the colour of who holds it, or is taking
-        // it, the side's own vehicles, and the enemy's that it has in sight, each in its own side's colour.
+        // it, and one round it now and then while the enemy is on its way there, which off the map is a dot on its edge; what the
+        // side has going, an arrow each; the side's own vehicles, and the enemy's that it has in sight, each in its own side's colour.
         if let Some((front, _)) = &self.front {
+            let placed = |x: i32, z: i32| on_map(f64::from(from_cm(x)) - around.at[0], f64::from(from_cm(z)) - around.at[1]);
+            let wide = |place: &FrontPlace| (2.0 * f32::from(place.radius) / 100.0 * scale).max(0.004);
             for place in &front.places {
-                let p = on_map(f64::from(from_cm(place.x)) - around.at[0], f64::from(from_cm(place.z)) - around.at[1]);
-                let across = (2.0 * f32::from(place.radius) / 100.0 * scale).max(0.004);
+                let p = placed(place.x, place.z);
+                let across = wide(place);
+                let alarm = place.alarm != 0 && blinks(now);
                 if inside(p, across * 0.5) {
                     let of = if place.taker == 0 { place.owner } else { place.taker };
                     sheet.ring(p, across, 0.0009, rgb(side_colour(of), 1.0));
+                    if alarm {
+                        sheet.ring(p, across + 0.0036, 0.0011, rgb(AMBER, 1.0));
+                    }
+                } else if alarm {
+                    let away = (p[0] - centre[0]).hypot(p[1] - centre[1]).max(1e-6);
+                    sheet.dot([0, 1].map(|k| centre[k] + (p[k] - centre[k]) * (radius - 0.0025) / away), 0.004, rgb(AMBER, 1.0));
+                }
+            }
+            for order in &front.orders {
+                let Some(place) = front.places.get(usize::from(order.place)) else { continue };
+                let (from, to) = (placed(order.x, order.z), placed(place.x, place.z));
+                let far = (to[0] - from[0]).hypot(to[1] - from[1]);
+                let edge = wide(place) * 0.5;
+                if far <= edge {
+                    continue;
+                }
+                let along = [0, 1].map(|k| (to[k] - from[k]) / far);
+                let Some([start, end]) = across_disc(from, [0, 1].map(|k| to[k] - along[k] * edge), centre, radius - 0.0015) else { continue };
+                // What goes there on the ground has a heavy arrow, fainter until it sets out, and what is flown or fired there a thin one.
+                let on_ground = matches!(order.kind, ORDER_ATTACK | ORDER_COUNTER | ORDER_HELP);
+                let (breadth, head) = if on_ground { (0.0011, 0.003) } else { (0.0006, 0.0022) };
+                let colour = rgb(side_colour(mine), if order.left > 0 { 0.55 } else { 1.0 });
+                sheet.line(start, end, breadth, colour);
+                for turn in [0.6f32, -0.6] {
+                    sheet.line(end, [end[0] - head * (along[0] * turn.cos() - along[1] * turn.sin()), end[1] - head * (along[0] * turn.sin() + along[1] * turn.cos())], breadth, colour);
                 }
             }
             for (vehicles, side) in [(&front.vehicles, mine), (&front.seen, enemy_of(mine))] {
@@ -645,7 +679,7 @@ impl Wrist {
                     sheet.plate(p, [0.0036, 0.0036], 0.0006, 0.0, rgb(0xffffff, 1.0));
                     sheet.plate(p, [0.0026, 0.0026], 0.0004, 0.0, rgb(colour, 1.0));
                 }
-                KIND_SOLDIER | KIND_APE if ally(id) => {
+                KIND_SOLDIER | KIND_COMMANDER | KIND_APE if ally(id) => {
                     sheet.dot(p, 0.0034, rgb(0xffffff, 1.0));
                     sheet.dot(p, 0.0024, rgb(battle_colour(team(id)).unwrap_or(ALLY), 1.0));
                 }
@@ -708,27 +742,67 @@ fn enemy_of(team: u8) -> u8 {
     }
 }
 
+/// Whether a ring that blinks shows at `now`, seconds.
+fn blinks(now: f64) -> bool {
+    now % BLINK[0] < BLINK[1]
+}
+
+/// The part of the way from `from` to `to` that is within `radius` of `centre`, if any is.
+fn across_disc(from: [f32; 2], to: [f32; 2], centre: [f32; 2], radius: f32) -> Option<[[f32; 2]; 2]> {
+    let way = [to[0] - from[0], to[1] - from[1]];
+    let out = [from[0] - centre[0], from[1] - centre[1]];
+    let (a, b, c) = (way[0] * way[0] + way[1] * way[1], out[0] * way[0] + out[1] * way[1], out[0] * out[0] + out[1] * out[1] - radius * radius);
+    let root = (b * b - a * c).max(0.0).sqrt();
+    let [first, last] = [((-b - root) / a).max(0.0), ((-b + root) / a).min(1.0)];
+    (a > 0.0 && b * b > a * c && first < last).then(|| [first, last].map(|t| [from[0] + way[0] * t, from[1] + way[1] * t]))
+}
+
+/// The rows a battle's places stand in, each by their numbers: from blue's base to red's, or for a front, which has too many for one row,
+/// each side's half in a row of its own from its base on, so that those that face each other across the border stand one over the other.
+fn front_rows(places: &[FrontPlace]) -> Vec<Vec<usize>> {
+    if places.windows(2).all(|pair| pair[0].home == pair[1].home) {
+        return vec![(0..places.len()).collect()];
+    }
+    let [blue, mut red] = [TEAM_BLUE, TEAM_RED].map(|side| (0..places.len()).filter(|&n| places[n].home == side).collect::<Vec<_>>());
+    // Red's base is the last of all.
+    red.rotate_right(1);
+    vec![blue, red]
+}
+
 impl Wrist {
-    /// Under the panel, in a battle: its places from blue's base to red's in the colours of who holds
-    /// them, those being fought over ringed, with each side's kills at its end; and under them the
-    /// clock and what is being fought over, or who won.
-    fn draw_front(&mut self) {
-        let Some((front, _)) = &self.front else { return };
+    /// Under the panel, in a battle: its places ([`front_rows`]) in the colours of who holds
+    /// them, those being fought over ringed, and those the enemy is on its way to now and then, with each side's kills at its end;
+    /// under them the clock and what is being fought over, or who won; and which attack is about to set out. Gives where it ends, downwards.
+    fn draw_front(&mut self, now: f64) -> f32 {
+        let top = -SIZE[1] * 0.5 - 0.00375;
+        let Some((front, _)) = &self.front else { return top };
         let sheet = &mut self.sheet;
-        let foot = -SIZE[1] * 0.5 - 0.009;
-        let step = 0.0095;
-        let half = (front.places.len().saturating_sub(1)) as f32 * step * 0.5;
-        sheet.plate([0.0, foot - 0.0035], [half * 2.0 + 0.036, 0.0175], 0.004, 0.0, rgb(PLATE, 0.78));
-        for (n, place) in front.places.iter().enumerate() {
-            let p = [n as f32 * step - half, foot];
-            let colour = rgb(side_colour(place.owner), 1.0);
-            if n == 0 || n + 1 == front.places.len() { sheet.plate(p, [0.005, 0.005], 0.0008, 0.0, colour) } else { sheet.dot(p, 0.005, colour) }
-            if place.contested || place.taker != 0 {
-                sheet.ring(p, 0.0072, 0.0008, rgb(if place.taker == 0 { AMBER } else { side_colour(place.taker) }, 1.0));
+        let rows = front_rows(&front.places);
+        let half = rows.iter().map(Vec::len).max().unwrap_or(1).saturating_sub(1) as f32 * FRONT_STEP * 0.5;
+        let next = if front.outcome == 0 { front.next.as_str() } else { "" };
+        let height = 0.0175 + (rows.len() - 1) as f32 * FRONT_STEP + if next.is_empty() { 0.0 } else { 0.0048 };
+        let width = (half * 2.0 + 0.036).max(vkengine::hud::width_of(next, 0.0036) + 0.008);
+        sheet.plate([0.0, top - height * 0.5], [width, height], 0.004, 0.0, rgb(PLATE, 0.78));
+        let mut foot = top - 0.00525;
+        for (row, places) in rows.iter().enumerate() {
+            foot = top - 0.00525 - row as f32 * FRONT_STEP;
+            for (at, &n) in places.iter().enumerate() {
+                let place = &front.places[n];
+                let p = [at as f32 * FRONT_STEP - half, foot];
+                let colour = rgb(side_colour(place.owner), 1.0);
+                if n == 0 || n + 1 == front.places.len() { sheet.plate(p, [0.005, 0.005], 0.0008, 0.0, colour) } else { sheet.dot(p, 0.005, colour) }
+                if place.contested || place.taker != 0 {
+                    sheet.ring(p, 0.0072, 0.0008, rgb(if place.taker == 0 { AMBER } else { side_colour(place.taker) }, 1.0));
+                } else if place.alarm != 0 && blinks(now) {
+                    sheet.ring(p, 0.0076, 0.001, rgb(AMBER, 1.0));
+                }
             }
+            let mut kills = |x: f32, count: u16, align: Align| sheet.text([x, foot - 0.0017], 0.0042, rgb(TEXT, 1.0), &count.to_string(), align);
+            if rows.len() == 1 {
+                kills(-half - 0.006, front.blue_kills, Align::Right);
+            }
+            kills(half + 0.006, if row == 0 && rows.len() > 1 { front.blue_kills } else { front.red_kills }, Align::Left);
         }
-        sheet.text([-half - 0.006, foot - 0.0017], 0.0042, rgb(TEXT, 1.0), &front.blue_kills.to_string(), Align::Right);
-        sheet.text([half + 0.006, foot - 0.0017], 0.0042, rgb(TEXT, 1.0), &front.red_kills.to_string(), Align::Left);
         let line = match front.outcome {
             0 => {
                 let fought = front.places.iter().filter(|place| place.contested || place.taker != 0).map(|place| place.name.as_str());
@@ -741,17 +815,19 @@ impl Wrist {
         };
         let shown: String = line.chars().take(LINK_LONGEST).collect();
         sheet.text([0.0, foot - 0.0095], 0.0036, rgb(TEXT, 1.0), &shown, Align::Centre);
+        sheet.text([0.0, foot - 0.0143], 0.0036, rgb(AMBER, 1.0), next, Align::Centre);
+        top - height
     }
 }
 
 impl Wrist {
-    /// Under the front: what the battle has cost each side, by kind, and how much of the enemy's losses the
+    /// Under the front, which ends at `foot`: what the battle has cost each side, by kind, and how much of the enemy's losses the
     /// player caused (`losses` in `hud/panels.ts`).
-    fn draw_toll(&mut self) {
+    fn draw_toll(&mut self, foot: f32) {
         let Some(toll) = &self.toll else { return };
         let sheet = &mut self.sheet;
         let row = 0.0054;
-        let top = -SIZE[1] * 0.5 - 0.0225;
+        let top = foot - 0.00125;
         let height = row * (toll.losses.len() + 1) as f32 + 0.003;
         sheet.plate([0.0, top - height * 0.5], [0.09, height], 0.004, 0.0, rgb(PLATE, 0.78));
         let columns = [0.011, 0.0225, 0.0415];
@@ -1102,7 +1178,7 @@ mod tests {
     fn a_battle_is_told_under_the_panel_and_its_places_and_vehicles_marked_on_the_map_until_it_is_not_heard_of() {
         let mut wrist = Wrist::default();
         let profile = |id: u32, team: u8| ProfileEntry { id, name: format!("P{id}"), color: 0, team, bot: true };
-        let place = |name: &str, x: i32, owner: u8, taker: u8| shared::protocol::FrontPlace { name: name.into(), x, z: 0, pole_x: x, pole_z: 0, radius: 4_000, owner, taker, progress: 100, contested: false };
+        let place = |name: &str, x: i32, owner: u8, taker: u8| shared::protocol::FrontPlace { name: name.into(), x, z: 0, pole_x: x, pole_z: 0, radius: 4_000, owner, taker, progress: 100, contested: false, home: 0, alarm: 0 };
         let front = Front {
             tag: shared::protocol::S_FRONT,
             blue: "Blue".into(),
@@ -1114,6 +1190,8 @@ mod tests {
             outcome: 0,
             vehicles: vec![shared::protocol::FrontVehicle { id: 5, kind: 2, x: 5_000, z: 0 }],
             seen: vec![shared::protocol::FrontVehicle { id: 6, kind: 2, x: -5_000, z: 0 }],
+            orders: Vec::new(),
+            next: String::new(),
         };
         wrist.heard(&ServerMessage::Front(front), Some(1), 10.0);
         let losses = vec![shared::protocol::Loss { kind: shared::consts::KIND_TANK, blue: 4, red: 6, yours: 2 }, shared::protocol::Loss { kind: KIND_SOLDIER, blue: 41, red: 57, yours: 9 }];
@@ -1141,6 +1219,19 @@ mod tests {
         assert!(said.contains("Tank\n4\n6\n2\n") && said.contains("Men\n41\n57\n9\n") && said.contains(RANKS[5].name), "{said}");
         let (_, vehicles, said) = marked(&mut wrist, 16.0);
         assert!(vehicles == [[false; 2]; 2] && !said.contains("Bridge") && !said.contains("Men") && !said.contains(RANKS[5].name), "{said}");
+    }
+
+    #[test]
+    fn a_front_stands_in_two_rows_with_what_faces_each_other_one_over_the_other_and_its_orders_are_arrows_on_the_map() {
+        let place = |x: i32, home: u8| FrontPlace { name: format!("P{x}"), x: x * 100, z: 0, pole_x: 0, pole_z: 0, radius: 3_000, owner: home, taker: 0, progress: 0, contested: false, home, alarm: 0 };
+        let places: Vec<FrontPlace> = (0..14).map(|n| place(n * 100 - 650, if n < 7 { TEAM_BLUE } else { TEAM_RED })).collect();
+        assert_eq!(front_rows(&places), [vec![0, 1, 2, 3, 4, 5, 6], vec![13, 7, 8, 9, 10, 11, 12]]);
+        assert_eq!(front_rows(&places[..5]), [vec![0, 1, 2, 3, 4]]);
+        // From beside the map across it, and past it.
+        let way = across_disc([-3.0, 0.0], [3.0, 0.0], [0.0, 0.0], 1.0).unwrap();
+        assert!((way[0][0] + 1.0).abs() < 1e-5 && (way[1][0] - 1.0).abs() < 1e-5);
+        assert_eq!(across_disc([-0.5, 0.0], [0.5, 0.0], [0.0, 0.0], 1.0), Some([[-0.5, 0.0], [0.5, 0.0]]));
+        assert!(across_disc([-3.0, 2.0], [3.0, 2.0], [0.0, 0.0], 1.0).is_none() && across_disc([2.0, 0.0], [3.0, 0.0], [0.0, 0.0], 1.0).is_none());
     }
 
     #[test]

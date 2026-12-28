@@ -66,19 +66,19 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 
 | Tag | Name | Channel | What it is |
 |---|---|---|---|
-| 0 | `welcome` | reliable | `[0, version, entity_id, tick_rate, snapshot_every, world_hash, build, rules]`: who the player is, the rates, and what the server runs ([below](#same-build-same-world)) |
+| 0 | `welcome` | reliable | `[0, version, entity_id, tick_rate, snapshot_every, world_hash, build, rules, day_start, day_seconds]`: who the player is, the rates, what the server runs ([below](#same-build-same-world)), and how its days go (`shared::day::Day`) |
 | 1 | `snapshot` | datagram | `[1, server_tick, baseline, ack, ride, [update…], [removed…], [shot…], [bullet…]]`: the world near the player ([below](#the-snapshot)) |
 | 2 | `pong` | datagram | `[2, nonce]`, the round trip |
 | 3 | `leave` | reliable | A player left the game |
 | 4 | `kill` | reliable | Killer, victim, weapon, both new totals, and how the body goes (`DEATH_*`, and the way and strength it is thrown), so every client stages the death alike. `killer` 0 is the world (a fall). To everyone |
 | 5 | `scores` | reliable | Every player's kills, deaths, seconds holding the backpack, cash and rank in a battle. Whole, to a joiner and to everyone when a player joins |
-| 6 | `destroyed` | reliable | Trees, buildings and pieces of fences and walls that are gone, with the way they fell and how violently, and how far each has grown back ([DESTRUCTION.md](DESTRUCTION.md)) |
+| 6 | `destroyed` | reliable | Trees, buildings, pieces of fences and walls and tombstones that are gone, with the way they fell and how violently, and how far each has grown back ([DESTRUCTION.md](DESTRUCTION.md)) |
 | 7 | `damaged` | reliable | A building entering a worse damage stage (0 whole to 3 worst; a building never comes down whole) |
 | 8 | `hit` | reliable | To one player: something they hurt (`role` 0, dealt) or something that hurt them (1, taken), summed once a tick per role and kind, with the bearing to the attacker and where the thing hit is. Drives the hit marker, sounds, flash and arcs |
 | 9 | `rtc` | reliable | Voice signalling relayed from `peer`, which the server writes itself so it cannot be forged; kind 3, `RTC_JOIN`, says `peer` is on your channel |
 | 10 | `carved` | reliable | Cells a blast took out of a standing building, and the cells that fell |
 | 11 | `profiles` | reliable | Names, outfit colours, teams and whether each player is a bot |
-| 12 | `notice` | reliable | What a world's scenario tells everyone: a message, the objective, or the scenario won or lost ([GAME-MODES.md](GAME-MODES.md)) |
+| 12 | `notice` | reliable | What a world's scenario tells everyone: a message, the objective, or the scenario won or lost ([GAME-MODES.md](GAME-MODES.md)). At [the front](GAME-MODES.md#what-is-called-out) also what is called out to the player's side alone: what it sets out to do (`NOTICE_ORDER`), and what the enemy is up to (`NOTICE_ALARM`) |
 | 13 | `built` | reliable | Placed cubes added, removed and fallen |
 | 14 | `cratered` | reliable | Craters dug, in order, and how the shell that dug each struck, or that a Titan's foot did |
 | 15 | `dug` | reliable | To a joiner: each tile's ground as its difference from the tile file's heights |
@@ -89,11 +89,11 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 20 | `jobs` | reliable | One player's delivery phone: the board and their own jobs |
 | 21 | `delivered` | reliable | Someone handed in a job, and what it paid |
 | 22 | `healed` | reliable | These tiles' ground is the world file's heights again |
-| 23 | `regrown` | reliable | Felled trees sunk into the ground, and those grown back a stage and broken fences and walls mended where no player could see it |
+| 23 | `regrown` | reliable | Felled trees sunk into the ground, and those grown back a stage and broken fences, walls and tombstones mended where no player could see it |
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
-| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). To each player twice a second, and when a point changes hands or the battle ends |
+| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). Of [a front](GAME-MODES.md#the-front) also which half each place is in (`home`) and what threatens it (`alarm`, `ALARM_*` bits), what the player's side has going, each with who it is for, where they are and the seconds until they set out (`orders`, `ORDER_*`), and the attack about to set out in words (`next`). To each player twice a second, and when a point changes hands or the battle ends |
 | 28 | `promoted` | reliable | A player has risen to a rank ([GAME-MODES.md](GAME-MODES.md#ranks)), an index into `shared::ranks::RANKS`. To everyone |
 | 29 | `toll` | reliable | What a battle has cost: for each kind an army has, soldiers among them, how many blue and red have lost and how many of them were the player's own doing, and the player's merit. To each player with `front` |
 | 30 | `earned` | reliable | The player has earned so much merit in a battle, and what for in words, as "Junction taken" ([GAME-MODES.md](GAME-MODES.md#ranks)). To that player alone |
@@ -111,7 +111,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 
 ### What the reliable messages mean
 
-- **`destroyed`** names each thing by its tile and its place in that tile's list (`ObjId`: `(col, row, index)`; for a piece of a fence or wall, the line in the high 16 bits and the piece in the low), which both sides agree on and a re-import renumbers. `kind` is 0 a tree, 1 a building, 2 a piece. Only the fact is replicated: the fall, rubble and dust are each client's, and the thing stops colliding on both sides at once. A joiner gets one message with everything destroyed so far (`force` 0), before the first snapshot.
+- **`destroyed`** names each thing by its tile and its place in that tile's list (`ObjId`: `(col, row, index)`; for a piece of a fence or wall, the line in the high 16 bits and the piece in the low), which both sides agree on and a re-import renumbers. `kind` is 0 a tree, 1 a building, 2 a piece, 3 a tombstone. Only the fact is replicated: the fall, rubble and dust are each client's, and the thing stops colliding on both sides at once. A joiner gets one message with everything destroyed so far (`force` 0), before the first snapshot.
 - **`damaged`** stages are entered at 66%, 33% and 15% of a building's health. A rifle's chips send nothing until they cross into a worse stage. A joiner gets the stage of every hurt building.
 - **`carved`** names cells of a building's grid of 72 cm cubes (`crates/shared/src/carve.rs`, which the browser runs too through WASM), a cell by `(y · dims.z + z) · dims.x + x` over the building's bounding box, so a cell number means the same piece of wall to both sides (`cell_numbers_match_the_fixture`, `carve.spec.ts`). `blasted` are the cells within the blast's reach, roughened so the edge is ragged; `fell` the ones left with no chain of cells to the ground. `live` false is a joiner's catch-up, which animates nothing.
 - **`cratered`** is each crater's centre, radius and depth in whole centimetres. Both sides dig the same bowl with integer-rounded arithmetic (`Ground::dig` in `crates/shared/src/terrain.rs`, mirrored sample for sample by `digCrater` in `client/src/sim/terrain.ts` and pinned by a fixture), in the order listed, so only these numbers travel. A joiner gets `dug` first (each changed tile's ground as runs of differences from the file's heights), then the recent craters with their ages, only to mark the ground. `healed` tiles drop their `dug` ground and dig only craters told after it.
@@ -181,7 +181,6 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 18 | `projectile` | set | What is in flight (`PROJECTILE_*`) |
 | 19 | `pickup` | set | What lies on the ground (`ITEM_*`) |
 | 20 | `seated` | set | Sitting in seat `seat` of `vehicle` (0 drives), and how far through getting in or out by the seat's door. The client learns its own seat from it |
-| 21 | `fuel` | set | What is left in a fuel tank, on kinds that burn fuel |
 | 22 | `damage` | set | A vehicle's sides, wheels and parts, and whether it is burning; absent while unhurt |
 | 23 | `limbs` | set | Limbs lost and stumps bleeding; absent while whole |
 | 24 | `carry` | set | `CARRY_*`: the backpack, skis, a headlamp, poling, a parcel |
@@ -204,7 +203,7 @@ What each carries:
 | Soldier | `kind`, `place`, `heading`, `look`, `motion`, `flags`; `vitals` and `hotbar` for themself; `seated` too for a drone's pilot, who kneels where they stood; `limbs`, `struck`, `carry`, `lifted`, `held`, `gripped` or `reach` while they apply |
 | Creature (rooster, deer and the rest) | `kind`, `place`, `heading`, `flags`; `struck` once hit; `fell` while a dead wild animal lies |
 | Rider | `kind`, `seated` and no `place`, drawn at the kind's seat head point; where the crew show, also `heading`, `look` and `flags`; `vitals`, `hotbar` and `struck` as on foot |
-| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `fuel`, `damage`, `doors`, `sub`, `titan`, `side`, `bend`, `flags` it has; `drive` for its driver, and `swing` with a `bend` |
+| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `damage`, `doors`, `sub`, `titan`, `side`, `bend`, `flags` it has; `drive` for its driver, and `swing` with a `bend` |
 | Projectile | `projectile`, `place`, `velocity` |
 | Item on the ground | `pickup`, `place` |
 

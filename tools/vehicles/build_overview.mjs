@@ -140,7 +140,6 @@ function mobility(v) {
   if (v.swim) rows.push(['Afloat', kmh(v.swim)])
   if (v.lift === 'Wheels' && v.engineForce) rows.push(['Engine', `${num(v.engineForce / 1000, 1)} kN, ${v.drive.toLowerCase()}-wheel drive`])
   if (v.turnRateDeg) rows.push(['Pivot turn', `${num(v.turnRateDeg)}°/s`])
-  if (v.fuel) rows.push(['Fuel', `${num(v.fuel)} s of running`])
   rows.push(['Size', `${metres(v.length)} × ${metres(v.width)} × ${metres(v.height)} <span class="dim">L × W × hull H</span>`])
   rows.push(['Mass', `${mass(v.mass)}`])
   return dl(rows)

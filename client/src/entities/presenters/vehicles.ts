@@ -90,8 +90,6 @@ export interface Placed {
   jets: number
   /** Air, stamina or battery left, 0..1, if it has any. */
   air: number | null
-  /** The fuel left in its tank, 0..1, 0 being dry (`Fuel`, VEHICLES.md#fuel); null for a kind that burns none. */
-  fuel: number | null
   /** How hard its driver works the engine, -1..1 (`Steer.throttle`). */
   throttle: number
   /** How its tyres turn against the ground, -1..1 (`Steer.slip`): + its driven tyres spinning, - its wheels locked. */
@@ -453,7 +451,7 @@ export class Vehicles implements Presenter<Frame> {
     }
     const placed: Placed = {
       kind, x, y, z, yaw: Math.atan2(-forward.x, -forward.z), rotation, rear: rearOf(kind, x, y, z, rotation, bend), steer, seats, manned: this.seating.manned(id), turret, pintle, arms, sub: entity.sub ?? null,
-      hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, doors: entity.doors ?? SHUT, jets, air: entity.thrust?.air ?? null, fuel: entity.fuel?.level ?? null, throttle, slip: entity.steer?.slip ?? 0,
+      hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, doors: entity.doors ?? SHUT, jets, air: entity.thrust?.air ?? null, throttle, slip: entity.steer?.slip ?? 0,
     }
     this.placed.set(id, placed)
     this.tyres(id, placed, frame.dt, entity.arms ? (entity.arms.flags & ARMS_CUT) !== 0 : false)
@@ -480,8 +478,8 @@ export class Vehicles implements Presenter<Frame> {
       this.motion.set(id, fx)
     }
     const position: [number, number, number] = [placed.x, placed.y, placed.z]
-    // A towed gun has no engine, whoever sits at it, and an engine out of fuel does not run.
-    const powered = (seats[0] ?? 0) !== 0 && hp > 0 && !vehicleDef(kind).towed && placed.fuel !== 0
+    // A towed gun has no engine, whoever sits at it.
+    const powered = (seats[0] ?? 0) !== 0 && hp > 0 && !vehicleDef(kind).towed
     fx.wheelSlip = placed.slip
     fx.throttle = placed.throttle
     fx.update(this.world.fx(), position, placed.rotation, placed.steer, powered, dt)
@@ -540,5 +538,5 @@ export function poseOf(id: number, entity: Entity): VehiclePose {
   const { x, y, z } = entity.place!
   const { qx, qy, qz, qw } = entity.orientation!
   const bend = entity.bend
-  return { id, kind: entity.kind?.kind ?? 0, x, y, z, qx, qy, qz, qw, hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, air: entity.thrust?.air ?? null, fuel: entity.fuel?.level ?? null, ...(bend ? { bend: [bend.qx, bend.qy, bend.qz, bend.qw] as const } : {}) }
+  return { id, kind: entity.kind?.kind ?? 0, x, y, z, qx, qy, qz, qw, hp: entity.health?.hp ?? 0, damage: entity.damage?.parts ?? UNHURT, air: entity.thrust?.air ?? null, ...(bend ? { bend: [bend.qx, bend.qy, bend.qz, bend.qw] as const } : {}) }
 }

@@ -15,7 +15,8 @@ use shared::armor::Pen;
 use shared::items::*;
 use shared::vehicles::{Exposure, Fall, crew_gun, vehicle_def};
 use shared::protocol::{BulletSpawn, ClientAim, ItemSlot, LIMB_ARMS, PROJECTILE_BULLET, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_ROCKET, ShotEvent, WEAPON_FLARE, WEAPON_GLASS, WEAPON_PELLET, WEAPON_RIFLE, WEAPON_WRECK};
-use shared::quant::{from_cm_i16, from_mrad, from_tenth_mrad, to_cm, to_cm_i16, to_mrad};
+use shared::world::GRAVE_HP;
+use shared::quant::{from_cm, from_cm_i16, from_mrad, from_tenth_mrad, to_cm, to_cm_i16, to_mrad};
 
 /// Health, death, the items in the hotbar and what blasts do to people and vehicles.
 ///
@@ -319,6 +320,10 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
                 Some(piece) => (piece.distance(blast.point), if piece.def.wall { 1.0 } else { BLAST_TREE_SCALE }),
                 None => continue,
             },
+            Obj::Grave(id) => {
+                let Some(grave) = world.grave(id) else { continue };
+                (vec3::distance([grave.x, grave.base, grave.z].map(from_cm), blast.point), BLAST_TREE_SCALE)
+            }
         };
         let falloff = (1.0 - distance / blast.radius).max(0.0);
         // A bridge has no health of its own to lose: only what is bitten or worn out of it counts.
@@ -446,7 +451,7 @@ const BULLET_BUILDING_DIVISOR: u16 = 3;
 /// `Destroyed` force of a killing blow that is exactly the object's health.
 const FORCE_PER_HEALTH: f32 = 64.0;
 
-/// Takes `amount` health off a building, a tree or a piece of a fence or wall. A tree or a piece at
+/// Takes `amount` health off a building, a tree, a piece of a fence or wall or a tombstone. Any of them but a building at
 /// zero is destroyed: its collider goes, and everyone is told, with the way it falls (away from
 /// `from`, where the damage came from). A
 /// building never comes down: its health stops at 1, the worst damage stage, which it shows by colour.
@@ -476,6 +481,10 @@ pub fn damage_object(world: &mut World, object: Obj, amount: u16, from: [f32; 3]
                 let [x, _, z] = piece.centre();
                 (piece.def.hp, [x, z])
             }
+            None => return false,
+        },
+        Obj::Grave(id) => match world.grave(id) {
+            Some(grave) => (GRAVE_HP, [grave.x, grave.z].map(from_cm)),
             None => return false,
         },
     };
@@ -797,7 +806,7 @@ pub(super) fn hit_object(world: &mut World, origin: [f32; 3], dir: [f32; 3], rea
         }
         // Bullets only chip a wall: a third of what they do to a tree, and never nothing.
         let amount = match object {
-            Obj::Tree(_) => damage as u16,
+            Obj::Tree(_) | Obj::Grave(_) => damage as u16,
             // A wall is chipped as a house's is. (A round never meets a fence: it goes through.)
             Obj::Building(_) | Obj::Line(_) => (damage as u16 / BULLET_BUILDING_DIVISOR).max(1),
         };

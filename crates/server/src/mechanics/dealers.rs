@@ -6,7 +6,7 @@
 //! An order is refused, and nothing is paid, when the buyer is not on foot by a dealer, cannot afford
 //! it, the world has `MAX_VEHICLES` already, or the carport (or the helicopter's spot) is taken.
 //!
-//! A bought vehicle is `Bought`: once it has burnt out, fallen out of the world or stood stranded, it
+//! A bought vehicle is `Bought`: once it has burnt out or fallen out of the world, it
 //! is gone for good (`vehicles`), not put back in the carport as new as a placed one is at its home.
 //!
 //! A dealer also buys (`Dealers`): a vehicle of a kind it sells, driven forwards in through its door

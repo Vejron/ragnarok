@@ -29,8 +29,9 @@ def grey(v):
 
 
 # The materials, by index into each mesh's material slots: `outfit` is tinted per character (team
-# patches, a civilian's top), `gear` carries its final colours, and `skin` is tinted with a skin tone.
-MAT_OUTFIT, MAT_GEAR, MAT_SKIN = 0, 1, 2
+# patches, a civilian's top), `gear` carries its final colours, `skin` is tinted with a skin tone, and
+# `uniform` is the soldiers' (`uniform.py`), dyed per character where its picture says.
+MAT_OUTFIT, MAT_GEAR, MAT_SKIN, MAT_UNIFORM = 0, 1, 2, 3
 
 
 # Edges between faces turned further than this apart are drawn sharp, radians: the caps of a tube and

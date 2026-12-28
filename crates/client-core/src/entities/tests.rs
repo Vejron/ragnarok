@@ -5,7 +5,7 @@
 
 use super::*;
 use shared::protocol::{ItemSlot, S_SNAPSHOT, Snapshot, decode, encode};
-use shared::replicated::{Arms, CLEARED, Damage, Doors, Drive, Flags, Fuel, Health, Heading, Hotbar, Kind, Look, Motion, Orientation, Place, Projectile, Seated, Steer, Thrust, Titan, Turret, Update, Velocity, diff};
+use shared::replicated::{Arms, CLEARED, Damage, Doors, Drive, Flags, Health, Heading, Hotbar, Kind, Look, Motion, Orientation, Place, Projectile, Seated, Steer, Thrust, Titan, Turret, Update, Velocity, diff};
 use std::collections::BTreeMap;
 
 /// A soldier at `x` metres, facing `yaw` radians, as the wire has it.
@@ -322,7 +322,6 @@ fn each_field_is_scaled_by_its_unit() {
         health: Some(Health { hp: 100 }),
         damage: Some(Damage { parts: [0, 0, 40, 0, 0, 0, 255, 3, 0, 0, 0] }),
         thrust: Some(Thrust { air: 51, flags: 1 }),
-        fuel: Some(Fuel { level: 51 }),
         ..Default::default()
     });
     assert_eq!(roadster.get("place"), [-2.5, 0.8, 41.0]);
@@ -330,7 +329,6 @@ fn each_field_is_scaled_by_its_unit() {
     assert_eq!(roadster.get("health"), [100.0]);
     assert_eq!(roadster.get("damage"), [0.0, 0.0, 40.0, 0.0, 0.0, 0.0, 255.0, 3.0, 0.0, 0.0, 0.0]);
     assert_eq!(roadster.get("thrust"), [0.2, 1.0]);
-    assert_eq!(roadster.get("fuel"), [0.2]);
     let q = |n: f64| n / 32767.0;
     let w = (1.0 - (1200.0f64.powi(2) + 3000.0f64.powi(2) + 15.0f64.powi(2)) / 32767.0f64.powi(2)).sqrt();
     let orientation = roadster.get("orientation");

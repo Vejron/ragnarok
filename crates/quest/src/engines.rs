@@ -28,7 +28,7 @@ pub struct Seen {
     /// How hard its driver works it, -1..1 (`Steer.throttle`), and its drawn tyres' worst slip, 0..1.
     pub throttle: f32,
     pub slip: f32,
-    /// Someone drives it, it is not wrecked and it has fuel.
+    /// Someone drives it and it is not wrecked.
     pub powered: bool,
     pub hp: f32,
     pub max_hp: f32,
@@ -96,6 +96,11 @@ impl Engines {
     /// Vehicle `id`, seen this frame, has its siren on.
     pub fn siren(&mut self, id: u32) {
         self.audible.siren(id);
+    }
+
+    /// Bombers are on their way to place `n` of the battle this frame, whose siren is up on the flagpole that stands at `foot`.
+    pub fn air_raid(&mut self, n: u8, foot: [f64; 3]) {
+        self.audible.air_raid(n, foot);
     }
 
     /// Vehicle `id` scrapes something: it grinds for a moment, running or not.

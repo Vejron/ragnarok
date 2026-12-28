@@ -58,12 +58,6 @@ fn controls_from(c: &[f32]) -> CarControls {
 /// firing, steer fraction]`; `tank` is NaN for a kind without one.
 pub const CAR_STATE_LEN: usize = 18;
 
-/// What a vehicle of `kind` can do as a snapshot shows it: its health and `wear`, and its fuel out (`dry`).
-fn condition(kind: u8, hp: u8, wear: [u8; shared::protocol::DAMAGE_SLOTS], dry: bool) -> CarCondition {
-    let condition = CarCondition::of(kind, hp, wear);
-    if dry { condition.dry() } else { condition }
-}
-
 fn error(context: &str, cause: impl std::fmt::Display) -> JsError {
     JsError::new(&format!("{context}: {cause}"))
 }
@@ -178,6 +172,18 @@ impl ClientSim {
         self.physics.destroy(Obj::Line(ObjId { col, row, index }))
     }
 
+    /// Breaks tombstone `index` of tile `(col, row)`; takes effect at the next `refresh`.
+    #[wasm_bindgen(js_name = breakGrave)]
+    pub fn break_grave(&mut self, col: u16, row: u16, index: u32) -> bool {
+        self.physics.destroy(Obj::Grave(ObjId { col, row, index }))
+    }
+
+    /// Stands tombstone `index` of tile `(col, row)` up again; takes effect at the next `refresh`.
+    #[wasm_bindgen(js_name = mendGrave)]
+    pub fn mend_grave(&mut self, col: u16, row: u16, index: u32) -> bool {
+        self.physics.regrow(Obj::Grave(ObjId { col, row, index }), 1.0)
+    }
+
     /// Brings building `index` of tile `(col, row)` down; takes effect at the next `refresh`.
     /// Gives building `index` of tile `(col, row)` its shape without the cells `removed`; takes effect
     /// at the next `refresh`.
@@ -265,11 +271,11 @@ impl ClientSim {
     }
 
     /// Puts vehicle `id`, one `startCar` started, in the state a snapshot reports: pose, motion (its
-    /// `drive` component), its tank (NaN to leave it), the wear its health and damage mean, turret
-    /// included, and whether its fuel is out (`dry`). For the physics' own tests.
+    /// `drive` component), its tank (NaN to leave it), and the wear its health and damage mean,
+    /// turret included. For the physics' own tests.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = setCarState)]
-    pub fn set_car_state(&mut self, id: u32, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vy: f32, vz: f32, wx: f32, wy: f32, wz: f32, steer: f32, spin: f32, tank: f32, hp: u8, damage: &[u8], dry: bool, turret: bool) {
+    pub fn set_car_state(&mut self, id: u32, x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32, vx: f32, vy: f32, vz: f32, wx: f32, wy: f32, wz: f32, steer: f32, spin: f32, tank: f32, hp: u8, damage: &[u8], turret: bool) {
         let Some(&kind) = self.cars.get(&id) else { return };
         let motion = CarMotion { linvel: [vx, vy, vz], angvel: [wx, wy, wz], steer, spin };
         self.physics.set_car_state(id, [x, y, z], [qx, qy, qz, qw], motion, (!tank.is_nan()).then_some(tank));
@@ -277,7 +283,7 @@ impl ClientSim {
         for (slot, &value) in wear.iter_mut().zip(damage) {
             *slot = value;
         }
-        self.physics.set_car_condition(id, condition(kind, hp, wear, dry));
+        self.physics.set_car_condition(id, CarCondition::of(kind, hp, wear));
         self.physics.set_turret(id, turret);
     }
 
@@ -388,6 +394,15 @@ impl ClientSim {
                 [shape, part.centre[0], part.centre[1], part.centre[2], part.turn, size[0], size[1], size[2], f32::from(part.look)]
             })
             .collect()
+    }
+
+    /// What is painted on a military airfield and stands about on it (`shared::airfield::fittings`), in
+    /// the airfield's own frame: eight numbers each, its middle metres along the strips, up and to the
+    /// right, half its size the same way round, its colour (`0xrrggbb`), and 1 for a lamp.
+    #[wasm_bindgen(js_name = airfieldFittings)]
+    pub fn airfield_fittings() -> Vec<f32> {
+        // A colour is a whole number under 2²⁴, which these numbers hold exactly.
+        shared::airfield::fittings().iter().flat_map(|fitting| [&fitting.at[..], &fitting.half[..], &[fitting.colour() as f32, f32::from(u8::from(fitting.shines()))]].concat()).collect()
     }
 
     /// Chair `index` of a lift at `tick` (`shared::lifts`): its seat's middle, yaw, distance round the

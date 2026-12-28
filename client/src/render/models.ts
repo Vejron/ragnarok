@@ -11,6 +11,9 @@ export interface Surface {
 /** A lit material's settings drawn with `baked`, if there is any. */
 export const surfaced = (baked: Surface | null | undefined) => (baked ? { normalMap: baked.normal, tangentNormals: true, surface: baked.surface } : {})
 
+/** The same for one drawn as `source` is. */
+export const surfacedAs = ({ normalMap: normal, surface }: Material) => surfaced(normal && surface ? { normal, surface } : null)
+
 interface ModelOptions {
   merge?: boolean
   keep?: readonly string[]

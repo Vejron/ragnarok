@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Matrix4, Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
+import { Color, Matrix4, Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
 import { boxOf, posed } from './helpers'
@@ -394,8 +394,8 @@ describe('Character’s looks', () => {
   const rootOf = (who: Character) => (who as unknown as { object: import('@ragnarok/engine').Node }).object
   /** The bodies it shows: the ones in its model, as those it does not wear are taken out of it. */
   const shown = (who: Character) => ALL.filter((name) => rootOf(who).getObjectByName(name)?.visible === true)
-  /** The colour of its own material `name` (`outfit`, `gear` or `skin`), whether the body it wears has it or not. */
-  const tint = (who: Character, name: 'outfit' | 'gear' | 'skin') => (who as unknown as Record<string, { color: { getHex(): number } }>)[name === 'gear' ? 'kit' : name]!.color.getHex()
+  /** The colour of its own material `name`, whether the body it wears has it or not. */
+  const tint = (who: Character, name: 'outfit' | 'uniform' | 'gear' | 'skin') => (who as unknown as Record<string, { color: { getHex(): number } }>)[name === 'gear' ? 'kit' : name]!.color.getHex()
 
   it('picks a person’s body, top and tone by their id as the Quest does', () => {
     for (const [id, salt, n, picked] of PERSON.pickChecks) expect(pickPerson(id!, salt!, n!), `${id} ${salt} ${n}`).toBe(picked)
@@ -407,20 +407,21 @@ describe('Character’s looks', () => {
     c.dispose()
   })
 
-  it('marks an officer’s and a medic’s shirt for the vest the gear paints over it, and no one else’s', async () => {
+  it('marks an officer’s and a medic’s shirt for the vest the gear paints over it, a soldier’s uniform for its dye, and nothing else', async () => {
     const c = await crowd()
-    /** The alphas of the colours of the body's gear, to two places. */
-    const marks = (body: string) => {
+    /** The alphas of the colours of what the body has in the material `name`, to two places. */
+    const marks = (body: string, name = 'gear') => {
       const found = new Set<number>()
       c.asset!.scene.getObjectByName(body)!.traverse((node) => {
-        const colors = node instanceof SkinnedMesh && node.material.name === 'gear' ? node.geometry.colors : undefined
+        const colors = node instanceof SkinnedMesh && node.material.name === name ? node.geometry.colors : undefined
         for (let i = 3; colors && i < colors.length; i += 4) found.add(Math.round(colors[i]! * 100) / 100)
       })
       return [...found].sort()
     }
     for (const body of BODIES.officer) expect(marks(body), body).toEqual([0.5, 1])
     for (const body of BODIES.medic) expect(marks(body), body).toEqual([0.25, 1])
-    for (const body of [...BODIES.soldier, ...BODIES.civilian]) expect(marks(body).every((a) => a === 1), body).toBe(true)
+    for (const body of [...BODIES.soldier, ...BODIES.commander, ...BODIES.civilian]) expect(marks(body).every((a) => a === 1), body).toBe(true)
+    for (const body of ALL) expect(marks(body, 'uniform'), body).toEqual([...BODIES.soldier, ...BODIES.commander].includes(body) ? [0.75] : [])
     // The gear's material paints the vest where the atlas's alpha says.
     const person = new Character(c, 1)
     expect((person as unknown as { kit: { vests: boolean } }).kit.vests).toBe(true)
@@ -432,7 +433,7 @@ describe('Character’s looks', () => {
     const c = await crowd()
     for (let id = 1; id <= 6; id++) {
       const person = new Character(c, id)
-      for (const look of ['soldier', 'officer', 'medic', 'civilian'] as const) {
+      for (const look of ['soldier', 'commander', 'officer', 'medic', 'civilian'] as const) {
         person.look = look
         expect(shown(person)).toEqual([person.dressed])
         expect(BODIES[look]).toContain(person.dressed)
@@ -472,17 +473,31 @@ describe('Character’s looks', () => {
     c.dispose()
   })
 
-  it('wears the player’s colour on a soldier’s patches, but not on an officer’s uniform', async () => {
+  it('dyes a soldier’s and an army officer’s coat the player’s colour, a side’s its own cloth, but not a police officer’s uniform', async () => {
     const c = await crowd()
     const person = new Character(c, 1)
     person.setColor(0x123456)
-    expect(tint(person, 'outfit')).toBe(0x123456)
+    expect(tint(person, 'uniform')).toBe(0x123456)
+    for (const [side, cloth] of PERSON.coats) {
+      person.setColor(side!)
+      expect(tint(person, 'uniform')).toBe(cloth)
+    }
     person.look = 'officer'
     person.setColor(0x654321)
     expect(tint(person, 'outfit')).toBe(0xffffff)
     person.look = 'soldier'
-    expect(tint(person, 'outfit')).toBe(0x654321)
+    expect(tint(person, 'uniform')).toBe(0x654321)
+    person.look = 'commander'
+    expect(tint(person, 'uniform')).toBe(0x654321)
     c.dispose()
+  })
+
+  it('has the yellow of a blue coat’s trim in both clients’ shaders', () => {
+    const { r, g, b } = new Color().setHex(PERSON.coatYellow)
+    const linear = [r, g, b].map((channel) => channel.toFixed(3)).join(', ')
+    for (const path of ['../engine/src/materials/standard.wgsl.ts', '../crates/vkengine/src/shaders/bodies.slang']) {
+      expect(/COAT_YELLOW = \w+\((.*?)\)/.exec(readFileSync(resolve(process.cwd(), path), 'utf8'))?.[1], path).toBe(linear)
+    }
   })
 
   it('rises as a zombie in a civilian’s body, in rags with grey skin, and goes back to the uniform', async () => {

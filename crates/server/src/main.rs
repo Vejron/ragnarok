@@ -164,6 +164,9 @@ fn build_game(first_id: u32, stats_writer: Option<mpsc::UnboundedSender<accounts
         tracing::info!(shops = state.shops.len(), houses = state.houses.len(), jobs, "delivery mode");
         game.world.deliveries = Some(state);
     }
+    if let Some(day) = game.scenario.as_ref().map(scenario::Scenario::day) {
+        game.world.day = day;
+    }
     if let Some((battle, army)) = game.scenario.as_mut().and_then(scenario::Scenario::take_battle) {
         tracing::info!(points = battle.points.len(), ?army, minutes = battle.left / shared::consts::TICK_RATE / 60, "battle");
         game.start_battle(battle, army);

@@ -8,7 +8,7 @@
 //! (`build_character.py`). The Quest's tests read the file and find every one.
 
 use crate::ByClient;
-use shared::consts::{KIND_CIVILIAN, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE};
+use shared::consts::{KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE};
 use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 
 /// What a kind of person wears (`Look` in the browser, PEOPLE.md): its name, and the bodies of
@@ -19,8 +19,11 @@ pub struct People {
     pub bodies: &'static [&'static str],
 }
 
-/// A soldier's uniform and helmet, with their player's colour round it.
-pub const SOLDIER: People = People { name: "soldier", bodies: &["body_soldier_man", "body_soldier_woman"] };
+/// A soldier's coat in their player's colour (`coat`), its lace and crossed belts, and a helmet with a band of the
+/// coat's cloth round it.
+pub const SOLDIER: People = People { name: "soldier", bodies: &["body_soldier_man"] };
+/// An army officer's: a soldier's coat, with a peaked cap of its cloth.
+pub const COMMANDER: People = People { name: "commander", bodies: &["body_commander_man"] };
 /// A police officer's cap and hi-vis vest.
 pub const OFFICER: People = People { name: "officer", bodies: &["body_officer_man", "body_officer_woman"] };
 /// An ambulance medic's vest.
@@ -31,13 +34,14 @@ pub const CIVILIAN: People = People {
     bodies: &["body_civilian_tee", "body_civilian_jacket", "body_civilian_shirt", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"],
 };
 /// Every kind of person.
-pub const PEOPLE: [People; 4] = [SOLDIER, OFFICER, MEDIC, CIVILIAN];
+pub const PEOPLE: [People; 5] = [SOLDIER, COMMANDER, OFFICER, MEDIC, CIVILIAN];
 
 /// What someone of entity kind `kind` wears: a soldier's uniform unless they are a civilian, a zombie
-/// (a civilian's clothes), a police officer or a medic.
+/// (a civilian's clothes), an army officer, a police officer or a medic.
 pub fn people_of(kind: u8) -> People {
     match kind {
         KIND_CIVILIAN | KIND_ZOMBIE => CIVILIAN,
+        KIND_COMMANDER => COMMANDER,
         KIND_OFFICER => OFFICER,
         KIND_MEDIC => MEDIC,
         _ => SOLDIER,
@@ -45,11 +49,17 @@ pub fn people_of(kind: u8) -> People {
 }
 
 /// The bodies that are women's, who wear a woman's skin.
-pub const WOMEN: [&str; 6] = ["body_soldier_woman", "body_officer_woman", "body_medic_woman", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"];
+pub const WOMEN: [&str; 5] = ["body_officer_woman", "body_medic_woman", "body_civilian_blouse", "body_civilian_sport", "body_civilian_jeans"];
 /// The skin tones, each a skin of the file for a man and a woman (`skin_<tone>_<sex>`).
 pub const TONES: [&str; 3] = ["light", "medium", "dark"];
 /// The colours a civilian's top comes in, sRGB: muted, as people dress.
 pub const CIVILIAN_TOPS: [u32; 12] = [0x2f4a6d, 0x8c2f2f, 0xc29a3a, 0x5d6066, 0x3d5a3d, 0xb8a888, 0x2b2c30, 0x7a9cc0, 0x6b4a6e, 0xa0522d, 0xd8d4c8, 0x1f5f6b];
+/// The cloth a soldier's coat is dyed for some of the players' colours (`PLAYER_COLORS` in the browser's
+/// `profile.ts` and the Quest's `menu.rs`), sRGB: the two sides' in a battle, whose own coral and bright blue are
+/// for the maps and the bars. Every other is dyed as it is.
+pub const COATS: [(u32, u32); 2] = [(0xff5a5f, 0xc0281f), (0x3a86ff, 0x2350a8)];
+/// What a blue coat's lace, belts and cuffs are, sRGB, over the picture's own shade: any other's are white.
+pub const COAT_YELLOW: u32 = 0xf2b632;
 /// A zombie's rags, whatever colour they had, sRGB.
 pub const ZOMBIE_RAGS: u32 = 0x4a4636;
 /// The grey-green a zombie's skin is tinted, and the dirt its kit and shoes are dulled with, sRGB.
@@ -90,12 +100,17 @@ pub const fn tone(id: u32) -> usize {
     pick(id, SALT_TONE, TONES.len() as u32) as usize
 }
 
-/// What is tinted onto the outfit of someone of kind `kind` with id `id`, sRGB: a soldier's patches in
-/// their player's `colour`, a civilian's top in a colour of their own and a zombie's rags. A police
-/// officer's or a medic's uniform is drawn as it is (`None`).
+/// The colour the coat of a player of `colour` is dyed, both sRGB (`COATS`).
+pub fn coat(colour: u32) -> u32 {
+    COATS.iter().find(|(own, _)| *own == colour).map_or(colour, |(_, cloth)| *cloth)
+}
+
+/// What is tinted onto the outfit of someone of kind `kind` with id `id`, sRGB: a soldier's and an army
+/// officer's coat for their player's `colour` (`coat`), a civilian's top in a colour of their own
+/// and a zombie's rags. A police officer's or a medic's uniform is drawn as it is (`None`).
 pub fn top(kind: u8, id: u32, colour: u32) -> Option<u32> {
     match kind {
-        KIND_SOLDIER => Some(colour),
+        KIND_SOLDIER | KIND_COMMANDER => Some(coat(colour)),
         KIND_CIVILIAN => Some(CIVILIAN_TOPS[pick(id, SALT_TOP, CIVILIAN_TOPS.len() as u32) as usize]),
         KIND_ZOMBIE => Some(ZOMBIE_RAGS),
         _ => None,
@@ -317,7 +332,9 @@ mod tests {
         let picked: Vec<u32> = PICK_CASES[..5].iter().map(|&(id, salt, n)| pick(id, salt, n)).collect();
         assert_eq!(picked, [2, 9, 4, 9, 5]);
         assert_eq!(top(KIND_CIVILIAN, 0, 0xff0000), Some(CIVILIAN_TOPS[2]));
-        assert_eq!(top(KIND_SOLDIER, 0, 0xff0000), Some(0xff0000));
+        assert_eq!(top(KIND_SOLDIER, 0, 0x00ff00), Some(0x00ff00));
+        assert_eq!(top(KIND_SOLDIER, 0, COATS[0].0), Some(COATS[0].1));
+        assert_eq!(top(KIND_COMMANDER, 0, COATS[1].0), Some(COATS[1].1));
         assert_eq!(top(KIND_ZOMBIE, 0, 0xff0000), Some(ZOMBIE_RAGS));
         assert_eq!(top(KIND_MEDIC, 0, 0xff0000), None);
         assert!(CIVILIAN.bodies.contains(&body(KIND_ZOMBIE, 7)), "a zombie wears a civilian's clothes");

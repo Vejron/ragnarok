@@ -65,8 +65,10 @@ fn heat_up(heat: &mut f32, jammed: &mut bool, by: f32) {
 fn work(world: &mut World, vid: u32, def: &MountDef, mut mount: Mount, pose: &CarPose, dt: f32) -> Mount {
     mount.cooldown = mount.cooldown.saturating_sub(1);
     cool(&mut mount.heat, &mut mount.jammed);
-    if let Some(ammo) = def.ammo {
-        refill(&mut mount, ammo);
+    if let Some(ammo) = def.ammo
+        && let Some(from) = super::apron::restocks(world, def, ammo, pose)
+    {
+        refill(&mut mount, Ammo { refill: from, ..ammo });
     }
     if let Aim::Bore { .. } = def.aim {
         mount.yaw = 0.0;

@@ -387,7 +387,8 @@ boards: its walls' runs are those of the house as it stood whole, so the edge of
 ## Graveyards
 
 A cemetery or a churchyard has tombstones standing in it: in rows along its paths, or in rows of their
-own where it has none. They are solid and nothing breaks them, so a graveyard is a place of low cover.
+own where it has none. They stop a soldier and a round, so a graveyard is a place of low cover, but not
+for long: one round, a blast near enough or the first vehicle that drives into it breaks a stone.
 They are the tiles' `graves` layer (`Grave`, `GRAVE_*` in `crates/shared/src/world.rs`).
 
 `osm::is_graveyard` reads `landuse=cemetery` and `amenity=grave_yard`, both also mown grass
@@ -417,11 +418,19 @@ by chance but from a hash of where a stone stands. `graves::layout` works on one
 
 A `Grave` is its position and the ground under it (centimetres), its heading (`yaw`, milliradians) and
 its kind; the heading is the way to its path or along its row, turned up to 0.06 rad either way.
-`sim::grave_collider` makes the kind's box, turned and sunk 0.3 m so it stands on a slope: like a rock
-it is no `Obj`, stops soldiers, vehicles and bullets, and nothing damages it. Bots go round the stones
-because their navigation grid is made from the static colliders. The client (`render/graves.ts`) draws
-a tile's stones as one instanced mesh a kind, each tinted as a granite or limestone by a hash of its
-position. `synthetic_city` makes its first two parks graveyards, one with a path and one without, so
+`sim::grave_collider` makes the kind's box, turned and sunk 0.3 m so it stands on a slope. It is an
+`Obj::Grave`, in a group of its own (`GRAVE_GROUP`) that soldiers and bullets meet and vehicles do not. Bots on foot go
+round the stones because their navigation grid is made from the static colliders.
+
+- **It breaks** (`GRAVE_HP`, 10) by any round that hits it, by a blast that reaches it, under a Titan's foot, and by
+  every vehicle whose hull overlaps it (`vehicles::plow_trees`): a light one loses as much speed as in a fence
+  (`FENCE_KEEP`), a tank none.
+- **Broken** it stops nothing. It is told as a felled tree is (`OBJ_GRAVE` in `destroyed`) and stands again after
+  a while where nobody sees it ([DESTRUCTION.md](DESTRUCTION.md#regrowth)).
+
+The client (`render/graves.ts`) draws a tile's stones as one instanced mesh a kind, each tinted as a granite or
+limestone by a hash of its position. A broken one lies on its face or its back, away from the blow, with the
+chips and dust of a wall (`FallingTrees.shatter`). `synthetic_city` makes its first two parks graveyards, one with a path and one without, so
 `fixtures/world` has both layouts.
 
 ## Fences and walls

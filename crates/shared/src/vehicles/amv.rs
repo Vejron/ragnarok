@@ -149,7 +149,6 @@ pub(super) const AMV: VehicleDef = VehicleDef {
         // Its weight is low in the hull, under the turret: otherwise it leans over at full lock.
         com_drop: 0.6,
         tank: Some(BOOST_FULL),
-        fuel: Some(540.0),
         buttons: Buttons::Boost,
         boost: Some(Boost::HEAVY),
         aims: false,

@@ -16,13 +16,15 @@ use shared::consts::{DELIVERY_JOBS, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ITEM_COUNT, ITEM_NONE, def};
 use shared::protocol::ItemSlot;
 use shared::protocol::{NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_SAY, NOTICE_WON};
-use shared::world::WorldFile;
+use shared::airfield::{Field, HEART};
+use shared::day::Day;
+use shared::world::{Airfield, WorldFile};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 mod horde;
 
-use crate::battle::{Army, Battle, KINDS, Place};
+use crate::battle::{Army, Battle, KINDS, OPENS_AT, Place, garrisoned};
 
 /// Longest text a notice may carry, characters.
 const MAX_TEXT: usize = 200;
@@ -61,6 +63,9 @@ struct FileSpec {
     /// Two armies fighting for each other's base (GAME-MODES.md#the-battle).
     #[serde(default)]
     battle: Option<BattleSpec>,
+    /// Two armies fighting over the checkpoints between their airfields (GAME-MODES.md#the-front).
+    #[serde(default)]
+    front: Option<FrontSpec>,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +82,32 @@ struct BattleSpec {
     army: ArmySpec,
     #[serde(default = "battle_minutes")]
     minutes: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FrontSpec {
+    /// What blue and red are called, if not that.
+    #[serde(default)]
+    sides: Option<[String; 2]>,
+    blue: HalfSpec,
+    red: HalfSpec,
+    /// What waits at each airfield, besides the aircraft on its stands and those who man the checkpoints.
+    army: ArmySpec,
+    #[serde(default = "front_minutes")]
+    minutes: f32,
+    /// What part of a day it lasts from and to, 0 to 1 from midnight.
+    day: [f32; 2],
+}
+
+/// What a side of a front has at the start.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HalfSpec {
+    /// Its airfield, by its number in the world's `area.json`, and what it is called.
+    airfield: usize,
+    name: String,
+    checkpoints: Vec<PlaceSpec>,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +144,37 @@ impl Default for ArmySpec {
 
 fn battle_minutes() -> f32 {
     20.0
+}
+
+fn front_minutes() -> f32 {
+    40.0
+}
+
+/// How wide the circle of an airfield is that has to be held to take it, metres from its middle: its apron and the buildings behind it.
+const AIRFIELD_RADIUS: f32 = 88.0;
+
+/// The army written in `spec`.
+fn army(spec: &ArmySpec) -> Result<Army> {
+    let kind = |name: &String| KINDS.iter().find(|(known, _)| known == name).map(|&(_, kind)| kind).with_context(|| format!("no vehicle {name:?} for a platoon: {}", KINDS.map(|(known, _)| known).join(", ")));
+    let platoons = spec.platoons.iter().map(|names| names.iter().map(kind).collect::<Result<Vec<u8>>>()).collect::<Result<Vec<_>>>()?;
+    if platoons.len() > 8 || platoons.iter().any(|platoon| platoon.is_empty() || platoon.len() > 5) {
+        bail!("an army has up to 8 platoons, of 1 to 5 vehicles");
+    }
+    // They stay far behind, where the others of a platoon would not go.
+    if platoons.iter().any(|platoon| platoon.iter().any(|&kind| crate::mechanics::lobs(kind)) && !platoon.iter().all(|&kind| crate::mechanics::lobs(kind))) {
+        bail!("mortar carriers go in a platoon of their own");
+    }
+    Ok(Army { platoons, planes: spec.planes, infantry: spec.infantry, drones: spec.drones, ambulances: spec.ambulances, helicopters: spec.helicopters })
+}
+
+/// What the sides are called, if they have names of their own.
+fn named(battle: &mut Battle, sides: Option<&[String; 2]>) -> Result<()> {
+    let Some(names) = sides else { return Ok(()) };
+    if let Some(name) = names.iter().find(|name| name.trim().is_empty() || name.chars().count() > MAX_SIDE_NAME) {
+        bail!("a side is called {name:?}, not 1 to {MAX_SIDE_NAME} characters");
+    }
+    battle.names = names.clone();
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -390,6 +452,8 @@ pub struct Scenario {
     emergency: (usize, bool, bool),
     /// The battle fought in the world, until the game takes it.
     battle: Option<(Battle, Army)>,
+    /// Its day, if that is another than the usual.
+    day: Day,
 }
 
 fn ticks(seconds: f32) -> u32 {
@@ -433,7 +497,7 @@ pub fn load(path: &Path, map: &WorldFile) -> Result<Option<Scenario>> {
 
 /// The scenario written in `text`, on `map`.
 pub fn read(text: &str, map: &WorldFile) -> Result<Scenario> {
-    Scenario::parse(text, |lat, lon| {
+    Scenario::parse(text, &map.airfields, |lat, lon| {
         let [x, z] = map.frame.project(lat, lon);
         map.is_inside((x * 100.0).round() as i32, (z * 100.0).round() as i32).then_some([x as f32, z as f32])
     })
@@ -441,8 +505,8 @@ pub fn read(text: &str, map: &WorldFile) -> Result<Scenario> {
 
 impl Scenario {
     /// The scenario written in `text`, placed on the map by `locate` (latitude, longitude to `[x, z]`
-    /// metres, `None` outside the world).
-    pub fn parse(text: &str, locate: impl Fn(f64, f64) -> Option<[f32; 2]>) -> Result<Self> {
+    /// metres, `None` outside the world) and between its `airfields`.
+    pub fn parse(text: &str, airfields: &[Airfield], locate: impl Fn(f64, f64) -> Option<[f32; 2]>) -> Result<Self> {
         let file: FileSpec = serde_json::from_str(text)?;
         let place = |what: &str, lat: f64, lon: f64| locate(lat, lon).with_context(|| format!("{what} at {lat}, {lon} is outside the world"));
         let area_names: Vec<String> = file.areas.keys().cloned().collect();
@@ -457,46 +521,62 @@ impl Scenario {
             }
         }
 
-        let battle = file.battle.as_ref().map(|b| {
-            // It has the world to itself: its armies would fight whatever else is about.
-            if !file.squads.is_empty() || !file.triggers.is_empty() || file.zombies.is_some() || file.traffic.is_some() || file.emergency.is_some() || file.deliveries.is_some() || file.backpack.is_some() {
-                bail!("a battle goes with none of squads, triggers, zombies, traffic, emergency, deliveries and backpack");
+        // A battle has the world to itself: its armies would fight whatever else is about.
+        let alone = file.squads.is_empty() && file.triggers.is_empty() && file.zombies.is_none() && file.traffic.is_none() && file.emergency.is_none() && file.deliveries.is_none() && file.backpack.is_none();
+        if (file.battle.is_some() || file.front.is_some()) && !alone || file.battle.is_some() && file.front.is_some() {
+            bail!("a battle or a front goes with none of the other, squads, triggers, zombies, traffic, emergency, deliveries and backpack");
+        }
+        let spot = |p: &PlaceSpec| {
+            if !(15.0..=200.0).contains(&p.radius) {
+                bail!("{:?} has a radius of {} m, not 15 to 200", p.name, p.radius);
             }
-            let spot = |p: &PlaceSpec| {
-                if !(15.0..=200.0).contains(&p.radius) {
-                    bail!("{:?} has a radius of {} m, not 15 to 200", p.name, p.radius);
-                }
-                Ok(Place { name: short(p.name.clone())?, at: place(&format!("{:?}", p.name), p.lat, p.lon)?, radius: p.radius })
-            };
+            Ok(Place { name: short(p.name.clone())?, at: place(&format!("{:?}", p.name), p.lat, p.lon)?, radius: p.radius })
+        };
+        let lasts = |minutes: f32| if minutes > 0.0 && minutes <= 120.0 { Ok(minutes) } else { bail!("a battle lasts up to 120 minutes, not {minutes}") };
+        let line = file.battle.as_ref().map(|b| {
             if b.points.is_empty() || b.points.len() > 9 {
                 bail!("a battle has 1 to 9 points between its bases, not {}", b.points.len());
             }
-            if !(b.minutes > 0.0 && b.minutes <= 120.0) {
-                bail!("a battle lasts up to 120 minutes, not {}", b.minutes);
-            }
-            let a = &b.army;
-            let kind = |name: &String| KINDS.iter().find(|(known, _)| known == name).map(|&(_, kind)| kind).with_context(|| format!("no vehicle {name:?} for a platoon: {}", KINDS.map(|(known, _)| known).join(", ")));
-            let platoons = a.platoons.iter().map(|names| names.iter().map(kind).collect::<Result<Vec<u8>>>()).collect::<Result<Vec<_>>>()?;
-            if platoons.len() > 8 || platoons.iter().any(|platoon| platoon.is_empty() || platoon.len() > 5) {
-                bail!("an army has up to 8 platoons, of 1 to 5 vehicles");
-            }
-            // They stay far behind, where the others of a platoon would not go.
-            if platoons.iter().any(|platoon| platoon.iter().any(|&kind| crate::mechanics::lobs(kind)) && !platoon.iter().all(|&kind| crate::mechanics::lobs(kind))) {
-                bail!("mortar carriers go in a platoon of their own");
-            }
-            let army = Army { platoons, planes: a.planes, infantry: a.infantry, drones: a.drones, ambulances: a.ambulances, helicopters: a.helicopters };
+            let army = army(&b.army)?;
             if army.soldiers() == 0 || 2 * army.soldiers() > crate::game::MAX_BOTS {
                 bail!("an army of {} soldiers: there is room for 1 to {} a side", army.soldiers(), crate::game::MAX_BOTS / 2);
             }
-            let mut battle = Battle::new([spot(&b.blue)?, spot(&b.red)?], b.points.iter().map(spot).collect::<Result<_>>()?, b.minutes);
-            if let Some(names) = &b.sides {
-                if let Some(name) = names.iter().find(|name| name.trim().is_empty() || name.chars().count() > MAX_SIDE_NAME) {
-                    bail!("a side is called {name:?}, not 1 to {MAX_SIDE_NAME} characters");
-                }
-                battle.names = names.clone();
-            }
+            let mut battle = Battle::new([spot(&b.blue)?, spot(&b.red)?], b.points.iter().map(spot).collect::<Result<_>>()?, lasts(b.minutes)?);
+            named(&mut battle, b.sides.as_ref())?;
             Ok((battle, army))
         }).transpose().context("battle")?;
+        let front = file.front.as_ref().map(|f| {
+            let halves = [&f.blue, &f.red];
+            let base = |half: &HalfSpec| {
+                let field = airfields.get(half.airfield).map(Field::of).with_context(|| format!("{:?} is airfield {} of a world with {}", half.name, half.airfield, airfields.len()))?;
+                Ok::<_, anyhow::Error>(Place { name: short(half.name.clone())?, at: field.world(HEART), radius: AIRFIELD_RADIUS })
+            };
+            if f.blue.airfield == f.red.airfield {
+                bail!("each side needs an airfield of its own");
+            }
+            if let Some(half) = halves.iter().find(|half| !(OPENS_AT..=8).contains(&half.checkpoints.len())) {
+                bail!("a side has {OPENS_AT} to 8 checkpoints at the start, not {}", half.checkpoints.len());
+            }
+            let army = army(&f.army)?;
+            if army.planes > 0 {
+                bail!("the aircraft of a front are those its airfields have stands for: \"planes\" is for a battle");
+            }
+            let soldiers = garrisoned(&army, f.blue.checkpoints.len().max(f.red.checkpoints.len()));
+            if 2 * soldiers > crate::game::MAX_BOTS {
+                bail!("{soldiers} soldiers a side with those who man the checkpoints: there is room for {}", crate::game::MAX_BOTS / 2);
+            }
+            let [starts, ends] = f.day;
+            if !(0.0..1.0).contains(&starts) || !(starts..=1.0).contains(&ends) || ends == starts {
+                bail!("a front lasts from one part of a day to a later one, not {starts} to {ends}");
+            }
+            let minutes = lasts(f.minutes)?;
+            let checkpoints = |half: &HalfSpec| half.checkpoints.iter().map(spot).collect::<Result<Vec<Place>>>();
+            let mut battle = Battle::front_between([base(&f.blue)?, base(&f.red)?], [checkpoints(&f.blue)?, checkpoints(&f.red)?], minutes);
+            named(&mut battle, f.sides.as_ref())?;
+            Ok((battle, army, Day::between(f.day, minutes * 60.0)))
+        }).transpose().context("front")?;
+        let day = front.as_ref().map_or(Day::USUAL, |&(.., day)| day);
+        let battle = line.or(front.map(|(battle, army, _)| (battle, army)));
         let areas = file
             .areas
             .iter()
@@ -582,7 +662,7 @@ impl Scenario {
                 Ok(horde::Horde { areas, max: z.max, size: z.horde.max(1), every: ticks(z.every).max(1), day: z.day })
             })
             .transpose()?;
-        let mut scenario = Self { areas, zombies, squads, triggers, restart: ticks(file.restart), progress: Progress::default(), backpack, deliveries: file.deliveries.map(|d| d.jobs.max(1)), traffic: file.traffic.map_or(0.0, |t| t.per_km.max(0.0)), emergency: file.emergency.map_or((0, false, false), |e| (e.patrols, e.police, e.ambulance)), battle };
+        let mut scenario = Self { areas, zombies, squads, triggers, restart: ticks(file.restart), progress: Progress::default(), backpack, deliveries: file.deliveries.map(|d| d.jobs.max(1)), traffic: file.traffic.map_or(0.0, |t| t.per_km.max(0.0)), emergency: file.emergency.map_or((0, false, false), |e| (e.patrols, e.police, e.ambulance)), battle, day };
         scenario.progress = scenario.fresh();
         Ok(scenario)
     }
@@ -612,6 +692,11 @@ impl Scenario {
     /// has police and ambulances.
     pub fn emergency(&self) -> (usize, bool, bool) {
         self.emergency
+    }
+
+    /// How time passes in the world.
+    pub fn day(&self) -> Day {
+        self.day
     }
 
     /// The battle and what each side has, if the world has one, for the game to start: it is given once.

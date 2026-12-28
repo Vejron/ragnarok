@@ -720,6 +720,41 @@ laser reads the wires and pylons as trees. The poles are colliders like rocks. H
 stop things and break is in [BUILDINGS.md](BUILDINGS.md#fences-and-walls); they are drawn by
 `crates/worldmesh/src/lines.rs`.
 
+## Airfields
+
+A world gets a military airfield where its `area.json` asks for one, for [the
+front](GAME-MODES.md#the-front):
+
+```json
+"airfields": [
+  { "at": [63.8450077, 20.1960257], "bearing": 105,
+    "gates": [[[63.8440195, 20.1902437]], [[63.8421406, 20.1982386]]] }
+]
+```
+
+- **`at`** is the middle of the site and **`bearing`** the way aircraft take off and land, in degrees
+  clockwise from north. The site is 400 m along that and 194 m across, all of it on painted tiles. The
+  strips are to the left of the middle and the buildings to the right.
+- **`gates`** are the ways in. Each is a road from the airfield's service road over the points given
+  to the last, which has to be within 20 m of a public road and is joined to it.
+
+Every airfield has the same layout (`shared::airfield`), and `airfield.rs` stamps it into the map:
+
+- **Before the world is built** from the map, whatever is on the site and within 6 m of it goes: its
+  buildings, and the stretches of roads, paths, railways and fences across it. Power lines go for 260
+  m past the ends. The airfield's own grass, service road, gates and buildings are put there instead,
+  as if OpenStreetMap had them, so everything after that treats them as any other, from walls that
+  break to the map. A building within 6 m of a gate's road goes too. The import prints how many did.
+- **The ground** under the site is levelled as a building's pad is, by up to 6 m. More than that is
+  left as a slope, so pick a site that is flatter than that.
+- **After it is built** the asphalt is laid and the trees, crops and stones are taken off the site. So
+  are the trees that stand in the way of an aircraft coming in, for 340 m before the strips and 60 m
+  past them: the further out, the taller they may be.
+
+The manifest's `airfields` have the middle, the heading and the height of each. All else about them is
+worked out from the layout. To choose a site, look for open and level ground, and try it: the import
+prints how many buildings went, how many ways were cut and how many trees were felled on the way in.
+
 ## Orienteering maps
 
 An OCAD map (`.ocd`, versions 9 to 2018) is a second source next to OSM, in `ocad/`. Where it reaches
@@ -929,7 +964,7 @@ as the simulation counts it (0 faces north, positive turns left).
 
 `world.msgpack` is the manifest: the frame, extent, tile size, ground spacing, spawns, the tile list
 with each file's FNV-1a hash, and what is needed whole wherever the player is (the ski lifts, a world's
-bus lines, fuel stations, dealers, disc golf holes, the rivers' colour). Each tile is its buildings and
+bus lines, fuel stations, dealers, airfields, disc golf holes, the rivers' colour). Each tile is its buildings and
 their looks and cells, roads, rails, collision mesh, ground, cover, trees, water and its rasters,
 streams, bridges' steel, lines, stones, crops, graves and detail, in world-absolute centimetres. The
 fields are `Manifest` and `Tile` in `crates/shared/src/world.rs`.

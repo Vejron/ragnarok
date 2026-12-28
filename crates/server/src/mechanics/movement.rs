@@ -1,6 +1,6 @@
 use super::Mechanic;
 use crate::entities::With;
-use crate::game::{Player, World};
+use crate::game::{Bot, Player, Rest, World};
 use shared::consts::{BACKPACK_SPEED, BUTTON_LAMP, BUTTON_SKIS, SKI_CLIP_SPEED};
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index, ITEM_NONE};
 use shared::protocol::LIMB_LEGS;
@@ -21,6 +21,8 @@ impl Mechanic for Movement {
             let alive = world.entities.alive(id);
             let lost = super::limbs::lost(world, id);
             let carrying = super::backpack::carries(world, id);
+            // One at rest at their post stands as they stood (`bots::rest`).
+            let rests = world.entities.get::<Bot>(id).is_some_and(|bot| bot.rest == Rest::Resting);
             let mut player = world.entities.of_mut::<Player>(id);
             let player = &mut *player;
             // A driver's lamp button is the vehicle's (`Vehicles`), not their own headlamp's.
@@ -36,7 +38,7 @@ impl Mechanic for Movement {
                 player.character.end_ape();
             }
             // A lift's rider is carried by `Lifts`, and one in a Titan's fist by `Titans`, which ran before this; one in an ape's hands hangs from them (`Tearing`).
-            if player.seat.is_some() || player.lift.is_some() || player.held.is_some() || player.gripped.is_some() || !(alive || player.character.ghost) {
+            if player.seat.is_some() || player.lift.is_some() || player.held.is_some() || player.gripped.is_some() || rests || !(alive || player.character.ghost) {
                 continue;
             }
             let character = &mut player.character;

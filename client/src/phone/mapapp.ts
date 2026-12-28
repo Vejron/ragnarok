@@ -1,12 +1,14 @@
 /**
  * The phone's map app (GAME-MODES.md#the-phone): the world's map tiles round the reader, with the marks every map
- * shows, a scale bar and north. It follows the reader until dragged; a drag pans, the wheel or the
- * buttons zoom, and the centre button follows the reader again.
+ * shows, a battle's places by name, a scale bar and north. It follows the reader until dragged; a drag pans, the
+ * wheel or the buttons zoom, and the centre button follows the reader again.
  */
 
 import { paintMap, scaleLength, type MapMarks } from '@/hud/map'
 import type { MapTiles } from '@/hud/maptiles'
-import { APP_H, APP_TOP, INK, SCREEN_W, button, rounded, text, type Region } from './ui'
+import type { FrontView } from '@/front'
+import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { APP_H, APP_TOP, INK, SCREEN_W, button, font, rounded, text, type Region } from './ui'
 
 /** Pixels a metre at first: about 800 m across the screen, the neighbourhood round the reader. */
 export const START_PER_METRE = SCREEN_W / 800
@@ -17,10 +19,34 @@ export const MAX_PER_METRE = SCREEN_W / 130
 const ZOOM_STEP = 1.5625
 /** The marks are drawn this much larger than on the minimap: the phone's pixels are small in view. */
 const MARK_SCALE = 2.2
+/** A battle's places have their names on the map until it shows more than this across, metres. */
+const NAMED_WITHIN = 5000
 
 /** The zoom after `notches` (positive zooms out), within its limits. */
 export function zoomed(perMetre: number, notches: number): number {
   return Math.max(MIN_PER_METRE, Math.min(MAX_PER_METRE, perMetre / ZOOM_STEP ** notches))
+}
+
+/**
+ * The names of a battle's places, which are what they are called out by, over a map centred on (`cx`, `cz`): under each, or in a front
+ * beside it, on the side away from the enemy.
+ */
+function names(g: CanvasRenderingContext2D, { places }: FrontView, cx: number, cz: number, perMetre: number) {
+  const east = places[0]!.x > places[places.length - 1]!.x ? TEAM_BLUE : TEAM_RED
+  g.font = font(20, 800)
+  g.textBaseline = 'middle'
+  g.lineJoin = 'round'
+  g.lineWidth = 5
+  g.strokeStyle = 'rgba(255, 255, 255, 0.9)'
+  g.fillStyle = INK
+  for (const { name, x, z, radius, home } of places) {
+    const side = home === 0 ? 0 : home === east ? 1 : -1
+    const clear = Math.max(4 * MARK_SCALE, radius * perMetre) + 8
+    const at = [SCREEN_W / 2 + (x - cx) * perMetre + side * clear, APP_H / 2 + (z - cz) * perMetre + (side ? 0 : clear + 8)] as const
+    g.textAlign = side === 0 ? 'center' : side > 0 ? 'left' : 'right'
+    g.strokeText(name, ...at)
+    g.fillText(name, ...at)
+  }
 }
 
 export class MapApp {
@@ -53,6 +79,7 @@ export class MapApp {
     g.rect(0, 0, SCREEN_W, APP_H)
     g.clip()
     paintMap(g, tiles, cx, cz, this.perMetre, SCREEN_W, APP_H, marks, MARK_SCALE)
+    if (marks.front && SCREEN_W / this.perMetre < NAMED_WITHIN) names(g, marks.front, cx, cz, this.perMetre)
     g.restore()
 
     // Where the job in hand sends the reader, along the top.

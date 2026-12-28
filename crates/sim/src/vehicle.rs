@@ -33,7 +33,7 @@ mod rear;
 mod spec;
 mod water;
 
-use flight::{assist, boost, flap, fly, fly_drone, fly_fighter, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
+use flight::{assist, boost, feet, flap, fly, fly_drone, fly_fighter, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
 use boat::boat;
 use dive::dive;
 use floats::float;
@@ -282,12 +282,6 @@ impl CarCondition {
             condition.turn = 0.0;
         }
         condition
-    }
-
-    /// The same vehicle with its fuel tank empty (`Spec::fuel`): its engine gives nothing, as with
-    /// its engine gone, so it rolls to a stop, and what flies on its power comes down.
-    pub fn dry(self) -> CarCondition {
-        CarCondition { power: 0.0, turn: 0.0, ..self }
     }
 }
 
@@ -662,16 +656,13 @@ pub(crate) fn heavy(kind: u8) -> bool {
 }
 
 /// The solids a vehicle of `kind` has besides its hull box, placed in the hull frame: a tank's turret,
-/// a plane's wings, a walker's legs. Heavy vehicles' leave the felled-able trees
-/// out of what they touch, as the hull does.
+/// a plane's wings, a walker's legs. They touch what the hull does (`vehicle_groups`).
 pub(crate) fn extra_solids(kind: u8) -> Vec<ColliderBuilder> {
     let solids = physical(spec(kind)).map(|solid| ColliderBuilder::new(solid.shape(0.0)).translation(Vector::from(solid.at)));
     if spec(kind).arms.is_some() {
         solids.map(|collider| collider.collision_groups(limbs::giant_groups())).collect()
-    } else if heavy(kind) {
-        solids.map(|collider| collider.collision_groups(super::plows_trees())).collect()
     } else {
-        solids.collect()
+        solids.map(|collider| collider.collision_groups(super::vehicle_groups(heavy(kind)))).collect()
     }
 }
 
@@ -858,10 +849,8 @@ fn chassis(spec: &Spec, heavy: bool) -> ColliderBuilder {
     };
     if spec.arms.is_some() {
         chassis.collision_groups(limbs::giant_groups())
-    } else if heavy {
-        chassis.collision_groups(super::plows_trees())
     } else {
-        chassis
+        chassis.collision_groups(super::vehicle_groups(heavy))
     }
 }
 
@@ -1572,7 +1561,7 @@ impl Physics {
             let [_, hy, _] = car.spec.half_extents;
             // Nobody stands on a limb, their own or another giant's.
             let solid = |_: ColliderHandle, collider: &Collider| !limbs::is_limb(collider);
-            let filter = QueryFilter::default().exclude_rigid_body(car.body).groups(super::past_fences()).predicate(&solid);
+            let filter = QueryFilter::default().exclude_rigid_body(car.body).groups(super::vehicle_groups(false)).predicate(&solid);
             let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
             let feet = [-1.0, 1.0].map(|side| {
                 let hip = body.translation() + *body.rotation() * Vector::new(side * gait.foot_half, -hy, 0.0);
@@ -1616,11 +1605,11 @@ impl Physics {
             }
         }
         for car in self.cars.values_mut().filter(|car| car.spec.lift.wheeled() && !car.rails) {
-            // Wheel rays must not hit their own chassis, nor a fence, which the hull goes through, nor a
-            // heavy one's the trees and walls it goes through.
+            // Wheel rays must not hit their own chassis, nor what the hull goes through: a fence, a tombstone, and
+            // for a heavy one the trees and walls.
             let own: Vec<RigidBodyHandle> = car.bodies().collect();
             let others = |_: ColliderHandle, collider: &Collider| collider.parent().is_none_or(|body| !own.contains(&body));
-            let filter = QueryFilter::default().predicate(&others).groups(if car.heavy { super::plows_trees() } else { super::past_fences() });
+            let filter = QueryFilter::default().predicate(&others).groups(super::vehicle_groups(car.heavy));
             let controllers = std::iter::once(&mut car.controller).chain(car.rear.as_mut().map(|rear| &mut rear.controller));
             for controller in controllers {
                 let queries = self.broad_phase.as_query_pipeline_mut(self.narrow_phase.query_dispatcher(), &mut self.bodies, &mut self.colliders, filter);
@@ -1644,7 +1633,10 @@ impl Physics {
                 {
                     grounded |= float(body, airframe, floats, car.flight, car.condition, &water, dt);
                 }
-                wing(body, airframe, car.flight, car.condition.power, car.condition.lift, grounded, self.bound, floor(id), dt);
+                let at = body.translation();
+                let edge = self.edge.near([at.x, at.z], PLANE_EDGE_MARGIN);
+                let held = feet(car, body.linvel().dot(*body.rotation() * Vector::new(0.0, 0.0, -1.0)));
+                wing(body, airframe, car.flight, car.condition.power, car.condition.lift, grounded, held, edge, floor(id), dt);
                 continue;
             }
             // Open water holds it up while it skims, which is as good as being on the ground. A hull that
@@ -2177,7 +2169,7 @@ impl Physics {
         let rest = spec.suspension_rest;
         let stand_ins: Vec<RigidBodyHandle> = self.obstacles.values().flat_map(Obstacle::bodies).collect();
         let ground = |_: ColliderHandle, collider: &Collider| collider.parent().is_none_or(|body| !stand_ins.contains(&body));
-        let filter = QueryFilter::exclude_dynamic().groups(super::past_fences()).predicate(&ground);
+        let filter = QueryFilter::exclude_dynamic().groups(super::vehicle_groups(false)).predicate(&ground);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         for (height, [x, z]) in out.iter_mut().zip(hubs) {
             let hard = Vector::from(position) + turn * Vector::new(x, spec.hard_point(z), z);

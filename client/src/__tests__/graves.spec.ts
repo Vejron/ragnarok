@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildGraves, graveGeometry } from '@/render/graves';
+import { Group } from '@ragnarok/engine';
+import { buildGraves, graveGeometry, layGrave } from '@/render/graves';
 import { GRAVE_CROSS, GRAVE_HEADSTONE, GRAVE_KINDS, GRAVE_LOW, type Grave } from '@/world';
 
 /** The least and greatest of a geometry's vertices along each axis. */
@@ -51,6 +52,33 @@ describe('tombstones', () => {
       expect(mesh.userData.sharedGeometry).toBe(true)
     }
     expect(buildGraves(graves)[0]!.geometry).toBe(stones.geometry)
+  })
+
+  it('lie down away from the blow when broken, each where it stood, and stand up again when mended', () => {
+    const graves: Grave[] = [
+      { x: 10, z: 20, base: 3, yaw: 0, kind: GRAVE_CROSS },
+      { x: 12, z: 20, base: 3, yaw: 0, kind: GRAVE_HEADSTONE },
+      { x: 14, z: 20, base: 3, yaw: 0, kind: GRAVE_HEADSTONE },
+    ]
+    const group = new Group()
+    for (const mesh of buildGraves(graves)) group.add(mesh)
+    const stones = buildGraves(graves)[1]!
+    const drawn = group.children[1] as typeof stones
+    /** Which way the top of the tile's third stone, the second of its kind, points. */
+    const up = () => Array.from(drawn.matrices.slice(20, 23))
+
+    // Struck towards +Z, the way it faces: it falls on its face, and struck towards -Z on its back.
+    for (const [yaw, way] of [[Math.PI, 1], [0, -1]] as const) {
+      layGrave(group, graves, 2, yaw)
+      expect(up()[1]).toBeLessThan(0.1)
+      expect(up()[2]! * way).toBeGreaterThan(0.9)
+      expect(drawn.matrices[28]).toBe(14)
+      expect(drawn.matrices[30]).toBe(20)
+    }
+    // The one beside it still stands, and so does this one once it is mended.
+    expect(Array.from(drawn.matrices.slice(0, 16))).toEqual(Array.from(stones.matrices.slice(0, 16)))
+    layGrave(group, graves, 2, null)
+    expect(Array.from(drawn.matrices)).toEqual(Array.from(stones.matrices))
   })
 
   it('are none where a tile has no graveyard', () => {

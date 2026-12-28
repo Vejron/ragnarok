@@ -3,7 +3,11 @@ Builds the player character and exports it to client/public/models/player.glb.
 
     /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/character/build_character.py -- \
         [--out client/public/models/player.glb] [--preview DIR [--only BODY] [--strip CLIPS] [--zoom] [--gun NAMES]] \
-        [--preview-source DIR]
+        [--preview-source DIR] [--plain] [--keep DIR]
+
+`--plain` leaves out the bake of the uniform's surface, a minute of the build, for a look at a shape or a clip:
+the uniform then has its colours in its vertices, so the file is not for the game. `--keep` leaves the bake's
+pictures in DIR as PNGs.
 
 It runs in three stages (PEOPLE.md in docs/ has the whole pipeline):
   1. The source rig: the game's own 27 bone rig, its clips posed in code below, one baked action per
@@ -23,11 +27,12 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     1.7 m capsule.
   * Looks: twelve bodies, `body_<name>` for each of `people.BODIES`, all on the one skeleton;
     the client shows one.
-  * Three materials, so up to three draw calls per player, each a texture under vertex colours:
-    `outfit` (the atlas's greys under white, tinted per character at runtime: a soldier's armbands, a
-    civilian's top), `gear` (the atlas under the final colours) and `skin` (the body's skin texture,
-    `skin_light_man`; the client puts on each person's own, `skin_<tone>_<sex>`, held by the `skins`
-    mesh's materials). Each weapon is its own
+  * Four materials, of which a body has three, so three draw calls per player, each a texture under vertex
+    colours: `outfit` (the atlas's greys under white, tinted per character at runtime: a civilian's top),
+    `uniform` (what soldiers and their officers wear in its place, drawn by a picture of its own and a baked
+    surface, its coat dyed at runtime: `uniform.py`), `gear` (the atlas under the final colours) and `skin`
+    (the body's skin texture, `skin_light_man`; the client puts on each person's own, `skin_<tone>_<sex>`,
+    held by the `skins` mesh's materials). Each weapon is its own
     mesh, `weapon_<name>`, skinned to the right hand and made in the pose it is held in; the AK5,
     sniper, shotgun and revolver are models fitted to the hand by `guns.py`, the others built from parts.
   * Hands and feet: `fingers_*` curls the four fingers together and `thumb_*` the thumb; `toes_*` bends
@@ -103,6 +108,7 @@ def arg(name, default=None):
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/player.glb")))
 PREVIEW = arg("--preview")
 PREVIEW_SOURCE = arg("--preview-source")
+PLAIN = "--plain" in argv
 # Only the preview shots whose names start with this.
 ONLY = arg("--only", "")
 # With `--preview`: clips (comma-separated) to render through their cycle instead, eight phases each.
@@ -581,7 +587,8 @@ WEAPONS = [
 outfit_mat = bpy.data.materials.new("outfit")
 gear_mat = bpy.data.materials.new("gear")
 skin_mat = bpy.data.materials.new("skin")
-for m in (outfit_mat, gear_mat, skin_mat):
+uniform_mat = bpy.data.materials.new("uniform")
+for m in (outfit_mat, gear_mat, skin_mat, uniform_mat):
     m.use_nodes = True
     nodes = m.node_tree.nodes
     bsdf = nodes["Principled BSDF"]
@@ -2428,7 +2435,7 @@ for obj in look_objects + weapon_objects:
 
 # The target's vertex groups, one per bone in its order: the skeleton, then the ends' bones.
 TGROUPS = {name: i for i, name in enumerate([*dummy.PARENT, *people.STUMPS])}
-target, people_bodies, JOINTS, TEXTURES = people.build(TGROUPS, (outfit_mat, gear_mat, skin_mat))
+target, people_bodies, JOINTS, TEXTURES = people.build(TGROUPS, (outfit_mat, gear_mat, skin_mat, uniform_mat), None if PLAIN else OUT.removesuffix(".glb"), arg("--keep"))
 people_objects = list(people_bodies.values())
 
 
@@ -2451,6 +2458,8 @@ def textured(material, image):
 textured(outfit_mat, TEXTURES["atlas"])
 textured(gear_mat, TEXTURES["atlas"])
 textured(skin_mat, TEXTURES["skin_light_man"])
+if not PLAIN:
+    textured(uniform_mat, TEXTURES["uniform"])
 
 # The source rig in the target's rest pose, a T-pose: arms out level, palms down.
 reset_pose()
@@ -3111,15 +3120,17 @@ def export():
     # Blender writes every bone's every track; the ones that only hold the rest pose go (tools/gltf_prune.py),
     # and so do the overlays' tracks below the waist. The ends' bones keep no track at all and
     # rest at a scale of nothing, so an end shows only where a client grows it.
-    # The exporter writes the atlas without its alpha, where the vests' pattern is (people.VEST), so
-    # it goes in as Blender writes it on its own: lossy colour, lossless alpha.
-    atlas = TEXTURES["atlas"]
-    written = os.path.join(os.path.dirname(OUT), ".people_atlas.webp")
-    atlas.file_format = "WEBP"
-    atlas.save(filepath=written, quality=85)
-    with open(written, "rb") as f:
-        pictures = {atlas.name: f.read()}
-    os.remove(written)
+    # The exporter writes the atlas without its alpha, where the vests' pattern is (people.VEST), and the
+    # uniform's picture without what of it is dyed (uniform.DYE), so they go in as Blender writes them on
+    # their own: lossy colour, lossless alpha.
+    pictures = {}
+    for picture in [TEXTURES[name] for name in ("atlas", "uniform") if name in TEXTURES]:
+        written = os.path.join(os.path.dirname(OUT), f".{picture.name}.webp")
+        picture.file_format = "WEBP"
+        picture.save(filepath=written, quality=85)
+        with open(written, "rb") as f:
+            pictures[picture.name] = f.read()
+        os.remove(written)
     tracks, left, _, _ = gltf_prune.prune(OUT, only={name: UPPER_BODY for name in OVERLAYS}, hidden=people.STUMPS, images=pictures)
     print(f"pruned {tracks} tracks to {left}")
 

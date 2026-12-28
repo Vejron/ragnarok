@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { InstancedMesh, SkinnedMesh, mat4, type Node } from '@ragnarok/engine'
+import { InstancedMesh, Mesh, SkinnedMesh, mat4, type Node } from '@ragnarok/engine'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { Character, Crowd, animationFocus, parseCharacter } from '@/render/character'
+import { Character, Crowd, UNIFORM_SURFACE, animationFocus, parseCharacter } from '@/render/character'
 import { ITEM_AK5, ITEM_REVOLVER } from '@/sim/items'
 import { BACKPACK_MODEL } from '@/render/backpack'
 import { readModels, posed } from './helpers'
@@ -54,6 +54,22 @@ describe('The far crowd', () => {
     const shown = farMeshes(c)
     expect(shown.length).toBeGreaterThan(1)
     expect(shown.every((mesh) => mesh.count === 1)).toBe(true)
+    c.dispose()
+  })
+
+  it('draws the uniform by its baked surface as the clone does, and nothing else', async () => {
+    const c = await crowd()
+    const clone = (new Character(c, 3) as unknown as { object: Node }).object
+    for (const root of [clone, c.far!.root]) {
+      const baked = new Set<string>()
+      root.traverse((node) => {
+        if (!(node instanceof Mesh)) return
+        const { name, normalMap, surface } = node.material
+        if (normalMap || surface) baked.add(name)
+        if (name === 'uniform') expect([normalMap, surface]).toEqual([UNIFORM_SURFACE.normal, UNIFORM_SURFACE.surface])
+      })
+      expect([...baked]).toEqual(['uniform'])
+    }
     c.dispose()
   })
 

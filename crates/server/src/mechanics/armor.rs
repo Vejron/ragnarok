@@ -398,6 +398,13 @@ pub fn part_gone(world: &World, vid: u32, part: Part) -> bool {
     part.slot().is_some_and(|slot| armor.module(slot).is_some() && vehicle.parts[slot] == 0)
 }
 
+/// Whether any of vehicle `vid`'s parts is hurt, or has been shot to pieces.
+pub fn part_hurt(world: &World, vid: u32) -> bool {
+    let Some(vehicle) = world.entities.get::<Vehicle>(vid) else { return false };
+    let armor = &vehicle_def(vehicle.kind).armor;
+    vehicle.parts.iter().enumerate().any(|(slot, &hp)| armor.module(slot).is_some_and(|module| State::of(hp, module.hp) != State::Sound))
+}
+
 /// Whether vehicle `vid` stays where it is until it is put right: its engine, its gearbox or one of its tracks is shot to pieces, or
 /// a back wheel has come off. With what still turns it gets a few metres, round and round.
 pub fn disabled(world: &World, vid: u32) -> bool {

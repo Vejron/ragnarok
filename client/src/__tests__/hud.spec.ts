@@ -4,7 +4,7 @@ import { hotbarRects, hotbarRectsCss, slotDetail } from '@/hud/gauges'
 import { scaleLength } from '@/hud/map'
 import { MAX_PER_METRE, MIN_PER_METRE, zoomed } from '@/phone/mapapp'
 import { TextCache, hexOf, uiScale } from '@/hud/paint'
-import { touchPrompt, wrap } from '@/hud/panels'
+import { alongBar, touchPrompt, wrap } from '@/hud/panels'
 import { HOTBAR_SLOTS, ITEM_DRONE } from '@/sim/items'
 
 describe('speedometer', () => {
@@ -83,6 +83,18 @@ describe('HUD panels', () => {
     expect(wrap(measure, 'short', 90)).toEqual(['short'])
     // A word longer than the width stands on its own line.
     expect(wrap(measure, 'a extraordinarily b', 50)).toEqual(['a', 'extraordinarily', 'b'])
+  })
+
+  it("fits a front's fourteen places between the pills and the minimap or on a phone, with the border between the halves", () => {
+    const front = Array.from({ length: 14 }, (_, n) => ({ home: n < 7 ? 1 : 2 }))
+    for (const room of [1500, 485, 366]) {
+      const { along, width, step } = alongBar(front, room)
+      expect(width).toBeLessThanOrEqual(room + 0.01)
+      expect(step, 'no disc over the next').toBeGreaterThan(18)
+      expect(along[7]! - along[6]!, 'the border').toBeGreaterThan(along[6]! - along[5]! + 10)
+    }
+    // A battle has no halves.
+    expect(alongBar(Array(4).fill({ home: 0 }), 1500)).toEqual({ along: [0, 34, 68, 102], width: 252, step: 34 })
   })
 
   it('names the touch buttons in prompts that name a key', () => {

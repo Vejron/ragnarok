@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Color } from '@ragnarok/engine'
-import { DAY_SECONDS, dayPhase, nightAt, skyAt } from '@/render/daynight'
+import { DAY_SECONDS, dayPhase, keepDays, nightAt, skyAt } from '@/render/daynight'
 import { CLASSIC, SOFT } from '@/render/look'
 
 describe('day and night', () => {
@@ -59,5 +59,15 @@ describe('day and night', () => {
     const rate = 60
     expect(dayPhase(0, rate)).toBeCloseTo(dayPhase(DAY_SECONDS * rate, rate))
     expect(dayPhase(DAY_SECONDS * rate * 0.5, rate)).not.toBeCloseTo(dayPhase(0, rate))
+  })
+
+  it('goes by the days the server says it has', () => {
+    const usual = dayPhase(0, 60)
+    // From sunrise, 4528 s a day: forty minutes on it is dusk.
+    keepDays(250, 4528)
+    expect(dayPhase(0, 60)).toBeCloseTo(0.25)
+    expect(dayPhase(40 * 60 * 60, 60)).toBeCloseTo(0.78)
+    keepDays(usual * 1000, DAY_SECONDS)
+    expect(dayPhase(0, 60)).toBeCloseTo(usual)
   })
 })

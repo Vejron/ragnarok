@@ -4,7 +4,7 @@ import { span } from './spans'
 
 /** Mirrors `crates/shared/src/world.rs`. Coordinates are metres: +X east, +Z south, +Y up. */
 
-export const WORLD_VERSION = 48
+export const WORLD_VERSION = 49
 
 /** `Manifest::theme`, mirrors `crates/shared/src/world.rs`. */
 export const THEME_WINTER = 1
@@ -489,6 +489,18 @@ export interface Dealer {
 }
 
 /**
+ * A military airfield (`Airfield` in `crates/shared/src/world.rs`), in metres and radians: the middle of its
+ * site, the way aircraft take off and land as a vehicle's heading, and the height of its level ground
+ * (`shared::airfield`).
+ */
+export interface Airfield {
+  x: number
+  z: number
+  yaw: number
+  base: number
+}
+
+/**
  * A fuel station (`FuelStation` in `crates/shared/src/world.rs`), in metres and radians: the middle of
  * its lot, how far its frame is turned (its +Z, back from the road, goes to `(sin, cos)`), and the
  * height of its paving (`shared::station`).
@@ -565,12 +577,14 @@ export interface WorldData {
   riverTint?: number
   /** Whether the lakes and the sea are that colour too (`Manifest::tint_all`). */
   tintAll?: boolean
-  /** The fuel stations (`Manifest::fuel_stations`): a vehicle near one has its tank filled, and one through its wash is healed (VEHICLES.md#fuel). */
+  /** The fuel stations (`Manifest::fuel_stations`): a vehicle that goes through the wash of one is healed (VEHICLES.md#fuel-stations). */
   fuelStations?: FuelStation[]
   /** The vehicle dealers (`Manifest::dealers`): a soldier by one buys a vehicle on the phone (GAME-MODES.md#vehicle-dealers). */
   dealers?: Dealer[]
   /** The disc golf holes (`Manifest::disc_golf`): a pad lies on every tee (GAME-MODES.md#disc-golf). */
   discGolf?: DiscHole[]
+  /** The military airfields (`Manifest::airfields`): what is painted and stands about on one is drawn over its tiles (GAME-MODES.md#the-front). */
+  airfields?: Airfield[]
   /**
    * Which tiles of the square grid are part of the world, `grid × grid` row-major, or `null` when
    * every one is. Tiles outside it have no ground and are walled off.
@@ -685,7 +699,7 @@ export function trunkRadiusCm(kind: number, heightCm: number, crownCm: number): 
 const noCollision = (): CollisionMesh => ({ vertices: new Float32Array(), triangles: new Uint32Array() })
 
 export function decodeManifest(bytes: Uint8Array): WorldData {
-  const [version, frame, halfExtent, tileSize, spawns, tiles, groundCell, theme, lifts, openWater, busLines, riverTint, tintAll, fuelStations, dealers, discGolf] = decode(bytes) as [number, [number, number, number], number, number, number[][], number[][], number, number, [number, number, number[][], number[], number[]][], boolean, [number[][], number[], number[][]][], [number, number, number], boolean, [[number, number], number, number][], [[number, number], number, number][], [number, number, number[][], number[][]][]]
+  const [version, frame, halfExtent, tileSize, spawns, tiles, groundCell, theme, lifts, openWater, busLines, riverTint, tintAll, fuelStations, dealers, discGolf, airfields] = decode(bytes) as [number, [number, number, number], number, number, number[][], number[][], number, number, [number, number, number[][], number[], number[]][], boolean, [number[][], number[], number[][]][], [number, number, number], boolean, [[number, number], number, number][], [[number, number], number, number][], [number, number, number[][], number[][]][], [[number, number], number, number][]]
   if (version !== WORLD_VERSION) throw new Error(`world version ${version}, expected ${WORLD_VERSION}`)
   const refs = tiles.map(([col, row, hash]) => ({ col: col!, row: row!, hash: hash! }))
   const grid = Math.max(1, Math.ceil((2 * halfExtent) / Math.max(tileSize, 1)))
@@ -710,6 +724,7 @@ export function decodeManifest(bytes: Uint8Array): WorldData {
     fuelStations: fuelStations.map(([[x, z], yaw, base]) => ({ x: metres(x), z: metres(z), yaw: yaw / 1000, base: metres(base) })),
     dealers: dealers.map(([[x, z], yaw, base]) => ({ x: metres(x), z: metres(z), yaw: yaw / 1000, base: metres(base) })),
     discGolf: discGolf.map(([number, par, tees, baskets]) => ({ number, par, tees: tees.map(point), baskets: baskets.map(point) })),
+    airfields: airfields.map(([[x, z], yaw, base]) => ({ x: metres(x), z: metres(z), yaw: yaw / 1000, base: metres(base) })),
     inside,
     collision: noCollision(),
     bytes,

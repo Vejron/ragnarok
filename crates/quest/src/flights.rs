@@ -1,16 +1,17 @@
 //! Sounds that last while what makes them does, in the mixer: a rocket's motor roaring, a shell's
-//! whistle, a falling bomb's whistle dropping with it, and a siren's hi-lo. Which are heard and how
+//! whistle, a falling bomb's whistle dropping with it, a siren's hi-lo and an airfield's wail. Which are heard and how
 //! each should sound is `client_core::audible`'s (`HeldSound`), as the browser's; the mixer makes each
 //! as the browser's `FlightVoice` and `SirenVoice` do ([`Held`]).
 
-use client_core::audible::flights::{FLIGHT_HEARING, SIREN_HEARING};
+use client_core::audible::flights::{AIR_RAID_HEARING, FLIGHT_HEARING, SIREN_HEARING};
 use client_core::audible::{Sound as Kind, Told};
 
 use crate::hum::{Svf, tuning};
 use crate::sound::{Ear, RATE, placed_as};
 
-/// A siren's square wave has its edge taken off by a low-pass at this, Hz.
+/// A siren's square wave has its edge taken off by a low-pass at this, Hz, and an airfield's saw by one at this.
 const SIREN_EDGE: f32 = 1800.0;
+const AIR_RAID_EDGE: f32 = 1300.0;
 /// Seconds a held sound takes to fade once let go, as a time constant, and until it is dropped.
 const FADE: f32 = 0.04;
 const FADE_GONE: f32 = 0.3;
@@ -48,8 +49,17 @@ impl Held {
         self.fading.is_some_and(|faded| faded > FADE_GONE)
     }
 
+    /// Whether it is a tone, and not noise.
+    fn sings(&self) -> bool {
+        matches!(self.kind, Kind::Siren | Kind::AirRaid)
+    }
+
     fn place(&mut self, ear: &Ear) {
-        let reach = (if self.kind == Kind::Siren { SIREN_HEARING } else { FLIGHT_HEARING }) as f32;
+        let reach = match self.kind {
+            Kind::Siren => SIREN_HEARING,
+            Kind::AirRaid => AIR_RAID_HEARING,
+            Kind::Motor | Kind::Whistle | Kind::Bomb => FLIGHT_HEARING,
+        } as f32;
         match placed_as(ear, self.told.at, reach * 1.1, false) {
             Some(heard) => {
                 self.aim = heard.gain;
@@ -70,7 +80,7 @@ impl Held {
                 *faded += block;
                 (0.03, 0.0)
             }
-            None => (if self.kind == Kind::Siren { 0.01 } else { 0.03 }, self.told.level),
+            None => (if self.sings() { 0.01 } else { 0.03 }, self.told.level),
         };
         self.hz += (self.told.hz - self.hz) * share(hz_ease);
         let from = self.level;
@@ -78,14 +88,19 @@ impl Held {
         let glide = 1.0 - (-1.0 / (0.005 * RATE as f32)).exp();
         let (f, q) = match self.kind {
             Kind::Siren => (tuning(SIREN_EDGE, RATE as f32), std::f32::consts::SQRT_2),
+            Kind::AirRaid => (tuning(AIR_RAID_EDGE, RATE as f32), std::f32::consts::SQRT_2),
             Kind::Motor => (tuning(self.hz, RATE as f32), 1.0 / 0.8),
             Kind::Whistle | Kind::Bomb => (tuning(self.hz, RATE as f32), 1.0 / 6.0),
         };
         let step = self.hz / RATE as f32;
         for (n, frame) in out.chunks_exact_mut(2).enumerate() {
-            let source = if self.kind == Kind::Siren {
+            let source = if self.sings() {
                 self.phase = (self.phase + step).fract();
-                if self.phase < 0.5 { 1.0 } else { -1.0 }
+                match self.kind {
+                    Kind::AirRaid => self.phase * 2.0 - 1.0,
+                    _ if self.phase < 0.5 => 1.0,
+                    _ => -1.0,
+                }
             } else {
                 self.seed ^= self.seed << 13;
                 self.seed ^= self.seed >> 17;
@@ -94,7 +109,7 @@ impl Held {
             };
             let (low, band, _) = self.filter.run(source, f, q);
             // The band-pass is taken at its peak as loud as what goes in, as the browser's is.
-            let shaped = if self.kind == Kind::Siren { low } else { band * q };
+            let shaped = if self.sings() { low } else { band * q };
             let level = from + (self.level - from) * (n as f32 / frames as f32);
             for (ear, sample) in frame.iter_mut().enumerate() {
                 self.gain[ear] += (self.aim[ear] - self.gain[ear]) * glide;

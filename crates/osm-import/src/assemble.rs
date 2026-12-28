@@ -314,6 +314,19 @@ fn lift(vertices: &mut [[i32; 3]], floor: f64, dy: f64) {
     }
 }
 
+/// How steep the gable of a building the importer stands itself is, metres up a metre in.
+const STOOD_PITCH: f64 = 0.55;
+
+/// The roof of a building the importer stands itself (`Osm::stood`), its eaves at `eaves` until its tags
+/// set it at its height: a gable along its length where its `roof:shape` says so, no steeper than
+/// rises `MAX_RISE`. `None` for a flat one: a box.
+fn roof_as_tagged(points: &[P], eaves: f64, hint: Option<Category>) -> Option<Top> {
+    let ring = if points.len() > 1 && points.first() == points.last() { &points[..points.len() - 1] } else { points };
+    let wing = roof::rectangle(ring).filter(|_| hint == Some(Category::Gable))?;
+    let rise = (wing.half[1] * STOOD_PITCH).min(MAX_RISE);
+    Some(Top::Fitted(Roof::Leaf(Shape::Gable { y: eaves + rise, at: wing.centre, ridge: wing.u, pitch: rise / wing.half[1] })))
+}
+
 /// The floor of a building: the lowest ground under its corners and its centre, so no wall hangs in the air.
 fn floor_of(ground: &Ground, footprint: &[P]) -> f64 {
     let n = footprint.len() as f64;
@@ -1312,6 +1325,8 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
     let mut hints: Vec<Option<Category>> = Vec::new();
     // Whether the map says how high each outline is (`height_mapped`).
     let mut mapped: Vec<bool> = Vec::new();
+    // Whether each outline is a building the importer stands itself (`Osm::stood`).
+    let mut stood: Vec<bool> = Vec::new();
     // What each building is, in the order of the ways: from its tags, the land use it stands in and what stands round it.
     let kinds = {
         let open = |mut ring: Vec<P>| {
@@ -1386,6 +1401,7 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
             };
             hints.extend(found.iter().map(|_| hint));
             mapped.extend(found.iter().map(|_| height_mapped(way)));
+            stood.extend(found.iter().map(|_| osm.stood.contains(&way.id)));
             found
         })
         .collect();
@@ -1395,9 +1411,11 @@ pub fn from_osm(place: &Place, tile_size: f64, mask: Option<&std::collections::B
     let rings: Vec<Ring> = outlines.iter().zip(hints.iter().zip(&mapped)).map(|((points, _, _, _, ceiling, kind, _, holes), (hint, mapped))| (points.as_slice(), *ceiling, *hint, *kind, holes.as_slice(), *mapped)).collect();
     let shapes = lidar.map(|cloud| fit_roofs(cloud, &source, measured, half, tile_size, mask, &ground, &rings)).unwrap_or_default();
     let mut shapes = shapes.into_iter();
-    for (points, height, tagged, paint, ceiling, kind, facing, holes) in outlines {
+    for ((points, height, tagged, paint, ceiling, kind, facing, holes), (hint, stood)) in outlines.into_iter().zip(hints.into_iter().zip(stood)) {
         // Roofs come from the laser returns over the footprint, where there are any.
-        buildings.push((points, height, tagged, shapes.next().flatten(), paint, ceiling, kind, facing, holes));
+        let laser = shapes.next().flatten();
+        let shape = if stood { roof_as_tagged(&points, floor_of(&ground, &points) + height, hint) } else { laser };
+        buildings.push((points, height, tagged, shape, paint, ceiling, kind, facing, holes));
     }
     crate::progress::stage("buildings and roads");
     for (index, way) in osm.ways.iter().enumerate() {
@@ -4053,9 +4071,7 @@ mod tests {
         };
         let osm = Osm {
             ways: vec![way(1, ("barrier", "fence"), -100.0, 100.0, 20.0), way(2, ("power", "minor_line"), -100.0, 100.0, -20.0), way(3, ("barrier", "wall"), -100.0, 100.0, 0.0)],
-            areas: Vec::new(),
-            pois: Vec::new(),
-            yards: Default::default(),
+            ..Default::default()
         };
         let ground = Ground { origin: -15_000, cell: 500, side: 61, heights: vec![0; 61 * 61] };
         let built = from_osm(&place, 100.0, None, &osm, &[], ground, Placed::default(), None, None, None, &[], None, None, &[]);
@@ -4077,8 +4093,7 @@ mod tests {
                 crate::overpass::Way { id: 2, tags: tags("farmyard"), geometry: latlon(&ring(40.0, -120.0, 120.0, -40.0)) },
             ],
             areas: vec![Area { id: 3, tags: tags("farmland"), outer: vec![latlon(&ring(-120.0, 40.0, -40.0, 120.0))], inner: Vec::new() }],
-            pois: Vec::new(),
-            yards: Default::default(),
+            ..Default::default()
         };
         let ground = Ground { origin: -15_000, cell: 500, side: 61, heights: vec![250; 61 * 61] };
         let built = from_osm(&place, 100.0, None, &osm, &[], ground, Placed::default(), None, None, None, &[], None, None, &[]);
@@ -4110,8 +4125,7 @@ mod tests {
                 crate::overpass::Way { id: 3, tags: tags("leisure", "park"), geometry: latlon(&ring(-140.0, 60.0, -60.0, 140.0)) },
             ],
             areas: vec![Area { id: 4, tags: tags("amenity", "parking"), outer: vec![latlon(&ring(-120.0, 80.0, -80.0, 120.0))], inner: vec![latlon(&ring(-105.0, 95.0, -95.0, 105.0))] }],
-            pois: Vec::new(),
-            yards: Default::default(),
+            ..Default::default()
         };
         let ground = Ground { origin: -15_000, cell: 500, side: 61, heights: vec![250; 61 * 61] };
         let built = from_osm(&place, 100.0, None, &osm, &[], ground, Placed::default(), None, None, None, &[], None, None, &[]);
@@ -4142,9 +4156,7 @@ mod tests {
                 way(3, ("amenity", "grave_yard"), &ring(30.0, -30.0, 90.0, 30.0)),
                 way(4, ("leisure", "park"), &ring(-60.0, 80.0, 60.0, 130.0)),
             ],
-            areas: Vec::new(),
-            pois: Vec::new(),
-            yards: Default::default(),
+            ..Default::default()
         };
         let ground = Ground { origin: -15_000, cell: 500, side: 61, heights: vec![250; 61 * 61] };
         let built = from_osm(&place, 100.0, None, &osm, &[], ground, Placed::default(), None, None, None, &[], None, None, &[]);

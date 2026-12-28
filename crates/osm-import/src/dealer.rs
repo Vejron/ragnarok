@@ -327,7 +327,7 @@ pub fn lay(built: &mut Built, parking: Vec<Vec<P>>) {
         heights.sort_by(f64::total_cmp);
         let base = heights.get(heights.len() / 2).copied().unwrap_or(0.0);
         crate::fuel::level(built, &site.lot, [hx, hz], base);
-        crate::fuel::pave(built, &site.ring());
+        crate::fuel::pave(built, &[site.ring()]);
         let mouth = site.mouth();
         dealers.push(Dealer { at: [cm(mouth[0]), cm(mouth[1])], yaw: (site.lot.yaw * 1000.0).round() as i16, base: cm(base) });
     }

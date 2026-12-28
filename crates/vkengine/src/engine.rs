@@ -70,11 +70,11 @@ pub const MAX_SCARS: usize = 1024;
 pub const MAX_JOINTS: usize = 8192;
 /// The room for figures' vertices and indices, which stay for as long as the engine does: the
 /// people's twelve bodies at three levels of detail, their weapons and the ape take most of it.
-const FIGURE_VERTICES: usize = 1 << 17;
-const FIGURE_INDICES: usize = 1 << 19;
+pub const FIGURE_VERTICES: usize = 1 << 17;
+pub const FIGURE_INDICES: usize = 1 << 19;
 /// The layers of the pictures the people are painted from (`models::Model::pictures`), each
-/// `models::PICTURE_SIDE` square: the clothes' atlas cut into three and six skins.
-pub const PEOPLE_PICTURES: u32 = 9;
+/// `models::PICTURE_SIDE` square: the clothes' atlas cut into three, the soldiers' uniform and six skins.
+pub const PEOPLE_PICTURES: u32 = 10;
 /// The layers after the people's for the vehicles painted by pictures: the gunship's airframe and its
 /// cabin's inside, the Huey's paint, the Skua's skin, the Spitfire's camouflage, the Titan's paint and
 /// the Pe-2's camouflage, each of the last four cut into four, the Camel's and the army jeep's paint, and the flags

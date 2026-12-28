@@ -1,7 +1,8 @@
 //! A mortar's gunner (`Aim::Lob`: the AMV's): it fires over everything at whoever its side has in sight, from far
 //! behind them. It sees nobody itself. It lays the tube by its elevation, as a person does from above
 //! (`BUTTON_ALT`), and fires a pair at a time with a long pause between, the first pair wide and the next closer,
-//! so that whoever is on foot has time to get away.
+//! so that whoever is on foot has time to get away. One told to shell a place (`Bot::fires_on`) does so with nobody in sight as well, a pair
+//! here and a pair there all over it.
 
 use super::crew::{enemy_of, lobs};
 use super::*;
@@ -64,7 +65,23 @@ pub(super) fn lob(world: &mut World, id: u32, bot: &mut Bot, vid: u32, def: &Mou
                 (bot.sight.last_seen, bot.sight.seen_tick) = (at, world.tick);
                 bot.mode_left = SEARCH_TICKS;
             }
-            None => (bot.mode, bot.sight.sees) = (BotMode::Patrol, false),
+            None => match bot.fires_on {
+                Some(([x, z], radius)) => {
+                    let begins = !bot.sight.sees || bot.sight.target.is_some();
+                    if begins {
+                        (bot.aim.react, bot.aim.burst) = (ticks_between(world, WORD), 0);
+                    }
+                    let friends = |[off_x, off_z]: [f32; 2]| world.entities.all::<Player>().any(|(other, _)| world.entities.alive(other) && same_team(world, id, other) && position_of(world, other).is_some_and(|there| (there[0] - x - off_x).hypot(there[2] - z - off_z) < SPARES));
+                    let near = friends(bot.aim.error);
+                    (bot.mode, bot.sight.sees, bot.sight.target) = (BotMode::Pursue, true, None);
+                    (bot.sight.last_seen, bot.sight.seen_tick) = ([x, world.map.ground.height_at(x, z), z], world.tick);
+                    if begins || near {
+                        bot.aim.error = about(world, radius);
+                    }
+                    bot.mode_left = SEARCH_TICKS;
+                }
+                None => (bot.mode, bot.sight.sees) = (BotMode::Patrol, false),
+            },
         }
     }
     bot.aim.pause = bot.aim.pause.saturating_sub(1);
@@ -89,7 +106,10 @@ pub(super) fn lob(world: &mut World, id: u32, bot: &mut Bot, vid: u32, def: &Mou
         if bot.aim.burst == 0 {
             bot.aim.pause = ticks_between(world, PAUSE);
             bot.aim.walked += 1;
-            bot.aim.error = wide(world, bot);
+            bot.aim.error = match bot.fires_on.filter(|_| bot.sight.target.is_none()) {
+                Some((_, radius)) => about(world, radius),
+                None => wide(world, bot),
+            };
         }
     }
     InputFrame { yaw: to_mrad(wrap_angle(yaw + pose.yaw())), pitch: to_mrad(pitch), buttons, ..idle }
@@ -99,6 +119,12 @@ pub(super) fn lob(world: &mut World, id: u32, bot: &mut Bot, vid: u32, def: &Mou
 fn wide(world: &mut World, bot: &Bot) -> [f32; 2] {
     let off = WIDE[(bot.aim.walked as usize).min(WIDE.len() - 1)] * (1.5 - bot.aim.skill) * (0.6 + 0.4 * world.rng.next_f64() as f32);
     let turn = world.rng.next_f64() as f32 * TAU;
+    [off * turn.cos(), off * turn.sin()]
+}
+
+/// Somewhere in a place `radius` metres wide, metres east and south of its middle.
+fn about(world: &mut World, radius: f32) -> [f32; 2] {
+    let (off, turn) = (radius * 0.8 * (world.rng.next_f64() as f32).sqrt(), world.rng.next_f64() as f32 * TAU);
     [off * turn.cos(), off * turn.sin()]
 }
 

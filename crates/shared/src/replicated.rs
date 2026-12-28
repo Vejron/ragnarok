@@ -506,11 +506,6 @@ replicated! {
     /// runs it back from 1 to 0.
     Seated { vehicle: u32, seat: u8, step: u8 as byte }
 
-    set 21 fuel
-    /// What is left in a vehicle's fuel tank, 0..=255 of full, rounded up: 0 is dry, and its engine
-    /// gives nothing (VEHICLES.md#fuel). Only on a kind that burns fuel (`Spec::fuel`).
-    Fuel { level: u8 as byte }
-
     set 22 damage
     /// A hurt hull and wheels, each 0..=255: front, rear, left, right, then the wheels front left, front
     /// right, rear left, rear right (`DAMAGE_*`). A wheel at `WHEEL_GONE` has come off; a tank's slot 4 at

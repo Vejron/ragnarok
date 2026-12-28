@@ -3531,15 +3531,6 @@ fn a_punch_on_the_guard_knocks_the_arm_aside_and_barely_rocks_the_titan() {
 }
 
 #[test]
-fn a_car_out_of_fuel_has_no_power_whatever_its_health() {
-    let whole = CarCondition::of(KIND_JEEP, 100, [0; shared::protocol::DAMAGE_SLOTS]);
-    assert_eq!(whole.power, 1.0);
-    let dry = whole.dry();
-    assert_eq!((dry.power, dry.turn), (0.0, 0.0), "its engine gives nothing");
-    assert_eq!(dry.wheels, whole.wheels, "and nothing else about it changes");
-}
-
-#[test]
 fn a_round_meets_a_cars_cabin_above_its_hull_where_nothing_else_does() {
     let mut physics = Physics::new(&flat()).unwrap();
     physics.add_car(1, KIND_VOLVO_240, [0.0, 1.0, 0.0], 0.0);
@@ -4520,4 +4511,40 @@ fn a_car_does_not_shift_where_the_other_form_does_not_fit() {
     assert!(!physics.shift_car(1, KIND_SKUA), "the jet's nose would be in the wall");
     assert_eq!(physics.car_pose(1).unwrap().position, before.position, "and it is left as it was");
     assert!(physics.shift_car(1, KIND_SKUA_ROBOT), "its own form fits where it is");
+}
+
+#[test]
+fn a_camel_a_spitfire_and_a_pe2_glide_in_and_stop_on_a_runway() {
+    /// Where the wheels are to meet the ground, and how steeply they come down to it, metres and metres per metre.
+    const TOUCH: f32 = 170.0;
+    const GLIDE: f32 = 0.08;
+    for (kind, approach) in [(KIND_PLANE, 24.0), (KIND_SPITFIRE, 26.0), (KIND_PE2, 27.0)] {
+        let mut physics = Physics::new(&airfield()).unwrap();
+        physics.add_car(1, kind, [0.0, 2.5, 900.0], 0.0);
+        let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 120).position[1];
+        // A little to one side of it, a kilometre out.
+        physics.set_car_dive(1, [30.0, 60.0, 900.0], 0.0, 0.0, PLANE_CRUISE_SPEED);
+        let mut touched = None;
+        let stopped = (0..60 * 60).find_map(|_| {
+            let pose = physics.car_pose(1).unwrap();
+            let [x, y, z] = pose.position;
+            let (height, along, speed) = (y - rest, z - TOUCH, pose.forward_speed);
+            if along < 100.0 && physics.car_grounded(1) {
+                touched.get_or_insert(z);
+            }
+            let ahead = 60.0;
+            let down = touched.is_some() || (height < 5.0 && along < 40.0);
+            let pitch = if touched.is_some() { 0.0 } else if down { 0.03 } else { ((((along - ahead) * GLIDE).max(0.0) - height) / ahead).atan() };
+            let lift = if down || speed > approach + 1.0 { -1.0 } else if speed < approach - 1.0 { 0.6 } else { 0.0 };
+            run(&mut physics, CarControls { lift, powered: true, aim: Some([(x / ahead).atan(), pitch]), ..CarControls::IDLE }, 1);
+            (touched.is_some() && speed < 1.0).then_some(pose)
+        });
+        let (Some(touched), Some(stopped)) = (touched, stopped) else { panic!("kind {kind} never stood on the ground: {touched:?}") };
+        let rolled = touched - stopped.position[2];
+        assert!((touched - TOUCH).abs() < 80.0 && rolled < 190.0, "kind {kind} touched down at {touched} and rolled {rolled} m");
+        // On the strip, and back on its tail wheel rather than over on its nose.
+        let stopped = run(&mut physics, CarControls { lift: -1.0, powered: true, aim: Some([0.0, 0.0]), ..CarControls::IDLE }, 120);
+        let nose = stopped.world_dir([0.0, 0.0, -1.0]);
+        assert!(stopped.position[0].abs() < 6.0 && stopped.up_y > 0.95 && nose[1] > 0.15, "kind {kind}: {stopped:?}");
+    }
 }

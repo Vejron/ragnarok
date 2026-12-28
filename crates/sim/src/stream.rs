@@ -134,7 +134,7 @@ impl Physics {
     /// everything and the walls round the square.
     pub fn streamed(manifest: &Manifest) -> Self {
         let world = bare(manifest);
-        let mut physics = Self::empty(from_cm(manifest.half_extent));
+        let mut physics = Self::empty(&world);
         physics.stones = crate::cells::TileCells::new(manifest.half_extent, manifest.tile_size);
         physics.waters = crate::waters::Waters::new(manifest.half_extent, manifest.tile_size, manifest.ground_cell, manifest.frozen());
         physics.insert_static(slab(&world, manifest.ground_cell > 0), None);
@@ -205,7 +205,7 @@ impl Physics {
         let restored: Vec<ColliderHandle> = self
             .handles
             .iter()
-            .filter(|(object, handle)| matches!(object, Obj::Tree(id) | Obj::Line(id) if (id.col, id.row) == (col, row)) && !handles.contains(handle))
+            .filter(|(object, handle)| matches!(object, Obj::Tree(id) | Obj::Line(id) | Obj::Grave(id) if (id.col, id.row) == (col, row)) && !handles.contains(handle))
             .map(|(_, &handle)| handle)
             .collect();
         for handle in handles.into_iter().chain(buildings).chain(restored) {
@@ -216,15 +216,15 @@ impl Physics {
         }
         self.removals.retain(|object| self.handles.contains_key(object));
         self.replacements.retain(|(object, _)| self.handles.contains_key(object));
-        self.restorations.retain(|(object, _)| !matches!(object, Obj::Tree(id) | Obj::Line(id) if (id.col, id.row) == (col, row)));
+        self.restorations.retain(|(object, _)| !matches!(object, Obj::Tree(id) | Obj::Line(id) | Obj::Grave(id) if (id.col, id.row) == (col, row)));
         self.refresh();
     }
 
-    /// Gives tree or fence-and-wall piece `object` of a tile here its collider back (`restore`): whole,
+    /// Gives tree, fence-and-wall piece or tombstone `object` of a tile here its collider back (`restore`): whole,
     /// or for a young tree `scale` of its size (DESTRUCTION.md#regrowth). False when its tile is not here or it has
     /// no collider to give.
     pub fn regrow(&mut self, object: Obj, scale: f32) -> bool {
-        let (Obj::Tree(id) | Obj::Line(id)) = object else { return false };
+        let (Obj::Tree(id) | Obj::Line(id) | Obj::Grave(id)) = object else { return false };
         let Some(collider) = self.tiles.get(&(id.col, id.row)).and_then(|tile| crate::regrown_collider(&tile.world, object, scale)) else { return false };
         self.restore(object, collider);
         true
@@ -434,17 +434,11 @@ impl Physics {
         if !self.obstacles.contains_key(&id) {
             let body = self.bodies.insert(RigidBodyBuilder::fixed().pose(pose).build());
             // The same hull as the vehicle the server simulates.
-            let mut shape = hull(kind);
-            if heavy(kind) {
-                shape = shape.collision_groups(plows_trees());
-            }
+            let shape = hull(kind).collision_groups(vehicle_groups(heavy(kind)));
             self.colliders.insert_with_parent(shape.build(), body, &mut self.bodies);
             let extra = extra_solids(kind).into_iter().map(|solid| self.colliders.insert_with_parent(solid.build(), body, &mut self.bodies)).collect();
             let rear = spec(kind).rear.as_ref().map(|rear| {
-                let mut shape = outline(rear.spec);
-                if heavy(kind) {
-                    shape = shape.collision_groups(plows_trees());
-                }
+                let shape = outline(rear.spec).collision_groups(vehicle_groups(heavy(kind)));
                 let body = self.bodies.insert(RigidBodyBuilder::fixed().build());
                 self.colliders.insert_with_parent(shape.build(), body, &mut self.bodies);
                 (rear, body)

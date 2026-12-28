@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_SAY, NOTICE_WON } from '@/net/codec'
+import { NOTICE_ALARM, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_ORDER, NOTICE_SAY, NOTICE_WON } from '@/net/codec'
 import { EARNED, EARNED_MS, MESSAGE_MS, MESSAGES, Notices, OUTCOME_MS } from '@/notices'
 
 describe('scenario notices', () => {
   it('keeps the objective until the next one and lets messages fade, the newest few at a time', () => {
     const notices = new Notices()
     notices.receive(NOTICE_OBJECTIVE, 'Clear the farm', 0)
-    for (let n = 1; n <= MESSAGES + 1; n++) notices.receive(NOTICE_SAY, `message ${n}`, n)
-    expect(notices.view(10)).toEqual({ objective: 'Clear the farm', messages: ['message 2', 'message 3', 'message 4'], outcome: null, earned: [] })
+    for (const [n, kind] of [NOTICE_SAY, NOTICE_SAY, NOTICE_ORDER, NOTICE_ALARM].entries()) notices.receive(kind, `message ${n}`, n)
+    expect(notices.view(10)).toEqual({ objective: 'Clear the farm', messages: [{ text: 'message 1', kind: NOTICE_SAY }, { text: 'message 2', kind: NOTICE_ORDER }, { text: 'message 3', kind: NOTICE_ALARM }], outcome: null, earned: [] })
+    expect(notices.view(10).messages).toHaveLength(MESSAGES)
     expect(notices.view(MESSAGE_MS + 10).messages).toEqual([])
     expect(notices.view(MESSAGE_MS + 10).objective).toBe('Clear the farm')
     notices.receive(NOTICE_OBJECTIVE, '', 20_000)

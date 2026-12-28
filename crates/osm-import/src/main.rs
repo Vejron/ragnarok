@@ -511,6 +511,9 @@ struct AreaOptions {
     /// Public transport: find bus lines along the major roads, for the server to run buses on.
     #[serde(default)]
     buses: bool,
+    /// The military airfields to stamp into the ground (GAME-MODES.md#the-front).
+    #[serde(default)]
+    airfields: Vec<osm_import::airfield::Asked>,
 }
 
 fn area_options(path: &std::path::Path) -> Result<AreaOptions> {
@@ -666,9 +669,19 @@ fn main() -> Result<()> {
         let lots = osm_import::fuel::lots(&fuel, &osm, place.frame);
         let (osm, cleared) = osm_import::fuel::clear(osm, &lots, place.frame);
         eprintln!("fuel: {} mapped in OpenStreetMap, {} stations, {cleared} buildings cleared off their lots", fuel.len(), lots.len());
+        // The airfields, stamped over whatever the map has there.
+        let airfields: Vec<shared::airfield::Field> = options.airfields.iter().map(|asked| osm_import::airfield::field(asked, place.frame)).collect();
+        let (osm, [flattened, cut]) = osm_import::airfield::clear(osm, &airfields, place.frame);
+        let (osm, opened) = osm_import::airfield::build(osm, &airfields, &options.airfields, place.frame)?;
+        let flattened = flattened + opened;
+        if !airfields.is_empty() {
+            eprintln!("airfields: {} with {flattened} buildings removed and {cut} roads, paths and lines cut off at their edges", airfields.len());
+        }
         let mut features = if args.raw_ground { condition::Features::default() } else { condition::Features::from_osm(&osm, place.frame, &map.streams) };
         if !args.raw_ground {
-            features.pads.extend(lots.iter().map(osm_import::fuel::ring));
+            features.pads.extend(lots.iter().map(|lot| condition::Pad { ring: osm_import::fuel::ring(lot), most: condition::PAD_MAX }));
+            // First, so that a house by one is levelled on the ground as the airfield leaves it.
+            features.pads.splice(0..0, airfields.iter().map(osm_import::airfield::pad));
         }
         let (ground, datum, dem, placed, shaping) = terrain(&args, &place, mask, &mut map, &channel::Beside::from_osm(&osm, place.frame), &features, landforms, cliffs)?;
         let Laser { roofs: cloud, decks, trees: detected, bushes: found_bushes } = laser(&args, &place, mask, datum, &osm, dem.as_ref())?;
@@ -740,6 +753,10 @@ fn main() -> Result<()> {
         eprintln!("lifts: {} in the world", built.manifest.lifts.len());
         osm_import::fuel::lay(&mut built, &lots);
         eprintln!("fuel: {} stations in the world", built.manifest.fuel_stations.len());
+        let felled = osm_import::airfield::lay(&mut built, &airfields)?;
+        if !airfields.is_empty() {
+            eprintln!("airfields: {felled} trees felled on the way in to them");
+        }
         let hardened = osm_import::osm_disc_golf::lay(&mut built, &disc_holes);
         if let Some(first) = built.manifest.disc_golf.first() {
             let (holes, tees, baskets) = (built.manifest.disc_golf.len(), built.manifest.disc_golf.iter().map(|hole| hole.tees.len()).sum::<usize>(), built.manifest.disc_golf.iter().map(|hole| hole.baskets.len()).sum::<usize>());

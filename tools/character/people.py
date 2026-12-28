@@ -17,10 +17,12 @@ joints (metres). On the way, each look is:
 - **textured**: the body by its skin (`skin_<tone>_<sex>`, put on by the client per person), everything
   else from one atlas (`ATLAS`): the clothes in greys, coloured by their vertex colours (a uniform's
   olive, a civilian's own colour in `outfit`), the shoes, hair and eyes in their own colours.
-- **given its gear**: a soldier's helmet and an officer's cap, lofted over the body as measured
-  (`Frame`). An officer's and a medic's high-visibility vests are not built: they are painted over
-  the shirt by the clients, where the shirt's pattern (`vest_pattern`) says, on a shirt marked with
-  their role (`ROLE`).
+- **dressed**: a soldier and an army officer in the uniform (`uniform.py`), whose colours and surface are
+  pictures of its own, in place of MakeHuman's clothes, with what it hides of the body and the hair
+  taken away (`bare`).
+- **given its gear**: a police officer's cap, lofted over the body as measured (`Frame`). A police officer's and a medic's high-visibility vests are not built: they
+  are painted over the shirt by the clients, where the shirt's pattern (`vest_pattern`) says, on a shirt
+  marked with their role (`ROLE`).
 
 Lengths are metres in the game's frame: x is the body's left, -y its front, z up.
 """
@@ -32,18 +34,20 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 import dummy
-from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, Builder, srgb
+import uniform
+from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, MAT_UNIFORM, Builder, srgb
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 #: What `mpfb_bodies.py` writes.
 SOURCE = os.path.join(ROOT, ".cache", "characters", "mpfb", "people.blend")
 
-#: The bodies the game draws, `body_<name>`, each MPFB's look of that name.
+#: The bodies the game draws, `body_<name>`, each MPFB's look of that name (or the one it borrows, `BORROWS`).
 BODIES = [
     "soldier_man",
-    "soldier_woman",
+    "commander_man",
     "officer_man",
     "officer_woman",
     "medic_man",
@@ -55,6 +59,12 @@ BODIES = [
     "civilian_sport",
     "civilian_jeans",
 ]
+#: The bodies made from another's look, in colours and gear of their own: an army officer wears the
+#: soldier's uniform.
+BORROWS = {"commander_man": "soldier_man"}
+#: The kinds of look that wear the soldiers' uniform (`uniform.py`), and which of them has the cap instead of the
+#: helmet.
+UNIFORMED, CAPPED = ("soldier", "commander"), "commander"
 #: The look the skeleton is measured on: every other body is fitted onto its joints.
 REFERENCE = "soldier_man"
 
@@ -255,16 +265,45 @@ def ours(w, bones, groups):
     return np.where(total > 1e-6, out / np.maximum(total, 1e-9), 0.0)
 
 
-def decimate(obj, most):
-    """Coarsens `obj` to at most `most` vertices, keeping its seams, groups and UVs."""
+def decimate(obj, most, only=None):
+    """Coarsens `obj` to at most `most` vertices, keeping its seams, groups and UVs; with `only`, a share for each
+    vertex, taking none away where it is nought."""
     n = len(obj.data.vertices)
     if n <= most:
         return
     mod = obj.modifiers.new("Decimate", "DECIMATE")
     mod.ratio = most / n
+    if only is not None:
+        group = obj.vertex_groups.new(name="thin")
+        for v in np.nonzero(only)[0]:
+            group.add([int(v)], float(only[v]), "REPLACE")
+        mod.vertex_group = group.name
     mod.use_collapse_triangulate = False
     with bpy.context.temp_override(object=obj, active_object=obj):
         bpy.ops.object.modifier_apply(modifier=mod.name)
+    if only is not None:
+        obj.vertex_groups.remove(obj.vertex_groups["thin"])
+
+
+def drop(obj, hidden):
+    """Takes away the vertices of `obj` that `hidden` says so of, by their places."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if hidden(v.co)], context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def bare(obj, piece, brim):
+    """Takes away what the uniform hides of a body's skin or its hair, and thins what is left of it: the neck under the
+    collar, and the hair over the helmet's or the cap's `brim`, a height. The hands keep fewer faces than MakeHuman's."""
+    if piece == "body":
+        drop(obj, lambda at: at.z < NECK_BARE + 0.06 * (abs(at.x) > 0.066) and abs(at.x) < 0.3)
+        hands = np.array([abs(v.co.x) > 0.69 for v in obj.data.vertices])
+        decimate(obj, len(hands) - hands.sum() + HANDS_MOST, hands)
+    elif piece == "hair":
+        drop(obj, lambda at: at.z > brim)
+        decimate(obj, HAIR_BARE)
 
 
 def cut_above(obj, z):
@@ -446,11 +485,10 @@ class Atlas:
 # What each look wears
 # --------------------------------------------------------------------------------------------------
 NAVY = dummy.NAVY
-#: The colour of each look's clothes, drawn over their greys: (top, legs). `None` is the person's own
+#: The colour of each look's clothes, drawn over their greys, but the uniform's (`uniform.py`): (top, legs). `None` is the person's own
 #: colour (`outfit`, tinted by the client).
 CLOTHES = {
-    "soldier": (srgb(0x5A6442), srgb(0x4D5538)),
-    "officer": (srgb(0x2A3550), srgb(0x1F2638)),
+        "officer": (srgb(0x2A3550), srgb(0x1F2638)),
     "medic": (srgb(0x2E5A3A), srgb(0x24302A)),
     "civilian_tee": (None, srgb(0x5A7AA8)),
     "civilian_jacket": (None, srgb(0x5A7AA8)),
@@ -461,7 +499,7 @@ CLOTHES = {
 }
 #: The mark on the shirt of a look that wears a high-visibility vest over it, in the alpha of its
 #: vertex colours (1 elsewhere): the clients paint the vest's colours for that role where the shirt's
-#: pattern says (`VEST`).
+#: pattern says (`VEST`). The uniform's mark, which says that it is dyed, is `uniform.MARK`.
 ROLE = {"officer": 0.5, "medic": 0.25}
 #: The levels of the vest's pattern, in the alpha of the shirt's picture in the atlas (1 elsewhere):
 #: the vest, the cross on its back and its two reflective bands. The clients blend the colours of the
@@ -490,6 +528,9 @@ SOCKS = {"civilian_blouse"}
 SHOE_TOP = 0.13
 #: The most vertices a pair of shoes and a head of hair keep.
 SHOES_MOST, HAIR_MOST = 500, 700
+#: The same of the hair seen under a helmet or a cap, and of a soldier's two hands; and how far down the uniform's
+#: collar the neck goes, metres.
+HAIR_BARE, HANDS_MOST, NECK_BARE = 190, 420, 1.395
 #: The coarser copies of each body, `body_<name>_lod<n>`, drawn further off: the most vertices each keeps.
 LODS = {1: 1500, 2: 400}
 #: How far over the head's joint (the base of the skull) the middle of the head is, metres, measured on
@@ -692,9 +733,7 @@ def gear(look, frame, groups):
     dummy.CHEST = frame.chest
     Z = frame.z
     try:
-        if kind == "soldier":
-            head_gear(b, frame, dummy.helmet)
-        elif kind == "officer":
+        if kind == "officer":
             head_gear(b, frame, dummy.police_cap)
     finally:
         dummy.CHEST = saved
@@ -705,15 +744,17 @@ def gear(look, frame, groups):
 # Building
 # --------------------------------------------------------------------------------------------------
 def load():
-    """Brings the looks and the skins in from `SOURCE`."""
+    """Brings the looks and the skins in from `SOURCE`: {body name: collection}, one for each body that
+    borrows another's as well."""
     if not os.path.exists(SOURCE):
         raise SystemExit(f"The people's source is not at {SOURCE}: run tools/character/mpfb_bodies.py (docs/PEOPLE.md).")
     with bpy.data.libraries.load(SOURCE, link=False) as (src, dst):
         dst.collections = [c for c in src.collections if c.startswith("look_")]
-        dst.images = [i for i in src.images if i.startswith(("skin_", "ao_"))]
+        dst.images = [i for i in src.images if i.startswith(("skin_", "ao_", "normal_"))]
     for col in dst.collections:
         bpy.context.scene.collection.children.link(col)
-    return {c.name[len("look_") :]: c for c in dst.collections}
+    looks = {c.name[len("look_") :]: c for c in dst.collections}
+    return looks | {body: looks[look] for body, look in BORROWS.items()}
 
 
 def skins(size=1024):
@@ -728,9 +769,35 @@ def skins(size=1024):
     return out
 
 
-def build(groups, materials):
+def fitted(src, bones, matrices, groups):
+    """`src`'s points stood in the T-pose on the shared skeleton, and what they weigh on of the game's bones."""
+    at = np.zeros(len(src.data.vertices) * 3)
+    src.data.vertices.foreach_get("co", at)
+    w = weights_of(src, bones)
+    return skin(at.reshape(-1, 3), w, matrices), ours(w, bones, groups)
+
+
+def tailored(look, rig, ref, joints, groups):
+    """The uniform (`uniform.Uniform`) made for the soldier, whose `look` and `rig` these are."""
+    inv = {i: name for name, i in groups.items()}
+    bones = [b.name for b in rig.data.bones]
+    matrices = Pose(rig).onto(ref)
+    worn = {}
+    for src in look.objects:
+        if src.type == "MESH":
+            worn[src["item"] if src["piece"] == "clothes" else src["piece"]] = (src.data, *fitted(src, bones, [matrices[name] for name in bones], groups))
+    frame = Frame([(at, on, inv) for _, at, on in worn.values()], joints)
+    me, at, _ = worn["body"]
+    face = BVHTree.FromPolygons([tuple(p) for p in at], [tuple(p.vertices) for p in me.polygons])
+    return uniform.Uniform(uniform.Wearer(worn[uniform.SUIT], worn[uniform.SHOES], face, frame.head_map()), groups)
+
+
+def build(groups, materials, surface=None, keep=None):
     """The target armature, {body name: skinned mesh object}, the joints (metres), and the textures
-    {name: image} (the atlas and the skins). `materials` are (outfit, gear, skin)."""
+    {name: image} (the atlas, the uniform and the skins). `materials` are (outfit, gear, skin, uniform). The
+    uniform's surface is baked to `<surface>.normal.ktx2` and `<surface>.surface.ktx2` (`uniform.Uniform.bake`);
+    without `surface` it is not baked, and has its colours in its vertex colours. `keep` is a directory for
+    the bake's PNGs."""
     looks = load()
     rigs = {name: next(o for o in col.objects if o.type == "ARMATURE") for name, col in looks.items()}
     ref = Pose(rigs[REFERENCE])
@@ -738,12 +805,16 @@ def build(groups, materials):
     target = dummy.build_armature(joints)
     add_stumps(target, joints)
     inv = {i: name for name, i in groups.items()}
+    fatigues = tailored(looks["soldier_man"], rigs["soldier_man"], ref, joints, groups)
+    if surface:
+        fatigues.lay_out()
+        painted = fatigues.bake(surface, keep)
 
     atlas = Atlas()
     wanted = {}
     for look in BODIES:
         for src in looks[look].objects:
-            if src.type == "MESH" and src["piece"] != "body":
+            if src.type == "MESH" and src["piece"] != "body" and not (kind_of(look) in UNIFORMED and src["piece"] == "clothes"):
                 img = diffuse_of(src)
                 if img:
                     kind_slot = "shoes" if src["item"].startswith("shoes") else src["piece"]
@@ -762,13 +833,17 @@ def build(groups, materials):
         matrices = Pose(rig).onto(ref)
         mats = [matrices[name] for name in bones]
         kind = kind_of(look)
-        top, legs = CLOTHES[kind]
+        dressed = kind in UNIFORMED
+        top, legs = CLOTHES.get(kind, (None, None))
         pieces = []
         patterned = []
         objs = []
         for src in sorted((o for o in col.objects if o.type == "MESH"), key=lambda o: o.name):
             piece = src["piece"]
             item = src["item"]
+            if dressed and piece == "clothes":
+                pieces.append((*fitted(src, bones, mats, groups), inv))
+                continue
             if item.startswith("shoes"):
                 if look not in SOCKS:
                     cut_above(src, SHOE_TOP)
@@ -778,13 +853,8 @@ def build(groups, materials):
             me = src.data.copy()
             me.name = f"{look}.{piece}.{item}"
             n = len(me.vertices)
-            coords = np.zeros(n * 3)
-            me.vertices.foreach_get("co", coords)
-            coords = coords.reshape(n, 3)
-            w = weights_of(src, bones)
-            coords = skin(coords, w, mats)
+            coords, mine = fitted(src, bones, mats, groups)
             me.vertices.foreach_set("co", coords.ravel())
-            mine = ours(w, bones, groups)
             pieces.append((coords, mine, inv))
             obj = bpy.data.objects.new(me.name, me)
             bpy.context.scene.collection.objects.link(obj)
@@ -855,6 +925,13 @@ def build(groups, materials):
             head = body_coords[np.argmax(pieces[0][1], axis=1) == groups["head"]]
             HEAD_MIDDLE = float((head[:, 2].min() + head[:, 2].max()) / 2 - joints["head"].z)
             print(f"HEAD_MIDDLE: {HEAD_MIDDLE:.3f} m over the head's joint")
+        if dressed:
+            brim = (frame.head_map() @ Vector((0.0, 0.0, uniform.BRIM))).z
+            for obj in objs:
+                bare(obj, obj.name.split(".")[1], brim)
+            objs.append(fatigues.object(f"{look}.uniform", kind == CAPPED, MAT_UNIFORM, plain=not surface))
+            for m in materials:
+                objs[-1].data.materials.append(m)
         b = gear(look, frame, groups)
         if b.bm.verts:
             objs.append(builder_object(f"{look}.gear", b, groups, materials, atlas))
@@ -866,6 +943,8 @@ def build(groups, materials):
             lod.name = lod.data.name = f"body_{look}_lod{level}"
             bpy.context.scene.collection.objects.link(lod)
             decimate(lod, most)
+            # Coarsened this far, faces may fold onto each other, which a model file cannot hold.
+            lod.data.validate()
             # The ends are made after the coarsening, which would take them apart: coarse ones
             # on the nearer level, none on the furthest, where nobody makes them out.
             if level == 1:
@@ -878,11 +957,13 @@ def build(groups, materials):
             obj.parent = target
             print(f"{obj.name}: {len(obj.data.vertices)} vertices, {sum(len(p.vertices) - 2 for p in obj.data.polygons)} tris, {max(v.co.z for v in obj.data.vertices):.3f} m tall")
 
-    for col in looks.values():
+    for col in set(looks.values()):
         for o in list(col.objects):
             bpy.data.objects.remove(o)
         bpy.data.collections.remove(col)
     textures = {"atlas": atlas.image("people_atlas")}
+    if surface:
+        textures["uniform"] = painted
     textures.update(skins())
     return target, bodies, joints, textures
 

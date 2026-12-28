@@ -24,6 +24,11 @@ export type SideName = 'blue' | 'red'
 export const SIDE_COLORS: Record<number, number> = { [TEAM_BLUE]: 0x3a86ff, [TEAM_RED]: 0xff5a5f }
 /** What nobody holds. */
 export const NOBODY = 0x9aa5ad
+/** A ring round what is fought over, and one blinking round what the enemy is on its way to. */
+export const FOUGHT = 0xf3a712
+/** Whether a ring that blinks shows at `now` ms. */
+export const blinks = (now: number) => now % 900 < 550
+
 
 /** What side `team` of the battle `front` is called; without one, by its colour. */
 export const sideName = (team: number, front?: Front | null) => (team === TEAM_BLUE ? (front?.blue ?? 'Blue') : team === TEAM_RED ? (front?.red ?? 'Red') : `Team ${team}`)

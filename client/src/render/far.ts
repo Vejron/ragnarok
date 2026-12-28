@@ -1,6 +1,7 @@
 import { Group, InstanceSkin, InstancedMesh, SkinnedMesh, mat4, type Color, type DetailLevel, type Geometry, type Material, type Node } from '@ragnarok/engine'
 import type { People } from './people'
 import { litMaterial } from './lit'
+import { surfacedAs } from './models'
 
 /**
  * The soldiers far from the camera, drawn together (docs/PEOPLE.md#the-far-crowd). Near the camera a `Character`
@@ -28,7 +29,7 @@ export interface FarOptions {
 
 /** What colours a mesh: its own vertex colours, or the soldier's outfit, gear or skin tint on them. */
 const OWN = 0
-const TINTED: Record<string, number> = { outfit: 1, gear: 2, skin: 3 }
+const TINTED: Record<string, number> = { outfit: 1, uniform: 1, gear: 2, skin: 3 }
 
 /**
  * A far soldier: as many as `FAR_CAPACITY`, its bounds centred 0.9 m above its model's origin and
@@ -99,10 +100,10 @@ export class FarCrowd {
     for (const source of skinned) {
       const tint = TINTED[source.material.name] ?? OWN
       // The tinted meshes get a white material of their own: each instance's colour is its soldier's.
-      // Each keeps the model's texture: the atlas, or the one skin every far person wears.
+      // Each keeps the model's textures: the atlas, the uniform's with its baked surface, or the one skin every far person wears.
       let material = source.material
       if (tint !== OWN) {
-        material = own.get(source.material.name) ?? litMaterial({ vertexColors: true, color: 0xffffff, name: source.material.name, map: source.material.map, vests: source.material.vests })
+        material = own.get(source.material.name) ?? litMaterial({ vertexColors: true, color: 0xffffff, name: source.material.name, map: source.material.map, vests: source.material.vests, ...surfacedAs(source.material) })
         own.set(source.material.name, material)
       }
       const mesh = new InstancedMesh(source.geometry, material, capacity)

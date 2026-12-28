@@ -317,7 +317,6 @@ fn vehicle(def: &VehicleDef, slug: &str, archetype: &str, model: Option<&str>) -
         "turnRateDeg": degrees(spec.turn_rate),
         "engineForce": spec.engine_force,
         "drive": format!("{:?}", spec.drive),
-        "fuel": spec.fuel,
         "airframe": spec.airframe.map(|a| json!({ "stall": a.stall_speed, "cruise": a.cruise_speed, "top": (a.thrust / a.drag).sqrt(), "floats": a.floats.is_some() })),
         "rotor": spec.rotor.map(|r| json!({ "radius": r.radius, "ceiling": r.ceiling })),
         "gait": spec.gait.map(|g| json!({ "maxSpeed": g.max_speed, "turnRateDeg": degrees(g.turn_rate), "jets": g.jets.is_some() })),

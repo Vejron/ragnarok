@@ -144,7 +144,7 @@ impl World {
     /// Takes out of a tile just streamed in what the server has said is gone from it.
     fn reapply(&mut self, col: u16, row: u16) {
         let tile = |object: &Obj| match object {
-            Obj::Building(id) | Obj::Tree(id) | Obj::Line(id) => (id.col, id.row) == (col, row),
+            Obj::Building(id) | Obj::Tree(id) | Obj::Line(id) | Obj::Grave(id) => (id.col, id.row) == (col, row),
         };
         for object in self.destroyed.iter().filter(|object| tile(object)) {
             self.physics.destroy(*object);

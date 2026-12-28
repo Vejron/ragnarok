@@ -2,13 +2,13 @@
 //! soldiers killed and the vehicles destroyed by kind, whose doing each was, who helped, who took and held the
 //! places, and the ranks they rise to by it.
 
-use super::{Battle, Enlisted, Feat, Outcome, Spotted, fighters_in, side_of};
+use super::{Battle, Commander, Enlisted, Feat, Outcome, Spotted, fighters_in, side_of};
 use crate::entities::{Health, With};
 use crate::events::Treated;
 use crate::game::{Bot, Damaged, Died, Game, Player, Vehicle, World};
 use crate::mechanics::{Account, credit, human};
 use shared::consts::{KIND_SOLDIER, TICK_RATE};
-use shared::ranks::{HELD_MERIT, HELPED_SECONDS, HELPED_SHARE, LOSSES, PERSON_MERIT, SPOTTED_MERIT, TAKEN_MERIT, WON_MERIT, loss_of, rank_of};
+use shared::ranks::{HELD_MERIT, HELPED_SECONDS, HELPED_SHARE, LOSSES, OFFICERS, PERSON_MERIT, SPOTTED_MERIT, TAKEN_MERIT, WON_MERIT, loss_of, rank_of};
 use shared::vehicles::vehicle_def;
 
 /// What someone has done in the battle: a component on the player, there once they have done something.
@@ -87,15 +87,14 @@ fn side_in(world: &World, id: u32) -> Option<usize> {
     side_of(team)
 }
 
-/// Notes who has hurt whom this tick.
+/// Notes who has hurt whom this tick. What a part of a vehicle takes is not taken off its health.
 fn note_the_hurt(world: &mut World) {
     let now = world.tick;
     let hits: Vec<(u32, u32, u16)> = world
         .happened::<Damaged>()
-        .filter(|hit| !hit.part)
         .filter_map(|hit| {
             let by = hit.attacker?;
-            (side_in(world, by)? == 1 - side_in(world, hit.victim)?).then_some((hit.victim, by, u16::from(hit.lost)))
+            (side_in(world, by)? == 1 - side_in(world, hit.victim)?).then_some((hit.victim, by, if hit.part { 0 } else { u16::from(hit.lost) }))
         })
         .collect();
     for (victim, by, lost) in hits {
@@ -121,10 +120,18 @@ fn helpers(world: &World, victim: u32, by: u32) -> Vec<u32> {
     who
 }
 
-/// Counts what the tick has cost each side, and what those who did it and those who healed earn. Nothing counts once the battle is over.
-pub(super) fn count(world: &mut World, battle: &mut Battle, earnings: &mut Earnings) {
+/// Whoever of the enemy last hit aircraft `victim`, which has flown into the ground: with a wing shot off it is their doing all the same.
+fn brought_down(world: &World, victim: u32) -> Option<u32> {
+    let flies = world.entities.get::<Vehicle>(victim).is_some_and(|vehicle| vehicle_def(vehicle.kind).body.flies);
+    let &(by, _, tick) = world.entities.get::<Hurt>(victim).filter(|_| flies)?.0.last()?;
+    (world.tick.wrapping_sub(tick) < HELPED_SECONDS * TICK_RATE).then_some(by)
+}
+
+/// Counts what the tick has cost each side, and what those who did it and those who healed earn: the officers who have fallen in it, each with
+/// their side and grade. Nothing counts once the battle is over.
+pub(super) fn count(world: &mut World, battle: &mut Battle, earnings: &mut Earnings) -> Vec<(usize, usize)> {
     if battle.ended.is_some() {
-        return;
+        return Vec::new();
     }
     note_the_hurt(world);
     let enemy = |of: usize, by: Option<u32>| by.filter(|&by| side_in(world, by) == Some(1 - of));
@@ -133,26 +140,35 @@ pub(super) fn count(world: &mut World, battle: &mut Battle, earnings: &mut Earni
         let (side, row) = (side_of(world.entities.get::<Player>(victim)?.team)?, loss_of(KIND_SOLDIER)?);
         // The crew of an ambulance are worth nothing, as it is itself.
         let medic = world.entities.get::<Bot>(victim).is_some_and(|bot| bot.medic);
-        let worth = if medic { 0 } else if human(world, victim) { PERSON_MERIT } else { LOSSES[row].1 };
+        let grade = world.entities.get::<Commander>(victim).map(|commander| commander.0);
+        let worth = if medic { 0 } else if human(world, victim) { PERSON_MERIT } else { grade.map_or(LOSSES[row].1, |grade| OFFICERS[grade].1) };
         Some(Lost { victim, side, row, worth, by: enemy(side, died.killer) })
     });
     let vehicles = world.happened::<Damaged>().filter(|hit| hit.killed).filter_map(|hit| {
         let victim = hit.victim;
         let side = side_of(world.entities.get::<Enlisted>(victim)?.0)?;
         let row = loss_of(world.entities.get::<Vehicle>(victim)?.kind)?;
-        Some(Lost { victim, side, row, worth: LOSSES[row].1, by: enemy(side, hit.attacker).filter(|by| !hit.aboard.contains(by)) })
+        let by = if hit.attacker.is_some_and(|by| !hit.aboard.contains(&by)) { hit.attacker } else { brought_down(world, victim) };
+        Some(Lost { victim, side, row, worth: LOSSES[row].1, by: enemy(side, by) })
     });
     let lost: Vec<Lost> = soldiers.chain(vehicles).collect();
     let treated: Vec<(u32, Treated)> = world.happened::<Treated>().filter_map(|&treated| Some((treated.by.filter(|&by| by != treated.victim)?, treated))).collect();
     // How many soldiers each has killed at once, and their worth.
     let mut kills: Vec<(u32, u16, u16)> = Vec::new();
+    let mut fallen = Vec::new();
     for Lost { victim, side, row, worth, by } in lost {
         battle.lost[row][side] = battle.lost[row][side].saturating_add(1);
+        let officer = world.entities.get::<Commander>(victim).map(|commander| commander.0);
+        fallen.extend(officer.map(|grade| (side, grade)));
         let Some(by) = by else { continue };
         let mut merit = merit_of(world, by);
         merit.downed[row] = merit.downed[row].saturating_add(1);
         world.entities.insert(by, merit);
-        let name = if LOSSES[row].0 == KIND_SOLDIER {
+        let name = if let Some(grade) = officer {
+            battle.kills[1 - side] += 1;
+            earnings.add(by, worth, format!("{} killed", OFFICERS[grade].0));
+            OFFICERS[grade].0
+        } else if LOSSES[row].0 == KIND_SOLDIER {
             battle.kills[1 - side] += 1;
             match kills.iter_mut().find(|(who, ..)| *who == by) {
                 Some((_, of, all)) => (*of, *all) = (*of + 1, *all + worth),
@@ -185,6 +201,7 @@ pub(super) fn count(world: &mut World, battle: &mut Battle, earnings: &mut Earni
         world.entities.insert(by, merit);
         earnings.add(by, earned, "Wounded healed".to_string());
     }
+    fallen
 }
 
 /// What those of the side that has brought off each of `feats` earn who were there for it.

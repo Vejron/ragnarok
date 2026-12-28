@@ -53,7 +53,7 @@ impl Scenario {
             return;
         }
         dig(&mut self.progress, game);
-        let night = darkness(game.world.tick) > NIGHT;
+        let night = darkness(&game.world) > NIGHT;
         if !night && !horde.day {
             let up: Vec<u32> = self.progress.zombies.iter().copied().filter(|&id| game.world.entities.alive(id)).take(DAWN_PER_TICK).collect();
             for id in up {

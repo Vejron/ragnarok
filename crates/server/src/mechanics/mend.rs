@@ -25,8 +25,9 @@ pub struct Mend {
     vehicles: HashMap<u32, (u32, u32)>,
 }
 
-/// How long a vehicle must go unhurt before it mends, seconds.
-const VEHICLE_DELAY: f32 = 8.0;
+/// How long a vehicle must go unhurt before it mends, and how long it takes from nothing to whole, seconds.
+const VEHICLE_DELAY: f32 = 12.0;
+const VEHICLE_SECONDS: f32 = 90.0;
 
 #[derive(Clone, Copy)]
 struct Seen {
@@ -36,10 +37,10 @@ struct Seen {
     quiet: u32,
 }
 
-/// Whole points of `full` healed on the `quiet`th tick of mending, so a second's ticks add up to an even
+/// Whole points of `full` healed on the `quiet`th tick of mending that takes `seconds` in all, so a second's ticks add up to an even
 /// share of it without keeping fractions.
-fn share(full: u8, quiet: u32) -> u8 {
-    let per_tick = full as f32 / (MEND_SECONDS * TICK_RATE as f32);
+fn share(full: u8, quiet: u32, seconds: f32) -> u8 {
+    let per_tick = full as f32 / (seconds * TICK_RATE as f32);
     ((quiet + 1) as f32 * per_tick).floor() as u8 - (quiet as f32 * per_tick).floor() as u8
 }
 
@@ -59,12 +60,12 @@ impl Mechanic for Mend {
             };
             if quiet > delay {
                 let n = quiet - delay - 1;
-                let torso = share(health.max, n);
+                let torso = share(health.max, n, MEND_SECONDS);
                 if torso > 0 && health.hp < health.max {
                     let mut health = world.entities.get_mut::<Health>(id).unwrap();
                     health.hp = health.hp.saturating_add(torso).min(health.max);
                 }
-                let heal = share(HEAD_HP, n);
+                let heal = share(HEAD_HP, n, MEND_SECONDS);
                 if heal > 0 && head > 0 {
                     limbs::heal_head(world, id, heal);
                 }
@@ -94,7 +95,7 @@ impl Mend {
                 _ => 0,
             };
             if quiet > delay {
-                mend(world, vid, quiet - delay - 1);
+                mend(world, vid, quiet - delay - 1, VEHICLE_SECONDS);
             }
             seen.insert(vid, (left_of(world, vid), quiet));
         }
@@ -108,22 +109,22 @@ fn left_of(world: &World, vid: u32) -> u32 {
     world.entities.get::<Vehicle>(vid).map_or(hull, |vehicle| hull + u32::from(vehicle.turret_hp) + vehicle.parts.iter().map(|&part| u32::from(part)).sum::<u32>())
 }
 
-/// The `n`th tick of vehicle `vid`'s mending.
-fn mend(world: &mut World, vid: u32, n: u32) {
+/// The `n`th tick of vehicle `vid`'s mending, which takes `seconds` for one with nothing left.
+pub(super) fn mend(world: &mut World, vid: u32, n: u32, seconds: f32) {
     if let Some(mut health) = world.entities.get_mut::<Health>(vid)
         && health.hp < health.max
     {
-        health.hp = health.hp.saturating_add(share(health.max, n)).min(health.max);
+        health.hp = health.hp.saturating_add(share(health.max, n, seconds)).min(health.max);
     }
     let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { return };
     let armor = &vehicle_def(vehicle.kind).armor;
     if vehicle.damage[DAMAGE_TURRET] != TURRET_GONE {
-        vehicle.turret_hp = vehicle.turret_hp.saturating_add(share(TANK_TURRET_HP, n)).min(TANK_TURRET_HP);
+        vehicle.turret_hp = vehicle.turret_hp.saturating_add(share(TANK_TURRET_HP, n, seconds)).min(TANK_TURRET_HP);
     }
     let mut mended = false;
     for slot in 0..PARTS {
         let Some(module) = armor.module(slot) else { continue };
-        let whole = vehicle.parts[slot].saturating_add(share(module.hp, n)).min(module.hp);
+        let whole = vehicle.parts[slot].saturating_add(share(module.hp, n, seconds)).min(module.hp);
         mended |= whole != vehicle.parts[slot];
         vehicle.parts[slot] = whole;
     }

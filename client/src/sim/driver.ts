@@ -134,7 +134,7 @@ export class VehicleDriver {
     const sim = this.motor.sim
     const news = timed(() => {
       for (const car of others) {
-        sim.driverOffer(car.id, car.kind, car.x, car.y, car.z, car.qx, car.qy, car.qz, car.qw, car.vx, car.vz, car.steer, car.throttle, car.driven, car.hp, this.damageOf(car.damage), car.fuel === 0)
+        sim.driverOffer(car.id, car.kind, car.x, car.y, car.z, car.qx, car.qy, car.qz, car.qw, car.vx, car.vz, car.steer, car.throttle, car.driven, car.hp, this.damageOf(car.damage))
         if (car.bend) sim.driverOfferBend(...car.bend)
       }
       if (feet) sim.driverFeet(feet.at[0][0], feet.at[0][1], feet.at[0][2], feet.at[1][0], feet.at[1][1], feet.at[1][2], feet.step, feet.weight)
@@ -142,7 +142,7 @@ export class VehicleDriver {
       if (vehicle.bend && swing) sim.driverBent(...vehicle.bend, ...swing)
       // The wire carries a share of full (`air_byte` on the server).
       const tank = vehicle.air !== null ? vehicle.air * SCANNER_AIR : Number.NaN
-      return sim.driverReconcile(ack, vehicle.id, vehicle.kind, vehicle.x, vehicle.y, vehicle.z, vehicle.qx, vehicle.qy, vehicle.qz, vehicle.qw, drive.vx, drive.vy, drive.vz, drive.wx, drive.wy, drive.wz, drive.steer, drive.spin, tank, vehicle.hp, this.damageOf(vehicle.damage), vehicle.fuel === 0, tick)
+      return sim.driverReconcile(ack, vehicle.id, vehicle.kind, vehicle.x, vehicle.y, vehicle.z, vehicle.qx, vehicle.qy, vehicle.qz, vehicle.qw, drive.vx, drive.vy, drive.vz, drive.wx, drive.wy, drive.wz, drive.steer, drive.spin, tank, vehicle.hp, this.damageOf(vehicle.damage), tick)
     })
     this.tell(news)
   }

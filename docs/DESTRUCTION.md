@@ -3,7 +3,7 @@
 What players can break and dig, and how the world mends itself out of sight. Buildings and bridges are
 bitten into by blasts and come down where nothing holds them; players build with bricks on the same
 lattice; every explosive that bursts on the ground digs a crater and marks it; trees are felled and
-fences broken. Craters fill in, trees grow back and fences are mended once nobody is near enough to
+fences and tombstones broken. Craters fill in, trees grow back and what is broken is mended once nobody is near enough to
 see it. Buildings, bridges and placed cubes stay as they are until the server restarts
 (`scripts/reset-world.sh` puts a shot-up world back without one).
 
@@ -358,7 +358,7 @@ an evening sun, `?n=` for more craters, `?off` and `?plain` to compare).
 
 ## Regrowth
 
-Felled trees grow back and broken pieces of fences and walls are mended, so a long session does not
+Felled trees grow back and broken pieces of fences and walls and tombstones are mended, so a long session does not
 end in a cleared wood. Buildings never come back.
 
 A felled tree goes through `GROWN_*` (`crates/shared/src/consts.rs`), each stage no sooner than its time
@@ -373,7 +373,7 @@ logs nobody can see past:
 | `GROWN_YOUNG` | `REGROW_YOUNG_SECONDS` (9 min) | at `TREE_YOUNG_SCALE` (0.6) | a trunk 0.6 the size, with 0.6 of the health; felled again, it starts over as a log |
 | `GROWN_WHOLE` | `REGROW_WHOLE_SECONDS` (15 min) | as it was | as it was; no longer felled |
 
-A broken piece of fence or wall goes from broken straight to whole after `LINE_MEND_SECONDS` (15 min).
+A broken piece of fence or wall, or a broken tombstone, goes from broken straight to whole after `LINE_MEND_SECONDS` (15 min).
 
 The server looks every `HEAL_CHECK_TICKS`, with the craters, and takes each felled thing that is due at
 most one stage further (`World::regrow`, `crates/server/src/game/regrowth.rs`):
@@ -389,11 +389,11 @@ most one stage further (`World::regrow`, `crates/server/src/game/regrowth.rs`):
 `World::destroyed` is a list of `Felled { object, yaw, since, stage, for_good }`; whole again, a thing leaves
 it and its health is forgotten. `World::clear_trees` puts trees there as cleared `for_good`, which never grow
 back: those of the bases in a battle ([GAME-MODES.md](GAME-MODES.md#the-battle)). The physics gets the collider back (`Physics::restore`, built by
-`sim::tree_collider`, scaled for a young tree, or `fences::piece_collider`), and a restored collider
+`sim::tree_collider`, scaled for a young tree, `fences::piece_collider` or `sim::grave_collider`), and a restored collider
 marks the bots' walking grid out of date. `Regrown` tells everyone each step, and a joiner's `destroyed`
 has each entry at its stage. The client (`WorldView.regrown`) sinks the log (`FallingTrees.sink`; on the
 Quest `falling::Fall::sinking`), draws the tree again at its stage's size (`showTreeInstance`) and gives the prediction its collider
-(`growTree`, `mendLine`). A sapling does not count as wood for the forest's sound; a young tree does.
+(`growTree`, `mendLine`, `mendGrave`). A sapling does not count as wood for the forest's sound; a young tree does.
 
 ## Not done
 

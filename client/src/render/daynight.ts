@@ -39,13 +39,21 @@ const MOON_INTENSITY = 0.5
 /** The fill at night, as a share of the palette's. */
 const NIGHT_HEMI_SCALE = 0.35
 
+/** How the server's days go (`shared::day::Day`): where in one its tick 0 falls, 0 to 1 from midnight, and how long one lasts, seconds. */
+let days = { start: DAY_START_PHASE, seconds: DAY_SECONDS }
+
+/** Takes on how the server's days go, as its welcome says: `start` in thousandths of a day from midnight. */
+export function keepDays(start: number, seconds: number) {
+  days = { start: start / 1000, seconds }
+}
+
 /**
  * Where in the day `tick` falls, 0 to 1: 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset. Every player
- * agrees, since it comes from the server's tick. `?time=0.5` in the address pins it, to look at one time.
+ * agrees, since it comes from the server's tick and how its days go (`keepDays`). `?time=0.5` in the address pins it, to look at one time.
  */
 export function dayPhase(tick: number, tickRate: number): number {
   if (pinned !== null) return pinned
-  const phase = (tick / tickRate / DAY_SECONDS + DAY_START_PHASE) % 1
+  const phase = (tick / tickRate / days.seconds + days.start) % 1
   return phase < 0 ? phase + 1 : phase
 }
 
@@ -416,8 +424,8 @@ export function gradeAt(light: Sky, grade: Grade): Grade {
  * night, new `LUNAR_DAYS / 2` days later. It waxes with its lit side toward the setting sun.
  */
 export function moonPhaseAt(seconds: number): number {
-  const days = seconds / DAY_SECONDS + DAY_START_PHASE
-  const lunation = (((days / LUNAR_DAYS) % 1) + 1) % 1
+  const day = seconds / days.seconds + days.start
+  const lunation = (((day / LUNAR_DAYS) % 1) + 1) % 1
   return 2 * Math.PI * lunation
 }
 

@@ -94,7 +94,6 @@ const REAR_CAR: Spec = Spec {
     // The running gear and the load on the floor are low, and the bodies above them light.
     com_drop: 0.4,
     tank: Some(BOOST_FULL),
-    fuel: Some(540.0),
     buttons: Buttons::Boost,
     boost: Some(Boost::HEAVY),
     aims: false,
