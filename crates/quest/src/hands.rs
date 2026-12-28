@@ -4,12 +4,13 @@
 //! shows the arms alone (`ARMS_ONLY` in `character.ts`). Each arm rides its controller whole: the
 //! elbow does not bend to reach a shoulder, since there is no body to reach.
 //!
-//! A gun is held as `build_character.py` models it, round its grip in the hold's own `idle` clip, and
-//! turned so its barrel lies along the controller's aim. Where its muzzle then is and the way it
+//! What is held is held as its own hold has it (`client_core::figure::ik::Hold`), the fingers closed on
+//! it, and a gun is turned so its barrel lies along the controller's aim. Where its muzzle then is and the way it
 //! points is what the server fires it by (`ClientAim`).
 
 use crate::figures::hold_prefix;
-use looks::figure::weapon_of;
+use client_core::figure::ik::Hold;
+use looks::figure::{WEAPONS, weapon_of};
 use vkengine::maths::rotate;
 use vkengine::rig::{Affine, Mix, Rig, apply, mul};
 
@@ -97,6 +98,11 @@ fn carried(turn: &Turn, from: [f32; 3], to: [f32; 3]) -> Affine {
     m
 }
 
+/// The matrix that undoes `m`, a joint's place, taken as having no scale.
+fn undone(m: &Affine) -> Affine {
+    carried(&transposed(&of_affine(m)), [m[3], m[7], m[11]], [0.0; 3])
+}
+
 /// The matrix that draws everything down to the point `at`.
 fn drawn_in(at: [f32; 3]) -> Affine {
     [0.0, 0.0, 0.0, at[0], 0.0, 0.0, 0.0, at[1], 0.0, 0.0, 0.0, at[2]]
@@ -122,6 +128,9 @@ pub struct Hands {
     /// Each joint's place in the model with the arms as each hold's `idle` clip starts, by the
     /// hold's prefix (`figures::hold_prefix`).
     poses: Vec<(&'static str, Vec<Affine>)>,
+    /// The same with the right hand closed on each item that has a hold (`ITEM_*`): the weapon where the
+    /// clip has it, and the arm moved whole to where the hand then is.
+    held: Vec<(u8, Vec<Affine>)>,
 }
 
 impl Hands {
@@ -147,17 +156,40 @@ impl Hands {
             mix.add(rig.clip(&format!("{prefix}idle"))?, 0.0, 1.0);
             poses.push((prefix, rig.placed(&mix.pose(rig))));
         }
+        let gun = rig.joint("gun")?;
+        let mut held = Vec::new();
+        for (item, mesh) in WEAPONS {
+            let Some(hold) = Hold::of(rig, mesh) else { continue };
+            let prefix = hold_prefix(item);
+            mix.clear();
+            mix.add(rig.clip(&format!("{prefix}idle"))?, 0.0, 1.0);
+            let mut pose = mix.pose(rig);
+            let there = rig.placed(&pose)[gun];
+            hold.close_right(rig, &mut pose);
+            let mut placed = rig.placed(&pose);
+            let back = mul(&there, &undone(&placed[gun]));
+            for joint in &mut placed {
+                *joint = mul(&back, joint);
+            }
+            held.push((item, placed));
+        }
         Some(Self {
             // A hand's joint has its fingers along its own +y and its thumb to one side, +x on the
             // left hand and -x on the right.
             left: arm("L", [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]])?,
             right: arm("R", [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]])?,
             poses,
+            held,
         })
     }
 
     fn pose(&self, prefix: &str) -> &[Affine] {
         &self.poses.iter().find(|(named, _)| *named == prefix).unwrap_or(&self.poses[0]).1
+    }
+
+    /// The right arm's pose with `item` in its hand.
+    fn holding(&self, item: u8) -> &[Affine] {
+        self.held.iter().find(|(held, _)| *held == item).map_or_else(|| self.pose(hold_prefix(item)), |(_, placed)| placed)
     }
 
     /// Adds to `joints` the matrices that draw the arms of someone holding `item` (`ITEM_*`) with
@@ -173,7 +205,7 @@ impl Hands {
         for (arm, held, mine) in [(&self.left, left, false), (&self.right, right, true)] {
             let Some(held) = held else { continue };
             // The left hand is empty, whatever the right holds.
-            let placed = self.pose(if mine { hold_prefix(item) } else { "free_" });
+            let placed = if mine { self.holding(item) } else { self.pose("free_") };
             let muzzle = weapon_of(item).filter(|_| mine).and_then(|node| rig.joint(&format!("muzzle_{}", &node["weapon_".len()..])));
             let aim = of_quaternion(held.aim);
             let palm = apply(&placed[arm.palm], [0.0; 3]);

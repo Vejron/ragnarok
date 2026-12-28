@@ -8,7 +8,7 @@
 //!   tips each planted foot to the slope, and holds a planted foot still until it lifts.
 //! - The level (`level`) lays a gun held ready before its own eyes along the look.
 //! - The kick (`kick`) drives the right hand back along the gun as it fires.
-//! - The grip (`hold`) keeps the left hand on what the right one holds.
+//! - The hold (`Hold`) brings both hands to the weapon, where the clips have it, and closes them on it.
 //!
 //! It is the port of the browser's layer in TypeScript (`render/ik.ts`'s `Feet`, `Grip`, `ArmKick`,
 //! `Inertia` and `Sway`, laid by `Character.layOn`, `swayHead`, `fitFeet`, `kickArm` and `holdGrip`),
@@ -23,7 +23,7 @@
 //! NaN where it is not known: under the body it fades the feet out, and under or round a foot it is
 //! taken as level with where the clip stands it. Nothing here allocates once made.
 
-use super::gait::{Figure, News, Op, stance_of};
+use super::gait::{Figure, News, Op};
 use looks::figure::WEAPONS;
 use rig::{Local, Rig};
 use shared::protocol::{LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R};
@@ -1025,21 +1025,145 @@ impl Feet {
     }
 }
 
-/// Lays the left hand on `grip` (a joint on the right hand, from the build: `grip`, `grip_pistol`, ...,
-/// which the stance's clips lay it on), `weight` of the way from where the clips have it. `arm` is the left upper arm, forearm and hand.
-fn hold(posing: &mut Posing, arm: Option<[usize; 3]>, grip: usize, weight: f64) {
+/// How the hands hold one weapon (`tools/character/holds.py`), as its clip (`grip_<name>`) has it.
+#[derive(Clone, Debug)]
+pub struct Hold {
+    /// Where the weapon (the joint `gun`) is in the right hand, and where the left hand (`grip`) is on the
+    /// weapon: none for one held in the right hand alone.
+    gun: (V3, Q),
+    grip: Option<(V3, Q)>,
+    /// How each joint of the right hand's fingers and thumb is turned in its parent, and of the left's.
+    right: Vec<(usize, Q)>,
+    left: Vec<(usize, Q)>,
+}
+
+impl Hold {
+    /// The hold of the weapon drawn by the node `mesh` (`weapon_<name>`), if the soldier's file has one.
+    pub fn of(rig: &Rig, mesh: &str) -> Option<Self> {
+        let clip = &rig.clips[rig.clip(&format!("grip_{}", mesh.trim_start_matches("weapon_")))?];
+        let turn = |j: usize| clip.tracks[j].rotation.as_ref()?.at(0.0).map(|q| q.map(f64::from));
+        let place = |name: &str| {
+            let j = rig.joint(name)?;
+            Some((clip.tracks[j].translation.as_ref()?.at(0.0)?.map(f64::from), turn(j)?))
+        };
+        let fingers = |side: &str| (0..rig.joints.len()).filter(|&j| rig.joints[j].name.ends_with(side)).filter_map(|j| Some((j, turn(j)?))).collect();
+        Some(Self { gun: place("gun")?, grip: place("grip"), right: fingers("_R"), left: fingers("_L") })
+    }
+
+    /// Puts the right hand of `pose` round the weapon, which moves with the hand: for a hand that is
+    /// placed by itself, with no arm to bring it to the weapon (the Quest's own).
+    pub fn close_right(&self, rig: &Rig, pose: &mut [Local]) {
+        if let Some(gun) = rig.joint("gun") {
+            pose[gun].translation = self.gun.0.map(|x| x as f32);
+            pose[gun].rotation = self.gun.1.map(|x| x as f32);
+        }
+        for &(j, q) in &self.right {
+            pose[j].rotation = q.map(|x| x as f32);
+        }
+    }
+}
+
+/// How far the right wrist bends from its forearm before the elbow is swung out to ease it, radians.
+const WRIST_BEND: f64 = 0.8;
+/// How far the elbow is swung out for that at most, radians.
+const ELBOW_SWING: f64 = 1.4;
+/// How far the forearm and the hand stand off the line from the shoulder to the wrist, the one's part of its length
+/// times the other's, for the swing to begin and for all of it. Where either lies along the line the swing eases little,
+/// and which way it would go turns over at a touch.
+const SWING_FROM: f64 = 0.12;
+const SWING_FULL: f64 = 0.42;
+
+/// Swings the right elbow out about the line from the shoulder to the wrist, which stay where they are, until the
+/// hand, turned `want` in the world, bends no more than `WRIST_BEND` from the forearm, or as near that as the arm
+/// comes: a rifle's stock is gripped with the elbow out, where an elbow that hangs down would break the wrist. It
+/// never swings in, against the ribs, and grows from nothing whichever way the hand turns, so a gun coming up to the
+/// eye takes the elbow with it.
+fn ease_wrist(posing: &mut Posing, [upper, fore, hand]: [usize; 3], want: Q) {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let shoulder = posing.world_position(upper);
+    let wrist = posing.world_position(hand);
+    let along = normalize(sub(wrist, posing.world_position(fore)));
+    let axis = normalize(sub(wrist, shoulder));
+    // A hand's joint has its fingers along its own +y.
+    let fingers = rotate([0.0, 1.0, 0.0], want);
+    // What of each lies along the line stays; what stands off it is what the swing turns.
+    let (a, b) = (dot(along, axis), dot(fingers, axis));
+    let (off, to) = (add_scaled(along, axis, -a), add_scaled(fingers, axis, -b));
+    let reach = length(off) * length(to);
+    if reach <= SWING_FROM {
+        return;
+    }
+    // How far the hand is round from the forearm, out being less than nothing, and how near the forearm must come.
+    let round = dot(cross(off, to), axis).atan2(dot(off, to));
+    let near = clamp((WRIST_BEND.cos() - a * b) / reach, -1.0, 1.0).acos();
+    let out = if round <= 0.0 { jmax(-round - near, 0.0) } else { (PI - near) * clamp(round / FRAC_PI_2 - 1.0, 0.0, 1.0) };
+    let share = clamp((reach - SWING_FROM) / (SWING_FULL - SWING_FROM), 0.0, 1.0);
+    posing.turn_world(upper, about(axis, -clamp(out, 0.0, ELBOW_SWING) * share));
+}
+
+/// How much of its length an arm reaches before the shoulder goes with it, and how far the shoulder does, metres.
+const ARM_REACH: f64 = 0.96;
+const SHOULDER_REACH: f64 = 0.05;
+
+/// Turns the collar bone so the shoulder at its end goes out after `target`, for an arm that would only just
+/// reach it, or not quite. `arm` is the upper arm, forearm and hand.
+fn reach_out(posing: &mut Posing, clavicle: Option<usize>, [upper, fore, hand]: [usize; 3], target: V3) {
+    let Some(clavicle) = clavicle else { return };
+    let (root, shoulder, elbow) = (posing.world_position(clavicle), posing.world_position(upper), posing.world_position(fore));
+    let long = distance(shoulder, elbow) + distance(elbow, posing.world_position(hand));
+    let short = clamp(distance(shoulder, target) - long * ARM_REACH, 0.0, SHOULDER_REACH);
+    if short > 0.0 {
+        let to = add_scaled(shoulder, normalize(sub(target, shoulder)), short);
+        posing.turn_world(clavicle, between(normalize(sub(shoulder, root)), normalize(sub(to, root))));
+    }
+}
+
+/// Brings the right hand to the weapon as `hold` has it, the arm solved after it and the fingers closed. The
+/// weapon stays where the clips, the level and the kick have put it, so where it points and where the eye
+/// is behind its sights are as they were. `gun` is the weapon's joint, at rest in the hand until now, and
+/// `arm` the right upper arm, forearm and hand.
+fn take_hold(posing: &mut Posing, arm: Option<[usize; 3]>, gun: usize, hold: &Hold) {
     let Some([upper, fore, hand]) = arm else { return };
+    let shoulder = posing.world_position(upper);
+    let elbow = posing.world_position(fore);
+    let wrist = posing.world_position(hand);
+    let (at, turned) = (posing.world_position(gun), posing.world_rotation(gun));
+    let (in_hand, turn) = hold.gun;
+    let want = times(turned, back(turn));
+    let target = sub(at, rotate(in_hand, want));
+    let (root, mid) = two_bone(shoulder, elbow, wrist, target, [0.0, -1.0, 0.0]);
+    posing.turn_world(fore, mid);
+    posing.turn_world(upper, root);
+    ease_wrist(posing, [upper, fore, hand], want);
+    posing.set_world_rotation(hand, want);
+    posing.set_t(gun, in_hand);
+    posing.set_q(gun, turn);
+    for &(j, q) in &hold.right {
+        posing.set_q(j, q);
+    }
+}
+
+/// Lays the left hand on the weapon where `hold` has it and closes its fingers, `weight` of the way from
+/// where the clips have them. `grip` is the joint of the weapon the hand goes to, and `arm` the left upper
+/// arm, forearm and hand, on `clavicle`.
+fn lay_left(posing: &mut Posing, clavicle: Option<usize>, arm: Option<[usize; 3]>, grip: usize, hold: &Hold, weight: f64) {
+    let Some([upper, fore, hand]) = arm else { return };
+    let Some((on_gun, turn)) = hold.grip else { return };
+    posing.set_t(grip, on_gun);
+    posing.set_q(grip, turn);
     if weight < 0.01 {
         return;
     }
-    let shoulder = posing.world_position(upper);
-    let elbow = posing.world_position(fore);
     let wrist = posing.world_position(hand);
     let hand_world = posing.world_rotation(hand);
     let mut target = posing.world_position(grip);
     let mut want = posing.world_rotation(grip);
     let t = 1.0 - weight;
     target = [target[0] + (wrist[0] - target[0]) * t, target[1] + (wrist[1] - target[1]) * t, target[2] + (wrist[2] - target[2]) * t];
+    reach_out(posing, clavicle, [upper, fore, hand], target);
+    let shoulder = posing.world_position(upper);
+    let elbow = posing.world_position(fore);
+    let wrist = posing.world_position(hand);
     // A straight arm bends its elbow down.
     let (root, mid) = two_bone(shoulder, elbow, wrist, target, [0.0, -1.0, 0.0]);
     posing.turn_world(fore, mid);
@@ -1048,12 +1172,15 @@ fn hold(posing: &mut Posing, arm: Option<[usize; 3]>, grip: usize, weight: f64) 
         want = [-want[0], -want[1], -want[2], -want[3]];
     }
     posing.set_world_rotation(hand, slerp(hand_world, want, weight));
+    for &(j, q) in &hold.left {
+        posing.set_q(j, slerp(posing.bones[j].q, q, weight));
+    }
 }
 
 /// Turns the right hand, and the gun in it, so the barrel lies `weight` of the way from where the clips
 /// point it to along `look`, a unit vector in the world: a gun held low and ready before its own eyes
 /// then points where its rounds go. `muzzle` is the gun's muzzle joint, which has the barrel along its
-/// -y (`build_character.py`). The left hand is laid on the gun again after it (`hold`).
+/// -y (`build_character.py`). The hands are brought to the gun after it (`take_hold`, `lay_left`).
 fn level(posing: &mut Posing, arm: Option<[usize; 3]>, muzzle: usize, look: V3, weight: f64) {
     let Some([_, _, hand]) = arm else { return };
     let m = posing.world(muzzle);
@@ -1068,7 +1195,7 @@ fn level(posing: &mut Posing, arm: Option<[usize; 3]>, muzzle: usize, look: V3, 
 
 /// A shot's kick on the right arm, which holds the gun (PEOPLE.md#gun-handling): the hand driven `back` metres from `muzzle` (a joint) and the muzzle tipped up
 /// `flip` radians about the hand, the upper arm and forearm solved to follow. `arm` is the right upper
-/// arm, forearm and hand. The left hand is laid on the gun again after it (`hold`), so it goes with it.
+/// arm, forearm and hand. The left hand is laid on the gun after it (`lay_left`), so it goes with it.
 fn kick(posing: &mut Posing, arm: Option<[usize; 3]>, muzzle: usize, back: f64, flip: f64) {
     let Some([upper, fore, hand]) = arm else { return };
     if back.abs() < 1e-4 && flip.abs() < 1e-4 {
@@ -1096,8 +1223,8 @@ fn kick(posing: &mut Posing, arm: Option<[usize; 3]>, muzzle: usize, back: f64, 
     posing.set_world_rotation(hand, times(flip, hand_world));
 }
 
-/// What the layer reads of the rig, found once: the joints of the feet, the grip, the kick, the inertia
-/// and the sway, each stance's grip and each held item's muzzle.
+/// What the layer reads of the rig, found once: the joints of the feet, the arms, the inertia and the
+/// sway, and each held item's hold and muzzle.
 #[derive(Clone, Debug)]
 pub struct Ik {
     parents: Vec<Option<usize>>,
@@ -1106,7 +1233,8 @@ pub struct Ik {
     above: Q,
     /// Each leg's thigh, shin and foot, left then right; none unless both have all three.
     legs: Option<[[usize; 3]; 2]>,
-    /// The left arm's upper arm, forearm and hand (the grip's), and the right's (the kick's).
+    /// The left collar bone, the left arm's upper arm, forearm and hand, and the right's.
+    clavicle: Option<usize>,
     left_arm: Option<[usize; 3]>,
     right_arm: Option<[usize; 3]>,
     hips: Option<usize>,
@@ -1116,8 +1244,11 @@ pub struct Ik {
     /// it smooths too (the root and the hips).
     inertia: Vec<usize>,
     moved: Vec<usize>,
-    /// The joint each stance lays the left hand on (by `gait::Stance`), and each item's muzzle (by `ITEM_*`).
-    grips: [Option<usize>; 5],
+    /// The joint the weapon in hand rides on, and the one on the weapon the left hand goes to.
+    gun: Option<usize>,
+    grip: Option<usize>,
+    /// How each item is held, and its muzzle (by `ITEM_*`).
+    holds: Vec<Option<Hold>>,
     muzzles: [Option<usize>; 256],
 }
 
@@ -1133,14 +1264,17 @@ impl Ik {
             if row == 3 { if column == 3 { 1.0 } else { 0.0 } } else { b[row * 4 + column] }
         });
         let mut muzzles = [None; 256];
+        let mut holds = vec![None; 256];
         for (item, mesh) in WEAPONS {
             muzzles[usize::from(item)] = joint(&format!("muzzle_{}", mesh.trim_start_matches("weapon_")));
+            holds[usize::from(item)] = Hold::of(rig, mesh);
         }
         Self {
             parents: rig.joints.iter().map(|joint| joint.parent).collect(),
             base,
             above: super::turns::turn_of(&rig.base).map(f64::from),
             legs,
+            clavicle: joint("clavicle_L"),
             left_arm: three("upper_arm_L", "forearm_L", "hand_L"),
             right_arm: three("upper_arm_R", "forearm_R", "hand_R"),
             hips: joint("hips"),
@@ -1148,7 +1282,9 @@ impl Ik {
             head: joint("head"),
             inertia: INERTIA_BONES.iter().filter_map(|name| joint(name)).collect(),
             moved: ["root", "hips"].iter().filter_map(|name| joint(name)).collect(),
-            grips: [joint("grip"), joint("grip_pistol"), joint("grip_hold"), joint("grip_shoulder"), None],
+            gun: joint("gun"),
+            grip: joint("grip"),
+            holds,
             muzzles,
         }
     }
@@ -1163,7 +1299,7 @@ impl Ik {
     /// draw: the jumps in
     /// it smoothed (`Inertia`, near only), the rest of the ops laid on, the model placed; and near the
     /// camera, on foot, the head's sway, the feet stood on `ground` (none: nothing known of it), the
-    /// arm's kick and the left hand's grip; in a seat, the feet let go and the grip. `ground` gives the
+    /// arm's kick and the hands on what they hold; in a seat, the feet let go and the hands. `ground` gives the
     /// terrain's height under (x, z), metres, NaN where it is not known. How far the feet lowered the
     /// model, metres (0 or less, 0 when they did not): what its place must change by in y, after the
     /// news's offset.
@@ -1198,7 +1334,7 @@ impl Ik {
         if told.seated {
             layer.feet.reset();
             if layer.layered {
-                self.grip(posing, told);
+                self.hold(posing, told);
             }
         } else if told.near {
             let facing = news.facing;
@@ -1232,18 +1368,22 @@ impl Ik {
             {
                 kick(posing, self.right_arm, muzzle, back, flip);
             }
-            self.grip(posing, told);
+            self.hold(posing, told);
         }
         posing.store(pose);
         lowered
     }
 
-    /// The left hand laid on what the right holds, as the news says.
-    fn grip(&self, posing: &mut Posing, told: &Told) {
-        if let Some(grip) = self.grips[stance_of(told.item) as usize]
-            && told.lost & (LIMB_ARM_L | LIMB_ARM_R) == 0
-        {
-            hold(posing, self.left_arm, grip, told.news.grip);
+    /// The hands brought to the weapon in them and closed on it: the right one whenever it shows, the left as the news says.
+    fn hold(&self, posing: &mut Posing, told: &Told) {
+        let Some(hold) = self.holds[usize::from(told.item)].as_ref() else { return };
+        let (Some(gun), Some(grip)) = (self.gun, self.grip) else { return };
+        if !told.news.weapon || told.lost & LIMB_ARM_R != 0 {
+            return;
+        }
+        take_hold(posing, self.right_arm, gun, hold);
+        if told.lost & LIMB_ARM_L == 0 {
+            lay_left(posing, self.clavicle, self.left_arm, grip, hold, told.news.grip);
         }
     }
 }

@@ -524,11 +524,14 @@ pub fn ragdolls(dolls: &mut Dolls, physics: &Physics, camera: [f64; 3], seconds:
 mod tests {
     use super::*;
     use shared::consts::{KIND_SOLDIER, RUN_SPEED, STAND_CENTRE, WALK_SPEED};
-    use shared::items::{ITEM_AK5, ITEM_NONE};
+    use shared::items::{ITEM_AK5, ITEM_GRENADE, ITEM_NONE};
     use shared::protocol::LIMB_ARM_L;
     use shared::replicated::{Carry, Flags, Gripped, Kind, Limbs};
     use std::path::Path;
+    use vkengine::arena::Vertex;
+    use vkengine::engine::{FigureData, Skin};
     use vkengine::models::Model;
+    use vkengine::rig::apply;
 
     fn figures() -> Figures {
         let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models/player.glb")).expect("the soldier");
@@ -639,6 +642,64 @@ mod tests {
         });
         assert!(over[0].abs().max(over[1].abs()) > 0.02, "the feet are {over:?} m off where they would stand");
         assert_eq!(far_stood.offset, figures.gaits[&1].figure.news.offset.map(|x| x as f32));
+    }
+
+    /// How far `p` is from the triangle `t`, metres.
+    fn from_triangle(p: [f32; 3], [a, b, c]: [[f32; 3]; 3]) -> f32 {
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let n = cross(sub(b, a), sub(c, a));
+        let edges = [(a, b), (b, c), (c, a)];
+        if dot(n, n) > 1e-16 && edges.iter().all(|&(from, to)| dot(cross(sub(to, from), sub(p, from)), n) >= 0.0) {
+            return (dot(sub(p, a), n) / dot(n, n).sqrt()).abs();
+        }
+        let from_edge = |(from, to): ([f32; 3], [f32; 3])| {
+            let (along, off) = (sub(to, from), sub(p, from));
+            let share = (dot(off, along) / dot(along, along).max(1e-12)).clamp(0.0, 1.0);
+            let gap = sub(off, along.map(|x| x * share));
+            dot(gap, gap).sqrt()
+        };
+        edges.map(from_edge).into_iter().fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn near_the_camera_both_hands_close_on_whatever_is_held_down_to_the_fingertips() {
+        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../client/public/models/player.glb")).expect("the soldier");
+        let model = Model::read(&bytes).unwrap();
+        let mut figures = Figures::new(model.rig().unwrap());
+        let body = model.figure(|name| name == "body_soldier_man").unwrap();
+        for (item, mesh) in looks::figure::WEAPONS {
+            let weapon = model.figure(|name| name == mesh).unwrap();
+            let seen = Seen { held: item, grounded: true, ..Seen::default() };
+            let (joints, ..) = laid(&mut figures, &seen, 1.0, true, &mut |_, _| -STAND_CENTRE as f64);
+            let drawn = |figure: &FigureData| -> Vec<[f32; 3]> {
+                let place = |(vertex, skin): (&Vertex, &Skin)| {
+                    let parts = skin.joints.iter().zip(skin.weights).map(|(&joint, weight)| apply(&joints[joint as usize], vertex.position).map(|x| x * f32::from(weight) / 255.0));
+                    parts.fold([0.0; 3], |sum, part| std::array::from_fn(|k| sum[k] + part[k]))
+                };
+                figure.mesh.vertices.iter().zip(&figure.skin).map(place).collect()
+            };
+            let (skin, solid) = (drawn(&body), drawn(&weapon));
+            // The joint each vertex of the body follows most.
+            let on: Vec<&str> = body.skin.iter().map(|skin| figures.rig.joints[skin.joints[(0..4).max_by_key(|&k| skin.weights[k]).unwrap()] as usize].name.as_str()).collect();
+            let triangles = |points: &[[f32; 3]], indices: &[u32]| -> Vec<[[f32; 3]; 3]> { indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| points[t[k] as usize])).collect() };
+            let mut held = triangles(&solid, &weapon.mesh.indices);
+            for side in ["R", "L"] {
+                // A grenade is held in the right hand alone.
+                if side == "L" && item == ITEM_GRENADE {
+                    continue;
+                }
+                for (part, of) in [("palm", &["hand", "palm"][..]), ("fingers", &["fingers"]), ("fingertips", &["tips"]), ("thumb", &["thumb2"])] {
+                    let points = skin.iter().zip(&on).filter(|(_, on)| on.strip_suffix(side).is_some_and(|on| of.contains(&on.trim_end_matches('_')))).map(|(p, _)| *p);
+                    let gap = points.map(|p| held.iter().map(|t| from_triangle(p, *t)).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
+                    assert!(gap < 0.01, "{mesh}: the {part} of hand {side} are {:.1} cm off it", gap * 100.0);
+                }
+                // The left hand may close over the right.
+                let right: Vec<u32> = body.mesh.indices.chunks_exact(3).filter(|t| t.iter().all(|&i| ["hand_R", "palm_R", "fingers_R", "tips_R"].contains(&on[i as usize]))).flatten().copied().collect();
+                held.extend(triangles(&skin, &right));
+            }
+        }
     }
 
     #[test]

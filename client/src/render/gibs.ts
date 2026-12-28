@@ -29,6 +29,7 @@ export function limbOf(bone: string): { key: string; bone: string } {
     case 'hand':
     case 'palm':
     case 'fingers':
+    case 'tips':
     case 'thumb':
     case 'thumb2':
       return { key: `forearm_${side}`, bone: `forearm_${side}` }

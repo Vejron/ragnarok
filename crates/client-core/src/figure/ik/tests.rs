@@ -6,7 +6,7 @@ use crate::figure::far::mix_gait;
 use crate::figure::gait::{News, Seen, Table};
 use crate::figure::turns;
 use rig::{Joint, Mix};
-use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
+use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use std::f64::consts::PI;
 
 fn soldier() -> Rig {
@@ -175,10 +175,8 @@ fn every_joint_the_layer_reads_is_one_of_the_soldiers_and_nothing_stands_above_t
     assert_eq!(rig.base, rig::IDENTITY);
     for name in INERTIA_BONES.iter().chain(&[
         "root",
+        "gun",
         "grip",
-        "grip_hold",
-        "grip_pistol",
-        "grip_shoulder",
         "muzzle_ak5",
         "muzzle_at_rifle",
         "muzzle_carl_gustaf",
@@ -193,12 +191,17 @@ fn every_joint_the_layer_reads_is_one_of_the_soldiers_and_nothing_stands_above_t
     assert!(ik.legs.is_some() && ik.left_arm.is_some() && ik.right_arm.is_some());
     assert!(ik.hips.is_some() && ik.neck.is_some() && ik.head.is_some());
     assert_eq!((ik.inertia.len(), ik.moved.len()), (SMOOTHED, MOVED));
-    assert!(ik.grips[..4].iter().all(Option::is_some));
-    // Every gun has its muzzle, on the right hand as the grips are.
-    let hand = rig.joint("hand_R");
+    // Everything that shows in the hands has a hold of its own, all but the grenade's in both.
+    for (item, mesh) in WEAPONS {
+        let hold = ik.holds[usize::from(item)].as_ref().unwrap_or_else(|| panic!("{mesh} has no hold"));
+        assert_eq!((hold.right.len(), hold.left.len()), if item == ITEM_GRENADE { (5, 0) } else { (5, 5) }, "{mesh}");
+        assert_eq!(hold.grip.is_some(), item != ITEM_GRENADE, "{mesh}");
+    }
+    // Every gun has its muzzle, which goes with the gun.
+    let gun = rig.joint("gun");
     for item in [ITEM_AK5, ITEM_SNIPER, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_CARL_GUSTAF, ITEM_AT_RIFLE] {
         let muzzle = ik.muzzles[usize::from(item)].unwrap_or_else(|| panic!("item {item} has no muzzle"));
-        assert_eq!(rig.joints[muzzle].parent, hand, "item {item}");
+        assert_eq!(rig.joints[muzzle].parent, gun, "item {item}");
     }
 }
 
@@ -374,7 +377,7 @@ fn the_layer_keeps_the_left_hand_on_an_aimed_rifles_grip_as_it_aims_up_and_flinc
 }
 
 #[test]
-fn the_layer_drives_the_right_hand_back_along_the_barrel_as_the_gun_kicks() {
+fn the_layer_drives_the_gun_and_the_right_hand_on_it_back_along_the_barrel_as_it_kicks() {
     let mut s = Near::new();
     let mut flat = |_: f64, _: f64| 0.0;
     s.figure.set_held(&s.table, ITEM_SNIPER);
@@ -393,15 +396,17 @@ fn the_layer_drives_the_right_hand_back_along_the_barrel_as_the_gun_kicks() {
     let told = Told::of(&s.figure, true, true);
     let (mut layer, mut posing, mut pose) = (s.layer.clone(), s.posing.clone(), s.pose.clone());
     s.ik.lay(&mut layer, &mut posing, &Told { news: &still, ..told }, Some(&mut flat), &mut pose);
-    let [hand, muzzle] = ["hand_R", "muzzle_sniper"].map(|name| s.rig.joint(name).unwrap());
-    let (wrist, along) = (posing.world_position(hand), normalize(sub(posing.world_position(muzzle), posing.world_position(hand))));
-    let barrel = posing.world_position(muzzle)[1] - wrist[1];
+    let [hand, gun, muzzle] = ["hand_R", "gun", "muzzle_sniper"].map(|name| s.rig.joint(name).unwrap());
+    let (held, along) = (posing.world_position(gun), normalize(sub(posing.world_position(muzzle), posing.world_position(gun))));
+    let barrel = posing.world_position(muzzle)[1] - held[1];
+    let in_hand = distance(posing.world_position(hand), held);
     s.ik.lay(&mut s.layer, &mut s.posing, &told, Some(&mut flat), &mut s.pose);
-    let kicked = s.posing.world_position(hand);
-    let moved = sub(kicked, wrist);
+    let kicked = s.posing.world_position(gun);
+    let moved = sub(kicked, held);
     assert!((dot(moved, along) + back).abs() < 1e-3, "{moved:?} along {along:?}, {back} m back");
     assert!(length(sub(moved, [along[0] * -back, along[1] * -back, along[2] * -back])) < 1e-3);
-    // And the muzzle tipped up about the hand.
+    assert!((distance(s.posing.world_position(hand), kicked) - in_hand).abs() < 1e-5);
+    // And the muzzle tipped up about it.
     assert!(s.posing.world_position(muzzle)[1] - kicked[1] > barrel + 0.01);
 }
 
@@ -508,13 +513,13 @@ fn off_the_look(s: &mut Near, muzzle: &str, pitch: f64) -> f64 {
 #[test]
 fn a_gun_held_ready_before_its_own_eyes_lies_along_the_look_with_the_left_hand_on_it() {
     let mut flat = |_: f64, _: f64| 0.0;
-    for (item, muzzle, grip) in [
-        (ITEM_AK5, "muzzle_ak5", Some("grip")),
-        (ITEM_SNIPER, "muzzle_sniper", Some("grip")),
-        (ITEM_K98, "muzzle_k98", Some("grip")),
-        (ITEM_SHOTGUN, "muzzle_shotgun", Some("grip")),
-        (ITEM_AT_RIFLE, "muzzle_at_rifle", Some("grip")),
-        (ITEM_REVOLVER, "muzzle_revolver", None),
+    for (item, muzzle) in [
+        (ITEM_AK5, "muzzle_ak5"),
+        (ITEM_SNIPER, "muzzle_sniper"),
+        (ITEM_K98, "muzzle_k98"),
+        (ITEM_SHOTGUN, "muzzle_shotgun"),
+        (ITEM_AT_RIFLE, "muzzle_at_rifle"),
+        (ITEM_REVOLVER, "muzzle_revolver"),
     ] {
         for pitch in [0.0, 0.5, -0.5] {
             let mut s = Near::new();
@@ -534,13 +539,34 @@ fn a_gun_held_ready_before_its_own_eyes_lies_along_the_look_with_the_left_hand_o
             std::mem::swap(&mut s.posing, &mut posing);
             assert!(off_the_look(&mut s, muzzle, pitch) > 0.15, "{muzzle} at {pitch}");
             std::mem::swap(&mut s.posing, &mut posing);
-            if let Some(grip) = grip {
-                assert!(distance(s.at("hand_L"), s.at(grip)) < 0.005, "{muzzle} at {pitch}");
-            }
+            assert!(distance(s.at("hand_L"), s.at("grip")) < 0.005, "{muzzle} at {pitch}");
             // A reload turns the gun over in the hands: it is not held to the look through it.
             s.figure.reload_on(true, Some(0.5));
             s.stand([0.0, 0.85, 0.0], 0.1, pitch, &mut flat);
             assert_eq!(s.figure.news.level, 0.0);
+        }
+    }
+}
+
+#[test]
+fn an_elbow_never_jumps_as_a_gun_is_raised_and_lowered() {
+    let mut flat = |_: f64, _: f64| 0.0;
+    for (item, mesh) in WEAPONS {
+        for pitch in [-0.7, 0.0, 0.7] {
+            let mut s = Near::new();
+            s.figure.set_held(&s.table, item);
+            s.stand([0.0, 0.85, 0.0], 0.5, pitch, &mut flat);
+            let mut last = [s.at("forearm_L"), s.at("forearm_R")];
+            for frame in 0..60 {
+                s.figure.set_aiming(frame < 30);
+                s.stand([0.0, 0.85, 0.0], 1.0 / 60.0, pitch, &mut flat);
+                let elbows = [s.at("forearm_L"), s.at("forearm_R")];
+                // The hands themselves go some 5 cm a frame.
+                for (was, is) in last.into_iter().zip(elbows) {
+                    assert!(distance(was, is) < 0.15, "{mesh}, looking {pitch}: {:.0} cm in frame {frame}", distance(was, is) * 100.0);
+                }
+                last = elbows;
+            }
         }
     }
 }

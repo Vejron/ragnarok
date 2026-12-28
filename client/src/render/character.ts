@@ -1720,7 +1720,7 @@ export class Character implements FarFigure {
  * of what they hold. Cut at the elbow, a look straight down finds sleeves ending at the cuff rather than
  * shoulders hanging in the air.
  */
-const ARMS_ONLY = /^(forearm|hand|palm|fingers|thumb2?)_[LR]$|^grip|^muzzle_/
+const ARMS_ONLY = /^(forearm|hand|palm|fingers|tips|thumb2?)_[LR]$|^(gun|grip)$|^muzzle_/
 
 /** Each skeleton's `hiddenBones` for showing only the arms (`ARMS_ONLY`), made once. */
 const armsOnlyMasks = new WeakMap<readonly Node[], Uint8Array>()

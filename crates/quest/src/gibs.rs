@@ -100,11 +100,11 @@ pub fn piece_of(joint: &str) -> usize {
     let name = match base {
         "head" | "neck" => "head",
         "upper_arm" => if side == "L" { "upper_arm_L" } else { "upper_arm_R" },
-        "forearm" | "hand" | "palm" | "fingers" | "thumb" | "thumb2" => if side == "L" { "forearm_L" } else { "forearm_R" },
+        "forearm" | "hand" | "palm" | "fingers" | "tips" | "thumb" | "thumb2" => if side == "L" { "forearm_L" } else { "forearm_R" },
         "thigh" => if side == "L" { "thigh_L" } else { "thigh_R" },
         "shin" | "foot" | "toes" => if side == "L" { "shin_L" } else { "shin_R" },
         // What the right hand holds rides it.
-        "grip" | "grip_hold" | "grip_pistol" | "grip_shoulder" => "forearm_R",
+        "gun" | "grip" => "forearm_R",
         name if name.starts_with("muzzle_") => "forearm_R",
         _ => "torso",
     };
@@ -301,7 +301,7 @@ pub fn bones(rig: &Rig) -> Vec<Bone> {
         .filter_map(|(index, joint)| {
             let parent = joint.parent?;
             let above = &rig.joints[parent];
-            if above.name == "root" || joint.name.starts_with("grip") || joint.name.starts_with("muzzle_") || joint.name.starts_with("stump_") {
+            if above.name == "root" || ["gun", "grip"].contains(&joint.name.as_str()) || joint.name.starts_with("muzzle_") || joint.name.starts_with("stump_") {
                 return None;
             }
             Some(Bone { piece: piece_of(&above.name), ends: [(parent, bound_at(&above.inverse_bind)), (index, bound_at(&joint.inverse_bind))] })

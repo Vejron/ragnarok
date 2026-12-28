@@ -77,8 +77,12 @@ STRAIGHT = {}
 for _s, _x in (("l", 1.0), ("r", -1.0)):
     STRAIGHT.update({f"upperarm_{_s}": (_x, 0, 0), f"lowerarm_{_s}": (_x, 0, 0), f"hand_{_s}": (_x, 0, 0), f"thigh_{_s}": (0, 0, -1), f"calf_{_s}": (0, 0, -1)})
 
-#: Which of the game's bones each of MPFB's weighs on. The game's hand bends twice, at the knuckles
-#: (`palm`) and the middle of the fingers (`fingers`), and its thumb twice.
+#: How much of the fan MakeHuman's hand spreads its fingers in is closed: the index, the ring and the little finger
+#: turn this share of the way to lying along the middle one, so that they close on a grip side by side.
+FINGERS_TOGETHER = 0.85
+
+#: Which of the game's bones each of MPFB's weighs on. The game's hand bends its four fingers together at three
+#: joints, the knuckles (`palm`), the middle of the fingers (`fingers`) and their ends (`tips`), and its thumb at two.
 WEIGHTS = {"Root": "root", "pelvis": "hips", "spine_01": "spine", "spine_02": "spine", "spine_03": "chest", "neck_01": "neck", "head": "head"}
 for _s, _g in (("l", "L"), ("r", "R")):
     WEIGHTS.update(
@@ -97,7 +101,7 @@ for _s, _g in (("l", "L"), ("r", "R")):
         }
     )
     for _f in ("index", "middle", "ring", "pinky"):
-        WEIGHTS.update({f"{_f}_01_{_s}": f"palm_{_g}", f"{_f}_02_{_s}": f"fingers_{_g}", f"{_f}_03_{_s}": f"fingers_{_g}"})
+        WEIGHTS.update({f"{_f}_01_{_s}": f"palm_{_g}", f"{_f}_02_{_s}": f"fingers_{_g}", f"{_f}_03_{_s}": f"tips_{_g}"})
 
 #: The most bones a vertex follows, as both clients skin.
 INFLUENCES = 4
@@ -122,7 +126,7 @@ LEG_STUB = 0.5
 #: comes off, whose end it is.)
 STUMP_CUTS = [("stump_chest", "chest", "chest", "neck", 1.0, ("neck", "head"), "body")]
 for _s in ("L", "R"):
-    _arm = tuple(f"{b}_{_s}" for b in ("forearm", "hand", "palm", "fingers", "thumb", "thumb2"))
+    _arm = tuple(f"{b}_{_s}" for b in ("forearm", "hand", "palm", "fingers", "tips", "thumb", "thumb2"))
     _leg = (f"shin_{_s}", f"foot_{_s}")
     STUMP_CUTS += [
         (f"stump_upper_arm_{_s}", f"upper_arm_{_s}", f"upper_arm_{_s}", f"forearm_{_s}", ARM_STUB, _arm, "body"),
@@ -159,12 +163,25 @@ class Pose:
             head = pm @ h
             way = pr @ (t - h).normalized()
             want = STRAIGHT.get(b.name)
-            turn = (way.rotation_difference(Vector(want)) if want else Quaternion()) @ pr
+            turn = (way.rotation_difference(Vector(want)) if want else self.together(b, way, pr, mw)) @ pr
             m = Matrix.Translation(head) @ turn.to_matrix().to_4x4() @ Matrix.Translation(-h)
             moved[b.name] = (m, turn)
             self.head[b.name] = head
             self.tail[b.name] = head + turn @ (t - h)
             self.turn[b.name] = turn
+
+    @staticmethod
+    def together(b, way, turn, mw):
+        """The turn that brings finger `b` in beside the middle one (`FINGERS_TOGETHER`): about the way through the
+        palm, which is up and down in the T-pose. Nothing for any other bone. `way` is where the finger points and
+        `turn` the hand's turn from MPFB's rest."""
+        finger, _, rest = b.name.partition("_01_")
+        if finger not in ("index", "ring", "pinky") or not rest:
+            return Quaternion()
+        beside = b.id_data.bones[f"middle_01_{rest}"]
+        middle = turn @ (mw @ beside.tail_local - mw @ beside.head_local)
+        out = math.atan2(way.x * middle.y - way.y * middle.x, way.x * middle.x + way.y * middle.y)
+        return Quaternion((0, 0, 1), out * FINGERS_TOGETHER)
 
     def onto(self, ref):
         """Each bone's skinning matrix from MPFB's rest: stood in the T-pose, then moved, turned and
@@ -207,6 +224,7 @@ def joints_of(ref):
                 f"hand_{g}": H[f"hand_{s}"].copy(),
                 f"palm_{g}": H[f"middle_01_{s}"].copy(),
                 f"fingers_{g}": H[f"middle_02_{s}"].copy(),
+                f"tips_{g}": H[f"middle_03_{s}"].copy(),
                 f"thumb_{g}": H[f"thumb_01_{s}"].copy(),
                 f"thumb2_{g}": H[f"thumb_02_{s}"].copy(),
                 f"thigh_{g}": H[f"thigh_{s}"].copy(),

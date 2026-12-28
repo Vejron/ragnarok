@@ -13,14 +13,14 @@
 //! mix (`rig::Mix`), and `ops`, the turns, scales and places after them (`turns`), which `far` lays on
 //! (`far::mix_gait` for a soldier on its own bones, `FarPoses::pose_gait` for one in the far crowd);
 //! and `news`, what the scene does with it: the feet that came down, the gun's sounds, what is shown in the hands and on the back, where the model
-//! stands and how it is turned, the left hand's grip and the arm's kick.
+//! stands and how it is turned, the left hand's hold and the arm's kick.
 //!
 //! The seam with what needs the scene: the browser still decides whether a soldier is posed this frame
 //! (`Seen::skip`, from `skipsFrame`'s distance to the camera); whether a ragdoll has its bones
 //! (`Seen::ragdolled`) is `ragdoll::Dolls`'s, and so is the ease back out of one into the clips
 //! (`Dolls::ease`), which both clients run. What is laid on this pose near the camera (the inertia that smooths a jump in
 //! it after the trunk is squared, the head's sway by `News::sway`, the feet fitted to the ground by
-//! `News::feet`, the arm's kick by `News::kick` and the left hand's grip by `News::grip`, all facing
+//! `News::feet`, the arm's kick by `News::kick` and the left hand on the weapon by `News::grip`, all facing
 //! `News::facing`) is `ik`'s (`ik::Ik::lay`, told of a figure by `ik::Told::of`), which both clients
 //! lay: the browser in the WASM with the gait (`sim-wasm`'s `People`), the Quest in `figures.rs`. The
 //! browser still lays on the skis and poles laid on the snow (`fitSkis`, by `News::herring`,
@@ -792,10 +792,8 @@ pub struct Table {
     overlays: [Option<usize>; 6],
     /// Every stance's stride clips, in the order the browser's `STRIDES` had them.
     strides: Vec<Stride>,
-    /// Each stance's clips of its own that lay the left hand on what the right holds (all but the
-    /// crawls), and the bone of the right hand it is laid on.
+    /// Each stance's clips of its own that lay the left hand on what the right holds (all but the crawls).
     grip_clips: [Vec<usize>; 5],
-    grips: [Option<usize>; 5],
     pub body: Body,
     /// How much of its upper arm or thigh each lost limb keeps, 0 to 1, and where each stump's end rests
     /// on the bone it rides, metres.
@@ -899,8 +897,6 @@ impl Table {
                 pace_of(&c.name, prefix).map(|pace| Stride { clip, pace: js(pace), feet })
             })
             .collect();
-        let grip_names = ["grip", "grip_pistol", "grip_hold", "grip_shoulder"];
-        let grips = [Some(0), Some(1), Some(2), Some(3), None].map(|at: Option<usize>| at.and_then(|at| rig.joint(grip_names[at])));
         let grip_clips = stances.map(|stance| {
             let prefix = stance.prefix();
             rig.clips
@@ -939,7 +935,6 @@ impl Table {
             overlays: OVERLAYS.map(clip),
             strides,
             grip_clips,
-            grips,
             body,
             stubs,
             ends_at,
@@ -1013,7 +1008,7 @@ pub struct News {
     /// where its rounds go.
     pub level: f64,
     pub look: [f64; 3],
-    /// How much the left hand is laid on what the right holds (`ik`'s `hold`), 0 to 1.
+    /// How much the left hand is laid on what the right holds (`ik`'s `lay_left`), 0 to 1.
     pub grip: f64,
     /// The kick on the arm (`ik`'s `kick`): how far back, metres, and how far the muzzle flips up, radians.
     pub kick: [f64; 2],
@@ -2238,7 +2233,7 @@ impl Figure {
         // The left hand on what the right holds, as much as the clips holding it in both hands count and,
         // for a gun, as far as it is up; not through a reload.
         n.grip = 0.0;
-        if table.grips[self.stance as usize].is_some() && self.lost_limbs & LIMB_ARMS == 0 && self.visible {
+        if self.stance != Stance::Free && self.lost_limbs & LIMB_ARMS == 0 && self.visible {
             let weight: f64 = table.grip_clips[self.stance as usize].iter().map(|&clip| self.weights[clip]).sum();
             n.grip = weight.min(1.0) * (1.0 - self.reload_shown);
         }

@@ -411,7 +411,7 @@ fn a_body_lying_still_is_frozen_and_no_more_is_made_of_it() {
     assert!(lying[1] < standing[1] - 0.4, "lying down: {lying:?}");
     // Every joint of the body lies low, near the pelvis.
     let names: Vec<String> = crowd.rig.joints.iter().map(|joint| joint.name.clone()).collect();
-    for name in names.iter().filter(|name| *name != "root" && !name.starts_with("grip") && !name.starts_with("muzzle_")) {
+    for name in names.iter().filter(|name| *name != "root" && *name != "gun" && *name != "grip" && !name.starts_with("muzzle_")) {
         let p = crowd.joint(1, name);
         assert!(p[1] > -0.05 && p[1] < 0.6 && (p[0] - lying[0]).hypot(p[2] - lying[2]) < 1.3, "{name} lies on the ground: {p:?}");
     }

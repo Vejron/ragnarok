@@ -350,9 +350,9 @@ pressed and the speakers pause.
 
 ### The hands and the gun
 
-What the player holds is in the right hand as the soldier's rig holds it (`hands.rs`): the hold's
+What the player holds is in the right hand as the soldier's rig holds it (`hands.rs`): the stance's
 `idle` clip, turned half round, puts the grip in the palm (OpenXR's grip pose) and the barrel along
-the aim pose.
+the aim pose, and the fingers close on it by the weapon's own hold ([PEOPLE.md](PEOPLE.md#how-each-weapon-is-held)).
 
 - **The shot leaves the muzzle.** Every tick with a gun in hand the app sends `aim`
   ([NETWORKING.md](NETWORKING.md)): the `muzzle_<gun>` joint from the middle of the capsule and the

@@ -56,8 +56,11 @@ build then needs no MPFB.
 - **Stands it in the T-pose** the clips are retargeted by (`STRAIGHT`): arms out level, legs straight.
   The woman is fitted onto the man's joints (`REFERENCE`, `soldier_man`), each bone moved, turned and
   stretched to his, so every body shares one skeleton and every clip.
-- **Weights it to the game's 39 bones** (`WEIGHTS`), folding MPFB's 53 onto them, at most four to a
+- **Weights it to the game's 40 bones** (`WEIGHTS`), folding MPFB's 53 onto them, at most four to a
   vertex (`INFLUENCES`), as both clients skin. The weights stay smooth, so a body bends at its joints.
+- **Closes the fan of its fingers.** MakeHuman's hand rests with them spread; each is turned most of the way in beside
+  the middle one (`FINGERS_TOGETHER`), so the four bend side by side. A hand has three joints for them, from the
+  knuckles out (`palm_*`, `fingers_*`, `tips_*`), and two for the thumb (`thumb_*`, `thumb2_*`).
 - **Textures it**: the skin by its tone (`skin_<tone>_<sex>`, put on per person by the client), the
   rest from one atlas (`ATLAS`): clothes in greys under their vertex colours (`CLOTHES`), shoes, hair and
   eyes in their own colours. Logos printed on MakeHuman's clothes are painted out (`LOGOS`). Each
@@ -178,10 +181,11 @@ keyframe reduction, and unzip into `.cache/characters/mixamo/`:
 - Where the hands hold something, the arms are solved onto where the source's hands are, scaled by arm
   length, so guns stay in both hands. What is held sits `GRIP_AHEAD` (3 cm) further out in front of the chest
   than the source holds it.
-- The hands bend at the palm and again at the fingers where the source bends once: `CURL_SPLIT`
-  shares the curl, so the hand closes into a fist.
-- The guns are made where the source's hand holds them and moved with the wrist onto the people's right
-  hand, with their muzzle bones.
+- The fingers bend at three joints and the thumb at two where the source bends each once: `CURL_SPLIT` gives each
+  joint's share of the curl, so the hand closes into a fist.
+- The guns are made where the source's hand holds them and moved with the wrist onto the people's `gun` joint, with
+  their muzzle bones. It hangs on the right hand and lies where the hand does until a
+  [hold](#how-each-weapon-is-held) says where the weapon is in it.
 
 ### The clips from Mixamo and the animation library
 
@@ -278,13 +282,41 @@ The arms are posed in `build_character.py` and retargeted onto the people.
   closes on what is held, which way the fingers run and which way the palm faces. `hand_turn` builds
   the hand's turn from those, and `wrist_of` puts the wrist back from the palm (`PALM_REACH`,
   `PALM_DEPTH`), so the fist closes round the grip. Half the hand's twist about the forearm goes to the
-  forearm, so the wrist does not wring.
+  forearm, so the wrist does not wring. The fingers curl by one number a hand and stance (`GRIP_CURL`), and round a
+  ski pole, the club or a parachute's handles into a fist (`FIST`).
 - **The rifle is held at the hip**: the right hand round the pistol grip, the left under the handguard.
   The pistol is held in two hands out in front, the grenade low in the palms, the launcher on the
   shoulder.
 - **Both hands stay on the gun.** The people's shoulders are narrower than the source rig's, so the left
-  wrist is solved from the right wrist at the source's offset between the hands (`grips()`), and the
-  client lays the left hand on the gun's grip whether it is aimed or not.
+  wrist is solved from the right wrist at the source's offset between the hands (`grips()`).
+- **A stance is one pose for every gun in it,** so near the camera each weapon's own hold is laid over it.
+
+### How each weapon is held
+
+`tools/character/holds.py` closes both hands on each weapon until the skin touches it. `HOLDS` says roughly where a hand
+goes, in the gun's space: where the middle of the palm is, which way the fingers run and which way the palm faces.
+The right hand goes round the pistol grip of the AK5, the AT rifle, the Carl Gustaf and the revolver, and round the wrist
+of the stock on the sniper, the K98 and the shotgun; the left goes under the fore-end, onto the Carl Gustaf's front
+grip, and over the right hand on the revolver. `solve` does the rest on the soldier's own skin against the weapon's
+faces:
+
+1. It slides the palm in until it touches, trying a few places along the fingers and a few ways to roll and tip the
+   hand.
+2. It folds the fingers at their three joints to where they lie nearest all along with nothing in the weapon
+   (`GIVE`, 1.5 mm, is how far flesh gives).
+3. It swings the thumb across from the other side the same way.
+
+What comes of it is a clip of one frame a weapon, `grip_<name>`: the weapon's place in the right hand (the `gun` joint),
+the left hand's place on the weapon (the `grip` joint, on `gun`) and the turns of the fingers and thumbs. A grenade
+has the right hand's alone. [The layer](#the-hands-on-the-gun) lays it on. The build prints how near each part of each hand comes
+(`HOLD <weapon> <side>: ...`), and holds.py run on its own renders them from four sides in about a minute:
+
+```sh
+Blender -b -P tools/character/holds.py -- --preview DIR [--only ak5,k98]
+```
+
+A new weapon needs a row in `HOLDS`; a test in `crates/quest/src/figures.rs` measures every weapon's hands in the game's
+own pose and fails for one that is not held.
 
 ### The guns
 
@@ -292,7 +324,7 @@ The AK5 (drawn as an AR-15 with a low scope), the sniper rifle, the pump shotgun
 models from Quaternius' Ultimate Gun Pack, kept as `.obj` files in `tools/character/guns/`.
 `tools/character/guns.py` reads them and fits each to the hand (`GUNS`: its scale, where its grip is,
 which loose pieces are dropped or added, and which are its scope and its magazine), turned into the
-build's gun space: x the gun's left, -y the muzzle, z up, the grip at the stance's hand. A scope's
+gun space of `tools/character/weapons.py`, which lists every weapon (`WEAPONS`): x the gun's left, -y the muzzle, z up, the grip at the stance's hand. A scope's
 pieces are widened by half (`SCOPE_WIDER`), since an eye in a headset has to find them, and its glass at
 the eye's end is left out: each client draws the lens there. `python3 tools/character/guns.py` prints
 each muzzle and lens, which `WEAPONS` and `looks::sights` are written from. The K98 is not of the pack:
@@ -416,8 +448,10 @@ The Carl Gustaf is not reloaded: its rounds are a stack.
   which way the fingers and palm face (`left_keys`), and its turn runs along the curve as a quaternion,
   so the wrist never flips between two keys far apart. No reload turns a bone more than 0.6 rad between
   two frames.
+- **The left hand works.** Each key says how far its fingers are curled too: open on the way (`HAND_OPEN`), closed on
+  the magazine (`MAG_CURL`), hooked over the charging handle (`HOOK`), pinching a shell or a round (`PINCH`).
 - **The magazine.** Between `MAG_OUT` and `MAG_IN` the gun's magazine is hidden and the loose copy shows
-  in the left hand, made where the gun's own is at `MAG_IN` so the swap does not jump. The grip lets the
+  in the left hand, made where the gun's own is at `MAG_IN` so the swap does not jump. The hold lets the
   left hand off the gun by the overlay's weight.
 - **Sounds.** The clips' phases are heard (`RELOAD_SOUNDS` in `gait.rs`; `VehicleSounds.handling` in the
   browser, `quest/src/handling.rs` on the Quest): the magazine out and in, the handle back and let go,
@@ -485,11 +519,11 @@ of the eyes), a scope's zoom counting as near. Nothing in it allocates once a fi
 7. The **level** turns the right hand so a gun held ready before its own eyes lies along the look
    ([SOLDIER.md](SOLDIER.md#on-foot)).
 8. A shot's **kick** drives the right hand back and the muzzle up.
-9. **Grip** lays the left hand on the gun.
+9. The **hold** closes the right hand on the weapon where it now is, and lays the left on it.
 10. Getting up from a ragdoll eases out of its pose (`Dolls::ease`), and skis are laid on the snow
     (`fitSkis`).
 
-A seated figure runs 1 to 3 and the grip. Past `LAYER_RANGE` a figure runs 1, 3 and 4 without touching
+A seated figure runs 1 to 3 and the hold. Past `LAYER_RANGE` a figure runs 1, 3 and 4 without touching
 its bones: it is posed into the far crowd's skin ([below](#posed-in-the-wasm)). Anything that reads a
 far soldier's bones calls `Character.materialize` first. The browser stands the feet on
 `Crowd.groundAt` through `People.setGround`, and gets back how far they lowered the model in the news's
@@ -522,16 +556,22 @@ under a foot.
 It is off in the air, lying down, sliding, on skis, swimming, seated, getting up, climbing out of a
 grave, and with a leg lost.
 
-### The left hand on the gun
+### The hands on the gun
 
-The build puts a bone on the right hand for each stance: `grip`, `grip_pistol`, `grip_hold` and
-`grip_shoulder` (`GRIPS`), each where that stance's idle lays the left hand. The layer solves the left
-arm onto it by the same two-bone solver and gives the hand the bone's turn, so the hand stays on the
-gun through a blend, a flinch's spring, the aim and the twist.
+`ik::Hold` is a weapon's `grip_<name>` clip, found by its item through `looks::figure::WEAPONS`. An item with none (the
+club, a disc) keeps the hands its clip gives it.
 
-Its weight is the stance's clips' summed weight, less a reload's. The crawls are left out (`grip_clips` in `gait.rs`; the build prints
-`GRIP <stance>: ...` with every clip whose left hand strays more than 3 cm). Free hands, the shared
-clips and a lost arm get no grip.
+- **The weapon does not move.** It stays where the clip, the level and the kick have it, so sights, muzzles and scopes
+  are the same whatever the hold, and the right hand goes to it (`take_hold`): the arm by the two-bone solver, then
+  the fingers and thumb. A wrist that would bend further than `WRIST_BEND` (0.8 rad) swings the elbow out instead
+  (`ease_wrist`).
+- **The left hand** goes to the weapon's `grip` joint by the same solver (`lay_left`), so it stays on the gun through a
+  blend, a flinch's spring, the aim and the twist. An arm too short for a long fore-end brings its shoulder forward, up
+  to `SHOULDER_REACH` (5 cm).
+
+The left hand's weight is the stance's clips' summed weight, less a reload's, whose own fingers then show. The crawls are
+left out (`grip_clips` in `gait.rs`; the build prints `GRIP <stance>: ...` with every clip whose left hand strays more
+than 3 cm). Free hands, the shared clips and a lost arm get no hold.
 
 ### Jumps in the pose
 

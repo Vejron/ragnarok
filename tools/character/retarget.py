@@ -57,8 +57,9 @@ class Retarget:
         self.reference = reference or {s: rot3(self.src.rest[s]) for s in mapping.values()}
         self.place = place or (lambda name, p: p)
         self.moved = moved
-        # {target bone: its child}: the bone's turn from its parent is shared half and half with the
-        # child, which no source bone drives (a finger curled at two joints rather than one).
+        # {target bone: ((bone, share), ...)}: the bone's turn from its parent is shared out among itself and
+        # the bones down from it, which no source bone drives (a finger curled at three joints rather than one).
+        # The shares add up to one.
         self.split = split or {}
         # Target bones, parents first, with their rest relative to their parent. The right side comes
         # before the left, so a left arm can be solved onto where the right hand went.
@@ -96,7 +97,7 @@ class Retarget:
         mats = {}
         world = self.tgt.world
         self._wrists = {}
-        halves = {}
+        shares = {}
         for name in self.order:
             b = self.target.data.bones[name]
             parent = mats[b.parent.name] if b.parent else world
@@ -111,12 +112,14 @@ class Retarget:
             if arms and side in arms and name.startswith(("upper_arm", "forearm", "hand_")):
                 want_rot = self.solve_arm(name, side, arms[side], at, mats, want_rot)
             if want_rot is None:
-                q = halves.get(name, Quaternion())
+                q = shares.get(name, Quaternion())
             else:
                 q = (rot3(at).inverted() @ want_rot).to_quaternion()
             if name in self.split:
-                q = Quaternion().slerp(q, 0.5)
-                halves[self.split[name]] = q
+                whole = q
+                for part, share in self.split[name]:
+                    shares[part] = Quaternion().slerp(whole, share)
+                q = shares[name]
             pbs[name].location = loc
             pbs[name].rotation_quaternion = q
             mats[name] = at @ q.to_matrix().to_4x4()

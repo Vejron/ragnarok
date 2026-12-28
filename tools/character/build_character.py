@@ -16,8 +16,8 @@ It runs in three stages (PEOPLE.md in docs/ has the whole pipeline):
      the T-pose, fitted onto one skeleton named as the game names its bones and dressed for each look.
   3. The clips onto the people (`retarget.py`): every source clip, and in place of some of them the
      hand-keyed clips of Quaternius' Universal Animation Library (`library.py`, `FROM_LIBRARY`). The
-     weapons are moved onto the people's right hand. Only the people, their skeleton and the weapons
-     are exported.
+     weapons are moved onto the people's right hand, and both hands are closed on each of them
+     (`holds.py`). Only the people, their skeleton and the weapons are exported.
 
 Conventions (of the source rig and its clips; the people's skeleton has no toes, and on the people the
 clips in `FROM_LIBRARY` are the library's, the source's of that name giving only the held upper body)
@@ -33,12 +33,18 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     surface, its coat dyed at runtime: `uniform.py`), `gear` (the atlas under the final colours) and `skin`
     (the body's skin texture, `skin_light_man`; the client puts on each person's own, `skin_<tone>_<sex>`,
     held by the `skins` mesh's materials). Each weapon is its own
-    mesh, `weapon_<name>`, skinned to the right hand and made in the pose it is held in; the AK5,
-    sniper, K98, shotgun and revolver are fitted to the hand by `guns.py`, the others built from parts.
-  * Hands and feet: `fingers_*` curls the four fingers together and `thumb_*` the thumb; `toes_*` bends
-    at the ball of the foot. No clip keys them itself: `bake` closes the hands on what the stance holds
-    (`GRIP_CURL`) unless the clip is `empty_handed`, and `roll_toes` bends the toes up wherever a pose
-    would push their tips into the ground, so a lifting heel rolls over the ball of the foot.
+    mesh, `weapon_<name>`, skinned to the `gun` joint on the right hand and made in the pose it is held in
+    (`weapons.py`); the AK5, sniper, K98, shotgun and revolver are fitted to the hand by `guns.py`, the others
+    built from parts.
+  * Hands and feet: `fingers_*` curls the four fingers together and `thumb_*` the thumb (on the people the
+    fingers bend at `palm_*`, `fingers_*` and `tips_*` and the thumb at `thumb_*` and `thumb2_*`, `CURL_SPLIT`);
+    `toes_*` bends at the ball of the foot. `bake` closes the hands on what the stance holds (`GRIP_CURL`) unless
+    the clip is `empty_handed` or makes `fists`, a reload keys the left hand's curl itself (`left_keys`), and
+    `roll_toes` bends the toes up wherever a pose would push their tips into the ground, so a lifting heel rolls
+    over the ball of the foot.
+  * Holds: `grip_<name>` is one frame a weapon, for the clients to lay over whatever the arms do near the camera:
+    where the weapon is in the right hand (`gun`), where the left hand is on the weapon (`grip`, a joint on
+    `gun`), and both hands' fingers and thumbs closed on it.
   * Stances say how the arms hold things: `rifle` (both hands on the gun), `pistol` (both hands, out in front),
     `hold` (hands low, in front), `shoulder` (a launcher tube on the right shoulder) and `free` (empty
     hands, swinging). Clips are baked per stance: the rifle's are named plainly (`idle`, `walk_fwd`,
@@ -90,10 +96,12 @@ import bodies  # noqa: E402
 import library  # noqa: E402
 import mixamo  # noqa: E402
 import dummy  # noqa: E402
-import guns  # noqa: E402
+import holds  # noqa: E402
 import people  # noqa: E402
 import retarget  # noqa: E402
-from parts import MAT_GEAR, MAT_OUTFIT, MAT_SKIN, Builder, grey, sharpen, srgb  # noqa: E402
+import weapons  # noqa: E402
+from weapons import MAG_WELL, WEAPONS  # noqa: E402
+from parts import Builder, sharpen  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, ".."))
 import gltf_prune  # noqa: E402
@@ -222,19 +230,6 @@ def hand_turn(side, way, palm):
 STANCE_PREFIX = {"rifle": "", "pistol": "pistol_", "hold": "hold_", "shoulder": "shoulder_", "free": "free_"}
 # `free` is empty hands: the arms hang and swing, and in the pack's clips they move as the pack's do.
 
-
-# The weapons' colours (the bodies' are in `bodies.py`).
-DARK = srgb(0x2A2C31)
-GUN_BODY = srgb(0x3B3F47)
-GUN_TRIM = srgb(0xF2A33A)
-OLIVE = srgb(0x4F5D2E)
-TUBE = srgb(0x55613A)
-# The AK5's and the sniper's furniture: a dark green polymer. Blued steel for barrels and bolts.
-POLYMER = srgb(0x3D4531)
-STEEL = srgb(0x1E2024)
-CLOTH = srgb(0xF2F2EE)
-CROSS = srgb(0xD93A3A)
-VISOR = srgb(0x7FD8F0)
 
 # --------------------------------------------------------------------------------------------------
 # Scene and armature
@@ -399,25 +394,13 @@ def skin_matrix(name):
 # --------------------------------------------------------------------------------------------------
 # Every mesh's vertex groups, one per bone in the rig's order, so every mesh binds to the same joints.
 GROUPS = {name: i for i, name in enumerate(BONES)}
-# The mesh being built: `start_mesh` begins one, and `box`, `prism` and `blob` build into it.
+# The mesh being built: `start_mesh` begins one.
 B = Builder(GROUPS)
 
 
 def start_mesh():
     global B
     B = Builder(GROUPS)
-
-
-def box(*args, **kwargs):
-    return B.box(*args, **kwargs)
-
-
-def prism(*args, **kwargs):
-    return B.prism(*args, **kwargs)
-
-
-def blob(*args, **kwargs):
-    return B.blob(*args, **kwargs)
 
 
 # The builder's dimensions, as `bodies` reads them.
@@ -432,165 +415,10 @@ def pose_to_rest(stance):
     return skin_matrix("hand_R").inverted()
 
 
-def build_parts(parts, g, transform, bone="hand_R"):
-    """Makes a weapon's `parts` round its origin `g` (armature space, in the pose it is held in), bound
-    to `bone` through `transform`, which un-poses them onto it. A part is one of
-    - ("box", centre, size, colour): a box along the gun's axes;
-    - ("tilt", centre, size, colour, angle): a box turned `angle` radians about the gun's cross axis, its
-      bottom going back for a positive angle (a raked pistol grip, a curved magazine's segments);
-    - ("tube", centre, (radius at the back, radius at the front, length), colour[, sides]): a tube along
-      the barrel;
-    - ("rod", from, to, radius, colour): a thin rod between two points (a bolt handle, a bipod's leg);
-    - ("blob", centre, radii, colour);
-    - ("gun", offset, name, part): an imported gun's `body` or `mag` (`guns.fitted`).
-    Offsets are from `g`: x is the gun's left, -y its muzzle end, z up."""
-    for part in parts:
-        kind, off = part[0], part[1]
-        c = g + Vector(off)
-        if kind == "gun":
-            B.faces(guns.fitted(part[2])[part[3]], bone, MAT_GEAR, transform=transform @ Matrix.Translation(c))
-        elif kind == "box":
-            box(c, part[2], bone, MAT_GEAR, part[3], transform=transform)
-        elif kind == "tilt":
-            box((0, 0, 0), part[2], bone, MAT_GEAR, part[3], transform=transform @ Matrix.Translation(c) @ Matrix.Rotation(part[4], 4, "X"))
-        elif kind == "tube":
-            back, front, length = part[2]
-            sides = part[4] if len(part) > 4 else 8
-            prism(c + Vector((0, length / 2, 0)), c - Vector((0, length / 2, 0)), back, front, bone, MAT_GEAR, part[3], sides=sides, transform=transform)
-        elif kind == "rod":
-            prism(c, g + Vector(part[2]), part[3], part[3], bone, MAT_GEAR, part[4], sides=5, transform=transform)
-        else:
-            blob(c, part[2], bone, MAT_GEAR, part[3], transform=transform)
-
-
 def build_weapon(parts, stance):
-    """`parts` (see `build_parts`) in the stance's pose space, bound to the source rig's right hand."""
-    build_parts(parts, STANCES[stance]["R"], pose_to_rest(stance))
+    """`parts` (`weapons.build_parts`) in the stance's pose space, bound to the source rig's right hand."""
+    weapons.build_parts(B, parts, STANCES[stance]["R"], pose_to_rest(stance), "hand_R")
 
-
-# The pistol grip every rifle shares, raked back, and its trigger guard.
-RIFLE_GRIP = [
-    ("tilt", (0, 0.012, -0.058), (0.034, 0.046, 0.11), POLYMER, 0.3),
-    ("box", (0, -0.045, -0.018), (0.012, 0.06, 0.01), STEEL),
-    ("box", (0, -0.072, -0.008), (0.012, 0.01, 0.03), STEEL),
-]
-# Where a rifle's magazine well is, from the grip: the reload clip's left hand takes the magazine out
-# and puts the new one in here, whichever rifle it is.
-MAG_WELL = Vector((0.0, -0.135, -0.005))
-
-# (name, stance, parts, muzzle offset from the grip or None, the magazine's parts or None). The magazine
-# is a mesh of its own (`weapon_<name>_mag`), hidden while it is out of the gun, and a loose copy rides in
-# the left hand through a reload (`mag_<name>`).
-WEAPONS = [
-    (
-        # Ak 5, drawn as an AR-15: the pack's rifle with its rear sight block off and a scope on the rail.
-        "ak5",
-        "rifle",
-        [("gun", (0, 0, 0), "ak5", "body")],
-        guns.fitted("ak5")["muzzle"],
-        [("gun", (0, 0, 0), "ak5", "mag")],
-    ),
-    (
-        # A bolt-action sniper rifle in a black stock, a long scope in rings on its rail. Its magazine is a
-        # steel box under the receiver.
-        "sniper",
-        "rifle",
-        [("gun", (0, 0, 0), "sniper", "body")],
-        guns.fitted("sniper")["muzzle"],
-        [("box", (0, -0.135, -0.035), (0.03, 0.07, 0.07), STEEL)],
-    ),
-    (
-        # A Mauser K98 in a walnut stock, with a short box magazine of twelve under its receiver (`k98.py`).
-        "k98",
-        "rifle",
-        [("gun", (0, 0, 0), "k98", "body")],
-        guns.fitted("k98")["muzzle"],
-        [("gun", (0, 0, 0), "k98", "mag")],
-    ),
-    (
-        # A pump shotgun: a wooden stock and pump, the barrel over its tube magazine.
-        "shotgun",
-        "rifle",
-        [("gun", (0, 0, 0), "shotgun", "body")],
-        guns.fitted("shotgun")["muzzle"],
-        None,
-    ),
-    (
-        # An anti-tank rifle: a long heavy barrel with a slotted muzzle brake, a bipod folded along it, a
-        # carrying handle, a long scope and a box magazine.
-        "at_rifle",
-        "rifle",
-        [
-            ("box", (0, -0.10, 0.04), (0.06, 0.42, 0.08), GUN_BODY),  # receiver
-            ("box", (0, -0.36, 0.035), (0.064, 0.16, 0.07), POLYMER),  # barrel shroud
-            ("tube", (0, -0.72, 0.045), (0.02, 0.017, 0.56), STEEL),  # barrel
-            ("box", (0, -1.03, 0.045), (0.07, 0.08, 0.045), STEEL),  # muzzle brake
-            ("box", (0, -1.03, 0.045), (0.074, 0.012, 0.02), DARK),  # its slots
-            ("box", (0, 0.2, 0.03), (0.05, 0.22, 0.085), GUN_BODY),  # stock
-            ("box", (0, 0.32, 0.005), (0.06, 0.04, 0.16), DARK),  # recoil pad
-            ("box", (0, 0.2, 0.085), (0.04, 0.14, 0.025), POLYMER),  # cheek rest
-            ("box", (0, -0.28, 0.115), (0.02, 0.12, 0.02), STEEL),  # carrying handle
-            ("box", (0, -0.24, 0.095), (0.016, 0.016, 0.03), STEEL),
-            ("box", (0, -0.32, 0.095), (0.016, 0.016, 0.03), STEEL),
-            ("tube", (0, -0.03, 0.135), (0.024, 0.024, 0.24), STEEL),  # scope
-            ("tube", (0, -0.18, 0.135), (0.026, 0.036, 0.07), STEEL),
-            ("box", (0, -0.03, 0.1), (0.03, 0.14, 0.02), STEEL),  # its rail
-            ("rod", (0.02, -0.44, 0.0), (0.02, -0.80, 0.01), 0.008, STEEL),  # bipod, folded
-            ("rod", (-0.02, -0.44, 0.0), (-0.02, -0.80, 0.01), 0.008, STEEL),
-            ("box", (0, -0.44, 0.005), (0.06, 0.03, 0.025), STEEL),  # its yoke
-        ] + RIFLE_GRIP,
-        (0, -1.08, 0.045),
-        [("box", (0, -0.135, -0.05), (0.04, 0.085, 0.1), STEEL)],
-    ),
-    (
-        # A snub-nosed revolver with a wooden grip.
-        "revolver",
-        "pistol",
-        [("gun", (0, 0, 0), "revolver", "body")],
-        guns.fitted("revolver")["muzzle"],
-        None,
-    ),
-    (
-        "grenade",
-        "hold",
-        [
-            ("blob", (0, -0.03, 0.0), (0.055, 0.055, 0.065), OLIVE),
-            ("box", (0, -0.03, 0.065), (0.03, 0.03, 0.03), GUN_BODY),
-            ("box", (0.03, -0.03, 0.06), (0.012, 0.02, 0.07), GUN_TRIM),
-        ],
-        None,
-        None,
-    ),
-    (
-        "bandage",
-        "hold",
-        [
-            ("box", (0, -0.03, 0.0), (0.12, 0.07, 0.06), CLOTH),
-            ("box", (0, -0.03, 0.0), (0.075, 0.075, 0.02), CROSS),
-            ("box", (0, -0.03, 0.0), (0.02, 0.075, 0.065), CROSS),
-        ],
-        None,
-        None,
-    ),
-    (
-        # Carl Gustaf: an olive tube over the shoulder, the venturi flaring out behind, a sight on its left.
-        "carl_gustaf",
-        "shoulder",
-        [
-            ("tube", (-0.03, 0.20, 0.20), (0.05, 0.05, 1.0), TUBE),  # barrel
-            ("tube", (-0.03, 0.74, 0.20), (0.075, 0.052, 0.10), DARK),  # venturi
-            ("tube", (-0.03, -0.31, 0.20), (0.058, 0.058, 0.06), DARK),  # muzzle ring
-            ("tube", (-0.03, 0.20, 0.20), (0.058, 0.058, 0.07), DARK),  # shoulder piece band
-            ("box", (-0.01, -0.02, 0.07), (0.04, 0.05, 0.15), GUN_TRIM),  # pistol grip
-            ("box", (-0.02, -0.20, 0.10), (0.035, 0.04, 0.12), DARK),  # front grip
-            ("tube", (0.085, -0.05, 0.25), (0.03, 0.03, 0.16), DARK),  # sight, a tube on its left
-            ("box", (0.04, -0.05, 0.235), (0.05, 0.06, 0.03), DARK),  # its mount
-            ("box", (-0.03, 0.30, 0.14), (0.05, 0.12, 0.03), DARK),  # shoulder rest
-        ],
-        (-0.03, -0.34, 0.20),
-        None,
-    ),
-]
 
 outfit_mat = bpy.data.materials.new("outfit")
 gear_mat = bpy.data.materials.new("gear")
@@ -690,15 +518,18 @@ def set_arms_carry():
         arm_obj.pose.bones[name].rotation_euler = e.copy()
 
 
-# How far each hand's fingers curl round what the stance holds, radians at the knuckles: the right
-# hand round the grip, the left round the foregrip, the revolver's other hand or nothing much.
+# How far each hand's fingers curl round what the stance holds, radians from the knuckles to the tips. Near the
+# camera a weapon's own hold (`holds.py`) is laid over it; this is what shows further off, through a reload and on an item
+# with no hold.
 GRIP_CURL = {
-    "rifle": {"R": 1.45, "L": 1.25},
-    "pistol": {"R": 1.45, "L": 1.2},
-    "hold": {"R": 1.3, "L": 0.45},
-    "shoulder": {"R": 1.45, "L": 1.3},
+    "rifle": {"R": 2.0, "L": 1.6},
+    "pistol": {"R": 2.2, "L": 1.6},
+    "hold": {"R": 1.4, "L": 0.5},
+    "shoulder": {"R": 1.9, "L": 1.8},
     "free": {"R": 0.35, "L": 0.35},
 }
+# A fist closed on something thin: a ski pole, a club, a parachute's handles.
+FIST = 2.8
 # Fingers curled a little, as a hand hangs with nothing in it.
 RELAXED = 0.3
 
@@ -2170,12 +2001,20 @@ MAG_IN = 0.65
 RACK_BACK = 0.83
 RACK_GO = 0.86
 # Where the left palm closes on a magazine in the well, from the gun's origin: on its left side, the
-# fingers down along it.
-MAG_HOLD = (MAG_WELL + Vector((0.034, -0.015, -0.065)), unit(0, -0.25, -1.0), unit(-1.0, 0, 0))
-# The vest's magazine pouch on the left of the belly, and where the old magazine is let go, armature
-# space: (palm point, way, palm).
-POUCH = (Vector((0.10, -0.17, 1.10)), unit(0, -0.2, -1.0), unit(0, 1.0, 0.1))
-DROP = (Vector((0.22, -0.30, 0.92)), unit(0.2, -0.3, -1.0), unit(-1.0, 0, 0))
+# fingers forward and round its front, the thumb up the side.
+MAG_HOLD = (MAG_WELL + Vector((0.012, 0.0, -0.055)), unit(-0.15, -1.0, -0.2), unit(-1.0, 0.15, 0))
+# How far the left hand's fingers are closed through a reload, as `curl_hand` has it: open on its way to something,
+# round a magazine, hooked over a charging handle, and pinching a shell or a round.
+HAND_OPEN = 0.45
+MAG_CURL = 2.1
+HOOK = 1.9
+PINCH = 1.7
+# The vest's magazine pouch on the left of the belly, taken from as a magazine is held (the fingers across the
+# belly, the thumb up), and where the old magazine is let go, armature space: (palm point, way, palm). Loose
+# rounds are fished out of the pouch with the fingers down in it.
+POUCH = (Vector((0.10, -0.17, 1.10)), unit(-1.0, -0.15, -0.2), unit(-0.15, 1.0, 0))
+ROUNDS = (POUCH[0], unit(0, -0.2, -1.0), unit(0, 1.0, 0.1))
+DROP = (Vector((0.22, -0.30, 0.92)), unit(-0.1, -1.0, -0.5), unit(-1.0, 0.1, 0))
 
 
 def tipped(t, tilt_in, tilt_out, roll, pitch, lift):
@@ -2186,8 +2025,9 @@ def tipped(t, tilt_in, tilt_out, roll, pitch, lift):
 
 
 def left_keys(t, keys, at_of):
-    """The left hand along `keys`, `[(phase, (where, point, way, palm)), ...]`: `where` is "gun" for a
-    point, way and palm in the item's axes from its origin, or "body" for armature space. Each key is
+    """The left hand along `keys`, `[(phase, (where, point, way, palm), curl), ...]`: `where` is "gun" for a
+    point, way and palm in the item's axes from its origin, or "body" for armature space, and `curl` is how
+    far the fingers are closed (`curl_hand`). Each key is
     taken where the item is at that key's phase (`at_of(phase)` gives its place and turn), and a smooth
     curve run through them (`keyed`), so the hand meets the gun exactly at each key.
 
@@ -2197,7 +2037,7 @@ def left_keys(t, keys, at_of):
     palm up), and the wrist flipped over in a frame."""
     flat = []
     before = None
-    for phase, (where, point, way, palm) in keys:
+    for phase, (where, point, way, palm), curl in keys:
         if where == "gun":
             at, turn = at_of(phase)
             wrist, w, n = on_gun(CURRENT, at, turn, point, way, palm)
@@ -2207,8 +2047,9 @@ def left_keys(t, keys, at_of):
         if before is not None and q.dot(before) < 0:
             q.negate()
         before = q
-        flat.append((phase, tuple(wrist) + tuple(q)))
+        flat.append((phase, tuple(wrist) + tuple(q) + (curl,)))
     v = keyed(t, flat)
+    curl_hand("L", max(0.0, v[7]))
     frame = Quaternion(v[3:7]).normalized().to_matrix()
     return Vector(v[0:3]), frame.col[0].normalized(), frame.col[1].normalized()
 
@@ -2236,26 +2077,29 @@ def reload_rifle(t):
     mag, mag_way, mag_palm = MAG_HOLD
     handle = Vector((-0.04, -0.10, 0.07))
     over = (unit(-1.0, 0, -0.3), unit(0.2, 0, -1.0))
+    held = GRIP_CURL[CURRENT]["L"]
     keys = [
-        (0.0, guard),
-        (0.1, ("gun", MAG_WELL + Vector((0.05, -0.08, -0.09)), unit(-0.3, -0.6, -0.7), unit(-0.6, 0, 0.6))),
-        (0.19, ("gun", mag, mag_way, mag_palm)),
-        (MAG_OUT, ("gun", mag, mag_way, mag_palm)),
-        (0.29, ("gun", mag + Vector((0.01, 0, -0.12)), mag_way, mag_palm)),
-        (MAG_DROP, ("body",) + DROP),
-        (MAG_NEW, ("body",) + POUCH),
-        (0.52, ("body", POUCH[0] + Vector((-0.03, -0.08, 0.08)), unit(-0.2, -0.3, -1.0), unit(-0.8, 0.4, 0))),
-        (0.59, ("gun", mag + Vector((0.0, 0, -0.10)), mag_way, mag_palm)),
-        (MAG_IN, ("gun", mag, mag_way, mag_palm)),
-        (0.7, ("gun", mag + Vector((0.01, 0.0, -0.045)), mag_way, mag_palm)),
-        (0.78, ("gun", handle) + over),
-        (RACK_BACK, ("gun", handle + Vector((0, 0.09, 0))) + over),
-        (RACK_GO, ("gun", handle + Vector((0.01, 0.05, 0.03))) + over),
+        (0.0, guard, held),
+        (0.1, ("gun", MAG_WELL + Vector((0.05, -0.08, -0.08)), unit(-0.4, -0.9, -0.1), unit(-0.7, 0.1, 0.7)), HAND_OPEN),
+        (0.19, ("gun", mag, mag_way, mag_palm), HAND_OPEN),
+        (MAG_OUT, ("gun", mag, mag_way, mag_palm), MAG_CURL),
+        (0.29, ("gun", mag + Vector((0.01, 0, -0.12)), mag_way, mag_palm), MAG_CURL),
+        # Let go of, and the next one taken hold of in the pouch.
+        (MAG_DROP, ("body",) + DROP, HAND_OPEN),
+        (MAG_NEW, ("body",) + POUCH, MAG_CURL),
+        (0.52, ("body", POUCH[0] + Vector((-0.03, -0.08, 0.06)), unit(-0.6, -0.8, -0.2), unit(-0.8, 0.6, 0)), MAG_CURL),
+        (0.59, ("gun", mag + Vector((0.0, 0, -0.10)), mag_way, mag_palm), MAG_CURL),
+        (MAG_IN, ("gun", mag, mag_way, mag_palm), MAG_CURL),
+        (0.7, ("gun", mag + Vector((0.01, 0.0, -0.045)), mag_way, mag_palm), HAND_OPEN),
+        # The fingers hooked over the charging handle.
+        (0.78, ("gun", handle) + over, HOOK),
+        (RACK_BACK, ("gun", handle + Vector((0, 0.09, 0))) + over, HOOK),
+        (RACK_GO, ("gun", handle + Vector((0.01, 0.05, 0.03))) + over, HAND_OPEN),
         # Down the gun's left side, the fingers forward and the palm to the gun: from over the top
         # (palm down) to under the handguard (palm up) the hand rolls over in two quarter turns. Without
         # it the palm's way is blended straight through nothing and the wrist flips in a frame.
-        (0.9, ("gun", (handle + guard[1]) * 0.5 + Vector((0.06, 0.02, -0.03)), unit(-0.3, -1.0, 0.0), unit(-1.0, 0.0, 0.0))),
-        (0.94, ("gun", guard[1] + Vector((0.02, 0.04, -0.04)), guard[2], guard[3])),
+        (0.9, ("gun", (handle + guard[1]) * 0.5 + Vector((0.06, 0.02, -0.03)), unit(-0.3, -1.0, 0.0), unit(-1.0, 0.0, 0.0)), HAND_OPEN),
+        (0.94, ("gun", guard[1] + Vector((0.02, 0.04, -0.04)), guard[2], guard[3]), HAND_OPEN),
     ]
     hold_item(CURRENT, at, turn, left=left_keys(t, keys, at_of))
 
@@ -2282,15 +2126,17 @@ def reload_shell(t):
     trunk(-0.08 * work, 0.04 * work, 0.28 * work, 0.0, 0.0)
     guard = ("gun",) + stance_hand(CURRENT, "L")
     port = (Vector((0.0, -0.09, -0.03)), unit(0.0, -1.0, 0.2), unit(0, 0, 1.0))
-    keys = [(0.0, guard)]
-    for i, phase in enumerate(SHELLS_IN):
-        keys.append((phase - 0.08, ("body",) + SHELL_POUCH))
-        keys.append((phase - 0.02, ("gun", port[0] + Vector((0, 0.03, -0.04)), port[1], port[2])))
-        keys.append((phase, ("gun", port[0], port[1], port[2])))
+    held = GRIP_CURL[CURRENT]["L"]
+    keys = [(0.0, guard, held)]
+    for phase in SHELLS_IN:
+        # A shell pinched out of the pouch, and let go of as it is thumbed in.
+        keys.append((phase - 0.08, ("body",) + SHELL_POUCH, PINCH))
+        keys.append((phase - 0.02, ("gun", port[0] + Vector((0, 0.03, -0.04)), port[1], port[2]), PINCH))
+        keys.append((phase, ("gun", port[0], port[1], port[2]), HAND_OPEN))
     keys += [
-        (0.8, guard),
-        (PUMP_BACK, ("gun", guard[1] + Vector((0, 0.08, 0)), guard[2], guard[3])),
-        (PUMP_GO, guard),
+        (0.8, guard, held),
+        (PUMP_BACK, ("gun", guard[1] + Vector((0, 0.08, 0)), guard[2], guard[3]), held),
+        (PUMP_GO, guard, held),
     ]
     hold_item(CURRENT, at, turn, left=left_keys(t, keys, at_of))
 
@@ -2316,17 +2162,29 @@ def reload_revolver(t):
     trunk(-0.05 * work, 0.04 * work, 0.3 * work, 0.0, 0.0)
     grip = ("gun",) + stance_hand(CURRENT, "L")
     cylinder = (Vector((0.04, -0.03, 0.03)), unit(-0.2, -0.3, -1.0), unit(-1.0, 0, 0))
+    held = GRIP_CURL[CURRENT]["L"]
     keys = [
-        (0.0, grip),
-        (CYLINDER_OUT, ("gun",) + cylinder),
-        (0.26, ("gun", cylinder[0] + Vector((0.02, 0, -0.03)), cylinder[1], cylinder[2])),
-        (0.38, ("body",) + POUCH),
-        (0.5, ("gun", cylinder[0] + Vector((0.03, 0, 0.02)), unit(-0.3, -0.5, -1.0), unit(-1.0, 0, 0))),
-        (0.6, ("gun",) + cylinder),
-        (CYLINDER_IN, ("gun", cylinder[0] + Vector((0.03, 0, 0.0)), cylinder[1], cylinder[2])),
-        (0.86, grip),
+        (0.0, grip, held),
+        (CYLINDER_OUT, ("gun",) + cylinder, 0.9),
+        (0.26, ("gun", cylinder[0] + Vector((0.02, 0, -0.03)), cylinder[1], cylinder[2]), HAND_OPEN),
+        (0.38, ("body",) + ROUNDS, PINCH),
+        (0.5, ("gun", cylinder[0] + Vector((0.03, 0, 0.02)), unit(-0.3, -0.5, -1.0), unit(-1.0, 0, 0)), PINCH),
+        (0.6, ("gun",) + cylinder, 0.9),
+        (CYLINDER_IN, ("gun", cylinder[0] + Vector((0.03, 0, 0.0)), cylinder[1], cylinder[2]), 0.9),
+        (0.86, grip, held),
     ]
     hold_item(CURRENT, at, turn, left=left_keys(t, keys, at_of))
+
+
+def fists(fn):
+    """A clip whose hands are closed on something thin (`FIST`)."""
+
+    def posed(t):
+        for side in ("L", "R"):
+            curl_hand(side, FIST)
+        fn(t)
+
+    return posed
 
 
 def empty_handed(fn, curl=RELAXED):
@@ -2391,7 +2249,7 @@ def build_actions():
     bake("pistol_reload", RELOAD_FRAMES["pistol_reload"], reload_revolver, loop=False)
     CURRENT = "rifle"
     # Both hands on the club: whatever stance a club is held in.
-    bake("golf_swing", 150, golf_swing, loop=False)
+    bake("golf_swing", 150, fists(golf_swing), loop=False)
     # One hand on the disc, the other free: whatever stance a disc is held in.
     bake("disc_throw", 150, disc_throw, loop=False)
     # A zombie's own: its hands are empty, whatever stance it would have.
@@ -2401,21 +2259,21 @@ def build_actions():
     bake("zombie_rise", 240, empty_handed(zombie_rise, 0.6), loop=False)
     # Falling lets go of the item's grip too: shared by every stance.
     bake("freefall", 90, empty_handed(freefall, 0.15))
-    bake("chute", 120, empty_handed(chute, 1.3))
+    bake("chute", 120, fists(chute))
     # Up again after being knocked flat: one off the back, one off the belly.
     bake("getup_back", 54, empty_handed(getup_back, 0.1), loop=False)
     bake("getup_front", 54, empty_handed(getup_front, 0.1), loop=False)
     # The arms are on the poles, whatever is carried: every stance's.
-    bake("ski_glide", 120, ski_glide)
-    bake("ski_stride", 54, ski_stride(0.42, 0.5, 0.5))
-    bake("ski_pole", 60, ski_pole(0.46, 0.4, 0.75))
+    bake("ski_glide", 120, fists(ski_glide))
+    bake("ski_stride", 54, fists(ski_stride(0.42, 0.5, 0.5)))
+    bake("ski_pole", 60, fists(ski_pole(0.46, 0.4, 0.75)))
     # Poling hard: the same with everything thrown into it.
-    bake("ski_stride_hard", 54, ski_stride(0.62, 0.66, 0.68))
-    bake("ski_pole_hard", 60, ski_pole(0.64, 0.62, 1.05))
-    bake("ski_climb", 54, ski_climb)
-    bake("ski_tuck", 120, ski_tuck)
-    bake("ski_plow", 120, ski_plow)
-    bake("ski_air", 60, ski_air)
+    bake("ski_stride_hard", 54, fists(ski_stride(0.62, 0.66, 0.68)))
+    bake("ski_pole_hard", 60, fists(ski_pole(0.64, 0.62, 1.05)))
+    bake("ski_climb", 54, fists(ski_climb))
+    bake("ski_tuck", 120, fists(ski_tuck))
+    bake("ski_plow", 120, fists(ski_plow))
+    bake("ski_air", 60, fists(ski_air))
     # In the water the gun is put away: every stance's.
     bake("swim_tread", 72, empty_handed(swim_tread, 0.15))
     bake("swim_fwd", 48, empty_handed(swim_fwd, 0.1))
@@ -2441,8 +2299,8 @@ for obj in look_objects + weapon_objects:
     obj.name = "source_" + obj.name
     obj.data.name = "source_" + obj.data.name
 
-# The target's vertex groups, one per bone in its order: the skeleton, then the ends' bones.
-TGROUPS = {name: i for i, name in enumerate([*dummy.PARENT, *people.STUMPS])}
+# The target's vertex groups, one per bone in its order: the skeleton, the ends' bones, and what the right hand holds.
+TGROUPS = {name: i for i, name in enumerate([*dummy.PARENT, *people.STUMPS, "gun"])}
 target, people_bodies, JOINTS, TEXTURES = people.build(TGROUPS, (outfit_mat, gear_mat, skin_mat, uniform_mat), None if PLAIN else OUT.removesuffix(".glb"), arg("--keep"))
 people_objects = list(people_bodies.values())
 
@@ -2497,9 +2355,12 @@ def placed(name, p):
     return place(p) + (HIPS_SHIFT if name == "hips" else Vector())
 
 
-# The target's hands bend at the palm and again at the fingers, where the source's bend once: its curl
-# is shared between the two, and the thumb's likewise, so the hand closes into a fist.
-CURL_SPLIT = {f"{p}_{s}": f"{c}_{s}" for s in ("L", "R") for p, c in (("palm", "fingers"), ("thumb", "thumb2"))}
+# The target's fingers bend at the knuckles, the middle and the tips, and its thumb twice, where the source's bend once:
+# its curl is shared out down them, so the hand closes into a fist.
+CURL_SPLIT = {}
+for _s in ("L", "R"):
+    CURL_SPLIT[f"palm_{_s}"] = ((f"palm_{_s}", 0.35), (f"fingers_{_s}", 0.4), (f"tips_{_s}", 0.25))
+    CURL_SPLIT[f"thumb_{_s}"] = ((f"thumb_{_s}", 0.5), (f"thumb2_{_s}", 0.5))
 mover = retarget.Retarget(arm_obj, target, SOURCE_OF, REFERENCE, place=placed, moved=retarget_moved, split=CURL_SPLIT)
 
 
@@ -2563,7 +2424,7 @@ FROM_LIBRARY = [
 # Cycles whose feet are lined up with ours.
 STEPPING = {"zombie_walk"}
 # What the stance's clip turns when something is held: everything over the hips.
-UPPER_BODY = ["pelvis", "spine", "chest", "neck", "head"] + [f"{p}_{s}" for s in ("L", "R") for p in ("clavicle", "upper_arm", "forearm", "hand", "palm", "fingers", "thumb", "thumb2")]
+UPPER_BODY = ["pelvis", "spine", "chest", "neck", "head"] + [f"{p}_{s}" for s in ("L", "R") for p in ("clavicle", "upper_arm", "forearm", "hand", "palm", "fingers", "tips", "thumb", "thumb2")]
 if not library.available():
     sys.exit(f"The Universal Animation Library is not in {library.UAL}: see docs/PEOPLE.md.")
 LIBRARY = library.Library()
@@ -2840,29 +2701,24 @@ for name in OVERLAYS:
     for fc in [fc for fc in bag.fcurves if fc.data_path.split('"')[1] not in UPPER_BODY]:
         bag.fcurves.remove(fc)
 
-# Where the left hand holds what the right one does, per stance: a bone on the right hand that the left
-# hand lies on in the stance's idle (`grip`, `grip_pistol`, ...). The client pulls the left hand onto it
-# (ik.ts), so it stays on the gun whatever bends the arms apart: a blend, a flinch, the aim.
-GRIPS = {}
+# Where the left hand is from the right in each stance's idle: what the report below holds the stance's other clips to.
+LEFT_FROM_RIGHT = {}
 for stance in STANCES:
     target.animation_data.action = bpy.data.actions[STANCE_PREFIX[stance] + "idle"]
     scene.frame_set(0)
     bpy.context.view_layer.update()
-    right = target.pose.bones["hand_R"].matrix
-    left = target.pose.bones["hand_L"].matrix
-    GRIPS["grip" if stance == "rifle" else f"grip_{stance}"] = (stance, target.data.bones["hand_R"].matrix_local @ right.inverted() @ left)
+    LEFT_FROM_RIGHT[stance] = target.pose.bones["hand_R"].matrix.inverted() @ target.pose.bones["hand_L"].matrix
 
 
 def grip_off(clip, stance):
-    """How far clip `clip`'s left hand strays from the stance's grip at worst, metres."""
+    """How far clip `clip`'s left hand strays from where the stance's idle has it on the gun at worst, metres."""
     act = bpy.data.actions[clip]
     target.animation_data.action = act
-    marker = target.data.bones["hand_R"].matrix_local.inverted() @ GRIPS["grip" if stance == "rifle" else f"grip_{stance}"][1]
     worst = 0.0
     for f in range(int(act.frame_range[0]), int(act.frame_range[1]) + 1, 3):
         scene.frame_set(f)
         pbs = target.pose.bones
-        want = (pbs["hand_R"].matrix @ marker).to_translation()
+        want = (pbs["hand_R"].matrix @ LEFT_FROM_RIGHT[stance]).to_translation()
         worst = max(worst, (pbs["hand_L"].matrix.to_translation() - want).length)
     return worst
 
@@ -2992,9 +2848,11 @@ def target_hand(stance):
 
 
 # The guns on the target's right hand: each made where the source's hand holds it, moved with the
-# wrist to where the target's is, and bound in the hand's rest frame.
+# wrist to where the target's is, and bound to `gun`, a joint of the right hand that rests where the hand does.
 target_weapons = []
 TMUZZLES = {}
+# From each weapon's own space to its joint's (`gun`).
+ON_GUN = {}
 source_wrist = {}
 for stance in STANCES:
     reset_pose()
@@ -3006,12 +2864,13 @@ for wname, wstance, wparts, muzzle, mag in WEAPONS:
     hand, wrist = target_hand(wstance)
     to_rest = target.data.bones["hand_R"].matrix_local @ hand.inverted() @ Matrix.Translation(wrist - source_wrist[wstance])
     g = STANCES[wstance]["R"]
+    ON_GUN[wname] = target.data.bones["hand_R"].matrix_local.inverted() @ to_rest @ Matrix.Translation(g)
     for name, parts in ((f"weapon_{wname}", wparts), (f"weapon_{wname}_mag", mag)):
         if not parts:
             continue
         start_mesh()
         B.groups = TGROUPS
-        build_parts(parts, g, to_rest)
+        weapons.build_parts(B, parts, g, to_rest, "gun")
         obj, _ = make_object(name, B, target, TGROUPS)
         target_weapons.append(obj)
     if muzzle is not None:
@@ -3031,26 +2890,53 @@ for wname, wstance, wparts, muzzle, mag in WEAPONS:
         to_left = bones["hand_L"].matrix_local @ posed_l.inverted() @ posed_r @ bones["hand_R"].matrix_local.inverted() @ to_rest
         start_mesh()
         B.groups = TGROUPS
-        build_parts(mag, g, to_left, bone="hand_L")
+        weapons.build_parts(B, mag, g, to_left, "hand_L")
         obj, _ = make_object(f"mag_{wname}", B, target, TGROUPS)
         target_weapons.append(obj)
         target.animation_data.action = None
 target.animation_data.action = None
 bpy.context.view_layer.objects.active = target
 bpy.ops.object.mode_set(mode="EDIT")
-for bname, m in TMUZZLES.items():
+# `gun` carries what the right hand holds, and `grip` is where the left hand lies on it. Both rest where the right hand
+# does: only a weapon's own hold moves them.
+for bname, m, parent in [("gun", None, "hand_R"), ("grip", None, "gun")] + [(name, m, "gun") for name, m in TMUZZLES.items()]:
     eb = target.data.edit_bones.new(bname)
     eb.head = (0, 0, 0)
     eb.tail = (0, 0.05, 0)
-    eb.matrix = m
-    eb.parent = target.data.edit_bones["hand_R"]
-for bname, (stance, m) in GRIPS.items():
-    eb = target.data.edit_bones.new(bname)
-    eb.head = (0, 0, 0)
-    eb.tail = (0, 0.05, 0)
-    eb.matrix = m
-    eb.parent = target.data.edit_bones["hand_R"]
+    eb.matrix = m or target.data.edit_bones["hand_R"].matrix.copy()
+    eb.parent = target.data.edit_bones[parent]
 bpy.ops.object.mode_set(mode="OBJECT")
+
+# How the hands hold each weapon (`holds.py`), a clip each, `grip_<name>`: the fingers and thumbs closed on it, `gun`
+# where the weapon is in the right hand, and `grip` where the left hand is on the weapon. No clip of the body moves
+# those two, so in the clips the weapon is where the source's hand has it: the clients keep it there, bring the
+# hands to it and close them (ik.rs).
+# Each of those clips, and the joints it moves.
+HOLD_CLIPS = {}
+for wname, sides in holds.fit(GAUGE, target).items():
+    act = retarget.new_action(target, f"grip_{wname}")
+    for pb in target.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    keyed_bones = []
+    for side, (hand, at, curl, thumb) in sides.items():
+        if side == "R":
+            placed_as = {"gun": hand.matrix(at).inverted() @ ON_GUN[wname].inverted()}
+        else:
+            placed_as = {"grip": ON_GUN[wname] @ hand.matrix(at)}
+        for bname, m in placed_as.items():
+            target.pose.bones[bname].location = m.to_translation()
+            target.pose.bones[bname].rotation_quaternion = m.to_quaternion()
+        for bname, turn in hand.basis(curl, thumb).items():
+            target.pose.bones[bname].rotation_quaternion = turn
+        keyed_bones += [*placed_as, *hand.basis(curl, thumb)]
+    HOLD_CLIPS[act.name] = keyed_bones
+    for frame in (0, 1):
+        for bname in keyed_bones:
+            for path in ("location", "rotation_quaternion") if bname in ("gun", "grip") else ("rotation_quaternion",):
+                target.pose.bones[bname].keyframe_insert(path, frame=frame, group=bname)
+for pb in target.pose.bones:
+    pb.matrix_basis = Matrix.Identity(4)
+target.animation_data.action = None
 
 
 # --------------------------------------------------------------------------------------------------
@@ -3139,7 +3025,12 @@ def export():
         with open(written, "rb") as f:
             pictures[picture.name] = f.read()
         os.remove(written)
-    tracks, left, _, _ = gltf_prune.prune(OUT, only={name: UPPER_BODY for name in OVERLAYS}, hidden=people.STUMPS, images=pictures)
+    # Only a hold moves `gun` and `grip`, and a hold moves only the hands it has.
+    body = [b.name for b in target.data.bones if b.name not in ("gun", "grip")]
+    only = {act.name: body for act in bpy.data.actions}
+    only.update({name: UPPER_BODY for name in OVERLAYS})
+    only.update(HOLD_CLIPS)
+    tracks, left, _, _ = gltf_prune.prune(OUT, only=only, hidden=people.STUMPS, images=pictures)
     print(f"pruned {tracks} tracks to {left}")
 
 
