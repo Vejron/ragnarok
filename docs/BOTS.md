@@ -170,7 +170,6 @@ Nerve runs from 1 (calm) to 0 (`bots/nerve.rs`). It comes back at 0.06 a second,
 | What happens | Nerve lost |
 |---|---|
 | A hit | 0.25, plus 0.01 per point of damage |
-| A limb lost | 0.4 more |
 | A blast within 15 m | 0.15 |
 | An enemy round passing within 2.5 m, even through a wall | 0.12 |
 | A soldier on its side killed within 20 m | 0.3 |
@@ -183,7 +182,19 @@ While it fights at its distance it picks a stance every 1.5 to 4 s. Past 5 m it 
 
 ### Wounded and giving in
 
-A hurt bot in cover, unseen, bandages itself if it has a bandage (`bots/wounded.rs`). It does not [mend by itself](SOLDIER.md#bleeding-bandages-and-mending) as a player does. In a battle the badly hurt go to their side's [ambulance](GAME-MODES.md#the-ambulance), or lie and wait for it. A bot that has frozen with no cover to be found, within 25 m of its target, may give in. With courage under 0.35 and no friend within 15 m it surrenders for 20 s: hands up (`STANCE_SURRENDER`), not firing, ignored by other bots, then back to its route. With patience of 0.6 or more it plays dead for 15 s instead, lying still, and goes for anyone within 6 m, aim all ready.
+A hurt bot in cover, unseen, bandages itself if it has a bandage (`bots/wounded.rs`). It does not [mend by itself](SOLDIER.md#bandages-and-mending) as a player does. In a battle the badly hurt go to their side's [ambulance](GAME-MODES.md#the-ambulance). A bot that has frozen with no cover to be found, within 25 m of its target, may give in. With courage under 0.35 and no friend within 15 m it surrenders for 20 s: hands up (`STANCE_SURRENDER`), not firing, ignored by other bots, then back to its route. With patience of 0.6 or more it plays dead for 15 s instead, lying still, and goes for anyone within 6 m, aim all ready.
+
+### Passing out
+
+A bot on foot may pass out from a hit (`mechanics/faint.rs`), the police's officers too. It drops where it stands, a ragdoll, and lies there knowing nothing.
+
+- **When.** Any hit that leaves it with less than 50 of its 150 health can do it. The chance rises evenly from nothing at 50 to one in two with next to nothing left, and is half as large again after a hit in the head, the neck, a lung or the liver.
+- **Left alone.** No bot aims at it (`bots::left_alone`), it holds no ground, and a person can still finish it off.
+- **How it ends.** About two in three bleed to death, 20 to 40 s later, and the kill goes to whoever knocked them out, with that weapon. The rest come round after 10 to 20 s with the health they had, shaken (nerve 0.5 at the most), get up and go on.
+- **An ambulance** beside it stops the bleeding, and it comes round once it is over 50 health.
+- One that ends up in water or in an ape's hands comes round at once.
+
+People, civilians, zombies and whoever is in a vehicle never pass out.
 
 ### On patrol
 

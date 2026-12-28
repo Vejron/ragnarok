@@ -602,13 +602,12 @@ impl Game {
     /// civilians, under the same id so that everyone sees the same person get out, and civilians gone.
     fn street(&mut self) {
         use crate::entities::Health;
-        use crate::mechanics::{Civilian, TrafficCall, Wounds};
+        use crate::mechanics::{Civilian, TrafficCall};
         for call in std::mem::take(&mut self.world.traffic_calls) {
             match call {
                 TrafficCall::Afoot { driver: id, feet, yaw, hands_up, threat } => {
                     // What they took at the wheel goes with them.
                     let hp = self.world.entities.get::<Health>(id).map_or(PLAYER_MAX_HP, |health| health.hp);
-                    let wounds = self.world.entities.get::<Wounds>(id).copied();
                     self.world.entities.despawn(id);
                     let rng = &mut self.world.rng;
                     // The colour they were drawn in at the wheel, where they had no profile: their id's.
@@ -629,9 +628,6 @@ impl Game {
                     }
                     if let Some(mut health) = self.world.entities.get_mut::<Health>(id) {
                         health.hp = hp;
-                    }
-                    if let Some(wounds) = wounds {
-                        self.world.entities.insert(id, wounds);
                     }
                     self.broadcast(encode(&Profiles { tag: S_PROFILES, players: vec![profile_entry(&self.world, id)] }));
                 }

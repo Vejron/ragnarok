@@ -55,7 +55,7 @@ use crate::harm::Harm;
 use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGTH, SKUA_ARM_PIVOT, SKUA_ARM_X, BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
-use shared::protocol::{is_drone, DAMAGE_FRONT, LIMB_ALL, FLAG_LAMP, FLAG_RELOADING, LIMB_ARM_L, LIMB_ARM_R, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
+use shared::protocol::{is_drone, DAMAGE_FRONT, FLAG_LAMP, FLAG_RELOADING, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
 use looks::footfall::{SMASHED, STEP_FELT, STEP_SHAKE, step_dust};
 use worldmesh::ground::surface::SURFACE_GRASS;
 use shared::terrain::Bowl;
@@ -1672,6 +1672,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     // in the hand that fired it.
                     ServerMessage::Hit(hit) => {
                         let shake = harm.hit(&hit, now);
+                        // One that struck someone where it counts is told in a word.
+                        if let Some(word) = shared::anatomy::called(hit.part).filter(|_| hit.role == shared::protocol::HIT_DEALT) {
+                            notice.add(word, now);
+                        }
                         if let Some(sound) = &mut sound {
                             if hit.role == shared::protocol::HIT_DEALT { sound.hit(hit.kind == shared::protocol::HIT_KILL) } else { sound.hurt(f32::from(hit.amount)) }
                         }
@@ -1970,9 +1974,8 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // pulled on an empty one.
                 if let Some(own) = link.client.local_id.filter(|_| riding.is_none() && !link.client.dead()) {
                     let progress = link.client.vitals().map_or(0, |vitals| vitals.progress);
-                    let one_arm = link.client.own.as_ref().and_then(|own| own.limbs.as_ref()).is_some_and(|limbs| limbs.lost & (LIMB_ARM_L | LIMB_ARM_R) != 0);
                     if progress > 0 {
-                        heard_handling.extend(reloads.run(own, in_hand, Some(f32::from(progress) / 255.0), one_arm, seconds).map(|sound| (None, sound)));
+                        heard_handling.extend(reloads.run(own, in_hand, Some(f32::from(progress) / 255.0), seconds).map(|sound| (None, sound)));
                     }
                     let pulled = !idle && !trigger_spent && trigger.is_some_and(|state| state.changed_since_last_sync && state.current_state);
                     let empty = link.client.own.as_ref().and_then(|own| own.hotbar.as_ref()).and_then(|hotbar| hotbar.slots.get(usize::from(slot))).is_some_and(|held| held.item == in_hand && held.ammo == 0);
@@ -2139,7 +2142,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let fate = fates.soldier(shown.id, dead, limbs, seconds);
                         fated_of.insert(shown.id, fate);
                         // One blown to pieces has no body to fall.
-                        dolls.see(Fallen { key: shown.id, intact: fate.lost != gibs::ALL, down, dead, at: shown.position, velocity, lost: limbs & LIMB_ALL });
+                        dolls.see(Fallen { key: shown.id, intact: fate.lost != gibs::ALL, down, dead, at: shown.position, velocity, lost: limbs });
                     }
                 }
                 let moving = crate::figures::ragdolls(&mut dolls, &link.client.world.physics, eyes, seconds, models.people.as_mut().map(|people| &mut people.figures), models.apes.as_mut());
@@ -2154,8 +2157,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         let level = link.client.world.physics.water_surface(x as f32, z as f32);
                         splashes.wade(shown.id, [x, y - f64::from(centre), z], level, seconds);
                         if shown.kind == KIND_APE && flags.flags & (FLAG_RELOADING | FLAG_DEAD) == FLAG_RELOADING {
-                            let one_arm = shown.entity.limbs.as_ref().is_some_and(|limbs| limbs.lost & (LIMB_ARM_L | LIMB_ARM_R) != 0);
-                            heard_handling.extend(reloads.run(shown.id, flags.held, None, one_arm, seconds).map(|sound| (Some(shown.position), sound)));
+                            heard_handling.extend(reloads.run(shown.id, flags.held, None, seconds).map(|sound| (Some(shown.position), sound)));
                         }
                     }
                     // An ape: on its hands, its arms bent to where the server says they are, and
@@ -2263,7 +2265,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         // where the pose has it, and nothing lost is drawn. A body killed outright
                         // is thrown the way the blow went.
                         let dead = flags.flags & FLAG_DEAD != 0;
-                        let limbs = shown.entity.limbs.as_ref().map_or(0, |limbs| limbs.lost);
                         // The dead lie on the ground, whatever height the server's body has.
                         let lying = if dead { ground } else { y + f64::from(stood.offset[1]) };
                         let mut position = [x + f64::from(stood.offset[0] + fated.offset[0]), lying, z + f64::from(stood.offset[2] + fated.offset[2])];
@@ -2308,14 +2309,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         if fated.thrown != 0 {
                             gibs.throw(people.pieces(shown.kind, shown.id), fated.thrown, &posed, fated.yaw, fated.power, &mut engine.particles);
                         }
-                        // Their stumps spray, then drip while they bleed, and a crawler smears the ground.
-                        if fated.lost != gibs::ALL {
-                            let wounded = gibs::Wounded { id: shown.id, limbs, severed: gibs::severed(fated.thrown), dead, posed: &posed };
-                            bleeds.soldier(&wounded, &people.stumps, seconds, &mut engine.particles, &mut bled);
-                        }
                         if fated.lost == gibs::ALL {
                             continue;
                         }
+                        // The stump of a limb just taken sprays.
+                        bleeds.sever(shown.id, gibs::severed(fated.thrown));
+                        bleeds.soldier(shown.id, &posed, &people.stumps, seconds, &mut engine.particles, &mut bled);
                         gibs::fold(&mut joints, pose as usize, &people.folding, fated.lost);
                         // A gun falls with the hand that held it.
                         let parts = if fated.lost & gibs::RIGHT_HAND != 0 { [parts[0], None] } else { parts };
@@ -3046,7 +3045,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 headlights.keep(|id| marked.contains(&id));
                 gunfire.blasted.clear();
                 fates.sweep();
-                bleeds.sweep();
                 wears.sweep();
                 shed.sweep();
                 if let Some(airfields) = &airfields {
@@ -3312,8 +3310,6 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 let map = wrist_at.map(|(_, orientation, _)| wrist::Around { at: [floor[0] + f64::from(head[0]), floor[2] + f64::from(head[2])], facing: [ax, az], north: wrist::north(orientation), others: &others });
                 let seen = wrist::Seen {
                     hp: vitals.map_or(0, |vitals| vitals.hp),
-                    parts: vitals.map_or([0; 5], |vitals| vitals.parts),
-                    limbs: own.and_then(|own| own.limbs.as_ref()).map_or(0, |limbs| limbs.lost),
                     progress: vitals.map_or(0.0, |vitals| f32::from(vitals.progress) / 255.0),
                     slots: own.and_then(|own| own.hotbar.as_ref()).map(|hotbar| &hotbar.slots[..]),
                     selected: usize::from(slot),

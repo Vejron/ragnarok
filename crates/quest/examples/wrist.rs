@@ -6,8 +6,8 @@
 //! cargo run --release -p vkengine --example shot -- --at 300,-528 --panel /tmp/wrist.lines --out wrist.png
 //! ```
 //!
-//! The first argument is what the player is: `whole` (unhurt, a rifle in hand), `hurt` (an arm lost
-//! and a leg's stump bleeding, reloading, in a link that is reconnecting, after two kills),
+//! The first argument is what the player is: `whole` (unhurt, a rifle in hand), `hurt` (badly,
+//! reloading, in a link that is reconnecting, after two kills),
 //! `driving` (in a car), `pilot` (flying a helicopter), `captain` (in a submarine at launch depth), `gunner` (at a tank's gun, loading), `battle` (as a regementsförvaltare in one, a tank and an ambulance of their side to the south-east and an enemy's ambulance to the north-west), `front` (the same in a front, one attack on its way to the north-east and another about to set out), `dead` or `ghost`. The second is the file to write (`hud::write_lines`).
 //! The map is of Umeå round 300, -528, the player facing north-east, with an ally to the south, a
 //! police car to the west and a bot that has just fired to the north.
@@ -16,10 +16,10 @@ use anyhow::{Result, bail};
 use client_core::messages::ServerMessage;
 use quest::wrist::{Gun, Life, Rotor, Seen, Voice, Wrist};
 use quest::wrist::Around;
-use shared::consts::{GHOST_BLOCK_ENEMY, HEAD_HP, KIND_BV206, KIND_POLICE_CAR, KIND_SOLDIER, KIND_TANK, LIMB_HP, TEAM_BLUE, TEAM_RED};
+use shared::consts::{GHOST_BLOCK_ENEMY, KIND_BV206, KIND_POLICE_CAR, KIND_SOLDIER, KIND_TANK, TEAM_BLUE, TEAM_RED};
 use shared::ranks::{LOSSES, RANKS};
 use shared::items::{ITEM_AK5, ITEM_BANDAGE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER};
-use shared::protocol::{ALARM_ATTACK, Front, FrontOrder, FrontPlace, FrontVehicle, ORDER_ATTACK, ORDER_RAID, ItemSlot, Kill, Loss, S_FRONT, S_TOLL, Toll, LIMB_ARM_L, LIMB_BLEED_SHIFT, LIMB_LEG_R, ProfileEntry, Profiles, S_KILL, S_PROFILES};
+use shared::protocol::{ALARM_ATTACK, Front, FrontOrder, FrontPlace, FrontVehicle, ORDER_ATTACK, ORDER_RAID, ItemSlot, Kill, Loss, S_FRONT, S_TOLL, Toll, ProfileEntry, Profiles, S_KILL, S_PROFILES};
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -35,7 +35,7 @@ fn main() -> Result<()> {
     let others = [(2, KIND_SOLDIER, [at[0] + 20.0, at[1] + 120.0]), (9, KIND_POLICE_CAR, [at[0] - 150.0, at[1] + 30.0])];
     let facing = [std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2];
     let map = Some(Around { at, facing, north: [0.0, 1.0], others: &others });
-    let whole = Seen { hp: 150, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(&slots), selected: 0, life: Life::Alive, link: None, vehicle: None, gun: None, rotor: None, depth: None, map, voice: None };
+    let whole = Seen { hp: 150, progress: 0.0, slots: Some(&slots), selected: 0, life: Life::Alive, link: None, vehicle: None, gun: None, rotor: None, depth: None, map, voice: None };
     let mut wrist = Wrist::default();
     let me = Some(1);
     let profile = |id: u32, name: &str, team: u8, bot: bool| ProfileEntry { id, name: name.into(), color: 0, team, bot };
@@ -47,8 +47,7 @@ fn main() -> Result<()> {
         "hurt" => {
             wrist.heard(&kill(1, 2, 1), me, 1.0);
             wrist.heard(&kill(3, 1, 4), me, 2.0);
-            let limbs = LIMB_ARM_L | LIMB_LEG_R | (LIMB_LEG_R << LIMB_BLEED_SHIFT);
-            Seen { hp: 41, parts: [30, 0, 52, 18, 0], limbs, progress: 0.6, link: Some("Reconnecting: the server went quiet"), ..whole }
+            Seen { hp: 41, progress: 0.6, link: Some("Reconnecting: the server went quiet"), ..whole }
         }
         "voice" => Seen { voice: Some(Voice { channel: "AB12", heard: 2, talking: false, speaking: &[2], deaf: None }), ..whole },
         "driving" => Seen { vehicle: Some(("Volvo 240", 0.55)), selected: 4, ..whole },

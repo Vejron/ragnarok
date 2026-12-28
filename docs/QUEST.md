@@ -506,7 +506,8 @@ A Titan ([TITAN.md](TITAN.md)) is boarded from between its feet, and the pilot's
   angle from where the head faces**, between the two eyes' forwards, so it sits at infinity in both: a
   headset's eyes are turned outwards, and by each eye's own forward the arcs stood in two places.
 - **The dead sink** over `DYING` (1.2 s) by the ape's middle; nothing shakes the view. **The hands
-  feel** hits taken and dealt (`harm.rs`, a second haptic action `thump`).
+  feel** hits taken and dealt (`harm.rs`, a second haptic action `thump`), and one dealt where it counts is told
+  before the eyes (`notice.rs`), as "Heart".
 - **Blood** (`effects::blood`) comes from the struck part as posed (`gibs::wound`), and **bodies come
   apart** (`gibs.rs`): each outfit is cut at load into ten rigid pieces by the joint that moves each
   triangle most, and a lost piece is folded out of the pose (its joints' matrices made nought) and
@@ -517,8 +518,7 @@ A Titan ([TITAN.md](TITAN.md)) is boarded from between its feet, and the pilot's
 
 The browser's HUD (`client/src/hud/`) on the back of the left forearm (`wrist.rs`), as a watch: a
 panel 14 × 9 cm and the map beside it, fading in as the wrist turns to the eyes (`FACING`, 63° to 41°
-from square on), so nothing is fixed in the view. It shows the body coloured by what is left of each
-part, the health, kills and deaths, what is in hand, the hotbar with the browser's icons, the seat's
+from square on), so nothing is fixed in the view. It shows the health, kills and deaths, what is in hand, the hotbar with the browser's icons, the seat's
 vehicle and gun, the link's trouble, the last kills, who speaks on the voice channel, and death or the
 ghost. In a battle it also has one's rank with its insignia, the front, and under that what each side has
 lost; what one has just earned comes before the eyes for a moment (`notice.rs`), as "+5 Junction taken", and so

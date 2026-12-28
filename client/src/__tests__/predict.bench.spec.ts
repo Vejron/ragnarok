@@ -24,7 +24,7 @@ it.skipIf(!process.env.BENCH)('prediction hot paths', { timeout: 300_000 }, asyn
   const results: Record<string, number> = {}
   const walk = (seq: number): InputFrame => ({ seq, strafe: Math.round(Math.sin(seq / 50) * 127), forward: 127, yaw: (seq * 10) % 6000, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
   const drive = (seq: number): InputFrame => ({ seq, strafe: Math.round(Math.sin(seq / 25) * 100), forward: Math.floor(seq / 90) % 3 === 2 ? -127 : 127, yaw: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null, buttons: 0 })
-  const start: CharacterState = { position: [0, 3, 0], yaw: 0, vy: 0, grounded: false, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false }
+  const start: CharacterState = { position: [0, 3, 0], yaw: 0, vy: 0, grounded: false, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false }
 
   /** `ticks` inputs stepped as they are made. */
   const soldierApply = (ticks: number) => {

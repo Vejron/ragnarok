@@ -849,7 +849,8 @@ struct Ambulances {
     /// How far through what they have done it has read.
     treated: bevy_ecs::message::MessageCursor<crate::events::Treated>,
     health: u32,
-    limbs: u32,
+    /// How many it woke who had passed out.
+    woken: u32,
     /// Whoever got anything of it, by the minute, so that one healed twice counts twice.
     healed: std::collections::HashSet<(u32, u32)>,
     /// How often one set out to fetch somebody, and how often somebody walked to one.
@@ -857,18 +858,31 @@ struct Ambulances {
     walks: u32,
     out: [Vec<u32>; 2],
     walking: [usize; 2],
-    /// Ticks one was out, and ticks soldiers had a leg gone.
+    /// Ticks one was out.
     fetching: u32,
-    legless: u32,
+    /// How many passed out, and how it ended for those who died of it, bled to death or killed where they lay.
+    out_cold: std::collections::HashSet<u32>,
+    fainted: u32,
+    bled: u32,
+    finished: u32,
+    died: bevy_ecs::message::MessageCursor<crate::events::Died>,
 }
 
 impl Ambulances {
     fn tick(&mut self, game: &crate::game::Game) {
         for treated in self.treated.read(game.world.events::<crate::events::Treated>()) {
             self.health += u32::from(treated.health);
-            self.limbs += u32::from(treated.limb);
+            self.woken += u32::from(treated.woken);
             self.healed.insert((treated.victim, game.world.tick / (60 * TICK_RATE)));
         }
+        for died in self.died.read(game.world.events::<crate::events::Died>()) {
+            if self.out_cold.contains(&died.victim) {
+                *if died.style == shared::protocol::DEATH_BLED { &mut self.bled } else { &mut self.finished } += 1;
+            }
+        }
+        let now: std::collections::HashSet<u32> = game.world.entities.ids::<crate::entities::With<crate::mechanics::faint::Unconscious>>().into_iter().collect();
+        self.fainted += now.difference(&self.out_cold).count() as u32;
+        self.out_cold = now;
         let director = game.director.as_ref().unwrap();
         for side in [0, 1] {
             let out = director.fetching(side);
@@ -879,13 +893,12 @@ impl Ambulances {
             self.walks += walking.saturating_sub(self.walking[side]) as u32;
             self.walking[side] = walking;
         }
-        let legs = shared::protocol::LIMB_LEGS;
-        self.legless += game.world.entities.all::<Player>().filter(|(id, _)| game.world.entities.alive(*id) && crate::mechanics::limbs_lost(&game.world, *id) & legs != 0).count() as u32;
     }
 
     fn print(&self) {
         let seconds = |ticks: u32| ticks / TICK_RATE;
-        println!("AMBULANCES healed {} soldiers of {} health and {} limbs, fetched {} in {} s, {} walked to one; {} s with a leg gone", self.healed.len(), self.health, self.limbs, self.fetches, seconds(self.fetching), self.walks, seconds(self.legless));
+        println!("PASSED OUT {}: {} bled to death, {} were killed where they lay, the rest came round", self.fainted, self.bled, self.finished);
+        println!("AMBULANCES healed {} soldiers of {} health and woke {}, set out for {} in {} s, {} walked to one", self.healed.len(), self.health, self.woken, self.fetches, seconds(self.fetching), self.walks);
     }
 }
 
@@ -1936,13 +1949,11 @@ fn stood(game: &mut crate::game::Game, vid: u32) -> [f32; 2] {
     middle(game, vid)
 }
 
-/// A rifleman of blue's on foot, put at `at` with `lost` gone and `hp` left.
-fn hurt_rifleman(game: &mut crate::game::Game, at: [f32; 2], lost: u8, hp: u8) -> u32 {
+/// A rifleman of blue's on foot, put at `at` with `hp` left.
+fn hurt_rifleman(game: &mut crate::game::Game, at: [f32; 2], hp: u8) -> u32 {
     let id = game.world.entities.all::<Player>().filter(|(_, player)| player.team == TEAM_BLUE && player.name.starts_with("Rifleman")).map(|(id, _)| id).min().unwrap();
     put_down(game, id, at);
     game.world.entities.get_mut::<crate::entities::Health>(id).unwrap().hp = hp;
-    let taken = std::array::from_fn(|part| if part < 4 && lost & (1 << part) != 0 { shared::consts::LIMB_HP } else { 0 });
-    game.world.entities.insert(id, crate::mechanics::Wounds { lost, bleeding: lost, taken });
     id
 }
 
@@ -1951,13 +1962,13 @@ pub(super) fn put_down(game: &mut crate::game::Game, id: u32, [x, z]: [f32; 2]) 
 }
 
 #[test]
-fn an_ambulance_stands_behind_the_front_and_goes_to_a_soldier_who_has_lost_a_leg() {
-    use shared::protocol::LIMB_LEG_L;
+fn an_ambulance_stands_behind_the_front_and_goes_to_a_soldier_who_has_passed_out() {
     let (mut game, vid) = with_an_ambulance(1);
     let stand = stood(&mut game, vid);
     assert!((130.0..200.0).contains(&(200.0 - stand[0])), "{stand:?}");
     let down = [stand[0] - 110.0, stand[1] + 30.0];
-    let id = hurt_rifleman(&mut game, down, LIMB_LEG_L, 60);
+    let id = hurt_rifleman(&mut game, down, 30);
+    crate::mechanics::faint::for_tests::knock_out(&mut game.world, id, 60);
     assert!(until(&mut game, 10, |game| game.director.as_ref().unwrap().fetching(0) == [id]), "it sets out");
     assert!(until(&mut game, 60, |game| !crate::mechanics::aid::ails(&game.world, id)), "{id} at {:?}, the ambulance at {:?}", crate::mechanics::position_of(&game.world, id), middle(&game, vid));
     assert!(game.world.entities.alive(id));
@@ -1969,7 +1980,6 @@ fn an_ambulance_stands_behind_the_front_and_goes_to_a_soldier_who_has_lost_a_leg
 
 #[test]
 fn an_ambulance_does_not_go_to_someone_with_an_enemys_tank_near() {
-    use shared::protocol::LIMB_LEG_L;
     let (mut game, vid) = with_an_ambulance(1);
     let stand = stood(&mut game, vid);
     let down = [stand[0] - 110.0, stand[1]];
@@ -1978,7 +1988,8 @@ fn an_ambulance_does_not_go_to_someone_with_an_enemys_tank_near() {
     let driver = game.world.entities.all::<Player>().find(|(id, player)| player.team == TEAM_RED && game.world.entities.alive(*id)).unwrap().0;
     crate::mechanics::alight(&mut game.world, driver);
     assert!(crate::mechanics::seat(&mut game.world, driver, tank, 0));
-    let id = hurt_rifleman(&mut game, down, LIMB_LEG_L, 60);
+    let id = hurt_rifleman(&mut game, down, 30);
+    crate::mechanics::faint::for_tests::knock_out(&mut game.world, id, 60);
     assert!(!until(&mut game, 8, |game| !game.director.as_ref().unwrap().fetching(0).is_empty()));
     crate::mechanics::remove_vehicle(&mut game.world, tank);
     put_down(&mut game, driver, [500.0, 0.0]);
@@ -1988,10 +1999,9 @@ fn an_ambulance_does_not_go_to_someone_with_an_enemys_tank_near() {
 
 #[test]
 fn a_badly_hurt_rifleman_walks_to_the_ambulance_and_back_to_the_fight() {
-    use shared::protocol::LIMB_ARM_R;
     let (mut game, vid) = with_an_ambulance(1);
     let stand = stood(&mut game, vid);
-    let id = hurt_rifleman(&mut game, [stand[0] + 70.0, stand[1] + 10.0], LIMB_ARM_R, 25);
+    let id = hurt_rifleman(&mut game, [stand[0] + 70.0, stand[1] + 10.0], 25);
     assert!(until(&mut game, 60, |game| !crate::mechanics::aid::ails(&game.world, id)), "at {:?}, the ambulance at {:?}", crate::mechanics::position_of(&game.world, id), middle(&game, vid));
     assert!(game.world.entities.alive(id));
     assert!(until(&mut game, 60, |game| crate::mechanics::position_of(&game.world, id).is_some_and(|at| at[0] > stand[0] + 60.0)), "and on again");
@@ -2048,7 +2058,6 @@ fn no_bot_fires_at_an_ambulance_or_its_crew_and_those_in_it_take_no_ground() {
 
 #[test]
 fn a_person_at_the_wheel_of_an_ambulance_earns_merit_by_the_wounded_but_not_by_themselves() {
-    use shared::protocol::{LIMB_ARM_L, LIMB_LEG_L};
     let (mut game, vid) = with_an_ambulance(1);
     let person = join(&mut game, "blue");
     game.world.entities.remove::<crate::mechanics::Ghost>(person);
@@ -2064,16 +2073,16 @@ fn a_person_at_the_wheel_of_an_ambulance_earns_merit_by_the_wounded_but_not_by_t
     let id = id.unwrap_or(driver);
     for _ in 0..2 {
         put_down(&mut game, id, [at[0] + 5.0, at[1]]);
-        game.world.entities.insert(id, crate::mechanics::Wounds { lost: LIMB_ARM_L | LIMB_LEG_L, bleeding: 0, taken: [0; 5] });
-        game.world.entities.get_mut::<crate::entities::Health>(id).unwrap().hp = shared::consts::PLAYER_MAX_HP - 55;
-        for _ in 0..17 * TICK_RATE {
+        game.world.entities.get_mut::<crate::entities::Health>(id).unwrap().hp = 40;
+        crate::mechanics::faint::for_tests::knock_out(&mut game.world, id, 60);
+        for _ in 0..20 * TICK_RATE {
             put_down(&mut game, id, [at[0] + 5.0, at[1]]);
             game.step();
         }
         assert!(!crate::mechanics::aid::ails(&game.world, id));
     }
-    // Four limbs, and twice 55 health.
-    assert_eq!(merit_of(&game.world, person).points, 5);
+    // Twice 110 health, and twice a man woken.
+    assert_eq!(merit_of(&game.world, person).points, 220 / 100 + 2);
 }
 
 /// A battle on open ground with a Huey a side and nobody else, for the points at `points` between bases 700 m either side

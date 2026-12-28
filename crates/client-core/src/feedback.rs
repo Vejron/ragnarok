@@ -190,7 +190,7 @@ mod tests {
     use std::f32::consts::FRAC_PI_2;
 
     fn hit(role: u8, kind: u8, amount: u8, bearing: Option<f32>) -> Hit {
-        Hit { tag: S_HIT, role, kind, amount, weapon: 0, bearing: bearing.map(to_mrad), x: 0, y: 0, z: 0, target: 0 }
+        Hit { tag: S_HIT, role, kind, amount, weapon: 0, bearing: bearing.map(to_mrad), x: 0, y: 0, z: 0, target: 0, part: 0 }
     }
 
     #[test]

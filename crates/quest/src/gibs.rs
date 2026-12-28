@@ -1,15 +1,14 @@
 //! How a soldier comes apart (the browser's `gibs.ts` and `gore.ts`): their outfit cut into rigid
 //! pieces, one a limb, each riding the joint that moves it most, so a piece can be taken out of the
 //! pose and thrown. A headshot takes the head off and the neck sprays; overkill throws every piece;
-//! a limb the server says is lost (`Limbs`, which a blast or a car takes) is thrown off.
+//! a limb their death took (`Limbs`, by a blast or an ape's hands) is thrown off.
 //! A thrown piece tumbles, bleeds as it flies, lands, lies `LIE` seconds and shrinks away.
-//! A stump sprays as its limb comes off, then drips and spots the ground for as long as the server
-//! says it bleeds, and a soldier with no legs left smears the ground as they crawl (`Bleeds`).
+//! A stump sprays as its limb comes off (`Bleeds`).
 //! A hit bleeds from the part it struck as the figure is posed (`wound`), and a round leaves the
 //! muzzle of the gun as it is drawn in their hands (`Posed::at`).
 
 use std::collections::HashMap;
-use shared::protocol::{DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, Kill, LIMB_ALL, PART_HEAD, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS};
+use shared::protocol::{DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, Kill, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD, PART_REGION};
 use shared::quat::{from_axes, rotate, times};
 use vkengine::effects;
 use vkengine::engine::{Body, FigureData, Finish, MeshData, ShapeId};
@@ -57,14 +56,6 @@ const THROW_SECONDS: f32 = 0.45;
 /// How long a stump sprays after its limb comes off, seconds, and the drops a second it throws at first.
 const SPRAY: f32 = 2.5;
 const SPRAY_DROPS: f32 = 60.0;
-/// Seconds between a bleeding stump's drips (the browser's `DRIP_MS`), and the drops in each.
-const STUMP_DRIP: f32 = 0.25;
-const STUMP_DROPS: usize = 3;
-/// Seconds between the spots a bleeding soldier leaves on the ground under them.
-const SPOT: f32 = 0.6;
-/// How far a legless soldier crawls between the stains of their smear, metres, and how wide one is.
-const SMEAR_STEP: f64 = 0.35;
-const SMEAR_SIZE: f32 = 0.22;
 /// Each `LIMB_*` bit's stump: the bone of its end, which stands where the limb is cut through.
 const LIMB_ROOTS: [(u8, &str); 4] = [(LIMB_ARM_L, "stump_upper_arm_L"), (LIMB_ARM_R, "stump_upper_arm_R"), (LIMB_LEG_L, "stump_thigh_L"), (LIMB_LEG_R, "stump_thigh_R")];
 /// Each bone a limb is cut through when it comes off, and the bone below it.
@@ -314,15 +305,16 @@ pub fn bones(rig: &Rig) -> Vec<Bone> {
     bones
 }
 
-/// The pieces of `PIECES` a hit on `part` (`PART_*`, a limb by its `LIMB_*` bit) may be on.
+/// The pieces of `PIECES` a hit on `part` (`PART_*`, or a limb's `LIMB_*`) may be on.
 fn pieces_struck(part: u8) -> &'static [usize] {
+    let part = part & PART_REGION;
     if part == PART_HEAD {
         return &[HEAD];
     }
     LIMB_PIECES.iter().find(|(limb, _)| *limb == part).map_or(&[TORSO], |(_, pieces)| pieces)
 }
 
-/// Where a hit on `part` (`PART_*`, a limb by its `LIMB_*` bit) is on a figure posed as `posed`:
+/// Where a hit on `part` (`PART_*`, or a limb's `LIMB_*`) is on a figure posed as `posed`:
 /// on the part's bones at the point nearest `near` (where the server says it struck, metres), out
 /// from there towards it by at most `FLESH`; with nothing to go by, the middle of the part. None if
 /// the rig has no bone of the part.
@@ -364,7 +356,7 @@ pub fn severed(thrown: Lost) -> u8 {
 }
 
 /// The pieces a death of `style` (`DEATH_*`) takes off: the head for a headshot, everything for
-/// overkill. A blast's or a car's limbs come off by `Limbs`.
+/// overkill. A limb a blast took comes off by `Limbs`.
 pub fn death_lost(style: u8) -> Lost {
     match style {
         DEATH_HEAD => 1 << HEAD,
@@ -627,7 +619,7 @@ impl Fates {
         if let Some((_, _, since, _)) = &mut fate.died {
             *since += seconds;
         }
-        let lost = limbs_lost(limbs & LIMB_ALL) | fate.taken;
+        let lost = limbs_lost(limbs) | fate.taken;
         let thrown = if known { lost & !fate.lost } else { 0 };
         fate.lost = lost;
         let (yaw, power, since, style) = fate.died.unwrap_or((0.0, 0.0, 0.0, DEATH_BODY));
@@ -656,99 +648,50 @@ impl Fates {
     }
 }
 
-/// How each soldier in sight bleeds from where they have lost limbs.
+/// The stumps of the soldiers in sight that still spray.
 #[derive(Default)]
 pub struct Bleeds {
-    soldiers: HashMap<u32, Bleeding>,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Bleeding {
-    /// Seconds each stump has still to spray, by `LIMB_ROOTS`.
-    spray: [f32; 4],
-    /// Seconds to the next drip and the next spot on the ground.
-    drip: f32,
-    spot: f32,
-    /// Where the last stain of a crawler's smear was laid.
-    crawled: Option<[f64; 3]>,
-    seen: bool,
-}
-
-/// A soldier in sight as their stumps bleed: `limbs` is their `Limbs::lost` (lost limbs low,
-/// bleeding stumps above `LIMB_BLEED_SHIFT`) and `severed` the limbs lost since the last frame.
-pub struct Wounded<'a> {
-    pub id: u32,
-    pub limbs: u8,
-    pub severed: u8,
-    pub dead: bool,
-    pub posed: &'a Posed<'a>,
+    /// Seconds each stump of a soldier's has still to spray, by `LIMB_ROOTS`.
+    sprays: HashMap<u32, [f32; 4]>,
 }
 
 impl Bleeds {
-    /// One frame of `seconds` of a soldier `wounded`, whose rig's stumps are `stumps`: a limb just
-    /// lost leaves its stump spraying, a bleeding stump drips and spots the ground under them, and
-    /// a legless one still alive smears it as they crawl. Where blood is to stain the ground is
-    /// added to `landed`.
-    pub fn soldier(&mut self, wounded: &Wounded, stumps: &[Stump], seconds: f32, pool: &mut Pool, landed: &mut Vec<Landed>) {
-        let bleeding = (wounded.limbs >> LIMB_BLEED_SHIFT) & LIMB_ALL;
-        let state = self.soldiers.entry(wounded.id).or_default();
-        state.seen = true;
-        let posed = wounded.posed;
-        let at = |stump: &Stump| -> [f64; 3] { posed.at(stump.joint, stump.at).unwrap_or([posed.position[0], posed.position[1] + 1.2, posed.position[2]]) };
-        let dripping = state.drip <= seconds;
-        state.drip = if dripping { STUMP_DRIP } else { state.drip - seconds };
-        for stump in stumps {
-            let Some(slot) = LIMB_ROOTS.iter().position(|(limb, _)| *limb == stump.limb) else { continue };
-            if wounded.severed & stump.limb != 0 {
-                state.spray[slot] = SPRAY;
-            }
-            let spray = &mut state.spray[slot];
-            if *spray > 0.0 {
-                *spray -= seconds;
-                let strength = (*spray / SPRAY).max(0.0);
-                let owed = SPRAY_DROPS * strength * seconds;
-                let drops = owed.floor() as usize + usize::from(pool.roll(0.0, 1.0) < owed.fract());
-                effects::drip(pool, at(stump), drops, 0.6 + 2.4 * strength, posed.ground);
-                if *spray <= 0.0 {
-                    let pooled = at(stump);
-                    landed.push(Landed { at: [pooled[0], posed.ground, pooled[2]], size: 0.3 });
-                }
-            } else if dripping && bleeding & stump.limb != 0 {
-                effects::drip(pool, at(stump), STUMP_DROPS, 0.6, posed.ground);
-            }
-        }
-        if bleeding == 0 {
-            state.spot = 0.0;
-            state.crawled = None;
+    /// The limbs in `severed` (`LIMB_*`) have just come off soldier `id`: their stumps spray from now on.
+    pub fn sever(&mut self, id: u32, severed: u8) {
+        if severed == 0 {
             return;
         }
-        state.spot -= seconds;
-        if state.spot <= 0.0 {
-            state.spot = SPOT;
-            let (dx, dz) = (pool.roll(-0.3, 0.3), pool.roll(-0.3, 0.3));
-            let spot = [posed.position[0] + f64::from(dx), posed.ground, posed.position[2] + f64::from(dz)];
-            landed.push(Landed { at: spot, size: pool.roll(0.06, 0.14) });
-        }
-        // With no legs they crawl, and drag the blood behind them.
-        if wounded.limbs & LIMB_LEGS == LIMB_LEGS && !wounded.dead {
-            let here = [posed.position[0], posed.ground, posed.position[2]];
-            if state.crawled.is_none_or(|was| (here[0] - was[0]).hypot(here[2] - was[2]) >= SMEAR_STEP) {
-                landed.push(Landed { at: here, size: SMEAR_SIZE * pool.roll(0.8, 1.2) });
-                state.crawled = Some(here);
+        for (left, (limb, _)) in self.sprays.entry(id).or_default().iter_mut().zip(LIMB_ROOTS) {
+            if severed & limb != 0 {
+                *left = SPRAY;
             }
-        } else {
-            state.crawled = None;
         }
     }
 
-    /// Forgets those not seen since the last sweep.
-    pub fn sweep(&mut self) {
-        self.soldiers.retain(|_, state| std::mem::take(&mut state.seen));
+    /// One frame of `seconds` of soldier `id`, posed as `posed`, whose rig's stumps are `stumps`: those that spray do.
+    /// Where blood is to stain the ground is added to `landed`.
+    pub fn soldier(&mut self, id: u32, posed: &Posed, stumps: &[Stump], seconds: f32, pool: &mut Pool, landed: &mut Vec<Landed>) {
+        let Some(sprays) = self.sprays.get_mut(&id) else { return };
+        for stump in stumps {
+            let Some(left) = LIMB_ROOTS.iter().position(|(limb, _)| *limb == stump.limb).map(|slot| &mut sprays[slot]).filter(|left| **left > 0.0) else { continue };
+            *left -= seconds;
+            let strength = (*left / SPRAY).max(0.0);
+            let owed = SPRAY_DROPS * strength * seconds;
+            let drops = owed.floor() as usize + usize::from(pool.roll(0.0, 1.0) < owed.fract());
+            let at = posed.at(stump.joint, stump.at).unwrap_or([posed.position[0], posed.position[1] + 1.2, posed.position[2]]);
+            effects::drip(pool, at, drops, 0.6 + 2.4 * strength, posed.ground);
+            if *left <= 0.0 {
+                landed.push(Landed { at: [at[0], posed.ground, at[2]], size: 0.3 });
+            }
+        }
+        if sprays.iter().all(|left| *left <= 0.0) {
+            self.sprays.remove(&id);
+        }
     }
 
     /// Lets everyone go, for a new session.
     pub fn forget(&mut self) {
-        self.soldiers.clear();
+        self.sprays.clear();
     }
 }
 
@@ -927,44 +870,22 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_stump_sprays_then_drips_and_spots_the_ground_while_it_bleeds_and_a_legless_crawler_smears_it() {
+    fn the_stump_of_a_limb_a_blast_took_sprays_a_moment_and_leaves_a_pool_under_it() {
         let mut bleeds = Bleeds::default();
         let mut pool = Pool::default();
         let stumps = [Stump { limb: LIMB_LEG_L, joint: 0, at: [0.1, 0.9, 0.0] }, Stump { limb: LIMB_LEG_R, joint: 0, at: [-0.1, 0.9, 0.0] }];
         let palette = [vkengine::rig::IDENTITY];
-        let frame = 1.0 / 90.0;
-        let step = |bleeds: &mut Bleeds, pool: &mut Pool, x: f64, limbs: u8, severed: u8| {
-            let posed = Posed { position: [x, 10.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 9.0, outfit: None };
-            let mut landed = Vec::new();
-            bleeds.soldier(&Wounded { id: 3, limbs, severed, dead: false, posed: &posed }, &stumps, frame, pool, &mut landed);
-            landed
-        };
-        // The left leg comes off and goes on bleeding: the stump sprays hard, then only drips.
-        let leg = LIMB_LEG_L | LIMB_LEG_L << LIMB_BLEED_SHIFT;
-        let mut landed = step(&mut bleeds, &mut pool, 0.0, leg, LIMB_LEG_L);
-        let sprayed = pool.written().count();
-        assert!(sprayed > 0, "it sprays at once");
-        for _ in 0..(SPRAY * 90.0) as usize {
-            landed.extend(step(&mut bleeds, &mut pool, 0.0, leg, 0));
+        let posed = Posed { position: [0.0, 10.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 9.0, outfit: None };
+        let mut landed = Vec::new();
+        bleeds.sever(3, LIMB_LEG_L);
+        bleeds.soldier(3, &posed, &stumps, 1.0 / 90.0, &mut pool, &mut landed);
+        assert!(pool.written().count() > 0, "it sprays at once");
+        for _ in 0..(SPRAY * 90.0) as usize + 2 {
+            bleeds.soldier(3, &posed, &stumps, 1.0 / 90.0, &mut pool, &mut landed);
         }
-        assert!(landed.iter().any(|stain| stain.size == 0.3 && (stain.at[0] - 0.1).abs() < 1e-6), "a pool under the stump once the spray is done");
-        assert!(landed.iter().all(|stain| stain.at[1] == 9.0), "stains lie on the ground");
-        let spots = landed.len();
-        // Standing still on one leg, it leaves a spot every `SPOT` seconds and no smear.
-        let mut later = Vec::new();
-        for _ in 0..180 {
-            later.extend(step(&mut bleeds, &mut pool, 0.0, leg, 0));
-        }
-        assert_eq!(later.len(), (2.0 / SPOT).round() as usize, "{spots} then {later:?}");
-        // With both legs gone it crawls 1.4 m and smears as it goes, a stain each `SMEAR_STEP`.
-        let legless = LIMB_LEGS | LIMB_LEGS << LIMB_BLEED_SHIFT;
-        let smeared: Vec<_> = (0..140).flat_map(|k| step(&mut bleeds, &mut pool, f64::from(k) * 0.01, legless, 0)).filter(|stain| stain.size >= SMEAR_SIZE * 0.8).collect();
-        assert!((4..=5).contains(&smeared.len()), "{smeared:?}");
-        // Bandaged, it stops.
-        assert!((0..180).all(|_| step(&mut bleeds, &mut pool, 2.0, LIMB_LEGS, 0).is_empty()));
-        bleeds.sweep();
-        bleeds.sweep();
-        assert!(bleeds.soldiers.is_empty(), "those not seen are let go");
+        let [stain] = &landed[..] else { panic!("one pool, under the one stump: {landed:?}") };
+        assert!((stain.at[0] - 0.1).abs() < 1e-6 && stain.at[1] == 9.0, "{stain:?}");
+        assert!(bleeds.sprays.is_empty(), "and it is over");
     }
 
     #[test]
@@ -996,6 +917,7 @@ mod tests {
         let posed = Posed { position: [10.0, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], palette: &palette, ground: 0.0, outfit: None };
         let head = wound(&bones, &posed, PART_HEAD, None).unwrap();
         assert!(head[1] > 1.5 && (head[0] - 10.0).abs() < 0.1, "a head with nothing to go by bleeds from its middle: {head:?}");
+        assert_eq!(wound(&bones, &posed, shared::protocol::PART_BRAIN, None), Some(head), "the brain is in the head");
         // Told the head was struck a metre in front of where it is, as a body drawn behind the
         // server's would be: it bleeds from the face, not the air.
         let face = wound(&bones, &posed, PART_HEAD, Some([head[0], head[1], head[2] - 1.0])).unwrap();

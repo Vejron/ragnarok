@@ -196,7 +196,7 @@ pub(super) fn count(world: &mut World, battle: &mut Battle, earnings: &mut Earni
     for (by, treated) in treated {
         let mut merit = merit_of(world, by);
         merit.healed += u16::from(treated.health);
-        let earned = merit.healed / HEALTH_A_POINT + u16::from(treated.limb);
+        let earned = merit.healed / HEALTH_A_POINT + u16::from(treated.woken);
         merit.healed %= HEALTH_A_POINT;
         world.entities.insert(by, merit);
         earnings.add(by, earned, "Wounded healed".to_string());

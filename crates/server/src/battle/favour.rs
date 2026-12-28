@@ -8,10 +8,12 @@ use crate::mechanics::human;
 use shared::vehicles::vehicle_def;
 
 /// How much of a bot's harm to a person's vehicle, its turret and its parts is done, to anyone shut in there with them, and to
-/// a person in the open. With 0.4 for those shut in, one shell can kill them.
+/// a person in the open. With 0.4 for those shut in, one shell can kill them. A round's is less: its harm grows again by what it
+/// goes through (`shared::anatomy`), and bots aim for the chest.
 const VEHICLE: f32 = 0.7;
 const SHUT_IN: f32 = 0.38;
 const IN_THE_OPEN: f32 = 0.67;
+const SHOT: f32 = 0.25;
 /// Their ammunition goes off only once the hull has no more than this share of its health left.
 const COOKS_OFF_BELOW: f32 = 0.5;
 /// Their burning fuel goes out by itself after this long, seconds.
@@ -48,15 +50,15 @@ pub fn share_of_vehicle(world: &World, vid: u32, attacker: Option<u32>) -> f32 {
     if by_bot(world, attacker) && favoured(world, vid) { VEHICLE } else { 1.0 }
 }
 
-/// How much of what `attacker` does to `id`, a soldier, is done.
-pub fn share_of_soldier(world: &World, id: u32, attacker: Option<u32>) -> f32 {
+/// How much of what `attacker` does to `id`, a soldier, is done, by a `round` that finds them or anything else.
+pub fn share_of_soldier(world: &World, id: u32, attacker: Option<u32>, round: bool) -> f32 {
     if !by_bot(world, attacker) {
         return 1.0;
     }
     let ridden = world.entities.get::<Player>(id).and_then(|player| player.seat).filter(|seat| !seat.remote).map(|seat| seat.vehicle);
     match ridden.filter(|&vid| world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| vehicle_def(vehicle.kind).crew.shut())) {
         Some(vid) if favoured(world, vid) => SHUT_IN,
-        _ if person(world, id) => IN_THE_OPEN,
+        _ if person(world, id) => if round { SHOT } else { IN_THE_OPEN },
         _ => 1.0,
     }
 }

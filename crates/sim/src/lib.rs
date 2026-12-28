@@ -14,7 +14,7 @@ use shared::carve::{Shell, Tri};
 use shared::ghost::ghost_velocity;
 use shared::consts::*;
 use shared::movement::{begin_slide, decay_knock, desired_translation, settle_vertical, slope_scale, spend_stamina, steer_chute, stones_scale, toggle_chute, wish_velocity};
-use shared::protocol::{InputFrame, LIMB_LEGS};
+use shared::protocol::InputFrame;
 use shared::quant::from_cm;
 use shared::ski::{SkiGround, SkiMap, bad_landing, over_crest, ski_flight, ski_step};
 use shared::swim::{swim_velocity, swims};
@@ -71,8 +71,6 @@ pub struct Character {
     pub spent: u16,
     /// Ran out of stamina and has not got enough back: running is walking, jumps are low.
     pub winded: bool,
-    /// The limbs it has lost (`LIMB_*`): one leg hops, none crawls. The server sets it; it does not change here.
-    pub lost: u8,
     /// Knocked down by a blast: ticks left until they are on their feet, counted only on the ground, so
     /// the flight is extra. They lie (`lying`) until the last `GETUP_TICKS`, which are the getting up.
     /// Nothing the player asks for happens meanwhile; they are thrown, slide to a stop and get up there.
@@ -1135,14 +1133,13 @@ impl Physics {
         // Knocked down, the player's input is nothing at all, facing as they were.
         let still = InputFrame { strafe: 0, forward: 0, buttons: 0, yaw: shared::quant::to_mrad(character.yaw), ..*input };
         let input = if character.down > 0 { &still } else { input };
-        let (input, speed_scale, hop) = legged(character, input, speed_scale);
         character.swimming = swims(character.swimming, self.water_over_feet(character));
         if character.swimming {
-            self.swim(character, &input, dt, speed_scale);
+            self.swim(character, input, dt, speed_scale);
             return;
         }
         // Skis cannot lie down or slide on their side.
-        let input = &if character.skis { InputFrame { buttons: input.buttons & !(BUTTON_PRONE | BUTTON_SLIDE), ..input } } else { input };
+        let input = &if character.skis { InputFrame { buttons: input.buttons & !(BUTTON_PRONE | BUTTON_SLIDE), ..*input } } else { *input };
         character.chute = toggle_chute(character.chute, character.grounded, character.prone, input);
         self.change_stance(character, input.buttons() & BUTTON_PRONE != 0 && !character.chute);
         let skiing = character.skis && !character.chute && character.down == 0;
@@ -1169,7 +1166,6 @@ impl Physics {
         // Skiing hard lasts: it is the long haul, not a sprint.
         character.spent = if character.skis && spent > character.spent { character.spent + (spent - character.spent) / SKI_STAMINA_SHARE } else { spent };
         character.winded = winded;
-        // One leg: every step is a hop, which costs no more than walking; a jump is a bigger one.
         // Over a crest the skier takes off with whatever climb the ground gave them.
         let mut thrown = false;
         if skiing && character.grounded {
@@ -1187,11 +1183,7 @@ impl Physics {
             // In the air gravity is the skier's own, lighter one: what `desired_translation` takes off, part is given back.
             character.vy += (GRAVITY - SKI_AIR_GRAVITY) * dt;
         }
-        let (input, jump_speed) = match hop {
-            Some(speed) => (&InputFrame { buttons: input.buttons | BUTTON_JUMP, ..*input }, speed),
-            None if character.skis => (input, SKI_JUMP_SPEED.min(jump_speed)),
-            None => (input, if character.lost & LIMB_LEGS != 0 { HOP_JUMP_SPEED } else { jump_speed }),
-        };
+        let jump_speed = if character.skis { SKI_JUMP_SPEED.min(jump_speed) } else { jump_speed };
         // Winded, run held is a walk.
         let input = &if winded { InputFrame { buttons: input.buttons & !BUTTON_RUN, ..*input } } else { *input };
         // On skis nothing walks: all the moving is `knock`.
@@ -1438,9 +1430,7 @@ impl Physics {
         }
         character.down = character.down.max(ticks.saturating_add(GETUP_TICKS));
         character.chute = false;
-        if character.lost & LIMB_LEGS != LIMB_LEGS {
-            self.change_stance(character, false);
-        }
+        self.change_stance(character, false);
     }
 
     /// One tick of a soldier on foot, as both the server and the client's prediction run it:
@@ -1473,26 +1463,6 @@ impl Physics {
             character.prone = wants_prone;
         }
     }
-}
-
-/// What a character that has lost legs (`Character::lost`) can make of `input`, at `speed_scale`: with
-/// one it cannot run, slide or crouch, goes at `HOP_SCALE`, and hops along while it walks on the ground
-/// (the hop's take-off speed, if it hops this tick); with none it lies down for good and crawls at
-/// `LEGLESS_CRAWL_SCALE`, and cannot jump.
-fn legged(character: &Character, input: &InputFrame, speed_scale: f32) -> (InputFrame, f32, Option<f32>) {
-    let legs = character.lost & LIMB_LEGS;
-    if legs == 0 {
-        return (*input, speed_scale, None);
-    }
-    if legs == LIMB_LEGS {
-        let buttons = (input.buttons & !(BUTTON_JUMP | BUTTON_RUN | BUTTON_CROUCH | BUTTON_SLIDE)) | BUTTON_PRONE;
-        return (InputFrame { buttons, ..*input }, speed_scale * LEGLESS_CRAWL_SCALE, None);
-    }
-    let buttons = input.buttons & !(BUTTON_RUN | BUTTON_CROUCH | BUTTON_SLIDE);
-    let jumping = buttons & BUTTON_JUMP != 0;
-    let walking = (input.forward != 0 || input.strafe != 0) && buttons & BUTTON_PRONE == 0 && !character.prone;
-    let hop = (character.grounded && walking && !jumping).then_some(HOP_SPEED);
-    (InputFrame { buttons, ..*input }, speed_scale * HOP_SCALE, hop)
 }
 
 /// Adds a vehicle's horizontal velocity to a character's knockback, within the wire's limit.

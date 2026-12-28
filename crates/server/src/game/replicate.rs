@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::entities::{Health, NetKind, Transform, With};
-use crate::mechanics::{Struck, Wounds};
+use crate::mechanics::Struck;
 use shared::mounts::{Aim, Refill, Show};
 use shared::replicated::{self as wire, Replicated, Scene};
 use shared::vehicles::{crew_shows, vehicle_def};
@@ -30,11 +30,9 @@ impl Game {
         scene.extend(self.world.entities.all::<Player>().map(|(id, player)| {
             let shown = if player.embodied() { soldier(player, self.world.entities.alive(id), self.world.physics.submerged(&player.character)) } else { self.rider(player) };
             let seated = player.seat.map(|seat| wire::Seated { vehicle: seat.vehicle, seat: seat.index as u8, step: crate::mechanics::step_byte(&self.world, id) });
-            let one_arm = crate::mechanics::limbs_lost(&self.world, id) & LIMB_ARMS != 0;
-            let wounds = self.world.entities.get::<Wounds>(id).copied();
-            let limbs = wounds.filter(|wounds| wounds.lost != 0).map(|wounds| wire::Limbs { lost: wounds.wire() });
+            let torn = crate::mechanics::torn(&self.world, id);
+            let limbs = (torn != 0).then_some(wire::Limbs { lost: torn });
             let struck = struck_of(&self.world, id);
-            let parts = wounds.unwrap_or_default().left();
             let c = &player.character;
             let poling = c.skis && c.grounded && c.down == 0 && !c.winded && !shared::items::fills_hands(player.held().item) && player.input.forward > 0 && player.input.buttons() & (BUTTON_RUN | BUTTON_CROUCH | BUTTON_ALT) == BUTTON_RUN;
             let what = if poling { CARRY_POLING } else { 0 } | if crate::mechanics::carries(&self.world, id) { CARRY_BACKPACK } else { 0 } | if crate::mechanics::carries_parcel(&self.world, id) { CARRY_PARCEL } else { 0 } | if player.character.skis { CARRY_SKIS } else { 0 } | if player.lamp { CARRY_LAMP } else { 0 };
@@ -77,7 +75,7 @@ impl Game {
             }
             let (_, ghost, block) = ghost.unwrap_or_default();
             let hp = self.world.entities.get::<Health>(id).map_or(0, |health| health.hp);
-            (id, Replicated { vitals: Some(wire::Vitals { hp, progress: progress(player, one_arm), spent: player.character.spent, winded: player.character.winded.into(), parts, down: player.character.down, strain: player.character.ski_strain, breath: breath_byte(player.breath), ghost, block, wanted: crate::mechanics::wanted_byte(&self.world, id) }), hotbar: Some(wire::Hotbar { slots: player.hands.hotbar }), ..shown })
+            (id, Replicated { vitals: Some(wire::Vitals { hp, progress: progress(player), spent: player.character.spent, winded: player.character.winded.into(), down: player.character.down, strain: player.character.ski_strain, breath: breath_byte(player.breath), ghost, block, wanted: crate::mechanics::wanted_byte(&self.world, id) }), hotbar: Some(wire::Hotbar { slots: player.hands.hotbar }), ..shown })
         }));
         scene.extend(self.creatures());
         scene.extend(self.drivers());
@@ -365,15 +363,13 @@ fn breath_byte(breath: u16) -> u8 {
     (u32::from(breath.min(BREATH_FULL)) * 255 / u32::from(BREATH_FULL)) as u8
 }
 
-/// How far the player's reload or bandage has got, 0..=255, or 0 when none is going on. A reload in
-/// `one_arm` takes `ONE_ARM_RELOAD` times as long.
-fn progress(player: &Player, one_arm: bool) -> u8 {
+/// How far the player's reload or bandage has got, 0..=255, or 0 when none is going on.
+fn progress(player: &Player) -> u8 {
     use shared::items::{BANDAGE_TICKS, def};
     let (left, total) = if player.hands.channel_left > 0 {
         (player.hands.channel_left, BANDAGE_TICKS)
     } else if player.hands.reload_left > 0 {
-        let slow = if one_arm { ONE_ARM_RELOAD } else { 1 };
-        (player.hands.reload_left, def(player.held().item).map_or(1, |d| d.reload_ticks.max(1)) * slow)
+        (player.hands.reload_left, def(player.held().item).map_or(1, |d| d.reload_ticks.max(1)))
     } else {
         return 0;
     };

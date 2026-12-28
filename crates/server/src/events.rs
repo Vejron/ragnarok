@@ -40,8 +40,8 @@ pub struct Damaged {
     /// Where it was struck: a soldier's chest, a creature's crown, the spot a round or shell landed on
     /// a vehicle (else its middle).
     pub at: [f32; 3],
-    /// A round that hit the head.
-    pub head: bool,
+    /// What of a soldier was hit (`PART_*`, or a limb's `LIMB_*`); `PART_TORSO` for anything else.
+    pub struck: u8,
     /// This took the last of its health.
     pub killed: bool,
     /// It was a part of a vehicle that lost this, and the vehicle's own health is as it was.
@@ -61,14 +61,14 @@ pub struct Died {
     pub from: Option<[f32; 3]>,
 }
 
-/// An ambulance has treated soldier `victim` this tick (`mechanics::aid`): so much `health` given back, or a
-/// `limb` put back on. `by` is whoever is at its wheel.
+/// An ambulance has treated soldier `victim` this tick (`mechanics::aid`): so much `health` given back, and whether
+/// they came round from having passed out (`woken`). `by` is whoever is at its wheel.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Treated {
     pub by: Option<u32>,
     pub victim: u32,
     pub health: u8,
-    pub limb: bool,
+    pub woken: bool,
 }
 
 /// The reactions run at once (see the module's doc), in the order the mechanics that register them

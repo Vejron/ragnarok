@@ -1,6 +1,6 @@
 //! Civilians (TRAFFIC.md): drivers of the traffic out of their cars. Each is a player with no
 //! connection, as a bot or a zombie is, on no team and with empty hands, whose input is made up here,
-//! so they run, fall, are thrown, lose limbs and die exactly as a soldier does.
+//! so they run, fall, are thrown and die exactly as a soldier does.
 //!
 //! A civilian who gave their car up stands with their hands up a moment, and then runs. They run
 //! from a Titan somebody pilots, from the nearest soldier within `SCARED_WITHIN`, or from whatever
@@ -93,7 +93,7 @@ const HURT_BELOW: f32 = 0.4;
 /// kept down after it for as long as they wait.
 const HURT_DOWN: u8 = 60;
 /// What `Character::down` is kept at for one who lies on: a tick more than the last one lying.
-const LIES_ON: u8 = GETUP_TICKS + 2;
+pub(super) const LIES_ON: u8 = GETUP_TICKS + 2;
 /// How long a civilian knocked down lies there once the knockdown itself is over, seconds: at the
 /// least, more by how badly they are hurt, and more by chance.
 const STUNNED_MIN: f32 = 0.5;
@@ -138,20 +138,17 @@ pub(super) fn away(world: &World, at: [f32; 3], threat: [f32; 3], slant: f32) ->
 }
 
 /// How many ticks civilian `id`, knocked down, lies there after the knockdown itself: `STUNNED_MIN`
-/// seconds, up to `STUNNED_HURT` more the worse they are hurt (the health they have lost, and a whole
-/// share more for each leg gone), and up to `STUNNED_CHANCE` more by chance.
+/// seconds, up to `STUNNED_HURT` more the more of their health they have lost, and up to `STUNNED_CHANCE` more
+/// by chance.
 fn stunned(world: &mut World, id: u32) -> u32 {
     let health = world.entities.get::<crate::entities::Health>(id).map_or(1.0, |health| f32::from(health.hp) / f32::from(health.max.max(1)));
-    let legs = (super::limbs::lost(world, id) & shared::protocol::LIMB_LEGS).count_ones() as f32;
-    let hurt = ((1.0 - health) + legs * 0.5).min(1.0);
     let chance = world.rng.next_f64() as f32;
-    ((STUNNED_MIN + STUNNED_HURT * hurt + STUNNED_CHANCE * chance) * TICK_RATE as f32) as u32
+    ((STUNNED_MIN + STUNNED_HURT * (1.0 - health) + STUNNED_CHANCE * chance) * TICK_RATE as f32) as u32
 }
 
-/// Whether civilian `id` is hurt badly enough to stay down: little health left, or a leg gone.
+/// Whether civilian `id` is hurt badly enough to stay down: little health left.
 fn badly_hurt(world: &World, id: u32) -> bool {
-    let low = world.entities.get::<crate::entities::Health>(id).is_some_and(|health| f32::from(health.hp) <= f32::from(health.max) * HURT_BELOW);
-    low || super::limbs::lost(world, id) & shared::protocol::LIMB_LEGS != 0
+    world.entities.get::<crate::entities::Health>(id).is_some_and(|health| f32::from(health.hp) <= f32::from(health.max) * HURT_BELOW)
 }
 
 /// One tick of civilian `id`'s fear: what they do now, as the input a player would send, and

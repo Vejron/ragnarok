@@ -562,7 +562,7 @@ describe('Character’s looks', () => {
 
 describe('Character losing limbs', () => {
   it('cuts a lost limb short to a stub with its bone standing out, drops the gun with the right forearm, and says what is new', async () => {
-    const { LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L } = await import('@/net/codec')
+    const { LIMB_ARM_R, LIMB_LEG_L } = await import('@/net/codec')
     const c = await crowd()
     const person = new Character(c, 1)
     // The model it draws, which the character keeps to itself.
@@ -583,8 +583,8 @@ describe('Character losing limbs', () => {
     rootOf(person).updateWorldMatrix(true, true)
     const end = scaleOf(bone('stump_thigh_L').matrixWorld) / scaleOf(rootOf(person).matrixWorld)
     expect(end, 'the end is its own size, not squashed with the stub').toBeCloseTo(1, 1)
-    // The right arm goes, bleeding: that is new.
-    expect(person.setLimbs(LIMB_LEG_L | LIMB_ARM_R | (LIMB_ARM_R << LIMB_BLEED_SHIFT))).toBe(LIMB_ARM_R)
+    // The right arm goes: that is new.
+    expect(person.setLimbs(LIMB_LEG_L | LIMB_ARM_R)).toBe(LIMB_ARM_R)
     expect(person.limbs).toBe(LIMB_LEG_L | LIMB_ARM_R)
     run(person, 0, 0, 0, 0.1)
     expect(bone('upper_arm_R').scale.y, 'just below the shoulder').toBeLessThan(0.5)

@@ -40,7 +40,7 @@ fn sample_snapshot() -> Snapshot {
     let updates = vec![
         // A soldier moving: differences. A dead one new to the receiver, whole. A tank, whole, and one repaired.
         // The receiver themself, with what only they are told, and the tank they drive.
-        Replicated { vitals: Some(wire::Vitals { hp: 73, progress: 128, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(wire::Hotbar { slots: [ItemSlot { item: ITEM_AK5, count: 1, ammo: 17 }, ItemSlot { item: ITEM_NONE, count: 0, ammo: 0 }, ItemSlot { item: ITEM_GRENADE, count: 2, ammo: 0 }, ItemSlot::default(), ItemSlot::default()] }), ..walker(25, -120, 650) }.update(1, Some(&walker(0, 0, 0))).unwrap(),
+        Replicated { vitals: Some(wire::Vitals { hp: 73, progress: 128, spent: 0, winded: 0, down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(wire::Hotbar { slots: [ItemSlot { item: ITEM_AK5, count: 1, ammo: 17 }, ItemSlot { item: ITEM_NONE, count: 0, ammo: 0 }, ItemSlot { item: ITEM_GRENADE, count: 2, ammo: 0 }, ItemSlot::default(), ItemSlot::default()] }), ..walker(25, -120, 650) }.update(1, Some(&walker(0, 0, 0))).unwrap(),
         Replicated { flags: Some(wire::Flags { flags: FLAG_GROUNDED | FLAG_DEAD, stance: 0, held: 0 }), ..walker(0, 0, 0) }.update(7, None).unwrap(),
         Replicated { drive: Some(wire::Drive { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 }), ..tank.clone() }.update(10, None).unwrap(),
         tank.update(12, Some(&hurt)).unwrap(),
@@ -132,8 +132,8 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         case("dug", S_DUG, &Dug { tag: S_DUG, tiles: vec![DugTile { col: 2, row: 3, runs: vec![40, 3, -12, -300, -1, 70_000, 1, -5] }] }),
         case("regrown", S_REGROWN, &Regrown { tag: S_REGROWN, objects: vec![RegrownObject { kind: OBJ_TREE, col: 2, row: 3, index: 70_000, stage: GROWN_SAPLING }, RegrownObject { kind: OBJ_LINE, col: 0, row: 1, index: 4, stage: GROWN_WHOLE }] }),
         case("healed", S_HEALED, &Healed { tag: S_HEALED, tiles: vec![HealedTile { col: 2, row: 3 }, HealedTile { col: 0, row: 65_535 }] }),
-        case("hit", S_HIT, &Hit { tag: S_HIT, role: HIT_TAKEN, kind: HIT_BODY, amount: 25, weapon: WEAPON_RIFLE, bearing: Some(-1571), x: 100, y: 90, z: -250, target: 7 }),
-        case("hitNowhere", S_HIT, &Hit { tag: S_HIT, role: HIT_DEALT, kind: HIT_KILL, amount: 100, weapon: WEAPON_SNIPER, bearing: None, x: 0, y: 0, z: 0, target: 0 }),
+        case("hit", S_HIT, &Hit { tag: S_HIT, role: HIT_TAKEN, kind: HIT_BODY, amount: 25, weapon: WEAPON_RIFLE, bearing: Some(-1571), x: 100, y: 90, z: -250, target: 7, part: PART_LUNGS }),
+        case("hitNowhere", S_HIT, &Hit { tag: S_HIT, role: HIT_DEALT, kind: HIT_KILL, amount: 100, weapon: WEAPON_SNIPER, bearing: None, x: 0, y: 0, z: 0, target: 0, part: PART_TORSO }),
         case("rtc", S_RTC, &Rtc { tag: S_RTC, peer: 5, kind: RTC_ICE, json: "x".into() }),
     ]
 }

@@ -438,13 +438,14 @@ fn take_seconds(more: usize) -> f32 {
     TAKE_SLOW + (TAKE_FAST - TAKE_SLOW) * t
 }
 
-/// The living fighters, each with their side and where they are: on foot or in a vehicle that is not an aircraft or an ambulance.
+/// The living fighters, each with their side and where they are: on foot and awake, or in a vehicle that is not an aircraft or an
+/// ambulance.
 fn fighters(world: &World) -> impl Iterator<Item = (u32, usize, [f32; 2])> {
     world.entities.ids::<With<Player>>().into_iter().filter_map(|id| {
         let player = world.entities.get::<Player>(id).filter(|_| world.entities.alive(id))?;
         let side = side_of(player.team)?;
         let flying = player.seat.and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).is_some_and(|vehicle| vehicle_def(vehicle.kind).body.flies);
-        if flying || crate::mechanics::aid::protected(world, id, player) {
+        if flying || crate::mechanics::aid::protected(world, id, player) || crate::mechanics::faint::unconscious(world, id) {
             return None;
         }
         let [x, _, z] = crate::mechanics::position_of(world, id)?;

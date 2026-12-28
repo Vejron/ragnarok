@@ -64,7 +64,6 @@ export interface Vitals {
   progress: number
   spent: number
   winded: number
-  parts: number[]
   down: number
   strain: number
   breath: number
@@ -296,7 +295,7 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 5, name: 'steer', diff: true, owner: false, fields: [{ name: 'steer', unit: 'axis' }, { name: 'throttle', unit: 'axis' }, { name: 'slip', unit: 'axis' }] },
   { id: 6, name: 'flags', diff: false, owner: false, fields: [{ name: 'flags' }, { name: 'stance' }, { name: 'held' }] },
   { id: 7, name: 'drive', diff: false, owner: true, fields: [{ name: 'vx', unit: 'cm' }, { name: 'vy', unit: 'cm' }, { name: 'vz', unit: 'cm' }, { name: 'wx', unit: 'mrad' }, { name: 'wy', unit: 'mrad' }, { name: 'wz', unit: 'mrad' }, { name: 'steer', unit: 'mrad' }, { name: 'spin', unit: 'mrad' }] },
-  { id: 8, name: 'vitals', diff: false, owner: true, fields: [{ name: 'hp' }, { name: 'progress', unit: 'byte' }, { name: 'spent' }, { name: 'winded' }, { name: 'parts' }, { name: 'down' }, { name: 'strain' }, { name: 'breath', unit: 'byte' }, { name: 'ghost' }, { name: 'block' }, { name: 'wanted' }] },
+  { id: 8, name: 'vitals', diff: false, owner: true, fields: [{ name: 'hp' }, { name: 'progress', unit: 'byte' }, { name: 'spent' }, { name: 'winded' }, { name: 'down' }, { name: 'strain' }, { name: 'breath', unit: 'byte' }, { name: 'ghost' }, { name: 'block' }, { name: 'wanted' }] },
   { id: 9, name: 'velocity', diff: true, owner: false, fields: [{ name: 'vx', unit: 'cm' }, { name: 'vy', unit: 'cm' }, { name: 'vz', unit: 'cm' }] },
   { id: 10, name: 'turret', diff: false, owner: false, fields: [{ name: 'yaw', unit: 'mrad' }, { name: 'pitch', unit: 'mrad' }, { name: 'shots' }, { name: 'range', unit: 'dm' }, { name: 'heat', unit: 'byte' }, { name: 'flags' }] },
   { id: 11, name: 'thrust', diff: false, owner: false, fields: [{ name: 'air', unit: 'byte' }, { name: 'flags' }] },

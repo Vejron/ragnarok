@@ -55,7 +55,7 @@ pub enum Tell {
     ReloadOn,
     /// It fired.
     Fire,
-    /// A hit on part `a` (`PART_*`, a limb by its `LIMB_*` bit) from bearing `b`, radians, that took `c`.
+    /// A hit on part `a` (`PART_*`, or a limb's `LIMB_*`) from bearing `b`, radians, that took `c`.
     Flinch,
     /// Its last hit as `struck` replicates it: the count `a` (NaN for none), the part `b`, how much `c`
     /// and from where `d`. Gives 1 if it is news, and it flinched.

@@ -6,6 +6,7 @@
 //! `client/src/net/codec.ts` are checked against these by `consts-parity.spec.ts`.
 
 pub mod airfield;
+pub mod anatomy;
 pub mod ape;
 pub mod armor;
 pub mod carve;

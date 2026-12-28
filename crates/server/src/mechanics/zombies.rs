@@ -1,11 +1,10 @@
 //! Zombies (GAME-MODES.md#zombies): players with no connection, like bots, whose input is made up here, so
-//! they walk, fall, lose limbs and die exactly as a soldier does. A zombie has no gun and no fear.
+//! they walk, fall and die exactly as a soldier does. A zombie has no gun and no fear.
 //! It smells the nearest living soldier within `ZOMBIE_SMELL_RANGE`, walls or none, and shambles
 //! after them along the way `navigation` finds, pushed apart from the rest of its horde. Close in, it
 //! lunges, and in reach it claws: it reaches back for `ZOMBIE_CLAW_WINDUP` ticks, and then the blow
-//! lands if they are still in reach. With no arms left it bites instead. With no legs it crawls on,
-//! which the soldier's own legless walk does for it. With no one to smell it goes to the last
-//! gunshot or blast it heard, and one that is hurt turns on whoever hurt it.
+//! lands if they are still in reach. With no one to smell it goes to the last gunshot or blast it heard,
+//! and one that is hurt turns on whoever hurt it.
 //!
 //! One that rises from the ground (`start_rising`) climbs out for `ZOMBIE_RISE_TICKS` first, and does
 //! nothing else meanwhile.
@@ -20,7 +19,7 @@ use crate::entities::{Component, With};
 use crate::game::{Damaged, Noise, Player, Walk, World};
 use bevy_ecs::message::MessageCursor;
 use shared::consts::*;
-use shared::protocol::{InputFrame, LIMB_ARMS, WEAPON_CLAW};
+use shared::protocol::{InputFrame, WEAPON_CLAW};
 use shared::quant::to_mrad;
 use std::f32::consts::PI;
 
@@ -224,16 +223,13 @@ fn vec_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     shared::vec3::distance(a, b)
 }
 
-/// The blow of zombie `id`, standing at `at`, at `target` if they are still in its reach: its claws,
-/// or its teeth once it has no arms.
+/// The blow of zombie `id`'s claws, standing at `at`, at `target` if they are still in its reach.
 fn strike(world: &mut World, id: u32, at: [f32; 3], target: Option<(u32, [f32; 3])>) {
     let Some((prey, where_)) = target else { return };
     if distance_2d(at, where_) > ZOMBIE_CLAW_REACH + CLAW_SLACK || (where_[1] - at[1]).abs() >= CLAW_HEIGHT {
         return;
     }
-    let armless = super::limbs::lost(world, id) & LIMB_ARMS == LIMB_ARMS;
-    let amount = if armless { ZOMBIE_BITE_DAMAGE } else { ZOMBIE_CLAW_DAMAGE };
-    damage_entity(world, prey, Harm::new(amount, Some(id), WEAPON_CLAW).from(at));
+    damage_entity(world, prey, Harm::new(ZOMBIE_CLAW_DAMAGE, Some(id), WEAPON_CLAW).from(at));
 }
 
 impl Mechanic for Zombies {

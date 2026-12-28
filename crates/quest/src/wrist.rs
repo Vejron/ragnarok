@@ -1,6 +1,6 @@
 //! What the player reads of themselves, on the back of their left forearm (the browser's HUD,
 //! `client/src/hud/`): a panel that shows when the wrist is turned to the eyes, as a watch is read,
-//! and is gone when it is not. On it are the body and what is left of each part of it, the health,
+//! and is gone when it is not. On it are the health,
 //! what is in hand with its rounds or how many, the hotbar with the slot in hand framed, the kills
 //! and deaths, and, dead, the count to rising and, a ghost, why it may not take shape. Over it stand
 //! the last kills and news, and anything wrong with the link to the server; under it, in a battle, its
@@ -11,13 +11,13 @@
 //!
 //! It is all shapes, letters, icons and the map of `vkengine::hud`, laid out here afresh each frame.
 
-use shared::consts::{BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, HEAD_HP, KIND_AMBULANCE, KIND_APE, KIND_BV206, KIND_COMMANDER, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, LIMB_HP, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
+use shared::consts::{BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, KIND_AMBULANCE, KIND_APE, KIND_BV206, KIND_COMMANDER, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_K98, ITEM_LOITER, ITEM_NONE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use client_core::messages::ServerMessage;
 use shared::consts::TICK_DT;
 use shared::vehicles::submarine::SUB_LAUNCH_DEPTH;
 use shared::mounts::{Aim, Fire, Refill, Show};
-use shared::protocol::{Front, FrontPlace, Toll, ItemSlot, ORDER_ATTACK, ORDER_COUNTER, ORDER_HELP, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
+use shared::protocol::{Front, FrontPlace, Toll, ItemSlot, ORDER_ATTACK, ORDER_COUNTER, ORDER_HELP, NOTICE_LOST, NOTICE_OBJECTIVE, NOTICE_WON, PINTLE_JAMMED, TURRET_ALT, TURRET_EMPTY, TURRET_JAMMED};
 use shared::replicated::Replicated;
 use shared::quant::from_cm;
 use shared::quat::{rotate, times};
@@ -57,8 +57,6 @@ const FEED_LINES: usize = 3;
 const NAME_LONGEST: usize = 12;
 /// The longest word on the link told over the panel, characters: as wide as the panel.
 const LINK_LONGEST: usize = 44;
-/// How long a beat of a bleeding stump's pulse is, seconds (`bodyMap` in the browser's `gauges.ts`).
-const BLEED_PULSE: f64 = 0.9;
 /// The shortest loading of a gun the wrist shows filling, seconds: a machine gun's turn between
 /// rounds is over before it could be read.
 const LOADING_SHOWN: f32 = 0.75;
@@ -100,15 +98,11 @@ pub enum Life {
     Ghost { left: u8, block: u8 },
 }
 
-/// What the wrist shows this frame, from the server's word on the player (`Vitals`, `Limbs`,
+/// What the wrist shows this frame, from the server's word on the player (`Vitals`,
 /// `Hotbar`) and the app's own.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen<'a> {
-    /// The torso's health, and the head's and each limb's in `LIMB_*` order (`Vitals::parts`).
     pub hp: u8,
-    pub parts: [u8; 5],
-    /// The limbs lost, and above `LIMB_BLEED_SHIFT` the stumps still bleeding (`Limbs::lost`).
-    pub limbs: u8,
     /// How far a reload or a bandage has got, 0 to 1, or 0 when neither is going on.
     pub progress: f32,
     /// The hotbar, if it has been told, and the slot in hand.
@@ -418,26 +412,7 @@ impl Wrist {
         }
         let sheet = &mut self.sheet;
 
-        // The body, each part in the colour of what is left of it.
-        let faded = if alive { 1.0 } else { 0.3 };
-        let pulse = (0.5 - 0.5 * (now / BLEED_PULSE * std::f64::consts::TAU).cos()) as f32;
-        let part = |share: f32| if alive { part_colour(share) } else { rgb(DIM, faded) };
-        let x = -0.057;
-        sheet.ring([x, 0.033], 0.0075, 0.0016, part(f32::from(seen.parts[0]) / f32::from(HEAD_HP)));
-        sheet.line([x, 0.0275], [x, 0.0155], 0.003, part(f32::from(seen.hp) / f32::from(PLAYER_MAX_HP)));
-        let limbs = [(LIMB_ARM_L, [x, 0.026], [x - 0.0075, 0.016]), (LIMB_ARM_R, [x, 0.026], [x + 0.0075, 0.016]), (LIMB_LEG_L, [x, 0.0155], [x - 0.005, 0.003]), (LIMB_LEG_R, [x, 0.0155], [x + 0.005, 0.003])];
-        for (k, (bit, from, to)) in limbs.into_iter().enumerate() {
-            let colour = if seen.limbs & bit == 0 {
-                part(f32::from(seen.parts[k + 1]) / f32::from(LIMB_HP))
-            } else if seen.limbs & (bit << LIMB_BLEED_SHIFT) != 0 {
-                rgb(RED, 0.45 + 0.55 * pulse)
-            } else {
-                rgb(TEXT, 0.15)
-            };
-            sheet.line(from, to, 0.0026, colour);
-        }
-
-        let left = -0.045;
+        let left = 0.006 - w * 0.5;
         let right = w * 0.5 - 0.006;
         match seen.life {
             Life::Alive => {}
@@ -968,7 +943,7 @@ mod tests {
     }
 
     fn seen(slots: &[ItemSlot]) -> Seen<'_> {
-        Seen { hp: 120, parts: [HEAD_HP, LIMB_HP, LIMB_HP, LIMB_HP, LIMB_HP], limbs: 0, progress: 0.0, slots: Some(slots), selected: 0, life: Life::Alive, link: None, vehicle: None, gun: None, rotor: None, depth: None, map: None, voice: None }
+        Seen { hp: 120, progress: 0.0, slots: Some(slots), selected: 0, life: Life::Alive, link: None, vehicle: None, gun: None, rotor: None, depth: None, map: None, voice: None }
     }
 
     #[test]
@@ -1104,22 +1079,6 @@ mod tests {
         assert_eq!(wrist.sheet.said(), "Ghost\n40 s\nAn enemy is near\n");
         wrist.sheet(&Seen { life: Life::Ghost { left: 40, block: GHOST_BLOCK_NONE }, link: Some("reconnecting"), ..seen(&slots) }, None, 0.0);
         assert_eq!(wrist.sheet.said(), "reconnecting\nGhost\n40 s\nY takes shape\n");
-    }
-
-    #[test]
-    fn a_lost_limb_is_drawn_faint_and_a_bleeding_stump_pulses_red() {
-        let slots = armed();
-        let mut wrist = Wrist::default();
-        let limbs = LIMB_ARM_L | LIMB_LEG_R | (LIMB_LEG_R << LIMB_BLEED_SHIFT);
-        let lines = wrist.sheet(&Seen { limbs, ..seen(&slots) }, None, 0.0).to_vec();
-        // The limbs are the four lines after the head's ring and the torso, in `LIMB_*` order.
-        let ring = lines.iter().position(|line| line.hollow > 0.0 && line.breadth == 0.0).expect("the head");
-        let [arm_l, arm_r, _, leg_r] = [&lines[ring + 2], &lines[ring + 3], &lines[ring + 4], &lines[ring + 5]];
-        assert!(arm_l.colour[3] < 0.2, "lost");
-        assert!(arm_r.colour[3] > 0.8, "whole");
-        assert!(leg_r.colour[0] > leg_r.colour[1] * 4.0, "bleeding red");
-        let later = wrist.sheet(&Seen { limbs, ..seen(&slots) }, None, BLEED_PULSE * 0.5).to_vec();
-        assert!(later[ring + 5].colour[3] > leg_r.colour[3] + 0.3, "it pulses");
     }
 
     #[test]

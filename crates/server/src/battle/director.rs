@@ -1120,6 +1120,11 @@ impl Director {
                 // Where a driver goes is the platoon's business.
                 continue;
             }
+            // Whoever has passed out lies where they are, and is sent on again when they come round.
+            if crate::mechanics::faint::unconscious(world, id) {
+                (post.sent, post.care) = (None, None);
+                continue;
+            }
             // The crew of a helicopter wait for it in the base, and so does its squad when the next is to take them along.
             if let Some((unit, index)) = post.unit.filter(|_| hovers)
                 && (index < 2 || self.units[side][unit].lift == Some(lift::Lift::Boards))

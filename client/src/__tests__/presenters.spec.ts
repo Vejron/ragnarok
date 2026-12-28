@@ -8,7 +8,7 @@ import { Projectiles, type ProjectileWorld } from '@/entities/presenters/project
 import { PROJECTILE_SMOKE } from '@/net/codec'
 import { SceneFeed } from './snapshots'
 import type { Components } from '@/net/components.generated'
-import { FLAG_DEAD, FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, LIMB_LEGS, PART_HEAD, PART_TORSO } from '@/net/codec'
+import { FLAG_DEAD, FLAG_GROUNDED, GRIP_NONE, KIND_APE, KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, LIMB_ARM_R, PART_HEAD, PART_TORSO } from '@/net/codec'
 
 const frame = (tick: number): Frame => ({ tick, dt: 1 / 60, now: tick * 16, localId: null })
 const rocket = (x: number): Components => ({ projectile: { kind: 1 }, place: { x: x * 100, y: 500, z: 0 }, velocity: { vx: 3000, vy: 0, vz: 0 } })
@@ -128,18 +128,17 @@ describe('the soldiers presenter', () => {
     expect(shadows).toEqual([[1, 0.9, 0]])
   })
 
-  it('tells one killed while knocked down that it lies on its standing capsule, and one with no legs that it lies prone', () => {
+  it('tells one killed while knocked down that it lies on its standing capsule', () => {
     const bodies = new Map<number, ReturnType<typeof body>>()
     const avatars = { draw: (id: number) => bodies.get(id) ?? bodies.set(id, body()).get(id)! }
     const presenters = new Presenters<Frame>()
     presenters.add(new Soldiers({ apes: { draw: () => null } as never, avatars: avatars as never, blobFoot: () => {}, rewave: () => 0, current: () => [0, 0], wade: () => {}, skiRun: () => {}, headlamp: () => {}, footfall: () => {}, handling: () => {}, zombie: () => {} }))
-    const down = (flags: number, lost: number): Components => ({ kind: { kind: 0 }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags, stance: STANCE_DOWN, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 }, limbs: { lost } })
+    const down = (flags: number): Components => ({ kind: { kind: 0 }, place: { x: 0, y: 90, z: 0 }, heading: { yaw: 0 }, flags: { flags, stance: STANCE_DOWN, held: 0 }, motion: { vy: 0, knock_x: 0, knock_z: 0 } })
     const store = new SceneFeed()
-    store.push(10, new Map([[3, down(FLAG_DEAD, 0)], [4, down(FLAG_DEAD, LIMB_LEGS)], [5, down(0, 0)]]))
+    store.push(10, new Map([[3, down(FLAG_DEAD)], [5, down(0)]]))
     presenters.run(store.sampleAll(10), frame(10))
     const prone = (id: number) => bodies.get(id)!.pose[9]
     expect(prone(3)).toBe(false)
-    expect(prone(4)).toBe(true)
     // Alive and knocked down, its ragdoll has it, and the gait is told it lies as before.
     expect(prone(5)).toBe(true)
   })

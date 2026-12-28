@@ -532,7 +532,6 @@ impl Client {
     fn reconcile(&mut self, ack: u32, ride: u32, tick: u32, now: f64) {
         let Some(own) = &self.own else { return };
         let (Some(place), Some(flags)) = (own.place, own.flags.as_ref()) else { return };
-        let lost = own.limbs.as_ref().map_or(0, |limbs| limbs.lost) & LIMB_ALL;
         let vitals = own.vitals.as_ref();
         let authoritative = Character {
             position: [place.x, place.y, place.z].map(from_cm),
@@ -541,12 +540,10 @@ impl Client {
             grounded: flags.flags & FLAG_GROUNDED != 0,
             knock: own.motion.map_or([0.0; 2], |motion| [from_cm_i16(motion.knock_x), from_cm_i16(motion.knock_z)]),
             ride,
-            // Knocked down, a soldier with no legs is still lying as they were.
-            prone: flags.stance == STANCE_PRONE || (flags.stance == STANCE_DOWN && lost & LIMB_LEGS == LIMB_LEGS),
+            prone: flags.stance == STANCE_PRONE,
             chute: flags.stance == STANCE_CHUTE,
             spent: vitals.map_or(0, |vitals| vitals.spent),
             winded: vitals.is_some_and(|vitals| vitals.winded == 1),
-            lost,
             down: vitals.map_or(0, |vitals| vitals.down),
             skis: own.carry.as_ref().is_some_and(|carry| carry.what & CARRY_SKIS != 0),
             ski_strain: vitals.map_or(0, |vitals| vitals.strain),

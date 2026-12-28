@@ -88,6 +88,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | Blasts, muzzles, splashes: the particles laid out | `render/explosion.ts`, `effects.ts`, `splash.ts` | `vkengine/src/effects.rs` | The data from `looks`; the layouts by hand, the Quest's with fewer layers |
 | Tracers: how they are laid | `render/trails.ts` over the engine's `ribbons.ts` | `vkengine/src/streaks.rs`, `effects.rs`, `quest/fire.rs` | The ribbons from `looks::tracers` |
 | Gibs, blood | `render/gibs.ts`, `gore.ts` | `quest/gibs.rs`, `harm.rs` | Hand |
+| The word for a hit where it counts | `callouts.ts` | `quest/world.rs`, `notice.rs` | The words are `shared::anatomy::CALLED`; the browser lists them with the armour's callouts, the Quest shows them before the eyes |
 | What a figure is told, and its drawing | `presenters/people.ts`, `riders.ts`, `bodies.ts`, `events.ts`, `render/character.ts` | `quest/figures.rs`, `world.rs`, `fire.rs` | The gait is one copy; what each client tells it is by hand, the seats stood in read from `kinds/*.ts` by a Quest test |
 | The ape | `render/ape.ts` | `quest/ape.rs` | Hand |
 | Trees | `render/trees.ts`, `leafspray.ts`, `impostors.ts` | `vkengine/src/trees.rs`, `trees/` | Generated from the browser: `quest-trees.spec.ts` writes its solids, leaf sprays and impostor atlas, and a test holds the Quest's files to them |

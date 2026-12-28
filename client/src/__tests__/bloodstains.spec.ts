@@ -6,7 +6,7 @@ import { Effects } from '@/render/effects'
 import { Gore } from '@/render/gore'
 import { Particles, type ParticleSpec } from '@/render/particles'
 import type { Character } from '@/render/character'
-import { DEATH_BODY, DEATH_HEAD, LIMB_LEG_L, PART_TORSO } from '@/net/codec'
+import { DEATH_BLED, DEATH_BODY, DEATH_HEAD, LIMB_LEG_L, PART_TORSO } from '@/net/codec'
 
 // The blood scatters by `Math.random`: the same draws every run, so what lands where is the same too.
 beforeEach(() => {
@@ -19,24 +19,6 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('Bloodstains', () => {
-  it('lays a blot at once and joins a smear into a strip the way it was dragged', () => {
-    const stains = new Bloodstains(10)
-    stains.blot(0, 0, 0, 0.2)
-    expect(stains.laid).toBe(1)
-    stains.smear('a', new Vector3(0, 0, 0), 0.4)
-    stains.smear('a', new Vector3(0, 0, -0.1), 0.4)
-    expect(stains.laid).toBe(1)
-    stains.smear('a', new Vector3(0, 0, -1), 0.4)
-    expect(stains.laid).toBe(2)
-    // A jump starts over rather than smearing across the gap.
-    stains.smear('a', new Vector3(0, 0, -20), 0.4)
-    stains.smear('a', new Vector3(0, 0, -21), 0.4)
-    expect(stains.laid).toBe(2)
-    stains.lift('a')
-    stains.smear('a', new Vector3(0, 0, -22), 0.4)
-    expect(stains.laid).toBe(2)
-  })
-
   it('never holds more than its capacity: the oldest are laid over', () => {
     const stains = new Bloodstains(3)
     for (let i = 0; i < 5; i++) stains.blot(i * 10, 0, 0, 0.2)
@@ -78,13 +60,13 @@ describe('Gore on the ground', () => {
     expect(stains.laid).toBeGreaterThan(1)
   })
 
-  it('smears the ground behind a crawler', () => {
+  it('only pools under someone who bled to death where they lay: no blow, and no blood in the air', () => {
     const { stains, gore, avatar } = setup()
-    for (let z = 0; z > -3; z -= 0.5) {
-      avatar.position.z = z
-      gore.drag('crawl1', avatar)
-    }
-    expect(stains.laid).toBe(5)
+    const spray = vi.spyOn(Particles.prototype, 'spawn')
+    gore.die(avatar, DEATH_BLED, 0, 0)
+    for (let t = 0; t < 3; t += 1 / 60) gore.update(1 / 60)
+    expect(spray).not.toHaveBeenCalled()
+    expect(stains.laid).toBe(1)
   })
 
   it('bleeds from the spot the round struck, and out of the far side from the shooter', () => {
@@ -133,12 +115,11 @@ describe('Gore on the ground', () => {
     particles.spawn = (spec) => void spawned.push(spec)
     const gore = new Gore(new Debris(), particles, new Effects({ smoke: new Particles(64), glow: new Particles(64, true), halo: new Particles(64, true, true), blast: new Particles(64), blood: particles }, 64), new Bloodstains(500), () => 0)
     const position = new Vector3(0, 0.9, 0)
-    const avatar = { position, stump: (_: number, out = new Vector3()) => out.copy(position) } as unknown as Character
-    // A drip is a quarter of a second at 14 drops a second: three or four, not one a frame.
-    gore.drip(avatar, LIMB_LEG_L)
+    // A wounded animal's drip is a fifth of a second at 14 drops a second: two or three, not one a frame.
+    gore.dripAt(() => position)
     for (let t = 0; t < 1; t += 1 / 144) gore.update(1 / 144)
-    expect(spawned.length).toBeGreaterThanOrEqual(3)
-    expect(spawned.length).toBeLessThanOrEqual(4)
+    expect(spawned.length).toBeGreaterThanOrEqual(2)
+    expect(spawned.length).toBeLessThanOrEqual(3)
   })
 
   it('ends each drop where the particle reaches the ground, on a slope too', () => {

@@ -13,7 +13,7 @@ use crate::mechanics::bearing;
 pub fn hits(world: &World) -> Vec<(u32, Hit)> {
     let mut hits = Vec::new();
     for damaged in world.happened::<Damaged>() {
-        let &Damaged { victim, lost, attacker, weapon, from, at, killed, .. } = damaged;
+        let &Damaged { victim, lost, attacker, weapon, from, at, struck, killed, .. } = damaged;
         let kind = if world.entities.has::<Player>(victim) {
             if killed { HIT_KILL } else { HIT_BODY }
         } else if let Some(hurtbox) = world.entities.get::<Hurtbox>(victim) {
@@ -22,7 +22,7 @@ pub fn hits(world: &World) -> Vec<(u32, Hit)> {
             HIT_VEHICLE
         };
         let [x, y, z] = at.map(to_cm);
-        let hit = |role, bearing| Hit { tag: S_HIT, role, kind, amount: lost, weapon, bearing, x, y, z, target: victim };
+        let hit = |role, bearing| Hit { tag: S_HIT, role, kind, amount: lost, weapon, bearing, x, y, z, target: victim, part: struck };
         let towards = from.map(|from| bearing(at, from));
         if world.entities.has::<Player>(victim) {
             hits.push((victim, hit(HIT_TAKEN, towards)));
@@ -61,6 +61,8 @@ pub fn kills(world: &World) -> Vec<Kill> {
                 let toward = death.from.map_or(0, |from| bearing(body.position, from));
                 (toward.wrapping_add(3142), BULLET_DEATH_PUSH)
             };
+            // Whoever bled out lies where they lay.
+            let power = if death.style == DEATH_BLED { 0.0 } else { power };
             let power = (power * 5.0).round().min(255.0) as u8;
             Kill { tag: S_KILL, killer: killer.unwrap_or(0), victim: death.victim, weapon: death.weapon, killer_kills, victim_deaths, style: death.style, yaw, power }
         })

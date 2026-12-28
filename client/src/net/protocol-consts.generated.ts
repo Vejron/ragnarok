@@ -228,7 +228,7 @@ export const WEAPON_CUP = 32
 /** Shot events only: a round went through a window's glass at `x, y, z`, for every client to break that pane. */
 export const WEAPON_GLASS = 33
 
-/** A zombie's claws, or its teeth once it has no arms. */
+/** A zombie's claws. */
 export const WEAPON_CLAW = 34
 
 /** A submarine's guided missile going off (`KIND_MISSILE`). */
@@ -287,23 +287,30 @@ export const HANDS_REACH_RIGHT = 1 << 3
 export const HANDS_FULL_LEFT = 1 << 4
 export const HANDS_FULL_RIGHT = 1 << 5
 
-/**
- * `replicated::Limbs::lost` bits: the limbs a soldier has lost. The same bits shifted up by
- * `LIMB_BLEED_SHIFT` are the stumps still bleeding.
- */
+/** `replicated::Limbs::lost` bits: the limbs a dead soldier lies without. */
 export const LIMB_ARM_L = 1 << 0
 export const LIMB_ARM_R = 1 << 1
 export const LIMB_LEG_L = 1 << 2
 export const LIMB_LEG_R = 1 << 3
-export const LIMB_BLEED_SHIFT = 4
+
+/** `replicated::Gripped`: a hand of the ape that holds nothing of the soldier. */
+export const GRIP_NONE = 0xFF
 
 /**
- * `replicated::Struck::part`: where a soldier was last hit. A limb is its `LIMB_*` bit.
- * `replicated::Gripped`: a hand of the ape that holds nothing of the soldier.
+ * `replicated::Struck::part` and `Hit::part`: where a soldier was hit. The low bits (`PART_REGION`) say which region
+ * of the body, for the flinch and the blood: the torso, the head, or a limb by its `LIMB_*` bit. The bits above them
+ * say what in there a round went through (`shared::anatomy`), if anything worth telling.
  */
-export const GRIP_NONE = 0xFF
 export const PART_TORSO = 0
-export const PART_HEAD = 1 << 4
+export const PART_HEAD = 16
+export const PART_REGION = 31
+export const PART_FACE = 48
+export const PART_BRAIN = 80
+export const PART_NECK = 112
+export const PART_HEART = 32
+export const PART_LUNGS = 64
+export const PART_LIVER = 96
+export const PART_GUT = 128
 
 /**
  * `HullMark::style`: what a round left where it met a vehicle's armour.
@@ -346,8 +353,11 @@ export const DEATH_HEAD = 1
 export const DEATH_BLAST = 2
 export const DEATH_ROADKILL = 3
 
-/** Far more damage than was left to take. */
+/** A blast far past what was left to take: the body bursts. */
 export const DEATH_OVERKILL = 4
+
+/** Bled out where they lay, passed out (BOTS.md#wounded-and-giving-in): nothing throws the body. */
+export const DEATH_BLED = 5
 
 /** `replicated::Projectile` kinds. */
 export const PROJECTILE_ROCKET = 0

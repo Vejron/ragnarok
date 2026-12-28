@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::{Command, Game, Profile};
-use shared::protocol::{FLAG_CLAWING, KIND_ZOMBIE, LIMB_LEGS, LIMB_LEG_L, LIMB_LEG_R, WEAPON_RIFLE};
+use shared::protocol::{FLAG_CLAWING, KIND_ZOMBIE, WEAPON_RIFLE};
 use shared::world::{WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -83,28 +83,6 @@ fn zombies_never_claw_each_other() {
     run(&mut game, 5.0);
     assert_eq!(hp(&game, a), PLAYER_MAX_HP);
     assert_eq!(hp(&game, b), PLAYER_MAX_HP);
-}
-
-#[test]
-fn a_legless_zombie_still_crawls_after_its_prey() {
-    let mut game = game();
-    let soldier = join(&mut game);
-    put(&mut game, soldier, [0.0, 0.0]);
-    let zombie = game.add_zombie([10.0, 0.0]).unwrap();
-    run(&mut game, 0.5);
-    for leg in [LIMB_LEG_L, LIMB_LEG_R] {
-        damage_entity(&mut game.world, zombie, Harm::new(200, Some(soldier), WEAPON_RIFLE).limb(Some(leg)));
-    }
-    assert!(game.world.entities.alive(zombie), "losing legs kills no one");
-    assert_eq!(super::super::limbs::lost(&game.world, zombie) & LIMB_LEGS, LIMB_LEGS);
-    let before = at(&game, zombie);
-    for _ in 0..6 * TICK_RATE {
-        game.step();
-        put(&mut game, soldier, [0.0, 0.0]);
-    }
-    let after = at(&game, zombie);
-    assert!(game.world.entities.of::<Player>(zombie).character.prone, "it is down on its belly");
-    assert!(after[0] < before[0] - 1.0, "it crawled on, from {before:?} to {after:?}");
 }
 
 #[test]

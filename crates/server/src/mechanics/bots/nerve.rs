@@ -1,14 +1,12 @@
-//! Nerve: how shaken a bot is, from 1 (calm) to 0. Hits, lost limbs, blasts close by, rounds passing
+//! Nerve: how shaken a bot is, from 1 (calm) to 0. Hits, blasts close by, rounds passing
 //! close and a squadmate dying nearby all take some away, the more the less `courage` it has, and
 //! time gives it back. Below its breaking point it stops advancing, keeps its head down and looks
 //! for cover; all the way down, it shakes too much to shoot well or at all.
 
 use super::*;
-use crate::mechanics::limbs::Wounds;
 
 /// What each thing takes from a bot of no courage.
 const HIT_SHOCK: f32 = 0.25;
-const LIMB_SHOCK: f32 = 0.4;
 const BLAST_SHOCK: f32 = 0.15;
 const NEAR_MISS_SHOCK: f32 = 0.12;
 const SQUADMATE_SHOCK: f32 = 0.3;
@@ -62,14 +60,8 @@ fn passes_near(noise: &Noise, at: [f32; 3]) -> bool {
     along > 0.0 && vec3::distance(vec3::along(noise.at, line, along), at) < MISS_NEAR
 }
 
-/// One tick of how bot `id`, at `at`, feels: `noises` close to it and limbs newly gone shake it,
-/// and otherwise it calms down.
+/// One tick of how bot `id`, at `at`, feels: `noises` close to it shake it, and otherwise it calms down.
 pub(super) fn feel(world: &World, id: u32, bot: &mut Bot, at: [f32; 3], noises: &[Noise], dt: f32) {
-    let limbs = world.entities.get::<Wounds>(id).map_or(0, |wounds| wounds.lost.count_ones());
-    if limbs > bot.limbs {
-        shake(bot, LIMB_SHOCK);
-    }
-    bot.limbs = limbs;
     for noise in noises {
         if noise.by == Some(id) || noise.by.is_some_and(|by| same_team(world, id, by)) {
             continue;

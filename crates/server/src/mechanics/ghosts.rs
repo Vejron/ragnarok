@@ -61,7 +61,7 @@ pub fn shown(world: &World, id: u32) -> Option<(u8, u8, u8)> {
 
 /// Player `id`, dead and due back, rises from their body as a ghost.
 pub(super) fn rise(world: &mut World, id: u32) {
-    super::limbs::restore(world, id);
+    super::wounds::restore(world, id);
     let Some(mut player) = world.entities.get_mut::<Player>(id) else { return };
     player.interrupt();
     let held = player.input.buttons();
@@ -102,7 +102,7 @@ fn form(world: &mut World, id: u32) {
 /// Ghost `id` has taken shape: the soldier stands there, whole, with what they carried.
 fn materialize(world: &mut World, id: u32) {
     world.entities.remove::<Ghost>(id);
-    super::limbs::restore(world, id);
+    super::wounds::restore(world, id);
     if let Some(mut health) = world.entities.get_mut::<Health>(id) {
         health.hp = health.max;
     }

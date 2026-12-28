@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encode } from '@msgpack/msgpack'
-import { decodeServer, tagOf, ALARM_ATTACK, NOTICE_OBJECTIVE, ORDER_RAID, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, toMrad, DEATH_ROADKILL, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
+import { decodeServer, tagOf, ALARM_ATTACK, NOTICE_OBJECTIVE, ORDER_RAID, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, toMrad, DEATH_ROADKILL, PART_LUNGS, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
 import { S_SNAPSHOT } from '@/net/messages.generated'
 import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, TEAM_BLUE, TEAM_RED, WHY_SNAPPED } from '@/sim/consts'
 import fixture from './messages.fixture.json'
@@ -94,8 +94,8 @@ describe('codec', () => {
   })
 
   it('decodes hits, with a bearing and without', () => {
-    expect(decodeServer(bytes('hit'))).toEqual({ type: 'hit', role: 1, kind: 0, amount: 25, weapon: 0, bearing: -1.571, x: 1, y: 0.9, z: -2.5, target: 7 })
-    expect(decodeServer(bytes('hitNowhere'))).toEqual({ type: 'hit', role: 0, kind: 2, amount: 100, weapon: WEAPON_SNIPER, bearing: null, x: 0, y: 0, z: 0, target: 0 })
+    expect(decodeServer(bytes('hit'))).toEqual({ type: 'hit', role: 1, kind: 0, amount: 25, weapon: 0, bearing: -1.571, x: 1, y: 0.9, z: -2.5, target: 7, part: PART_LUNGS })
+    expect(decodeServer(bytes('hitNowhere'))).toEqual({ type: 'hit', role: 0, kind: 2, amount: 100, weapon: WEAPON_SNIPER, bearing: null, x: 0, y: 0, z: 0, target: 0, part: 0 })
     expect(decodeServer(encode([8, 0, 0, 1, 0, 'x', 0, 0, 0, 0]))).toBeNull()
   })
 

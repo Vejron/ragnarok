@@ -426,15 +426,14 @@ replicated! {
     Drive { vx: i16 as cm, vy: i16 as cm, vz: i16 as cm, wx: i16 as mrad, wy: i16 as mrad, wz: i16 as mrad, steer: i16 as mrad, spin: i16 as mrad }
 
     set 8 vitals [owner]
-    /// A player's own torso health (0 is dead), how far their reload or bandage has got, 0..=255 of done,
+    /// A player's own health (0 is dead), how far their reload or bandage has got, 0..=255 of done,
     /// or 0 when neither is going on, and their stamina on foot as their prediction steps it: the points
     /// spent (0 is rested, `STAMINA_FULL` is out) and whether they are winded, 0 or 1.
-    /// `parts` is what is left of the head's health and each limb's (`LIMB_*` order), 0 for a limb lost.
     /// `down` is the ticks of knockdown left (`Character::down`) and `strain` how near skis are to catching
     /// an edge (`Character::ski_strain`), for their prediction. `breath` is the air they have left,
     /// 0..=255 of `BREATH_FULL`. `ghost` is the whole seconds a ghost has left as one (SOLDIER.md#ghosts), 0 for
     /// none, and `block` why it may not take shape here and now (`GHOST_BLOCK_*`).
-    Vitals { hp: u8, progress: u8 as byte, spent: u16, winded: u8, parts: [u8; 5], down: u8, strain: u8, breath: u8 as byte, ghost: u8, block: u8, wanted: u8 }
+    Vitals { hp: u8, progress: u8 as byte, spent: u16, winded: u8, down: u8, strain: u8, breath: u8 as byte, ghost: u8, block: u8, wanted: u8 }
 
     diff 9 velocity
     /// A projectile's velocity, cm/s.
@@ -476,7 +475,7 @@ replicated! {
 
     set 15 struck
     /// The last hit a soldier took this life, so everyone sees it flinch: the hits so far, modulo 256 (a
-    /// new one is a change), the part struck (`PART_*`, a limb by its `LIMB_*` bit), how much it lost,
+    /// new one is a change), the part struck (`PART_*`, or a limb's `LIMB_*`), how much it lost,
     /// the bearing it came from, in the world, and where on the body it struck, from the point the
     /// soldier is drawn from (`Place`, or their head in a seat), all zero when not known (a blast).
     /// Absent until the first hit of a life.
@@ -514,8 +513,7 @@ replicated! {
     Damage { parts: [u8; 11] }
 
     set 23 limbs
-    /// The limbs a soldier has lost (`LIMB_*`, low four bits) and the stumps that still bleed (the same
-    /// bits above `LIMB_BLEED_SHIFT`). Absent while whole.
+    /// The limbs a dead soldier lies without (`LIMB_*`): nobody alive loses one. Absent while whole.
     Limbs { lost: u8 }
 
     set 24 carry

@@ -496,6 +496,7 @@ export interface Hit {
   y: number
   z: number
   target: number
+  part: number
 }
 
 export interface Rtc {
@@ -988,7 +989,7 @@ function decodeArmor(r: readonly unknown[]): Armor | undefined {
 }
 
 function decodeHit(r: readonly unknown[]): Hit | undefined {
-  if (r.length !== 10) return undefined
+  if (r.length !== 11) return undefined
   const role = w.int(r[1])
   const kind = w.int(r[2])
   const amount = w.int(r[3])
@@ -998,8 +999,9 @@ function decodeHit(r: readonly unknown[]): Hit | undefined {
   const y = w.int(r[7])
   const z = w.int(r[8])
   const target = w.int(r[9])
-  if (role === undefined || kind === undefined || amount === undefined || weapon === undefined || bearing === undefined || x === undefined || y === undefined || z === undefined || target === undefined) return undefined
-  return { type: 'hit', role, kind, amount, weapon, bearing: bearing === null ? null : bearing / 1000, x: x / 100, y: y / 100, z: z / 100, target }
+  const part = w.int(r[10])
+  if (role === undefined || kind === undefined || amount === undefined || weapon === undefined || bearing === undefined || x === undefined || y === undefined || z === undefined || target === undefined || part === undefined) return undefined
+  return { type: 'hit', role, kind, amount, weapon, bearing: bearing === null ? null : bearing / 1000, x: x / 100, y: y / 100, z: z / 100, target, part }
 }
 
 function decodeRtc(r: readonly unknown[]): Rtc | undefined {

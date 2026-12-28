@@ -1,19 +1,17 @@
 //! The wounded and the ambulance of a side (GAME-MODES.md#the-ambulance). It stands behind the platoons,
 //! nearer them than the mortars. A soldier on foot who is badly hurt, with no enemy in sight, goes to it and comes back to the
-//! fight when they are whole. Those who have lost a leg it fetches: it drives to them when there is no enemy near
-//! them, stands by them until they are whole, and goes back. On a front, where most of the wounded lie at checkpoints far from any attack,
+//! fight when they are whole. Those who have passed out it fetches: it drives to them when there is no enemy near
+//! them, stands by them until they are awake and whole, and goes back. On a front, where most of the wounded lie at checkpoints far from any attack,
 //! one of a side goes round those. What it does for whoever is beside it is `mechanics::aid`.
 
 use super::*;
 use crate::entities::Health;
-use crate::mechanics::{Ghost, aid, limbs_lost, position_of};
-use shared::protocol::{LIMB_ARMS, LIMB_LEGS};
+use crate::mechanics::{Ghost, aid, faint, position_of};
 
-/// Under this health a soldier is badly hurt; or with an arm gone.
+/// Under this health a soldier is badly hurt.
 const BADLY: u8 = 60;
-/// How far off the ambulance may stand, metres, for one who walks, and for one who hops on one leg.
+/// How far off the ambulance may stand, metres, for one who walks to it.
 const WALKS: f32 = 250.0;
-const HOPS: f32 = 40.0;
 /// No more of a side than this are out of the fight for it at once.
 const AT_ONCE: usize = 4;
 /// They give it up after this long, seconds, and do not try again for that long.
@@ -48,16 +46,16 @@ pub(super) struct Fetch {
     by_them: u32,
 }
 
-/// Whether soldier `id` has a leg gone.
-fn legless(world: &World, id: u32) -> bool {
-    limbs_lost(world, id) & LIMB_LEGS != 0
+/// Whether soldier `id` is badly hurt.
+fn badly(world: &World, id: u32) -> bool {
+    world.entities.get::<Health>(id).is_some_and(|health| health.hp < BADLY)
 }
 
 /// Whether there is no enemy of `side` near enough to `at` to make it a bad place to stop: within `VEHICLES` or `SOLDIERS`,
 /// or that `share` of them.
 fn quiet(world: &World, side: usize, at: [f32; 2], share: f32) -> bool {
     !world.entities.all::<Player>().any(|(id, player)| {
-        if player.team != SIDES[1 - side] || !world.entities.alive(id) || world.entities.has::<Ghost>(id) || aid::protected(world, id, player) {
+        if player.team != SIDES[1 - side] || !world.entities.alive(id) || world.entities.has::<Ghost>(id) || faint::unconscious(world, id) || aid::protected(world, id, player) {
             return false;
         }
         let ridden = player.seat.filter(|seat| !seat.remote).and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle));
@@ -92,12 +90,12 @@ impl Director {
     }
 
     /// Where the ambulances of `side` of a front go. The first stands behind the attack that set out last. Another goes on its rounds, and so does
-    /// the first while there is no attack: to the checkpoint of its own where the most lie who have lost a leg, once the enemy leaves that alone, and
+    /// the first while there is no attack: to the checkpoint of its own where the most are who are badly hurt, once the enemy leaves that alone, and
     /// then to the next. Home, when there is none.
     pub(super) fn send_ambulances(&mut self, world: &World, battle: &Battle, side: usize) {
         let ambulances: Vec<(usize, Option<[f32; 2]>)> = (0..self.platoons[side].len()).filter(|&p| self.ambulance(side, p)).map(|p| (p, flat(world, self.units[side][self.platoons[side][p].units[0]].vid))).collect();
         let Some(desk) = self.front.as_mut().map(|front| &mut front.desks[side]) else { return };
-        let ours = |&(id, player): &(u32, &Player)| player.team == SIDES[side] && player.seat.is_none() && world.entities.alive(id) && legless(world, id);
+        let ours = |&(id, player): &(u32, &Player)| player.team == SIDES[side] && player.seat.is_none() && world.entities.alive(id) && badly(world, id);
         let wounded: Vec<[f32; 2]> = world.entities.all::<Player>().filter(ours).filter_map(|(id, _)| flat_of(world, id)).collect();
         let lie = |n: usize| wounded.iter().filter(|&&at| battle.place(n).holds(at)).count();
         desk.rounds.resize(ambulances.len(), None);
@@ -152,7 +150,7 @@ impl Director {
         let gave_up = self.units[side][u].gave_up.map(|(whom, _)| whom);
         let next = hurt
             .into_iter()
-            .filter(|&(id, at)| Some(id) != gave_up && legless(world, id) && far(at, here) < FETCHES && quiet(world, side, at, 1.0))
+            .filter(|&(id, at)| Some(id) != gave_up && faint::unconscious(world, id) && far(at, here) < FETCHES && quiet(world, side, at, 1.0))
             .min_by(|a, b| far(a.1, here).total_cmp(&far(b.1, here)));
         let Some((whom, at)) = next else { return false };
         tracing::debug!(side, whom, "ambulance goes to fetch someone");
@@ -231,13 +229,10 @@ impl Director {
             post.care = Some(spent + EVERY);
             return true;
         }
-        let lost = limbs_lost(world, id);
-        let badly = lost & (LIMB_ARMS | LIMB_LEGS) != 0 || world.entities.get::<Health>(id).is_some_and(|health| health.hp < BADLY);
-        if post.unit.is_some_and(|(unit, index)| !self.units[side][unit].takes_along(index)) || post.cared > 0 || sees || !badly {
+        if post.unit.is_some_and(|(unit, index)| !self.units[side][unit].takes_along(index)) || post.cared > 0 || sees || !badly(world, id) {
             return false;
         }
-        let reach = if lost & LIMB_LEGS != 0 { HOPS } else { WALKS };
-        let Some((vid, _)) = ambulance.filter(|&(_, off)| off < reach) else { return false };
+        let Some((vid, _)) = ambulance.filter(|&(_, off)| off < WALKS) else { return false };
         if self.posts[side].iter().filter(|post| post.care.is_some()).count() >= AT_ONCE {
             return false;
         }

@@ -49,7 +49,7 @@ describe('a snapshot read from the WASM', () => {
     // The receiver, sent as differences, which on no baseline are the values themselves; with what only they are told.
     expect(news.own).toMatchObject({
       place: { x: 0.25, y: 0, z: 0 }, heading: { yaw: -0.12 }, motion: { vy: 6.5 },
-      vitals: { hp: 73, progress: 128 / 255, parts: [50, 40, 40, 0, 40], breath: 1 },
+      vitals: { hp: 73, progress: 128 / 255, breath: 1 },
       hotbar: { slots: [{ item: 2, count: 1, ammo: 17 }, { item: 0, count: 0, ammo: 0 }, { item: 3, count: 2, ammo: 0 }, { item: 0, count: 0, ammo: 0 }, { item: 0, count: 0, ammo: 0 }] },
     })
     // The tank the receiver drives, whole, with its motion; nobody is in its driver's seat.

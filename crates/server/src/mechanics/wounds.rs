@@ -1,58 +1,22 @@
-//! A soldier's body parts, each with health of its own: the torso's is its `Health`, and the head's and
-//! each limb's are kept here. A round that strikes a soldier on foot low down hits a leg, and one out to
-//! the side of the chest an arm (`limb_struck`); it hurts only that limb, which comes off when its health
-//! runs out (`LIMB_HP`). A round to the head hurts only the head, and kills when its health runs out
-//! (`HEAD_HP`). A blast hurts the torso and the limb nearest it. Only the torso or the head kills.
-//!
-//! What a lost limb means is everyone's to work out from `Wounds::lost` (replicated as `limbs`): with one
-//! leg the soldier hops and with none it crawls (`sim::Physics::step_character`), with one arm its aim
-//! wanders and its reloads are slow, and with none it can use nothing but a bandage (`combat::use_item`).
-//! A stump bleeds (for show: it costs no health) until a bandage is finished, which heals every part and
-//! puts one limb back, legs first.
+//! Where on a soldier's body a hit lands, and what comes off a dead one (SOLDIER.md#body-parts). A soldier has one
+//! health, their `Health`: a round takes from it by what it goes through on its way (`part_hit`, `shared::anatomy`),
+//! so any part can be the death of them. Nobody alive loses a limb. A body comes apart as it dies: a blast that kills
+//! can take the limb nearest it (`limb_near`), and an ape the one it pulls (`tearing`). What is gone is kept in
+//! `Torn`, for the clients to draw the body without it.
 
-use super::life::body;
+use super::life::{Body, body};
 use crate::entities::Component;
 use crate::game::{Player, World};
+use shared::anatomy;
 use shared::consts::*;
 use shared::protocol::*;
 
-/// What a soldier's head and limbs have taken, and the limbs it has lost: absent while it is unhurt.
+/// The limbs (`LIMB_*`) a dead soldier lies without: absent while the body is whole.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Wounds {
-    /// `LIMB_*`.
-    pub lost: u8,
-    /// The stumps that still bleed, `LIMB_*`.
-    pub bleeding: u8,
-    /// Damage done to each limb, by `slot`, and to the head (`HEAD`).
-    pub taken: [u8; 5],
-}
+pub struct Torn(pub u8);
 
-/// Where in `Wounds::taken` the head's damage is kept.
-const HEAD: usize = 4;
-
-impl Wounds {
-    /// As the snapshot carries it: the lost limbs, and the bleeding ones above them.
-    pub fn wire(&self) -> u8 {
-        self.lost | (self.bleeding << LIMB_BLEED_SHIFT)
-    }
-
-    /// The health each part has left, the head first and then the limbs in `LIMB_*` order: 0 for one lost.
-    pub fn left(&self) -> [u8; 5] {
-        std::array::from_fn(|i| match i {
-            0 => HEAD_HP.saturating_sub(self.taken[HEAD]),
-            _ if self.lost & (1 << (i - 1)) != 0 => 0,
-            _ => LIMB_HP.saturating_sub(self.taken[i - 1]),
-        })
-    }
-
-    /// Whether any part is hurt or gone.
-    fn hurt(&self) -> bool {
-        self.lost != 0 || self.taken.iter().any(|&taken| taken > 0)
-    }
-}
-
-/// Whether entity `id` has a soldier's body, with a head and limbs of their own: a player, or a driver
-/// of the traffic (TRAFFIC.md).
+/// Whether entity `id` has a soldier's body, with a head and limbs: a player, or a driver of the traffic
+/// (TRAFFIC.md).
 pub fn bodied(world: &World, id: u32) -> bool {
     world.entities.has::<Player>(id) || world.entities.has::<super::Driver>(id)
 }
@@ -63,11 +27,6 @@ pub(super) fn facing(world: &World, id: u32) -> Option<(f32, bool)> {
         Some(player) => Some((player.character.yaw, player.character.prone)),
         None => world.entities.get::<super::Driver>(id).and(world.entities.get::<crate::entities::Transform>(id)).map(|transform| (transform.yaw, false)),
     }
-}
-
-/// Where in `Wounds::taken` a `LIMB_*` bit's damage is kept.
-fn slot(limb: u8) -> usize {
-    limb.trailing_zeros() as usize
 }
 
 /// The `LIMB_*` on one side: the left (`-x` of its facing) or the right.
@@ -83,9 +42,13 @@ fn side(left: bool, arm: bool) -> u8 {
 /// `point` in the frame of a body centred at `centre` facing `yaw` (0 faces -Z): to its right, up, and
 /// ahead of it.
 fn local(centre: [f32; 3], yaw: f32, point: [f32; 3]) -> [f32; 3] {
+    turned(yaw, std::array::from_fn(|i| point[i] - centre[i]))
+}
+
+/// The direction `v` as one who faces `yaw` has it: to their right, up, and ahead.
+fn turned(yaw: f32, [x, y, z]: [f32; 3]) -> [f32; 3] {
     let (sin, cos) = yaw.sin_cos();
-    let [dx, dy, dz] = [point[0] - centre[0], point[1] - centre[1], point[2] - centre[2]];
-    [dx * cos - dz * sin, dy, -dx * sin - dz * cos]
+    [x * cos - z * sin, y, -x * sin - z * cos]
 }
 
 /// The limb at `point` on a soldier's body centred at `centre` facing `yaw`, if it is one: standing, a
@@ -112,146 +75,65 @@ pub fn limb_at(centre: [f32; 3], yaw: f32, prone: bool, point: [f32; 3]) -> Opti
     }
 }
 
-/// The limb of player `victim`, as their body was `back` ticks ago, that a round striking it at `point`
-/// hit: none for a head or the body, anyone seated (their legs are inside), or a creature.
-pub fn limb_struck(world: &World, victim: u32, point: [f32; 3], back: u32) -> Option<u8> {
-    let body = body(world, victim, back).filter(|body| body.vehicle.is_none())?;
-    if body.is_head(point) {
-        return None;
-    }
-    let (yaw, _) = facing(world, victim)?;
-    let limb = body.limb_at(yaw, point)?;
-    // A round goes on through where a limb was (`past_lost_limbs`), so it seldom stops there; when it
-    // does, by a hair, it is the body's.
-    (lost(world, victim) & limb == 0).then_some(limb)
+/// How far a round is taken to go on through a body it meets, metres: out the other side of anyone.
+pub const THROUGH: f32 = 3.0;
+
+/// What of entity `victim`, as their body was `back` ticks ago, a round from `origin` along `dir` that meets it `t`
+/// metres along goes through on its way to `far`: the deadliest part of a soldier in its way (`anatomy::struck`), or,
+/// where it passes between them all, the zone it met the body in. An ape on its hands is a head and a body, and so
+/// is a creature.
+pub fn part_hit(world: &World, victim: u32, origin: [f32; 3], dir: [f32; 3], t: f32, far: f32, back: u32) -> u8 {
+    let Some(body) = body(world, victim, back) else { return PART_TORSO };
+    let point: [f32; 3] = shared::vec3::along(origin, dir, t);
+    let zone = if body.is_head(point) { PART_HEAD } else { PART_TORSO };
+    let ape = world.entities.get::<Player>(victim).is_some_and(|player| player.character.ape.is_some());
+    let Some((yaw, _)) = facing(world, victim).filter(|_| !ape) else { return zone };
+    // Whoever sits in a vehicle sits the way it faces.
+    let yaw = body.vehicle.and_then(|vid| world.physics.car_pose(vid)).map_or(yaw, |pose| pose.yaw());
+    let (from, along) = in_parts(&body, yaw, origin, dir);
+    anatomy::struck(from, along, far).unwrap_or_else(|| {
+        let limb = body.limb_at(yaw, point).filter(|_| zone == PART_TORSO && body.vehicle.is_none());
+        limb.unwrap_or(zone)
+    })
 }
 
-/// The limb of player `victim` nearest a blast at `point`: a leg when it goes off below the hips (a
-/// grenade at their feet), an arm otherwise; on the side it is on. None for anyone seated.
-fn limb_near(world: &World, victim: u32, point: [f32; 3]) -> Option<u8> {
+/// A ray from `origin` along `dir` in the frame `shared::anatomy` measures the parts of `body` in, facing `yaw`.
+fn in_parts(body: &Body, yaw: f32, origin: [f32; 3], dir: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let (from, along) = (local(body.zones, body.lying.unwrap_or(yaw), origin), turned(body.lying.unwrap_or(yaw), dir));
+    // On its front, the way the head lies is up along the body, and the ground is ahead of it.
+    let laid = |[x, y, ahead]: [f32; 3]| if body.lying.is_some() { [x, ahead, -y] } else { [x, y, ahead] };
+    (laid(from), laid(along))
+}
+
+/// The limb of soldier `victim` nearest a blast at `point`: a leg when it goes off below the hips (a
+/// grenade at their feet), an arm otherwise; on the side it is on. None for anyone seated, or for an ape, which
+/// there is nothing to draw without one.
+pub(super) fn limb_near(world: &World, victim: u32, point: [f32; 3]) -> Option<u8> {
     let body = body(world, victim, 0).filter(|body| body.vehicle.is_none())?;
+    if is_ape(world, victim) {
+        return None;
+    }
     let (yaw, prone) = facing(world, victim)?;
     // A body the server has lying (knocked down by this blast itself) is measured as it lies, as a
     // round's limb is (`Body::limb_at`): its zones are about the lying centre.
     let (yaw, prone) = body.lying.map_or((yaw, prone), |lying| (lying, true));
     let [x, y, _] = local(body.zones, yaw, point);
-    let arm = !prone && y >= HIP_ZONE_Y;
-    let lost = lost(world, victim);
-    // The one on the blast's side, or the other if that one is gone.
-    [side(x < 0.0, arm), side(x >= 0.0, arm)].into_iter().find(|&limb| lost & limb == 0)
+    Some(side(x < 0.0, !prone && y >= HIP_ZONE_Y))
 }
 
-/// Hurts `limb` of player `id` by `amount` from `attacker`, and takes it off once its health has run out.
-/// Losing an arm drops a reload or a bandage half done. Returns how much health the limb lost.
-pub fn wound(world: &mut World, id: u32, limb: u8, amount: u8, attacker: Option<u32>) -> u8 {
-    if !bodied(world, id) {
-        return 0;
-    }
-    let mut wounds = world.entities.get::<Wounds>(id).copied().unwrap_or_default();
-    if wounds.lost & limb != 0 {
-        return 0;
-    }
-    let taken = &mut wounds.taken[slot(limb)];
-    let lost = amount.min(LIMB_HP.saturating_sub(*taken));
-    *taken += lost;
-    // An ape's limbs are hurt but stay on: there is nothing to draw one without (APE.md).
-    let off = *taken >= LIMB_HP && world.entities.get::<Player>(id).is_none_or(|player| !player.ape);
-    if off {
-        wounds.lost |= limb;
-        wounds.bleeding |= limb;
-    }
-    world.entities.insert(id, wounds);
-    if off {
-        tracing::debug!(id, limb, attacker, "limb off");
-        if limb & LIMB_ARMS != 0
-            && let Some(mut player) = world.entities.get_mut::<Player>(id)
-        {
-            player.interrupt();
-        }
-    }
-    lost
+/// Whether player `id` is an ape (APE.md), whose limbs stay on whatever is done to them.
+pub(super) fn is_ape(world: &World, id: u32) -> bool {
+    world.entities.get::<Player>(id).is_some_and(|player| player.ape)
 }
 
-/// Hurts the head of player `id` by `amount`. Returns how much health it lost, and whether that was the
-/// last of it.
-pub fn head(world: &mut World, id: u32, amount: u8) -> (u8, bool) {
-    if !bodied(world, id) {
-        return (0, false);
-    }
-    let mut wounds = world.entities.get::<Wounds>(id).copied().unwrap_or_default();
-    let taken = &mut wounds.taken[HEAD];
-    let lost = amount.min(HEAD_HP.saturating_sub(*taken));
-    *taken += lost;
-    let gone = *taken >= HEAD_HP;
-    world.entities.insert(id, wounds);
-    (lost, gone)
+/// The limbs the dead soldier `id` lies without (`LIMB_*`).
+pub fn torn(world: &World, id: u32) -> u8 {
+    world.entities.get::<Torn>(id).map_or(0, |torn| torn.0)
 }
 
-/// A blast that did `amount` to player `id` from `point`: it hurts the limb nearest it as much.
-pub fn blasted(world: &mut World, id: u32, point: [f32; 3], amount: u8, attacker: Option<u32>) {
-    if amount == 0 || !world.entities.alive(id) {
-        return;
-    }
-    if let Some(limb) = limb_near(world, id, point) {
-        wound(world, id, limb, amount, attacker);
-    }
-}
-
-/// The limbs player `id` has lost (`LIMB_*`).
-pub fn lost(world: &World, id: u32) -> u8 {
-    world.entities.get::<Wounds>(id).map_or(0, |wounds| wounds.lost)
-}
-
-/// Whether any of player `id`'s head and limbs is hurt or gone.
-pub fn hurt(world: &World, id: u32) -> bool {
-    world.entities.get::<Wounds>(id).is_some_and(Wounds::hurt)
-}
-
-/// Heals player `id`'s head and remaining limbs by `amount`.
-pub fn heal(world: &mut World, id: u32, amount: u8) {
-    let Some(mut wounds) = world.entities.get::<Wounds>(id).copied() else { return };
-    for taken in &mut wounds.taken {
-        *taken = taken.saturating_sub(amount);
-    }
-    store(world, id, wounds);
-}
-
-/// What player `id`'s head has taken.
-pub fn head_taken(world: &World, id: u32) -> u8 {
-    world.entities.get::<Wounds>(id).map_or(0, |wounds| wounds.taken[HEAD])
-}
-
-/// Heals player `id`'s head, and nothing else, by `amount`.
-pub fn heal_head(world: &mut World, id: u32, amount: u8) {
-    let Some(mut wounds) = world.entities.get::<Wounds>(id).copied() else { return };
-    wounds.taken[HEAD] = wounds.taken[HEAD].saturating_sub(amount);
-    store(world, id, wounds);
-}
-
-/// A bandage finished on player `id`: the bleeding stops and one limb comes back whole, a leg before an
-/// arm. (Healing is `heal`'s.)
-pub fn bandaged(world: &mut World, id: u32) {
-    let Some(mut wounds) = world.entities.get::<Wounds>(id).copied() else { return };
-    wounds.bleeding = 0;
-    if let Some(limb) = [LIMB_LEG_L, LIMB_LEG_R, LIMB_ARM_L, LIMB_ARM_R].into_iter().find(|&limb| wounds.lost & limb != 0) {
-        wounds.lost &= !limb;
-        wounds.taken[slot(limb)] = 0;
-    }
-    store(world, id, wounds);
-}
-
-/// Keeps `wounds` on player `id`, or drops them once nothing is hurt.
-fn store(world: &mut World, id: u32, wounds: Wounds) {
-    if wounds.hurt() {
-        world.entities.insert(id, wounds);
-    } else {
-        world.entities.remove::<Wounds>(id);
-    }
-}
-
-/// Puts every part back whole, for a fresh life, and forgets the last hit.
+/// Makes soldier `id` whole, for a fresh life, and forgets the last hit.
 pub fn restore(world: &mut World, id: u32) {
-    world.entities.remove::<Wounds>(id);
+    world.entities.remove::<Torn>(id);
     world.entities.remove::<Struck>(id);
 }
 
@@ -261,7 +143,7 @@ pub fn restore(world: &mut World, id: u32) {
 pub struct Struck {
     /// Hits so far this life, modulo 256.
     pub count: u8,
-    /// `PART_*`.
+    /// `PART_*`, or a limb's `LIMB_*`.
     pub part: u8,
     pub amount: u8,
     /// Where it came from, the bearing in the world (`combat::bearing`'s).

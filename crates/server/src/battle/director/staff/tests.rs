@@ -1,11 +1,11 @@
 use super::*;
 use crate::battle::tests::{army_of, joined, no_enemy, put_down, steps};
 use crate::game::Outgoing;
-use crate::mechanics::{Harm, Wounds, damage_entity, damage_vehicle};
+use crate::mechanics::{Harm, damage_entity, damage_vehicle};
 use lift::Lift;
 use shared::airfield::{Field, HEART};
 use shared::consts::{KIND_COMMANDER, KIND_DRONE, PLAYER_MAX_HP};
-use shared::protocol::{ALARM_ATTACK, ALARM_BOMBERS, Earned, LIMB_LEG_L, NOTICE_ALARM, NOTICE_ORDER, Notice, ORDER_ATTACK, PROJECTILE_AMV_BOMB, S_EARNED, S_FRONT, S_NOTICE, WEAPON_RIFLE, decode, peek_tag};
+use shared::protocol::{ALARM_ATTACK, ALARM_BOMBERS, Earned, NOTICE_ALARM, NOTICE_ORDER, Notice, ORDER_ATTACK, PROJECTILE_AMV_BOMB, S_EARNED, S_FRONT, S_NOTICE, WEAPON_RIFLE, decode, peek_tag};
 use shared::ranks::OFFICERS;
 use shared::world::{Airfield, WORLD_VERSION, WorldFile};
 use tokio::sync::mpsc::Receiver;
@@ -127,7 +127,7 @@ fn everyone_is_shown_who_is_an_officer() {
 }
 
 #[test]
-fn one_ambulance_goes_along_on_an_attack_and_the_other_to_a_checkpoint_where_someone_has_lost_a_leg() {
+fn one_ambulance_goes_along_on_an_attack_and_the_other_to_a_checkpoint_where_someone_has_passed_out() {
     let mut game = front_with(Army { ambulances: 2, ..army_of(&[&[KIND_RG32; 2]]) });
     no_enemy(&mut game);
     steps(&mut game, 1.0);
@@ -137,7 +137,8 @@ fn one_ambulance_goes_along_on_an_attack_and_the_other_to_a_checkpoint_where_som
     now(&mut game, 0, ATTACK);
     assert!(within(&mut game, 60, |game| going(game, 0) == [(Kind::Attack, Phase::UnderWay)]));
     let whom = there(&game, 0, POSTS[0]).into_iter().find(|&id| game.world.entities.of::<Player>(id).seat.is_none()).unwrap();
-    game.world.entities.insert(whom, Wounds { lost: LIMB_LEG_L, bleeding: 0, taken: [0; 5] });
+    game.world.entities.get_mut::<crate::entities::Health>(whom).unwrap().hp = 40;
+    crate::mechanics::faint::for_tests::knock_out(&mut game.world, whom, 180);
     assert!(within(&mut game, 180, |game| !crate::mechanics::aid::ails(&game.world, whom)), "they are at {:?} and {:?}", at(&game, 0), at(&game, 1));
     assert!(far(at(&game, 1), battle(&game).place(POSTS[0]).at) < 60.0, "it was the other that came: {:?}", at(&game, 1));
     assert!(within(&mut game, 180, |game| at(game, 0)[0] > 0.0), "the first goes past it, for the enemy's: {:?}", at(&game, 0));

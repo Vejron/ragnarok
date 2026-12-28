@@ -2,8 +2,8 @@
 //! `BUTTON_GRAB_RIGHT`) on or within `APE_GRAB` of a soldier on foot takes hold of the part of them it
 //! is at: the head, a limb or the body. It takes both hands on the same soldier to tear: pulled
 //! `APE_TEAR` farther apart than they were when the second took hold, the limb or the head in one of
-//! them comes off, as a round that spent all its health would take it (`limbs`), and that hand is
-//! empty again. Two hands on the body tear nothing.
+//! them comes off, which kills them, and that hand is empty again. Another ape is only hurt. Two hands on the
+//! body tear nothing.
 //!
 //! A soldier in a hand is gripped (`Player::gripped`): they walk nowhere and hang from the hand,
 //! carried where it goes as they were to it when it took hold, a doll. Of two hands on them it is the
@@ -17,6 +17,9 @@ use crate::game::{Grip, Player, World};
 use shared::consts::*;
 use shared::protocol::{PART_HEAD, PART_TORSO, WEAPON_TEAR};
 use std::collections::HashMap;
+
+/// What pulling at a limb or the head of another ape takes off its health: nothing comes off it (APE.md).
+const APE_WRENCHED: u8 = 60;
 
 /// What one hand of an ape has hold of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,19 +57,18 @@ fn off(body: &Body, point: [f32; 3]) -> f32 {
     length(body.off_axis(point)) - body.radius
 }
 
-/// The part of soldier `victim` at `point` on their `body`: a limb they have lost is the body's.
+/// The part of soldier `victim` at `point` on their `body`.
 fn part_at(world: &World, victim: u32, body: &Body, point: [f32; 3]) -> u8 {
     if body.is_head(point) {
         return PART_HEAD;
     }
-    let limb = super::limbs::facing(world, victim).and_then(|(yaw, _)| body.limb_at(yaw, point));
-    limb.filter(|limb| super::limbs::lost(world, victim) & limb == 0).unwrap_or(PART_TORSO)
+    super::wounds::facing(world, victim).and_then(|(yaw, _)| body.limb_at(yaw, point)).unwrap_or(PART_TORSO)
 }
 
 /// The soldier on foot nearest a hand of `ape` at `point`, within `APE_GRAB` of it, and the part of
 /// them it is at.
 fn grasp(world: &World, ape: u32, point: [f32; 3]) -> Option<Hold> {
-    let near = world.entities.ids::<With<Hurtbox>>().into_iter().filter(|&id| id != ape && super::limbs::bodied(world, id)).filter_map(|id| {
+    let near = world.entities.ids::<With<Hurtbox>>().into_iter().filter(|&id| id != ape && super::wounds::bodied(world, id)).filter_map(|id| {
         let body = body(world, id, 0).filter(|body| body.vehicle.is_none())?;
         let gap = off(&body, point);
         (gap <= APE_GRAB).then_some((id, body, gap))
@@ -201,8 +203,8 @@ impl Tearing {
         let Some(hand) = (0..2).filter(|&hand| holds[hand].part != PART_TORSO).max_by(|&a, &b| off(&body, at[a]).total_cmp(&off(&body, at[b]))) else { return };
         let part = holds[hand].part;
         let offset: [f32; 3] = std::array::from_fn(|i| at[hand][i] - body.anchor[i]);
-        let harm = if part == PART_HEAD { Harm::new(HEAD_HP, Some(ape), WEAPON_TEAR).head(true) } else { Harm::new(LIMB_HP, Some(ape), WEAPON_TEAR).limb(Some(part)) };
-        damage_entity(world, victim, harm.at(at[hand], Some(offset)));
+        let amount = if super::wounds::is_ape(world, victim) { APE_WRENCHED } else { u8::MAX };
+        damage_entity(world, victim, Harm::new(amount, Some(ape), WEAPON_TEAR).through(part).at(at[hand], Some(offset)));
         tracing::debug!(ape, victim, part, "torn off");
         hands.holds[hand] = None;
         hands.apart = None;
@@ -212,7 +214,8 @@ impl Tearing {
 #[cfg(test)]
 mod tests {
     use crate::game::{Command, Game, Player};
-    use crate::mechanics::limbs_lost;
+    use crate::entities::Health;
+    use crate::mechanics::torn;
     use shared::consts::*;
     use shared::protocol::{GRIP_NONE, InputFrame, LIMB_ARM_L, PART_TORSO};
     use shared::world::{WORLD_VERSION, WorldFile};
@@ -263,16 +266,27 @@ mod tests {
     }
 
     #[test]
-    fn an_ape_with_both_hands_on_a_soldier_tears_off_the_arm_it_pulls_away() {
+    fn an_ape_with_both_hands_on_a_soldier_tears_off_the_arm_it_pulls_away_and_that_kills_them() {
         let (mut game, ape, soldier, mut seq, [x, y, z]) = pair();
         // The left hand on the soldier's left arm, the right on their chest.
         let on = [[x - 0.3, y + 0.25, z], [x + 0.1, y + 0.2, z]];
         hold(&mut game, ape, &mut seq, 0, on);
         hold(&mut game, ape, &mut seq, BOTH, on);
-        assert_eq!(limbs_lost(&game.world, soldier), 0, "held, nothing comes off");
+        assert_eq!(torn(&game.world, soldier), 0, "held, nothing comes off");
         hold(&mut game, ape, &mut seq, BOTH, [[x - 0.85, y + 0.25, z], on[1]]);
-        assert_eq!(limbs_lost(&game.world, soldier), LIMB_ARM_L);
-        assert!(game.world.entities.alive(soldier), "an arm is not a life");
+        assert_eq!(torn(&game.world, soldier), LIMB_ARM_L);
+        assert!(!game.world.entities.alive(soldier));
+    }
+
+    #[test]
+    fn another_ape_pulled_at_is_hurt_and_keeps_its_arm() {
+        let (mut game, ape, other, mut seq, [x, y, z]) = pair();
+        game.world.entities.of_mut::<Player>(other).ape = true;
+        let on = [[x - 0.3, y + 0.1, z], [x + 0.1, y + 0.1, z]];
+        hold(&mut game, ape, &mut seq, 0, on);
+        hold(&mut game, ape, &mut seq, BOTH, on);
+        hold(&mut game, ape, &mut seq, BOTH, [[x - 0.85, y + 0.1, z], on[1]]);
+        assert_eq!((game.world.entities.of::<Health>(other).hp, torn(&game.world, other)), (PLAYER_MAX_HP - super::APE_WRENCHED, 0));
     }
 
     #[test]
@@ -331,7 +345,7 @@ mod tests {
         hold(&mut game, ape, &mut seq, 0, on);
         hold(&mut game, ape, &mut seq, BUTTON_GRAB_LEFT, on);
         hold(&mut game, ape, &mut seq, BUTTON_GRAB_LEFT, [[x - 0.8, y + 0.25, z], on[1]]);
-        assert_eq!(limbs_lost(&game.world, soldier), 0);
+        assert!(game.world.entities.alive(soldier));
     }
 
     #[test]
@@ -341,7 +355,6 @@ mod tests {
         hold(&mut game, ape, &mut seq, 0, on);
         hold(&mut game, ape, &mut seq, BOTH, on);
         hold(&mut game, ape, &mut seq, BOTH, [[x - 0.1, y - 0.2, z + 0.3], on[1]]);
-        assert_eq!(limbs_lost(&game.world, soldier), 0);
         assert!(game.world.entities.alive(soldier));
     }
 
@@ -364,6 +377,6 @@ mod tests {
         hold(&mut game, ape, &mut seq, BOTH, [[-0.3, 0.3, -0.2], [0.3, 0.3, -0.2]]);
         hold(&mut game, ape, &mut seq, BOTH, on);
         hold(&mut game, ape, &mut seq, BOTH, [[x - 0.7, y + 0.25, z], on[1]]);
-        assert_eq!(limbs_lost(&game.world, soldier), 0);
+        assert!(game.world.entities.alive(soldier));
     }
 }

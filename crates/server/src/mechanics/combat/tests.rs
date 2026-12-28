@@ -3,7 +3,7 @@ use super::*;
 use crate::entities::Health;
 use crate::game::{Command, Game, Outgoing, Profile};
 use sim::STANDING_Y;
-use shared::protocol::{C_AIM, HIT_BODY, HIT_DEALT, HIT_KILL, HIT_TAKEN, InputFrame, LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_BLEED_SHIFT, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS, Snapshot, WEAPON_SNIPER, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_ROCKET, WEAPON_BULLET, WEAPON_FLARE, WEAPON_REVOLVER, WEAPON_PELLET, WEAPON_SHOTGUN, decode};
+use shared::protocol::{C_AIM, HIT_BODY, HIT_DEALT, HIT_KILL, HIT_TAKEN, InputFrame, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, LIMB_LEGS, PART_BRAIN, PART_FACE, PART_HEAD, PART_HEART, PART_LUNGS, PART_REGION, Snapshot, WEAPON_SNIPER, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_ROCKET, WEAPON_BULLET, WEAPON_FLARE, WEAPON_REVOLVER, WEAPON_PELLET, WEAPON_SHOTGUN, decode};
 use shared::quant::{to_mrad, to_tenth_mrad};
 use shared::world::{WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
@@ -170,8 +170,8 @@ fn fire_beside(beside: f32) -> (Game, u32) {
 fn up_close_an_arm_under_the_crosshair_is_the_arm_that_is_hit() {
     for beside in [0.3, -0.3, 0.4, -0.4] {
         let (game, target) = fire_beside(beside);
-        assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "the torso is untouched, {beside} m off");
-        assert!(wounds_of(&game, target).taken.iter().any(|&taken| taken > 0), "an arm is hurt, {beside} m off");
+        let part = game.world.entities.get::<crate::mechanics::Struck>(target).map(|struck| struck.part);
+        assert_eq!(part, Some(if beside > 0.0 { LIMB_ARM_R } else { LIMB_ARM_L }), "{beside} m off");
     }
 }
 
@@ -180,7 +180,6 @@ fn up_close_a_crosshair_beside_the_body_misses_it() {
     for beside in [0.6, -0.6] {
         let (game, target) = fire_beside(beside);
         assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "{beside} m off");
-        assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "{beside} m off");
     }
 }
 
@@ -650,7 +649,7 @@ fn an_aimed_ak5_shot_leaves_the_eye_along_the_look_as_its_scope_shows() {
     for _ in 0..12 {
         press(&mut game, shooter, &mut seq, BUTTON_ALT, 0, 0.0);
     }
-    assert!(wounds_of(&game, target).taken.iter().any(|&taken| taken > 0), "straight ahead of the eye");
+    assert!(hp_of(&game, target) < PLAYER_MAX_HP, "straight ahead of the eye");
     // Where the over-the-shoulder crosshair would find one, off to the side: missed.
     let (mut game, shooter, target, mut seq, _) = duel();
     press(&mut game, shooter, &mut seq, BUTTON_ALT | BUTTON_FIRE, 0, AIM_20M);
@@ -658,7 +657,7 @@ fn an_aimed_ak5_shot_leaves_the_eye_along_the_look_as_its_scope_shows() {
         press(&mut game, shooter, &mut seq, BUTTON_ALT, 0, AIM_20M);
     }
     assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
-    assert!(wounds_of(&game, target).taken.iter().all(|&taken| taken == 0), "on the shoulder's line");
+    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
 }
 
 #[test]
@@ -1516,8 +1515,8 @@ fn a_jeep_passengers_head_shows_above_the_hull_and_can_be_shot() {
     let (mut game, vid, rider) = rider_in(shared::protocol::KIND_JEEP, 1);
     let (_, head) = game.world.seated_head(rider).expect("a jeep's crew show");
     let (lost, chipped) = shoot_from_the_side(&mut game, vid, rider, head[1], head[2]);
-    assert_eq!(lost, 0, "a round at the head spares the torso");
-    assert_eq!(wounds_of(&game, rider).left()[0], HEAD_HP - 20, "and is a headshot");
+    assert!(lost > 2 * round().damage, "a round in the face: {lost}");
+    assert_eq!(part_of(&game, rider) & PART_REGION, PART_HEAD);
     assert_eq!(chipped, 0, "and goes over the hull");
 }
 
@@ -1563,7 +1562,7 @@ fn an_air_ambulances_crew_are_shot_through_the_glass_but_not_the_gunships() {
     let (mut game, vid, rider) = rider_in(shared::protocol::KIND_AIR_AMBULANCE, 1);
     let (_, head) = game.world.seated_head(rider).unwrap();
     let (lost, chipped) = shoot_from_the_side(&mut game, vid, rider, head[1] - 0.3, head[2]);
-    assert_eq!(lost, 20, "the round goes on through to the body");
+    assert!(lost > 0, "the round goes on through to the body");
     assert_eq!(chipped, 0, "and the airframe is unhurt");
 
     // The gunship's crew show behind armoured glass, which a rifle round does not get through.
@@ -1588,7 +1587,7 @@ fn whoever_sits_in_a_bv206s_ward_is_shot_through_its_window_however_it_is_bent()
     let shooter = join(&mut game).0;
     hitscan(&mut game.world, shooter, from, across, &round(), 0, 0);
     let struck = *game.world.entities.get::<crate::mechanics::Struck>(rider).expect("the round reached the ward");
-    assert_eq!(struck.part, shared::protocol::PART_HEAD, "{struck:?}");
+    assert_eq!(struck.part & PART_REGION, PART_HEAD, "{struck:?}");
 }
 
 #[test]
@@ -1600,7 +1599,7 @@ fn a_round_through_a_cars_windscreen_tells_where_on_the_drivers_head_it_struck()
     // From 10 m ahead of the car (it faces -Z), level with the driver's head, through the windscreen.
     hitscan(&mut game.world, shooter, [head[0], head[1], head[2] - 10.0], [0.0, 0.0, 1.0], &round(), 0, 0);
     let struck = *game.world.entities.get::<crate::mechanics::Struck>(rider).expect("the round reached the driver");
-    assert_eq!(struck.part, shared::protocol::PART_HEAD, "{struck:?}");
+    assert_eq!(struck.part & PART_REGION, PART_HEAD, "{struck:?}");
     // Told from the head, as a seated soldier is drawn from it: on its front, near it, not all zero.
     assert_ne!(struck.at, [0; 3], "{struck:?}");
     assert!(struck.at[2] < 0, "the front of the head, towards the shooter: {struck:?}");
@@ -1700,84 +1699,117 @@ fn two_kills_in_one_tick_are_told_with_the_score_after_each() {
     assert_eq!(kills.iter().map(|kill| (kill.killer, kill.victim, kill.killer_kills, kill.victim_deaths)).collect::<Vec<_>>(), [(shooter, target, 1, 1), (shooter, other, 2, 1)]);
 }
 
-fn wounds_of(game: &Game, id: u32) -> crate::mechanics::Wounds {
-    game.world.entities.get::<crate::mechanics::Wounds>(id).copied().unwrap_or_default()
-}
-
 fn hp_of(game: &Game, id: u32) -> u8 {
     game.world.entities.of::<crate::entities::Health>(id).hp
 }
 
+/// One round of `item` from `origin` along `dir`, at the soldier `target`, and what it took off them.
+fn round_at(game: &mut Game, by: u32, target: u32, item: u8, origin: [f32; 3], dir: [f32; 3]) -> u8 {
+    let gun = def(item).unwrap();
+    let round = Round { damage: gun.damage, vehicle: 1, plane: 1, weapon: gun.weapon, range: gun.range, falloff: gun.falloff, pen: gun.pen };
+    let before = hp_of(game, target);
+    hitscan(&mut game.world, by, origin, dir, &round, 0, 0);
+    before - hp_of(game, target)
+}
+
+fn part_of(game: &Game, id: u32) -> u8 {
+    game.world.entities.of::<crate::mechanics::Struck>(id).part
+}
+
 #[test]
-fn five_rifle_rounds_in_a_leg_take_it_off_and_four_do_not() {
-    let (mut game, shooter, target, _, _) = duel();
-    let round = ak5().damage;
-    for _ in 0..4 {
-        damage_entity(&mut game.world, target, Harm::new(round, Some(shooter), WEAPON_RIFLE).limb(Some(LIMB_LEG_L)));
-    }
-    assert_eq!(wounds_of(&game, target).lost, 0);
-    assert_eq!(wounds_of(&game, target).left()[3], LIMB_HP - 4 * round, "the leg took it");
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "and the torso none of it");
-    damage_entity(&mut game.world, target, Harm::new(round, Some(shooter), WEAPON_RIFLE).limb(Some(LIMB_LEG_L)));
-    let limbs = wounds_of(&game, target);
-    assert_eq!((limbs.lost, limbs.bleeding), (LIMB_LEG_L, LIMB_LEG_L));
-    // It goes on to the next tick's movement and the snapshot.
-    let mut seq = 100;
-    hold(&mut game, target, &mut seq, 0.0, 0, 1);
-    assert_eq!(game.world.entities.of::<Player>(target).character.lost, LIMB_LEG_L);
+fn a_rifle_round_through_the_heart_kills_and_one_beside_it_hurts_the_lung() {
+    // They face -z, so their right is +x, and the shooter is behind them.
+    let shot = |x: f32, y: f32| {
+        let (mut game, shooter, target, ..) = duel();
+        let at = game.world.entities.of::<Player>(target).character.position;
+        let lost = round_at(&mut game, shooter, target, ITEM_AK5, [at[0] + x, at[1] + y, at[2] + 10.0], [0.0, 0.0, -1.0]);
+        (lost, part_of(&game, target), game.world.entities.alive(target))
+    };
+    assert_eq!(shot(-0.02, 0.4), (PLAYER_MAX_HP, PART_HEART, false));
+    assert_eq!(shot(0.0, 0.8), (PLAYER_MAX_HP, PART_BRAIN, false));
+    assert_eq!(shot(0.1, 0.42), (30, PART_LUNGS, true));
+    assert_eq!(shot(-0.12, 0.22), (ak5().damage, PART_TORSO, true));
+    assert_eq!(shot(0.4, 0.2), (ak5().damage / 2, LIMB_ARM_R, true), "past the arm itself, but near enough to hit them");
+}
+
+#[test]
+fn a_round_through_the_arm_goes_on_into_the_chest() {
+    let (mut game, shooter, target, ..) = duel();
+    let [x, y, z] = game.world.entities.of::<Player>(target).character.position;
+    round_at(&mut game, shooter, target, ITEM_AK5, [x + 10.0, y + 0.5, z], [-1.0, 0.0, 0.0]);
+    assert_eq!(part_of(&game, target), PART_LUNGS);
+}
+
+#[test]
+fn the_parts_of_someone_crouching_lying_or_at_the_wheel_are_where_their_body_is() {
+    // A flat world with nothing on it, and a shooter out of the way.
+    let bare = || {
+        let mut game = game();
+        let jeep = game.world.entities.ids::<With<Vehicle>>()[0];
+        crate::mechanics::remove_vehicle(&mut game.world, jeep);
+        let (shooter, _) = target(&mut game);
+        game.world.entities.get_mut::<Player>(shooter).unwrap().character.position = [80.0, STANDING_Y, 80.0];
+        (game, shooter)
+    };
+    let (mut game, shooter) = bare();
+    let (id, centre) = target(&mut game);
+    let heart = [-0.02, 0.4, 0.0];
+    crouch(&mut game, id, true);
+    round_at(&mut game, shooter, id, ITEM_AK5, [heart[0], centre + heart[1] - CROUCH_DROP, 10.0], [0.0, 0.0, -1.0]);
+    assert_eq!(part_of(&game, id), PART_HEART, "crouching");
+
+    let (mut game, shooter) = bare();
+    let (id, c) = lying(&mut game);
+    // From straight above, on their back.
+    round_at(&mut game, shooter, id, ITEM_AK5, [c[0] + heart[0], c[1] + 5.0, c[2] - heart[1]], [0.0, -1.0, 0.0]);
+    assert_eq!(part_of(&game, id), PART_HEART, "lying");
+
+    let (mut game, _, rider) = rider_in(KIND_VOLVO_240, 0);
+    let (_, head) = game.world.seated_head(rider).unwrap();
+    let shooter = join(&mut game).0;
+    let below = SEATED_HEAD_ZONE + HEAD_ZONE_Y - heart[1];
+    round_at(&mut game, shooter, rider, ITEM_AK5, [head[0] - 8.0, head[1] - below, head[2]], [1.0, 0.0, 0.0]);
+    assert!([PART_HEART, PART_LUNGS].contains(&part_of(&game, rider)), "at the wheel: {}", part_of(&game, rider));
+}
+
+#[test]
+fn enough_rounds_in_a_leg_kill_and_everyone_sees_them_flinch() {
+    let (mut game, shooter, target, ..) = duel();
+    damage_entity(&mut game.world, target, Harm::new(ak5().damage, Some(shooter), WEAPON_RIFLE).through(LIMB_LEG_L));
     let shown = game.replicated().into_iter().find(|(id, _)| *id == target).unwrap().1;
-    assert_eq!(shown.limbs.map(|limbs| limbs.lost), Some(LIMB_LEG_L | (LIMB_LEG_L << LIMB_BLEED_SHIFT)));
-    assert_eq!(shown.vitals.map(|vitals| vitals.parts), Some([HEAD_HP, LIMB_HP, LIMB_HP, 0, LIMB_HP]));
-    assert_eq!(shown.struck.map(|struck| (struck.count, struck.part)), Some((5, LIMB_LEG_L)), "everyone sees it flinch");
+    assert_eq!(shown.struck.map(|struck| (struck.count, struck.part)), Some((1, LIMB_LEG_L)));
+    let rounds = 1 + (1..).take_while(|_| !damage_entity(&mut game.world, target, Harm::new(ak5().damage, Some(shooter), WEAPON_RIFLE).through(LIMB_LEG_L))).count() + 1;
+    assert!((15..30).contains(&rounds), "{rounds}");
+    assert_eq!(died_as(&game, target), Some(shared::protocol::DEATH_BODY));
+    assert_eq!(torn_off(&game, target), 0, "a round takes no limb off, not even dead");
 }
 
 #[test]
-fn limbs_never_kill_however_hard_they_are_hit() {
-    let (mut game, shooter, target, _, _) = duel();
-    for limb in [LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R] {
-        assert!(!damage_entity(&mut game.world, target, Harm::new(u8::MAX, Some(shooter), WEAPON_SNIPER).limb(Some(limb))));
+fn a_bots_round_never_kills_a_person_who_was_whole() {
+    let (mut game, shooter, person, ..) = duel();
+    let bot = game.add_bot([150.0, 150.0], TEAM_RED, vec![[150.0, 150.0]]).unwrap();
+    for part in [PART_HEART, PART_BRAIN, PART_FACE] {
+        game.world.entities.get_mut::<Health>(person).unwrap().hp = PLAYER_MAX_HP;
+        assert!(!damage_entity(&mut game.world, person, Harm::new(def(ITEM_SNIPER).unwrap().damage, Some(bot), WEAPON_SNIPER).through(part)));
     }
-    assert!(game.world.entities.alive(target));
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP);
-    assert_eq!(wounds_of(&game, target).lost, LIMB_ALL);
+    assert!(damage_entity(&mut game.world, person, Harm::new(def(ITEM_SNIPER).unwrap().damage, Some(bot), WEAPON_SNIPER).through(PART_HEART)), "the second does");
+    assert!(damage_entity(&mut game.world, bot, Harm::new(ak5().damage, Some(shooter), WEAPON_RIFLE).through(PART_HEART)), "and a bot is not spared");
 }
 
 #[test]
-fn the_head_has_health_of_its_own_and_kills_when_it_runs_out() {
-    let (mut game, shooter, target, _, _) = duel();
-    let round = ak5().damage;
-    for _ in 0..6 {
-        assert!(!damage_entity(&mut game.world, target, Harm::new(round, Some(shooter), WEAPON_RIFLE).head(true)));
-    }
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "the torso is untouched");
-    assert_eq!(wounds_of(&game, target).left()[0], HEAD_HP - 6 * round);
-    assert!(damage_entity(&mut game.world, target, Harm::new(round, Some(shooter), WEAPON_RIFLE).head(true)), "the seventh kills");
-    assert!(!game.world.entities.alive(target));
-    // One sniper round does it alone.
-    let (mut game, shooter, target, _, _) = duel();
-    assert!(damage_entity(&mut game.world, target, Harm::new(def(ITEM_SNIPER).unwrap().damage, Some(shooter), WEAPON_SNIPER).head(true)));
-}
-
-#[test]
-fn a_bandage_heals_the_head_and_the_limbs_too() {
+fn a_bandage_gives_health_back() {
     let (mut game, shooter, target, _, mut seq) = duel();
-    damage_entity(&mut game.world, target, Harm::new(30, Some(shooter), WEAPON_RIFLE).head(true));
-    damage_entity(&mut game.world, target, Harm::new(30, Some(shooter), WEAPON_RIFLE).limb(Some(LIMB_ARM_R)));
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "the torso is whole, but a bandage still goes on");
+    damage_entity(&mut game.world, target, Harm::new(30, Some(shooter), WEAPON_RIFLE).through(PART_FACE));
+    let hurt = hp_of(&game, target);
     give(&mut game, target, 3, ITEM_BANDAGE, 1);
     hold_slot(&mut game, target, &mut seq, BUTTON_FIRE, 3, 1);
     hold_slot(&mut game, target, &mut seq, 0, 3, BANDAGE_TICKS + 1);
-    assert_eq!(wounds_of(&game, target), Default::default(), "every part whole again");
+    assert_eq!(hp_of(&game, target), (hurt + def(ITEM_BANDAGE).unwrap().damage).min(PLAYER_MAX_HP));
 }
 
-#[test]
-fn a_sniper_round_takes_an_arm_off_at_once_and_drops_the_reload() {
-    let (mut game, shooter, target, _, _) = duel();
-    game.world.entities.get_mut::<Player>(target).unwrap().hands.reload_left = 30;
-    damage_entity(&mut game.world, target, Harm::new(def(ITEM_SNIPER).unwrap().damage, Some(shooter), WEAPON_SNIPER).limb(Some(LIMB_ARM_R)));
-    assert!(game.world.entities.alive(target));
-    assert_eq!(wounds_of(&game, target).lost, LIMB_ARM_R);
-    assert_eq!(game.world.entities.of::<Player>(target).hands.reload_left, 0);
+/// The limbs the body of `id` lies without.
+fn torn_off(game: &Game, id: u32) -> u8 {
+    crate::mechanics::torn(&game.world, id)
 }
 
 /// The first hit `target` takes from `shooter` aiming `pitch` off level, up to four tries.
@@ -1802,55 +1834,18 @@ fn a_round_is_told_where_on_the_body_it_struck() {
     assert!(low.at[0].abs() < 40, "{low:?}");
     // High: the head, well above it.
     let high = first_struck(AIM_20M + 0.035);
-    assert_eq!(high.part, shared::protocol::PART_HEAD, "{high:?}");
+    assert_eq!(high.part & PART_REGION, PART_HEAD, "{high:?}");
     assert!(high.at[1] > 40, "{high:?}");
 }
 
 #[test]
-fn a_stump_bleeds_without_hurting_until_a_bandage_stops_it_and_puts_a_leg_back_first() {
-    let (mut game, shooter, target, _, mut seq) = duel();
-    damage_entity(&mut game.world, target, Harm::new(LIMB_HP, Some(shooter), WEAPON_SNIPER).limb(Some(LIMB_ARM_L)));
-    damage_entity(&mut game.world, target, Harm::new(LIMB_HP, Some(shooter), WEAPON_SNIPER).limb(Some(LIMB_LEG_R)));
-    assert_eq!(wounds_of(&game, target).lost, LIMB_ARM_L | LIMB_LEG_R);
-    assert_eq!(wounds_of(&game, target).bleeding, LIMB_ARM_L | LIMB_LEG_R);
-    let before = hp_of(&game, target);
-    hold(&mut game, target, &mut seq, 0.0, 0, 2 * TICK_RATE);
-    assert_eq!(hp_of(&game, target), before, "bleeding is for show");
-    // A bandage goes on one-handed.
-    give(&mut game, target, 3, ITEM_BANDAGE, 1);
-    hold_slot(&mut game, target, &mut seq, BUTTON_FIRE, 3, 1);
-    hold_slot(&mut game, target, &mut seq, 0, 3, BANDAGE_TICKS + 1);
-    let limbs = wounds_of(&game, target);
-    assert_eq!((limbs.lost, limbs.bleeding), (LIMB_ARM_L, 0), "the leg first, and no more bleeding");
-}
-
-#[test]
-fn with_no_arms_nothing_fires_and_one_arm_reloads_slowly() {
-    let (mut game, shooter, target, mut seq, _) = duel();
-    damage_entity(&mut game.world, shooter, Harm::new(LIMB_HP, Some(target), WEAPON_SNIPER).limb(Some(LIMB_ARM_L)));
-    game.world.entities.get_mut::<Player>(shooter).unwrap().hands.hotbar[0].ammo = 0;
-    hold_slot(&mut game, shooter, &mut seq, BUTTON_RELOAD, 0, 1);
-    assert_eq!(game.world.entities.of::<Player>(shooter).hands.reload_left, ak5().reload_ticks * ONE_ARM_RELOAD, "twice as long");
-    hold_slot(&mut game, shooter, &mut seq, 0, 0, ak5().reload_ticks * ONE_ARM_RELOAD + 1);
-    damage_entity(&mut game.world, shooter, Harm::new(LIMB_HP, Some(target), WEAPON_SNIPER).limb(Some(LIMB_ARM_R)));
-    let ammo = game.world.entities.of::<Player>(shooter).hands.hotbar[0].ammo;
-    assert_eq!(ammo, ak5().mag);
-    hold_slot(&mut game, shooter, &mut seq, BUTTON_FIRE, 0, 10);
-    assert_eq!(game.world.entities.of::<Player>(shooter).hands.hotbar[0].ammo, ammo, "no hands, no shot");
-}
-
-#[test]
 fn a_new_life_has_every_limb() {
-    let (mut game, shooter, target, _, mut seq) = duel();
-    damage_entity(&mut game.world, target, Harm::new(LIMB_HP, Some(shooter), WEAPON_SNIPER).limb(Some(LIMB_LEG_L)));
-    damage_entity(&mut game.world, target, Harm::new(PLAYER_MAX_HP, Some(shooter), WEAPON_RIFLE));
+    let (mut game, _, target, _, mut seq) = duel();
+    let feet = game.world.entities.of::<Player>(target).character.position;
+    blast(&mut game.world, Blast { point: [feet[0], feet[1] - 0.8, feet[2]], radius: 4.0, damage: 200.0, knock: 5.0, dir: [0.0, 1.0, 0.0], attacker: None, weapon: WEAPON_GRENADE });
+    assert_ne!(torn_off(&game, target), 0);
     hold(&mut game, target, &mut seq, 0.0, 0, RESPAWN_TICKS + 1);
-    assert_eq!(wounds_of(&game, target), Default::default(), "the ghost is whole");
-    hold(&mut game, target, &mut seq, 0.0, BUTTON_CHUTE, 1);
-    hold(&mut game, target, &mut seq, 0.0, 0, 2);
-    assert!(game.world.entities.alive(target));
-    assert_eq!(wounds_of(&game, target), Default::default());
-    assert_eq!(game.world.entities.of::<Player>(target).character.lost, 0);
+    assert_eq!(torn_off(&game, target), 0, "the ghost is whole");
 }
 
 /// What a shell of 120 damage over 10 m that bursts at `point` takes off `id`, and whether it throws them.
@@ -1987,38 +1982,6 @@ fn knocked_down_shows_as_its_own_stance_and_the_owner_is_told_how_long() {
     assert_eq!(shown.vitals.map(|vitals| vitals.down), Some(down_of(&game, target)));
 }
 
-/// One sniper round from `origin` along `dir`.
-fn sniper_round(game: &mut Game, shooter: u32, origin: [f32; 3], dir: [f32; 3]) {
-    let gun = def(ITEM_SNIPER).unwrap();
-    let round = Round { damage: gun.damage, vehicle: 1, plane: 1, weapon: gun.weapon, range: gun.range, falloff: gun.falloff, pen: gun.pen };
-    hitscan(&mut game.world, shooter, origin, dir, &round, 0, 0);
-}
-
-#[test]
-fn a_soldier_sniped_limb_by_limb_lives_and_rounds_go_through_where_the_limbs_were() {
-    let (mut game, shooter, target, _, _) = duel();
-    let [x, y, z] = game.world.entities.of::<Player>(target).character.position;
-    // They face -z, so their right is +x. From behind them, at 10 m.
-    let legs = [[x + 0.15, y - 0.5, z + 10.0], [x - 0.15, y - 0.5, z + 10.0]];
-    let arms = [[x + 0.3, y + 0.2, z + 10.0], [x - 0.3, y + 0.2, z + 10.0]];
-    let back = [0.0, 0.0, -1.0];
-    for origin in legs.iter().chain(&arms) {
-        sniper_round(&mut game, shooter, *origin, back);
-    }
-    assert_eq!(wounds_of(&game, target).lost, LIMB_ALL, "a sniper round takes each limb off");
-    assert!(game.world.entities.alive(target));
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "and none of it reached the torso");
-    // Again, through where the limbs were: nothing there to hit.
-    for origin in legs.iter().chain(&arms) {
-        sniper_round(&mut game, shooter, *origin, back);
-    }
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "rounds through empty space miss");
-    // From the side through where the right arm was, the round goes on into the chest.
-    sniper_round(&mut game, shooter, [x + 10.0, y + 0.2, z], [-1.0, 0.0, 0.0]);
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP - def(ITEM_SNIPER).unwrap().damage);
-    assert!(game.world.entities.alive(target));
-}
-
 /// Someone standing at the origin, and the height of their capsule's centre.
 fn target(game: &mut Game) -> (u32, f32) {
     let (id, inbox) = join(game);
@@ -2062,8 +2025,8 @@ fn crouching_lowers_the_head_the_mark_and_the_limbs_with_the_feet_where_they_wer
     assert!((feet(&up) - feet(&down)).abs() < 1e-5);
     // A point just below the standing hips is above the crouching ones.
     let point = [0.05, centre + HIP_ZONE_Y - 0.1, 0.0];
-    assert!(crate::mechanics::limbs::limb_at(up.zones, 0.0, false, point).is_some());
-    assert_eq!(crate::mechanics::limbs::limb_at(down.zones, 0.0, false, point), None);
+    assert!(crate::mechanics::wounds::limb_at(up.zones, 0.0, false, point).is_some());
+    assert_eq!(crate::mechanics::wounds::limb_at(down.zones, 0.0, false, point), None);
 }
 
 #[test]
@@ -2081,15 +2044,12 @@ fn a_lagging_shooter_hits_the_crouch_they_saw() {
 }
 
 #[test]
-fn lying_down_or_a_lost_leg_is_no_crouch() {
+fn lying_down_is_no_crouch() {
     let mut game = game();
     let (id, _) = target(&mut game);
     crouch(&mut game, id, true);
     assert!(game.world.entities.of::<Player>(id).crouched());
-    game.world.entities.get_mut::<Player>(id).unwrap().character.lost = LIMB_LEG_L;
-    assert!(!game.world.entities.of::<Player>(id).crouched());
     let mut player = game.world.entities.get_mut::<Player>(id).unwrap();
-    player.character.lost = 0;
     player.character.prone = true;
     assert!(!player.crouched());
 }
@@ -2200,7 +2160,7 @@ fn a_blast_that_kills_takes_off_the_limb_nearest_it_and_throws_the_body_rather_t
     let point = [feet[0] - 0.3, feet[1] - 0.8, feet[2]];
     blast(&mut game.world, Blast { point, radius: 4.0, damage: 200.0, knock: 20.0, dir: [0.0, 1.0, 0.0], attacker: Some(shooter), weapon: WEAPON_GRENADE });
     assert!(game.world.entities.dead(target));
-    assert_ne!(wounds_of(&game, target).lost & LIMB_LEGS, 0, "a leg came off as it killed them");
+    assert_ne!(torn_off(&game, target) & LIMB_LEGS, 0, "a leg came off as it killed them");
     assert_eq!(died_as(&game, target), Some(shared::protocol::DEATH_BLAST));
 }
 

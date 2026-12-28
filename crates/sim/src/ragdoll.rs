@@ -88,6 +88,9 @@ const SCENERY_EVERY: f32 = 0.5;
 /// seconds, has come to rest.
 const REST_DRIFT: f32 = 0.04;
 const REST_AFTER: f32 = 0.5;
+/// A body at rest is left out of the step until something is done to it, or until the server has the soldier
+/// further than this from where they were when it came to rest, metres.
+const ROUSED_PAST: f32 = 0.2;
 /// Now and then the solver does not settle a limb bent to its limit, and flings it off at metres a second out of a pose
 /// it lay still in. Nothing here speeds a body's fastest part up by more than `JOLT` in a step, m/s, or one that all but
 /// lies by more than `STIR` and its own speed: a step that does is taken only as far as leaves that part as fast as it
@@ -175,6 +178,20 @@ struct Doll {
     /// within that of there since, seconds: a body that only shivers in place has come to rest.
     rest: [Vector; PARTS],
     still: f32,
+    /// Left out of the step since it came to rest, as someone unconscious lies for half a minute.
+    idle: bool,
+}
+
+impl Doll {
+    /// Whether every part of it has lain still for `REST_AFTER`.
+    fn rests(&self) -> bool {
+        self.still >= REST_AFTER
+    }
+
+    /// Something happens to it: it is stepped again, and has to come to rest anew.
+    fn rouse(&mut self) {
+        self.still = 0.0;
+    }
 }
 
 pub struct Ragdolls {
@@ -324,7 +341,7 @@ impl Ragdolls {
             let joint = joint.softness(SpringCoefficients::new(HOLD[0], HOLD[1])).contacts_enabled(false);
             self.joints.insert(above, child, joint.build(), true);
         }
-        self.dolls.insert(key, Doll { parts, target: None, rest: poses.map(|pose| pose.translation), still: 0.0 });
+        self.dolls.insert(key, Doll { parts, target: None, rest: poses.map(|pose| pose.translation), still: 0.0, idle: false });
         self.bring_scenery(physics);
         true
     }
@@ -332,9 +349,16 @@ impl Ragdolls {
     /// Where the server has ragdoll `key`'s soldier now, and how fast they go along the ground (`[x, z]`,
     /// m/s): the body is pulled along until its pelvis is there.
     pub fn set_target(&mut self, key: u32, target: [f32; 3], velocity: [f32; 2]) {
-        if let Some(doll) = self.dolls.get_mut(&key) {
-            doll.target = Some((target, velocity));
+        let Some(doll) = self.dolls.get_mut(&key) else { return };
+        // At rest it keeps the place it came to rest by, so a slow drift adds up and rouses it.
+        if doll.rests() {
+            let moved = doll.target.is_none_or(|(was, _)| (Vector::from(target) - Vector::from(was)).length() > ROUSED_PAST);
+            if !moved && velocity == [0.0; 2] {
+                return;
+            }
+            doll.rouse();
         }
+        doll.target = Some((target, velocity));
     }
 
     /// Lets ragdoll `key` go: a dead body flies where it was thrown, tethered to nothing.
@@ -347,7 +371,8 @@ impl Ragdolls {
     /// Adds `velocity` (m/s) to every part of ragdoll `key`, or only to `part` (the head, for a round
     /// through it): a blow that lands after the ragdoll was made.
     pub fn push(&mut self, key: u32, velocity: [f32; 3], part: Option<usize>) {
-        let Some(doll) = self.dolls.get(&key) else { return };
+        let Some(doll) = self.dolls.get_mut(&key) else { return };
+        doll.rouse();
         for (i, handle) in doll.parts.iter().enumerate() {
             let Some(body) = handle.filter(|_| part.is_none_or(|part| part == i)).and_then(|handle| self.bodies.get_mut(handle)) else { continue };
             let moving = body.linvel();
@@ -359,6 +384,7 @@ impl Ragdolls {
     /// carries on without them.
     pub fn sever(&mut self, key: u32, limbs: u8) {
         let Some(doll) = self.dolls.get_mut(&key) else { return };
+        doll.rouse();
         for (part, limb) in doll.parts.iter_mut().zip(LIMB) {
             if limb & limbs == 0 {
                 continue;
@@ -372,12 +398,12 @@ impl Ragdolls {
     /// Whether ragdoll `key` has come to rest: no part of it has strayed from where it lies for a while
     /// (`REST_AFTER`), shiver as it may. A body that lies still, to be frozen as it is.
     pub fn asleep(&self, key: u32) -> bool {
-        self.dolls.get(&key).is_some_and(|doll| doll.still >= REST_AFTER)
+        self.dolls.get(&key).is_some_and(Doll::rests)
     }
 
     /// Counts how long each ragdoll's parts have stayed where they lie.
     fn watch_rest(&mut self) {
-        for doll in self.dolls.values_mut() {
+        for doll in self.dolls.values_mut().filter(|doll| !doll.idle) {
             let mut moved = false;
             for (part, handle) in doll.parts.iter().enumerate() {
                 let Some(body) = handle.and_then(|handle| self.bodies.get(handle)) else { continue };
@@ -421,7 +447,7 @@ impl Ragdolls {
 
     /// Runs the ragdolls on by `dt` seconds, in steady `TICK_DT` steps, among the scenery of `physics`.
     pub fn step(&mut self, physics: &Physics, dt: f32) {
-        if self.dolls.is_empty() {
+        if self.dolls.values().all(Doll::rests) {
             self.owed = 0.0;
             return;
         }
@@ -432,6 +458,7 @@ impl Ragdolls {
         self.owed = (self.owed + dt).min(TICK_DT * MAX_SUBSTEPS as f32);
         while self.owed >= TICK_DT {
             self.owed -= TICK_DT;
+            self.leave_out_resting();
             self.tether();
             let before = self.moving();
             self.pipeline.step(
@@ -451,6 +478,18 @@ impl Ragdolls {
             );
             self.undo_jolts(&before);
             self.watch_rest();
+        }
+    }
+
+    /// Takes the bodies that have come to rest out of the step, and puts the roused back in.
+    fn leave_out_resting(&mut self) {
+        for doll in self.dolls.values_mut().filter(|doll| doll.idle != doll.rests()) {
+            doll.idle = !doll.idle;
+            for &handle in doll.parts.iter().flatten() {
+                if let Some(body) = self.bodies.get_mut(handle) {
+                    body.set_enabled(!doll.idle);
+                }
+            }
         }
     }
 
@@ -483,7 +522,7 @@ impl Ragdolls {
     /// it moves, pulling every part alike so that it is carried along and not folded about its hips. One let go of is
     /// pulled no more.
     fn tether(&mut self) {
-        for doll in self.dolls.values() {
+        for doll in self.dolls.values().filter(|doll| !doll.idle) {
             let mut pull = Vector::ZERO;
             if let (Some((target, [vx, vz])), Some(pelvis)) = (doll.target, doll.parts[PELVIS].and_then(|handle| self.bodies.get(handle))) {
                 let bodies = || doll.parts.iter().flatten().filter_map(|&handle| self.bodies.get(handle));

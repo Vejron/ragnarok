@@ -14,7 +14,7 @@ use shared::consts::*;
 use shared::armor::Pen;
 use shared::items::*;
 use shared::vehicles::{Exposure, Fall, crew_gun, vehicle_def};
-use shared::protocol::{BulletSpawn, ClientAim, ItemSlot, LIMB_ARMS, PROJECTILE_BULLET, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_ROCKET, ShotEvent, WEAPON_FLARE, WEAPON_GLASS, WEAPON_PELLET, WEAPON_RIFLE, WEAPON_WRECK};
+use shared::protocol::{BulletSpawn, ClientAim, ItemSlot, PART_TORSO, PROJECTILE_BULLET, PROJECTILE_FLARE, PROJECTILE_GRENADE, PROJECTILE_ROCKET, ShotEvent, WEAPON_FLARE, WEAPON_GLASS, WEAPON_PELLET, WEAPON_RIFLE, WEAPON_WRECK};
 use shared::world::GRAVE_HP;
 use shared::quant::{from_cm, from_cm_i16, from_mrad, from_tenth_mrad, to_cm, to_cm_i16, to_mrad};
 
@@ -129,12 +129,6 @@ pub fn same_team(world: &World, a: u32, b: u32) -> bool {
 /// Yaw (0 faces -Z, as for a look) from `at` towards `from`, in milliradians.
 pub fn bearing(at: [f32; 3], from: [f32; 3]) -> i16 {
     to_mrad((-(from[0] - at[0])).atan2(-(from[2] - at[2])))
-}
-
-/// Whether a round that reaches `t` along `dir` from `origin` hits `victim` (where it stood `back`
-/// ticks ago) in the head.
-pub(super) fn is_headshot(world: &World, victim: u32, origin: [f32; 3], dir: [f32; 3], t: f32, back: u32) -> bool {
-    body(world, victim, back).is_some_and(|body| body.is_head(vec3::along(origin, dir, t)))
 }
 
 /// What a blast does where it lands.
@@ -258,9 +252,7 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
         }
         tracing::debug!(distance, power, down, "player blasted");
     }
-    // The limb nearest it first: a blast that kills still takes off the limb it used up.
     for (id, amount) in bodies {
-        super::limbs::blasted(world, id, blast.point, amount, blast.attacker);
         damage_entity(world, id, Harm::new(amount, blast.attacker, blast.weapon).from(blast.point));
     }
     let mut reached = world.physics.blast_cars(blast.point, blast.radius, spare);
@@ -573,7 +565,7 @@ fn wear_vehicle(world: &mut World, vid: u32, amount: u8, attacker: Option<u32>, 
     let at = world.physics.car_pose(vid).map(|pose| pose.position);
     let from = attacker.and_then(|id| position_of(world, id));
     let struck = point.or_else(|| at.map(|p| [p[0], p[1] + 0.8, p[2]])).unwrap_or([0.0; 3]);
-    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: struck, head: false, killed: wrecked, part: false, aboard: seated });
+    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: struck, struck: PART_TORSO, killed: wrecked, part: false, aboard: seated });
     if wrecked {
         // The way the blow went: from whoever struck it, or else from where it landed, to the hull.
         let away = at.and_then(|hull| {
@@ -603,7 +595,7 @@ pub fn part_struck(world: &mut World, vid: u32, lost: u8, attacker: Option<u32>,
     }
     let aboard = world.entities.get::<Seats>(vid).map(|seats| seats.riders().collect::<Vec<u32>>()).unwrap_or_default();
     let from = attacker.and_then(|id| position_of(world, id));
-    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: point, head: false, killed: false, part: true, aboard });
+    crate::events::damaged(world, Damaged { victim: vid, lost, attacker, weapon: 0, from, at: point, struck: PART_TORSO, killed: false, part: true, aboard });
 }
 
 /// Vehicle `vid`'s ammunition goes up: it is a wreck at once, with nobody given the time to get out.
@@ -777,21 +769,9 @@ fn crosshair_muzzle(world: &World, pivot: [f32; 3], eye: [f32; 3], look_dir: [f3
 }
 
 /// The cone a bot's shot of `item`, or a shotgun's further pellets, are scattered over: aim held
-/// (`BUTTON_ALT`) tightens it, unless the gun is held in `one_arm`, which widens it by `ONE_ARM_SPREAD`
-/// and can steady it no more.
-pub(crate) fn effective_spread(item: &ItemDef, buttons: u32, one_arm: bool) -> f32 {
-    if one_arm {
-        item.spread + ONE_ARM_SPREAD
-    } else if buttons & BUTTON_ALT != 0 {
-        item.spread * AIM_SPREAD_SCALE
-    } else {
-        item.spread
-    }
-}
-
-/// Whether player `id` has an arm left and no more.
-fn one_armed(world: &World, id: u32) -> bool {
-    super::limbs::lost(world, id) & LIMB_ARMS != 0
+/// (`BUTTON_ALT`) tightens it.
+pub(crate) fn effective_spread(item: &ItemDef, buttons: u32) -> f32 {
+    if buttons & BUTTON_ALT != 0 { item.spread * AIM_SPREAD_SCALE } else { item.spread }
 }
 
 /// A round that ended in the world: damages the building, tree, wall or placed cube it struck, if it was one.
@@ -902,7 +882,7 @@ fn aim(world: &mut World, id: u32, item: &ItemDef) -> Option<Aim> {
         (None, None) if eye_line => (origin, look_dir),
         (None, None) => (origin, crosshair_dir(world, id, back, pivot, origin, look_dir, item.range, vehicle)),
     };
-    let dir = if bot { scatter(world, aim, effective_spread(item, input.buttons(), one_armed(world, id))) } else { aim };
+    let dir = if bot { scatter(world, aim, effective_spread(item, input.buttons())) } else { aim };
     let reach = sight(world, id, back, origin, dir, item.range, vehicle);
     Some(Aim { origin, dir, vehicle, back, reach })
 }
@@ -939,7 +919,7 @@ fn fire_gun(world: &mut World, id: u32, gun: u8) {
     // Every pellet is its own ray through the same rewound world. The first goes along the aim as it
     // is (scattered once, above), the rest are scattered around it. Each is announced where it ended,
     // so a client can show where a spread landed; only the first carries the gun's own weapon id.
-    let spread = effective_spread(item, buttons, one_armed(world, id));
+    let spread = effective_spread(item, buttons);
     for pellet in 0..item.pellets {
         let ray = if pellet == 0 { dir } else { scatter(world, dir, spread) };
         let (end, _) = hitscan(world, id, origin, ray, &round, vehicle, back);
@@ -1147,12 +1127,13 @@ pub fn land(world: &mut World, flight: &Flight, met: &Strike, round: &Round) {
     let &Strike { wall, reach, hit, end, .. } = met;
     let dealt = round.falloff.apply(round.damage, flown + end);
     if let Some((victim, t)) = hit {
-        let head = is_headshot(world, victim, origin, dir, t, back);
         let point = vec3::along(origin, dir, t);
-        let limb = if head { None } else { super::limbs::limb_struck(world, victim, point, back) };
+        // It goes on through them to whatever stands behind, if that is nearer than their other side.
+        let far = if reach > t { reach.min(t + super::wounds::THROUGH) } else { t + super::wounds::THROUGH };
+        let part = super::wounds::part_hit(world, victim, origin, dir, t, far, back);
         // Where on the body, for the wound to be drawn there: from a seated rider's head, as they are drawn from too.
         let offset = body(world, victim, back).map(|body| vec3::sub(point, body.anchor));
-        damage_entity(world, victim, Harm::new(dealt, attacker, round.weapon).head(head).limb(limb).at(point, offset));
+        damage_entity(world, victim, Harm::new(dealt, attacker, round.weapon).through(part).at(point, offset));
         // Met beyond the vehicle it struck first, it went in through a car's glass (or its skin) to
         // whoever sits there: it leaves its hole where it went in, and does the car no other harm.
         if let Some((_, Some(car))) = wall
@@ -1280,8 +1261,6 @@ fn await_drone(hands: &mut Hands) {
 fn use_item(world: &mut World, id: u32) {
     let Some(seat) = world.entities.get::<Player>(id).map(|player| player.seat) else { return };
     let hp = world.entities.get::<Health>(id).map_or(0, |health| health.hp);
-    let lost = super::limbs::lost(world, id);
-    let hurt = super::limbs::hurt(world, id);
     let passenger = seat.is_some_and(|seat| !seat.remote && world.entities.get::<Vehicle>(seat.vehicle).is_some_and(|vehicle| crew_gun(vehicle.kind, seat.index)));
     let mut player = world.entities.of_mut::<Player>(id);
     let buttons = player.input.buttons();
@@ -1303,9 +1282,8 @@ fn use_item(world: &mut World, id: u32) {
         player.interrupt();
         return;
     };
-    // With no arms there is nothing to hold a gun with; a bandage can still be got on somehow. Knocked
-    // down or swimming, nothing at all: the gun is put away in the water.
-    if (lost & LIMB_ARMS == LIMB_ARMS && item.kind != ItemKind::Heal) || player.character.down > 0 || (seat.is_none() && player.character.swimming) {
+    // Knocked down or swimming, they use nothing at all: the gun is put away in the water.
+    if player.character.down > 0 || (seat.is_none() && player.character.swimming) {
         player.interrupt();
         return;
     }
@@ -1321,7 +1299,7 @@ fn use_item(world: &mut World, id: u32) {
             let empty = held.ammo == 0;
             let wants_reload = buttons & BUTTON_RELOAD != 0 || (empty && (pressed));
             if wants_reload && held.ammo < item.mag {
-                player.hands.reload_left = item.reload_ticks * if lost & LIMB_ARMS != 0 { ONE_ARM_RELOAD } else { 1 };
+                player.hands.reload_left = item.reload_ticks;
                 return;
             }
             let trigger = if item.auto { pressed } else { fresh };
@@ -1391,14 +1369,10 @@ fn use_item(world: &mut World, id: u32) {
                 player.hands.channel_left -= 1;
                 if player.hands.channel_left == 0 {
                     spend(&mut player.hands.hotbar[slot]);
-                    {
-                        let mut health = world.entities.of_mut::<Health>(id);
-                        health.hp = health.hp.saturating_add(item.damage).min(PLAYER_MAX_HP);
-                    }
-                    super::limbs::heal(world, id, item.damage);
-                    super::limbs::bandaged(world, id);
+                    let mut health = world.entities.of_mut::<Health>(id);
+                    health.hp = health.hp.saturating_add(item.damage).min(PLAYER_MAX_HP);
                 }
-            } else if fresh && (hp < PLAYER_MAX_HP || hurt) {
+            } else if fresh && hp < PLAYER_MAX_HP {
                 player.hands.channel_left = BANDAGE_TICKS;
             }
         }

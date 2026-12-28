@@ -15,7 +15,7 @@ beforeAll(async () => {
 })
 const stepCharacter = (motor: SimMotor, state: CharacterState, input: InputFrame) => motor.step(state, input)
 
-const standing = (): CharacterState => ({ position: [0, STANDING_Y, 0], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
+const standing = (): CharacterState => ({ position: [0, STANDING_Y, 0], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
 const forward = (seq: number, buttons = 0): InputFrame => ({ seq, strafe: 0, forward: 127, yaw: 0, buttons, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
 
 /** What the server would compute: the same inputs from the same start. */
@@ -99,7 +99,7 @@ describe('knockback and cars', () => {
     const idle = (seq: number): InputFrame => ({ seq, strafe: 0, forward: 0, yaw: 0, buttons: 0, pitch: 0, view: 0, slot: 0, collective: 0, hands: null })
     for (let seq = 1; seq <= 6; seq++) predictor.apply(idle(seq))
     // By input 3 a car had thrown the player 4 m/s towards +X and up.
-    const hit: CharacterState = { position: [0.2, STANDING_Y + 0.3, 0], yaw: 0, vy: 3, grounded: false, knock: [4, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false }
+    const hit: CharacterState = { position: [0.2, STANDING_Y + 0.3, 0], yaw: 0, vy: 3, grounded: false, knock: [4, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false }
     predictor.reconcile(3, hit)
     const expected = [4, 5, 6].reduce((state, seq) => stepCharacter(flat, state, idle(seq)), hit)
     expect(predictor.state.position).toEqual(expected.position)

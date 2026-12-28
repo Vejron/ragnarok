@@ -3,16 +3,16 @@
 //! and creatures alike, and the count back to life for everything with a `Respawn` (at its `Home`, or
 //! a player where `Combat` puts them).
 
-use shared::vec3;
+use shared::{anatomy, vec3};
 use super::Mechanic;
 use crate::battle::favour;
 use super::combat::{Blast, position_of, ray_capsule, same_team};
 use crate::entities::{DropOnDeath, Health, Home, Hurtbox, NetId, Posture, Respawn, Respawned, Trail, Transform, With};
 use crate::events;
-use crate::game::{Damaged, Died, Player, World};
-use shared::consts::{APE_EYE_HEIGHT, APE_HALF_HEIGHT, APE_HEAD_ZONE_Y, CROUCH_DROP, MAX_REWIND_TICKS, PRONE_CENTRE, PRONE_HURT_HALF_LENGTH, PRONE_HURT_RADIUS, SEATED_CENTRE_DROP, SEATED_HALF_HEIGHT, SEATED_HEAD_ZONE, SEATED_RADIUS, STAND_CENTRE};
+use crate::game::{Bot, Damaged, Died, Player, World};
+use shared::consts::{APE_EYE_HEIGHT, APE_HALF_HEIGHT, APE_HEAD_ZONE_Y, BLAST_TAKES_LIMB, CROUCH_DROP, HEAD_ZONE_Y, MAX_REWIND_TICKS, PRONE_CENTRE, PRONE_HURT_HALF_LENGTH, PRONE_HURT_RADIUS, SEATED_CENTRE_DROP, SEATED_HALF_HEIGHT, SEATED_HEAD_ZONE, SEATED_RADIUS, STAND_CENTRE};
 use shared::protocol::{
-    PART_HEAD, PART_TORSO, DEATH_BLAST, DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_DRONE, WEAPON_EGG, WEAPON_GRENADE, WEAPON_LOITER, WEAPON_ROTARY, WEAPON_MISSILE, WEAPON_GMLRS, WEAPON_ROADKILL, WEAPON_ROCKET,
+    PART_HEAD, PART_NECK, PART_REGION, PART_TORSO, WEAPON_MORTAR, WEAPON_TEAR, WEAPON_TITAN, WEAPON_TORPEDO, DEATH_BLAST, DEATH_BLED, DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_DRONE, WEAPON_EGG, WEAPON_GRENADE, WEAPON_LOITER, WEAPON_ROTARY, WEAPON_MISSILE, WEAPON_GMLRS, WEAPON_ROADKILL, WEAPON_ROCKET,
     WEAPON_AP, WEAPON_SHELL, WEAPON_WRECK,
 };
 
@@ -48,8 +48,8 @@ pub struct Body {
     pub lying: Option<f32>,
     pub head_y: Option<f32>,
     pub mark: [f32; 3],
-    /// Where the limb zones are measured from: `centre`, or for a crouched soldier as low as the
-    /// crouch took their hips and shoulders.
+    /// The middle of the standing body its parts are measured from (`shared::anatomy`): `centre`, or for a crouched
+    /// soldier as low as the crouch took their hips and shoulders, or hung from the head of a seated one.
     pub zones: [f32; 3],
     pub vehicle: Option<u32>,
 }
@@ -87,7 +87,7 @@ impl Body {
 
     /// The limb at `point`, for a soldier now facing `yaw`, however it lay when it was struck.
     pub fn limb_at(&self, yaw: f32, point: [f32; 3]) -> Option<u8> {
-        super::limbs::limb_at(self.zones, self.lying.unwrap_or(yaw), self.lying.is_some(), point)
+        super::wounds::limb_at(self.zones, self.lying.unwrap_or(yaw), self.lying.is_some(), point)
     }
 }
 
@@ -155,7 +155,7 @@ fn body_of(world: &World, id: u32, hurtbox: &Hurtbox, transform: Option<&Transfo
         }
         Some(vehicle) => {
             let centre = [at[0], at[1] - SEATED_CENTRE_DROP, at[2]];
-            Body { anchor: at, centre, half_height: SEATED_HALF_HEIGHT, radius: SEATED_RADIUS, axis: UP, lying: None, head_y: hurtbox.head.map(|_| at[1] - SEATED_HEAD_ZONE), mark: centre, zones: centre, vehicle: Some(vehicle) }
+            Body { anchor: at, centre, half_height: SEATED_HALF_HEIGHT, radius: SEATED_RADIUS, axis: UP, lying: None, head_y: hurtbox.head.map(|_| at[1] - SEATED_HEAD_ZONE), mark: centre, zones: [at[0], at[1] - SEATED_HEAD_ZONE - HEAD_ZONE_Y, at[2]], vehicle: Some(vehicle) }
         }
     })
 }
@@ -178,7 +178,7 @@ pub fn first_hurtbox_hit(world: &World, origin: [f32; 3], dir: [f32; 3], max: f3
                 _ => max,
             };
             let limit = best.map_or(reach, |(_, t)| t.min(reach));
-            if let Some(t) = body.ray(origin, dir, limit).and_then(|t| past_lost_limbs(&body, player, super::limbs::lost(world, id), origin, dir, t, limit))
+            if let Some(t) = body.ray(origin, dir, limit)
                 && best.is_none_or(|(other, at)| t < at || (t == at && id < other))
             {
                 best = Some((id, t));
@@ -186,30 +186,6 @@ pub fn first_hurtbox_hit(world: &World, origin: [f32; 3], dir: [f32; 3], max: f3
         }
         best
     })?
-}
-
-/// How far along the ray a round entering `body` at `entry` first meets something of it: a soldier's
-/// lost limbs (`lost`) are not there, so a round goes on through where one was, into the body behind it if the
-/// way lies through that, and out the other side if not (none: it missed). Within `limit`.
-fn past_lost_limbs(body: &Body, player: Option<&Player>, lost: u8, origin: [f32; 3], dir: [f32; 3], entry: f32, limit: f32) -> Option<f32> {
-    let Some(character) = player.map(|player| &player.character).filter(|_| lost != 0 && body.vehicle.is_none()) else { return Some(entry) };
-    // Steps of 2 cm through the capsule, as far as it is long.
-    const STEP: f32 = 0.02;
-    let length = 2.0 * (body.half_height + body.radius);
-    let mut t = entry;
-    while t <= (entry + length).min(limit) {
-        let p: [f32; 3] = vec3::along(origin, dir, t);
-        let inside = body.off_axis(p).iter().map(|v| v * v).sum::<f32>() <= (body.radius + 1e-3).powi(2);
-        if !inside && t > entry + STEP {
-            return None;
-        }
-        let gone = !body.is_head(p) && body.limb_at(character.yaw, p).is_some_and(|limb| lost & limb != 0);
-        if inside && !gone {
-            return Some(t);
-        }
-        t += STEP;
-    }
-    None
 }
 
 /// Notes where every living body is, once a tick has finished, in its `Trail`.
@@ -290,16 +266,16 @@ pub fn blasted(world: &World, blast: &Blast) -> Vec<(u32, u8)> {
 }
 
 /// Harm done to something: how much, by whom (if anyone) with what (`WEAPON_*`), where it came from if
-/// not from where the attacker is (a blast's centre), and whether a round struck the head or a limb
-/// (`LIMB_*`).
+/// not from where the attacker is (a blast's centre), and what of a soldier a round went through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Harm {
     pub amount: u8,
     pub attacker: Option<u32>,
     pub weapon: u8,
     pub from: Option<[f32; 3]>,
-    pub head: bool,
-    pub limb: Option<u8>,
+    /// What a round went through (`PART_*`, or a limb's `LIMB_*`), which decides what it does
+    /// (`anatomy::dealt`), or what is torn off; none for a blast, a fall or a blow, which do their `amount`.
+    pub part: Option<u8>,
     /// Where it struck, when a round did; the body's mark otherwise.
     pub at: Option<[f32; 3]>,
     /// That point less the point the body hangs from (`Body::anchor`) as it stood when struck, for
@@ -307,11 +283,14 @@ pub struct Harm {
     pub offset: Option<[f32; 3]>,
     /// Hurts the attacker's own side too: nothing spares the crew of a vehicle going up.
     pub unsparing: bool,
+    /// The last of the blood of someone who has passed out (`faint`): there is no fresh hit to show, and the body
+    /// stays where it lies.
+    pub bled: bool,
 }
 
 impl Harm {
     pub fn new(amount: u8, attacker: Option<u32>, weapon: u8) -> Self {
-        Harm { amount, attacker, weapon, from: None, head: false, limb: None, at: None, offset: None, unsparing: false }
+        Harm { amount, attacker, weapon, from: None, part: None, at: None, offset: None, unsparing: false, bled: false }
     }
 
     /// The same, sparing no one.
@@ -319,19 +298,19 @@ impl Harm {
         Harm { unsparing: true, ..self }
     }
 
+    /// The same, bled out.
+    pub fn bled(self) -> Self {
+        Harm { bled: true, ..self }
+    }
+
     /// The same, come from `point`.
     pub fn from(self, point: [f32; 3]) -> Self {
         Harm { from: Some(point), ..self }
     }
 
-    /// The same, to the head when `head`.
-    pub fn head(self, head: bool) -> Self {
-        Harm { head, ..self }
-    }
-
-    /// The same, to `limb` if it struck one.
-    pub fn limb(self, limb: Option<u8>) -> Self {
-        Harm { limb, ..self }
+    /// The same, a round's through `part`.
+    pub fn through(self, part: u8) -> Self {
+        Harm { part: Some(part), ..self }
     }
 
     /// The same, struck at `point`, `offset` from where the body hangs.
@@ -341,56 +320,75 @@ impl Harm {
 }
 
 /// The weapons whose kill throws the body down as a blast does.
-const BLASTS: [u8; 13] = [WEAPON_ROCKET, WEAPON_SHELL, WEAPON_AP, WEAPON_WRECK, WEAPON_GRENADE, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_DRONE, WEAPON_LOITER, WEAPON_MISSILE, WEAPON_GMLRS, WEAPON_EGG, WEAPON_ROTARY];
+const BLASTS: [u8; 15] = [
+    WEAPON_ROCKET, WEAPON_SHELL, WEAPON_AP, WEAPON_WRECK, WEAPON_GRENADE, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_MORTAR, WEAPON_TORPEDO, WEAPON_DRONE, WEAPON_LOITER, WEAPON_MISSILE, WEAPON_GMLRS, WEAPON_EGG,
+    WEAPON_ROTARY,
+];
+
+/// What `harm` does to entity `id`: its amount, but for a round through a soldier what the part it went through
+/// makes of that (`anatomy::dealt`). A person takes less from a battle's bots, but for going up with a vehicle, and
+/// is never killed outright by a bot's one round.
+fn worth(world: &World, id: u32, harm: &Harm, other: Option<u32>) -> u8 {
+    let amount = if harm.weapon == WEAPON_WRECK { harm.amount } else { favour::softened(harm.amount, favour::share_of_soldier(world, id, other, harm.part.is_some())) };
+    match harm.part.filter(|_| harm.weapon != WEAPON_TEAR && super::wounds::bodied(world, id)) {
+        Some(part) => {
+            let spared = other.is_some_and(|by| world.entities.has::<Bot>(by)) && super::human(world, id);
+            anatomy::dealt(part, amount, spared)
+        }
+        None => amount,
+    }
+}
+
+/// How a body goes down (`DEATH_*`) that `amount` of `harm` killed with `before` health left, and the limb that comes
+/// off it (`LIMB_*`): the one torn off, or the one `near` a blast that did enough to take it. A round to the
+/// head takes the head, and only a blast or a Titan far past what was left bursts the body.
+fn ending(harm: &Harm, amount: u8, before: u8, near: Option<u8>) -> (u8, Option<u8>) {
+    let blast = BLASTS.contains(&harm.weapon);
+    let region = harm.part.map_or(PART_TORSO, |part| part & PART_REGION);
+    match harm.weapon {
+        _ if harm.bled => (DEATH_BLED, None),
+        WEAPON_ROADKILL => (DEATH_ROADKILL, None),
+        _ if region == PART_HEAD && harm.part != Some(PART_NECK) && !blast => (DEATH_HEAD, None),
+        WEAPON_TEAR => (DEATH_BODY, Some(region).filter(|&region| region != PART_TORSO)),
+        _ if (blast || harm.weapon == WEAPON_TITAN) && amount > before.saturating_mul(2) => (DEATH_OVERKILL, None),
+        _ if blast => (DEATH_BLAST, near.filter(|_| amount >= BLAST_TAKES_LIMB)),
+        _ => (DEATH_BODY, None),
+    }
+}
 
 /// The one place health goes down, for anything with `Health` and a body: takes `harm` off entity
-/// `id`, and says so (`Damaged`). A soldier's head and limbs have health of their own (`limbs`): a blow
-/// to the head hurts only the head, and kills once it has none left; one to a limb hurts only that limb,
-/// which comes off once it has none left, and never kills. Anything else hurts the torso (`Health`).
+/// `id`, and says so (`Damaged`). What a round takes off a soldier goes by what it went through (`worth`).
 /// The attacker's own team is spared. At zero it dies (`Died`, crediting the attacker if it was anyone
 /// other than itself): its `Respawn` starts counting and its `DropOnDeath` is left where it fell.
 /// Returns whether this killed it; does nothing to the dead.
 pub fn damage_entity(world: &mut World, id: u32, harm: Harm) -> bool {
-    let Harm { amount, attacker, weapon, from, head, limb, at, offset, unsparing } = harm;
+    let Harm { attacker, weapon, from, part, at, offset, unsparing, bled, .. } = harm;
     let other = attacker.filter(|&by| by != id);
     // An officer's fire is for their suspect alone.
     if other.is_some_and(|by| super::emergency::misses(world, by, id)) {
         return false;
     }
-    if (!unsparing && other.is_some_and(|by| same_team(world, by, id))) || amount == 0 || !world.entities.alive(id) {
+    if (!unsparing && other.is_some_and(|by| same_team(world, by, id))) || harm.amount == 0 || !world.entities.alive(id) {
         return false;
     }
-    // A person takes less from a battle's bots, but for going up with a vehicle.
-    let amount = if weapon == WEAPON_WRECK { amount } else { favour::softened(amount, favour::share_of_soldier(world, id, other)) };
-    let from = from.or_else(|| other.and_then(|by| position_of(world, by)));
+    let amount = worth(world, id, &harm, other);
+    let from = from.or_else(|| other.filter(|_| !bled).and_then(|by| position_of(world, by)));
     let at = at.unwrap_or_else(|| mark(world, id));
-    let soldier = super::limbs::bodied(world, id);
-    // What a part of a soldier other than the torso lost, and whether that killed them.
-    let (part, spent) = match (soldier, head, limb) {
-        (true, true, _) => (PART_HEAD, Some(super::limbs::head(world, id, amount))),
-        (true, false, Some(limb)) => (limb, Some((super::limbs::wound(world, id, limb, amount, attacker), false))),
-        _ => (PART_TORSO, None),
-    };
+    let soldier = super::wounds::bodied(world, id);
+    let near = from.filter(|_| soldier).and_then(|from| super::wounds::limb_near(world, id, from));
     let Some(mut health) = world.entities.get_mut::<Health>(id) else { return false };
     let before = health.hp;
-    let lost = match spent {
-        Some((lost, fatal)) => {
-            if fatal {
-                health.hp = 0;
-            }
-            lost
-        }
-        None => {
-            health.hp = health.hp.saturating_sub(amount);
-            before - health.hp
-        }
-    };
+    health.hp = health.hp.saturating_sub(amount);
+    let lost = before - health.hp;
     let killed = !health.alive();
-    if lost == 0 && !killed {
+    if lost == 0 {
         return false;
     }
-    super::limbs::struck(world, id, part, lost, from, offset);
-    events::damaged(world, Damaged { victim: id, lost, attacker, weapon, from, at, head: part == PART_HEAD, killed, part: false, aboard: Vec::new() });
+    let struck = part.filter(|_| soldier).unwrap_or(PART_TORSO);
+    if !bled {
+        super::wounds::struck(world, id, struck, lost, from, offset);
+    }
+    events::damaged(world, Damaged { victim: id, lost, attacker, weapon, from, at, struck, killed, part: false, aboard: Vec::new() });
     if !killed {
         return false;
     }
@@ -406,14 +404,10 @@ pub fn damage_entity(world: &mut World, id: u32, harm: Harm) -> bool {
         let item = world.add_pickup([x, y + DROP_FLOAT, z], drop.item, drop.count, true);
         tracing::debug!(id, item, "dropped on death");
     }
-    let style = match weapon {
-        WEAPON_ROADKILL => DEATH_ROADKILL,
-        _ if head && !BLASTS.contains(&weapon) => DEATH_HEAD,
-        // Only a blow far past what was left blows the body apart; a blast that just kills throws it.
-        _ if amount > before.saturating_mul(2) => DEATH_OVERKILL,
-        _ if BLASTS.contains(&weapon) => DEATH_BLAST,
-        _ => DEATH_BODY,
-    };
+    let (style, off) = ending(&harm, amount, before, near);
+    if let Some(limb) = off {
+        world.entities.insert(id, super::wounds::Torn(limb));
+    }
     events::died(world, Died { victim: id, killer: other, weapon, style, from });
     tracing::debug!(id, killer = other, weapon, "killed");
     true

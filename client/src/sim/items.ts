@@ -4,7 +4,7 @@
  * ids and constants are generated (`items-consts.generated.ts`).
  */
 
-import { AIM_SPREAD_SCALE, BUTTON_ALT, ONE_ARM_SPREAD, TICK_RATE } from './consts'
+import { AIM_SPREAD_SCALE, BUTTON_ALT, TICK_RATE } from './consts'
 import tables from './tables.generated.json'
 import {
   HOTBAR_SLOTS, ITEM_NONE, ITEM_REVOLVER, ITEM_AK5, ITEM_GRENADE, ITEM_BANDAGE, ITEM_SNIPER, ITEM_GOLDEN_EGG,
@@ -107,9 +107,8 @@ export const fillsHands = (item: number): boolean => {
  * The cone a shotgun's further pellets scatter over, as the crosshair shows it; 0 for a gun of one round,
  * which a player fires true. Mirrors the server's `effective_spread`.
  */
-export const pelletSpread = (def: ItemDef, aimHeld: boolean, oneArm: boolean): number => {
+export const pelletSpread = (def: ItemDef, aimHeld: boolean): number => {
   if (def.pellets <= 1) return 0
-  if (oneArm) return def.spread + ONE_ARM_SPREAD
   return aimHeld ? def.spread * AIM_SPREAD_SCALE : def.spread
 }
 

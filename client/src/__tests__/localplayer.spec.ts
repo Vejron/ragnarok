@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { LocalPlayer } from '@/localplayer'
-import { HEAD_HP, PLAYER_MAX_HP, RESPAWN_TICKS, TICK_MS } from '@/sim/consts'
+import { PLAYER_MAX_HP, RESPAWN_TICKS, TICK_MS } from '@/sim/consts'
 import { seatHint, aimsReticle } from '@/seathints'
 import type { Entity } from '@/entities/units'
 
-const vitals = (hp: number) => ({ vitals: { hp, progress: 9, spent: 0, winded: 0, parts: [10, 5, 5, 5, 5], down: 0 } }) as unknown as Entity
+const vitals = (hp: number) => ({ vitals: { hp, progress: 9, spent: 0, winded: 0, down: 0 } }) as unknown as Entity
 
 describe('the local player', () => {
   it('counts the wait to come back from when they died, and not again while dead', () => {
@@ -19,15 +19,12 @@ describe('the local player', () => {
 
   it('is whole again after a reset, with nothing left of the last session', () => {
     const player = new LocalPlayer()
-    player.receive({ ...vitals(0), limbs: { lost: 1 }, carry: { what: 1 } } as unknown as Entity, 1000)
+    player.receive({ ...vitals(0), carry: { what: 1 } } as unknown as Entity, 1000)
     expect(player.carrying).toBe(true)
     player.reset()
     expect(player.hp).toBe(PLAYER_MAX_HP)
-    expect(player.limbs).toBe(0)
     expect(player.carrying).toBe(false)
-    expect(player.parts[0]).toBe(HEAD_HP)
     expect(player.progress).toBe(0)
-    expect(player.body()).toBeNull()
   })
 })
 

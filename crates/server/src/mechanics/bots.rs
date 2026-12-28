@@ -373,10 +373,10 @@ pub(crate) struct Seen {
     pub threat: Threat,
 }
 
-/// Whether bots leave `other`, who is `player`, alone whatever side they are on: they have given in, are nobody's enemy, or
-/// are in an ambulance or of its crew.
-fn left_alone(world: &World, other: u32, player: &Player) -> bool {
-    player.surrendered || super::is_noncombatant(world, other) || super::aid::protected(world, other, player)
+/// Whether bots leave `other`, who is `player`, alone whatever side they are on: they have given in or passed out, are
+/// nobody's enemy, or are in an ambulance or of its crew.
+pub(super) fn left_alone(world: &World, other: u32, player: &Player) -> bool {
+    player.surrendered || super::faint::unconscious(world, other) || super::is_noncombatant(world, other) || super::aid::protected(world, other, player)
 }
 
 /// Player `id` as seen from `eye`, if nothing stands between: on foot, their chest; in a vehicle with
@@ -744,7 +744,6 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         bot.hit_from = None;
         bot.walk.path.clear();
         bot.nerve = 1.0;
-        bot.limbs = 0;
         bot.pose_left = 0;
         bot.cover = None;
         bot.cover_wait = 0;
@@ -765,6 +764,12 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
             player.surrendered = false;
         }
         new_goal(bot);
+        return idle;
+    }
+    if super::faint::unconscious(world, id) {
+        // It sees nobody, and has forgotten who it was after when it comes round.
+        (bot.sight.target, bot.sight.sees, bot.sight.aware) = (None, false, 0.0);
+        bot.hit_from = None;
         return idle;
     }
     if let Some(seat) = player.seat {

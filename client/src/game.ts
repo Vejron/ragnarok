@@ -7,8 +7,8 @@ import { ConnectionHealth } from './net/health'
 import { Transport } from './net/transport'
 import {
   BUTTON_CROUCH, BUTTON_FIRE, BUTTON_RELOAD, BUTTON_RUN, BYE_LEAVING, BYE_REJOINING, CROUCH_EYE_DROP, PRONE_EYE_AHEAD, PRONE_EYE_HEIGHT, SLIDE_MIN_SPEED, EYE_HEIGHT, INPUT_REDUNDANCY, PLAYER_MAX_HP, PROTOCOL_VERSION,
-  SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
-  DOOM_TICKS, HIMARS_STILL, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, ONE_ARM_SWAY, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS, TEAM_BLUE, TEAM_RED } from './sim/consts'
+  SHELL_COOLDOWN_TICKS, STANDING_Y, STANCE_CHUTE, STANCE_DIVE, STANCE_PRONE, STANCE_SWIM, STANCE_GHOST,
+  DOOM_TICKS, HIMARS_STILL, TICK_DT, TICK_MS, TICK_RATE, TITAN_FIST_RADIUS, TITAN_REACH, LIFT_RIDER_CENTRE, STAMINA_FULL, CARRY_SKIS, SUB_LAUNCH_DEPTH, DEALER_REACH, INTEREST_RADIUS, INTEREST_HYSTERESIS, TEAM_BLUE, TEAM_RED } from './sim/consts'
 import { easeSway, sway, swayAmplitude } from './sway'
 import { mayPlace } from './sim/bricks'
 import { isMissile } from './sim/kinds'
@@ -87,7 +87,7 @@ import { LoadTracker, type LoadProgress } from './loading'
 import { bakeTreesAhead } from './render/treebake'
 import { Screenshots, type TiledBuilding } from './screenshot'
 import { LookWorker } from './render/lookworker'
-import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, LIMB_ALL, LIMB_ARMS, LIMB_LEGS, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
+import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, KIND_CB90, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, THRUST_LOW_ROTOR, TURRET_ALT, TURRET_EMPTY } from './net/codec'
 import { TankMusic } from './music'
 import { VoiceChat } from './voice'
 import { PlaneModel } from './render/plane'
@@ -636,7 +636,7 @@ export class Game {
     this.scene = new Scene(container)
     this.scene.onRendererReplaced = () => void this.redrawWorld()
     this.hullMarks = new HullMarks(this.scene.scene.scars)
-    this.bodies = new Bodies(this.avatars, this.gore, this.callouts, this.chase, this.apes, (vehicle, at, from, amount, head) => {
+    this.bodies = new Bodies(this.avatars, this.gore, this.chase, this.apes, (vehicle, at, from, amount, head) => {
       const model = this.vehicles.model(vehicle)
       if (model) spatterCar(this.hullMarks, vehicle, model.root, at, from, amount, head)
     })
@@ -926,7 +926,7 @@ export class Game {
     await load.run('buildings', () => this.view.buildNear({ x, z }, true))
     // The local soldier is drawn from the first frame on.
     await people
-    this.predictor = new Predictor(motor, { position: [x, this.terrain.heightAt(x, z) + STANDING_Y, z], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, lost: 0, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
+    this.predictor = new Predictor(motor, { position: [x, this.terrain.heightAt(x, z) + STANDING_Y, z], yaw: 0, vy: 0, grounded: true, knock: [0, 0], ride: 0, prone: false, chute: false, spent: 0, winded: false, down: 0, skis: false, skiStrain: 0, swimming: false, ghost: false })
     this.avatars.local()
     if (this.disposed) return
     this.lastFrame = performance.now()
@@ -1095,7 +1095,6 @@ export class Game {
         this.voice.forget(message.id)
         this.others.remove(message.id)
         this.board.forget(message.id)
-        this.bodies.forget(message.id)
         forgetPlayer(message.id)
         break
       case 'destroyed': {
@@ -1142,7 +1141,7 @@ export class Game {
       case 'hit': {
         this.hits.receive(message, now)
         if (message.role === HIT_DEALT) {
-          this.bodies.dealt(message.target, now)
+          this.callouts.struck(message.part, now)
           this.sounds.hit(message.kind === HIT_KILL)
           this.events.hit(message)
         }
@@ -1303,15 +1302,13 @@ export class Game {
     if (!own.place || !own.flags || !this.predictor) return
     const { x, y, z } = own.place
     const { flags, stance } = own.flags
-    const lost = (own.limbs?.lost ?? 0) & LIMB_ALL
-    // Knocked down, a soldier with no legs is still lying as they were.
-    const prone = stance === STANCE_PRONE || (stance === STANCE_DOWN && (lost & LIMB_LEGS) === LIMB_LEGS)
+    const prone = stance === STANCE_PRONE
     // The inputs replayed walk at the speed the newest hotbar and backpack give.
     this.predictor.loadout(this.player.hotbar, this.player.carrying)
     this.predictor.reconcile(ack, {
       position: [x, y, z], yaw: own.heading?.yaw ?? 0, vy: own.motion?.vy ?? 0, grounded: (flags & FLAG_GROUNDED) !== 0,
       knock: [own.motion?.knock_x ?? 0, own.motion?.knock_z ?? 0], ride, prone, chute: stance === STANCE_CHUTE,
-      spent: own.vitals?.spent ?? 0, winded: own.vitals?.winded === 1, lost, down: own.vitals?.down ?? 0,
+      spent: own.vitals?.spent ?? 0, winded: own.vitals?.winded === 1, down: own.vitals?.down ?? 0,
       skis: ((own.carry?.what ?? 0) & CARRY_SKIS) !== 0, skiStrain: own.vitals?.strain ?? 0, swimming: stance === STANCE_SWIM || stance === STANCE_DIVE,
       ghost: stance === STANCE_GHOST,
     }, tick)
@@ -1574,7 +1571,7 @@ export class Game {
     this.people.run(sampled, entityFrame)
     // The local soldier in an ape's hands, now that the ape is where it is this frame.
     if (this.gripped && !moment.seated && this.player.alive) this.soldiers.hang(this.avatars.local(), this.gripped.grip)
-    this.bodies.limbs(sampled, this.localId, now)
+    this.bodies.wounds(sampled, this.localId)
     const people = this.crowd.people
     if (people) {
       const at = this.scene.camera.position
@@ -1755,10 +1752,7 @@ export class Game {
     // Out of breath, a gun in hand on foot wanders. The look sent with each input carries it, so shots go where it is shown.
     const steadying = !seated && able && (item?.kind === 'gun' || item?.kind === 'launcher')
     // Seated it stops at once: a vehicle's aim must not pick up a fading wobble.
-    // A gun held in one hand wanders however rested.
-    const arms = local.lost & LIMB_ARMS
-    const oneArm = arms !== 0 && arms !== LIMB_ARMS ? ONE_ARM_SWAY : 0
-    this.swaySize = seated ? 0 : easeSway(this.swaySize, steadying ? Math.max(swayAmplitude(local.spent, local.winded), oneArm) : 0, dt)
+    this.swaySize = seated ? 0 : easeSway(this.swaySize, steadying ? swayAmplitude(local.spent, local.winded) : 0, dt)
     this.sway = sway(now / 1000, this.swaySize)
     const ride = seat ? this.vehicles.placed.get(seat.vehicle) : undefined
     return {
@@ -2136,7 +2130,6 @@ export class Game {
       canSwitchSeat: seat !== null && (cars.get(seat.vehicle)?.seats.includes(0) ?? false),
       range: gauges?.includes('range') ? (ride?.turret?.range ?? 0) : 0,
       callouts: this.callouts.view(now),
-      limbs: player.body(),
       ammo: gauges?.includes('ammo') ? ((ride?.turret?.flags ?? 0) & TURRET_ALT ? 'HE' : 'AP') : null,
       folds: (def?.folds ?? false) && seat?.index === 0,
       // The dischargers are the turret's: its gunner throws them, or its driver alone in it (`stand_in`).
@@ -2188,7 +2181,7 @@ export class Game {
         : gauges?.includes('tubes') && ride?.arms ? { loaded: ride.arms.bombs, clear: view?.role !== 'launcher' || !fx || fx.velocity.length() < HIMARS_STILL } : null,
       aiming: this.aiming,
       armed: handy && gun !== undefined && !reading,
-      crossGap: gun ? Math.max(MIN_CROSS_GAP, spreadPixels(pelletSpread(gun, this.input.aimHeld, (local.lost & LIMB_ARMS) !== 0), this.scene.camera.fov, window.innerHeight)) : MIN_CROSS_GAP,
+      crossGap: gun ? Math.max(MIN_CROSS_GAP, spreadPixels(pelletSpread(gun, this.input.aimHeld), this.scene.camera.fov, window.innerHeight)) : MIN_CROSS_GAP,
       blocked,
       hands: this.localId !== null && hands && player.alive,
       hotbar: player.hotbar,

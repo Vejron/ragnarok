@@ -168,8 +168,6 @@ impl Mechanic for Backpack {
                     let whole = (state.regen + 1e-4).floor();
                     state.regen -= whole;
                     health.hp = (health.hp as f32 + whole).min(health.max as f32) as u8;
-                    // The head and the limbs mend as fast.
-                    super::limbs::heal(world, id, whole as u8);
                 }
                 if world.tick.wrapping_sub(since).is_multiple_of(TICK_RATE) && world.tick != since {
                     let mut player = world.entities.of_mut::<Player>(id);

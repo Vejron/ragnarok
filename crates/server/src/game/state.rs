@@ -349,14 +349,12 @@ pub struct Bot {
     pub crew: Option<Crew>,
     /// Of the crew of an ambulance: unarmed, it looks for no fight, and no bot fires at it.
     pub medic: bool,
-    /// It has lost a leg and an ambulance is on its way to it: it lies where it is.
+    /// An ambulance is out to fetch it: it stays where it is.
     pub waits: bool,
     /// What kind of soldier it is.
     pub temper: Temper,
     /// How steady it is, 1 calm to 0 shaken (see `bots::nerve`).
     pub nerve: f32,
-    /// How many limbs it has lost so far, to notice the next.
-    pub limbs: u32,
     /// The stance it fights in (`BUTTON_CROUCH`, `BUTTON_PRONE` or 0), and ticks until it thinks again.
     pub pose: u32,
     pub pose_left: u32,
@@ -578,7 +576,6 @@ impl Bot {
             waits: false,
             temper: Temper::EVEN,
             nerve: 1.0,
-            limbs: 0,
             pose: 0,
             pose_left: 0,
             cover: None,
@@ -663,11 +660,10 @@ impl Player {
     }
 
     /// Whether the soldier is down in a crouch, kneeling over a drone's controls or sitting on a ski
-    /// lift's chair included: not lying
-    /// down, hanging under a canopy, swimming, or with a leg gone, which rules a crouch out.
+    /// lift's chair included: not lying down, hanging under a canopy or swimming.
     pub fn crouched(&self) -> bool {
         let c = &self.character;
-        (self.input.buttons() & BUTTON_CROUCH != 0 || self.seat.is_some() || self.lift.is_some()) && c.ape.is_none() && !c.prone && !c.chute && !c.swimming && c.down == 0 && c.lost & LIMB_LEGS == 0
+        (self.input.buttons() & BUTTON_CROUCH != 0 || self.seat.is_some() || self.lift.is_some()) && c.ape.is_none() && !c.prone && !c.chute && !c.swimming && c.down == 0
     }
 
     /// How the soldier holds themself, for a round to meet.

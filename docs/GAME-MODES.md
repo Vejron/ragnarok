@@ -187,7 +187,7 @@ And so much for what they do for their side:
 
 - **Whose it is.** Merit goes to whoever killed or destroyed it, if they are on the other side and were not aboard. An aircraft that flies into the ground within 20 s of being hit is whoever's hit it last. The crew that goes up with a vehicle counts as well, each by themselves. Those in aircraft and ambulances do not count in a circle.
 - **An attack** counts as one once it has got a quarter of the way, or four of the enemy's fighters have been in the circle at once (a squad, or two tanks). It is beaten off when none of them is left there and what they had gained is gone.
-- **Healing** is worth 1 for a limb put back and 1 for every 100 health, to whoever is at the wheel of the [ambulance](#the-ambulance), but not for healing themselves. An ambulance and its crew are worth nothing to whoever destroys them.
+- **Healing** is worth 1 for someone brought round who had [passed out](BOTS.md#passing-out) and 1 for every 100 health, to whoever is at the wheel of the [ambulance](#the-ambulance), but not for healing themselves. An ambulance and its crew are worth nothing to whoever destroys them.
 - **What the ranks take** rises from 2 for a vicekorpral over 20 for a sergeant and 78 for a fänrik to 300 for a general. In a battle of bots alone the best ends about a förvaltare or a fänrik.
 - **What a side has lost** is every one of its soldiers killed and army vehicles destroyed, whatever did it, so a crash counts though it is nobody's doing. FPV drones do not count.
 - **Starting over.** A rank is never lost by dying. It starts over with the battle, and for whoever changes sides or joins again. Nothing counts once the battle is over.
@@ -198,7 +198,7 @@ The bots are many and shoot well, so a battle gives the people in it more of a c
 
 - **Noticed late.** A gunner takes 1 s to notice a person's vehicle within 60 m and up to 4 s at 250 m, half as long again if it is well off where the gun points, and a third of that if it has just fired. Until then the gunner fires at others.
 - **Aimed at with patience.** The first two shells, bursts or rockets go past the vehicle and the next close in, with longer between them than at a bot's. No more than two gunners and anti-tank soldiers further off than 30 m fire at it at once, one plane at a time bombs it, and the mortars would rather have someone else. So would the drone operators, and once one of them has sent a drone at a person, no other comes for that person for a minute.
-- **Harder to kill.** Bots do 0.7 of the harm to the vehicle, its turret and its parts, 0.38 of it to anyone shut in there, and two thirds to a person on foot or in an open vehicle. The ammunition does not go off while the hull has more than half its health, so no one shell ends it, and a fire goes out after 6 s. Going up with the vehicle still kills.
+- **Harder to kill.** Bots do 0.7 of the harm to the vehicle, its turret and its parts, 0.38 of it to anyone shut in there, and to a person on foot or in an open vehicle two thirds of a blast's and a quarter of a round's, before [what it goes through](SOLDIER.md#what-a-round-does) is counted. The ammunition does not go off while the hull has more than half its health, so no one shell ends it, and a fire goes out after 6 s. Going up with the vehicle still kills.
 - **Mending.** A person's vehicle that has not been hurt for 12 s mends, from nothing to whole in 90 s ([VEHICLES.md](VEHICLES.md#mending)).
 - **Enemies marked.** An enemy's vehicle that anyone of your side has in sight is marked for all of it, and for 4 s after (`battle/spotting.rs`). A person sees all round out to 300 m, so whoever fires at you from in sight is marked, even behind you. Hills, buildings, trees and smoke hide them.
 - **A platoon follows you.** Push on past the last point your side holds, towards the next and within 450 m of it, and the nearest platoon within 250 m, or the one whose vehicle you are in, goes with you, and you are told so. Whatever its orders were, it sets out without waiting its turn, goes in when you do and does not turn back when it is down to one vehicle. When you have stopped pushing on for 5 s it waits at the last point, and after 20 s, when you die or when you are 600 m away, it goes back to its orders. A person has one platoon at a time.
@@ -207,13 +207,13 @@ The bots are many and shoot well, so a battle gives the people in it more of a c
 
 Each side has a Bv 206 that heals its soldiers, people and bots alike. A driver and a medic of the side's bots man it, and a person may take the wheel.
 
-- **Beside it.** While it stands still, anyone of its side on foot within 8 m of either of its cars gets back 8 health a second, in the torso, the head and every limb, and a lost limb every 6 s, a leg before an arm. The bleeding stops with the first.
-- **In it.** Whoever sits in it is healed on the move too, by 15 health a second and a limb every 3 s.
+- **Beside it.** While it stands still, anyone of its side on foot within 8 m of either of its cars gets back 8 health a second. One who has [passed out](BOTS.md#passing-out) stops bleeding at once, and comes round when they are over 50 health.
+- **In it.** Whoever sits in it is healed on the move too, by 15 health a second.
 - **Not under fire.** Nobody is healed until they have gone 3 s without being hurt.
 - **Left alone.** No bot fires at an ambulance, at anyone in it or at its crew when they are put out of it, and bots do not hear its engine. Shells and bombs meant for others hurt it as they do anything, and people can fire at it as they like.
 - **Where it stands.** Beside the road 150 m short of the place being fought over, nearer than the mortars, from when the first platoon is out. It moves up when the front does, and goes back when an enemy's vehicle comes within 100 m.
-- **It fetches.** A soldier who has lost a leg, within 300 m of it, it drives to and stands by until they are whole, 35 s at the most; they lie still and wait for it. It does not set out for anyone with an enemy's vehicle within 120 m of them or an enemy on foot within 60 m, and turns back if one comes within half that.
-- **They come to it.** A bot on foot with less than 60 of its 150 health or an arm gone, and no enemy in sight, walks to the ambulance if it stands within 250 m, or hops there within 40 m if it has lost a leg, and goes back to its orders when it is whole. No more than four of a side do so at once, and one who is not whole in 100 s gives it up for a minute. The ambulance stays where it is for them. The crews of the vehicles and the drone operators do not go.
+- **It fetches.** It drives to a soldier within 300 m who has passed out and stands by them until they are whole, 35 s at the most. Many bleed to death before it is there. It does not set out for anyone with an enemy's vehicle within 120 m of them or an enemy on foot within 60 m, and turns back if one comes within half that.
+- **They come to it.** A bot on foot with less than 60 of its 150 health, and no enemy in sight, walks to the ambulance if it stands within 250 m, and goes back to its orders when it is whole. No more than four of a side do so at once, and one who is not whole in 100 s gives it up for a minute. The ambulance stays where it is for them. The crews of the vehicles and the drone operators do not go.
 
 ### The Huey
 
@@ -435,7 +435,7 @@ One **Intinor Compact Backpack**, a piece of technological marvel full of valuab
 ### Rules
 
 - **Taking it.** A soldier on foot who walks onto it (within 1.5 m) takes it. No key is needed. Someone in a vehicle cannot pick it up, but a carrier who gets into one keeps it.
-- **Carrying it.** The carrier heals 5 health a second, and walks and runs twice as fast on foot. It does not grow lost limbs back. They score a point (a second) for each second they hold it: the scoreboard's **Backpack** column, as m:ss.
+- **Carrying it.** The carrier heals 5 health a second, and walks and runs twice as fast on foot. They score a point (a second) for each second they hold it: the scoreboard's **Backpack** column, as m:ss.
 - **Losing it.** It falls where the carrier dies, or where they were when they left the game: on the floor under them, indoors too. If there is nowhere to put it (off the world), it goes back to its start. Lying untouched for 60 s away from its start, it goes back too.
 - **Being found.** Its six 5G modems give it away. Everyone's minimap, the carrier's included, shows an orange circle with the backpack somewhere inside it, not at its middle. It is 150 m across while it lies about or has just changed hands, and narrows to 20 m over 5 minutes in one carrier's hands. When the backpack nears the circle's edge, a new circle is drawn around it. A circle off the small map shows as an orange pip on its edge, pointing the way.
 - **Bots** do not go for it, but they shoot its carrier like anyone else.
@@ -681,7 +681,7 @@ Any world with a disc golf course in OpenStreetMap can be played. Umeå has Brä
 
 ## Zombies
 
-At night, hordes of zombies rise in a world's zombie areas and shamble after the living. A zombie is a soldier's body with empty hands and no mind but hunger. Each one can be shot apart limb by limb, as a soldier can ([SOLDIER.md](SOLDIER.md)): it loses arms and legs; with no legs it crawls on; with no arms it bites instead of clawing; only the head or the torso kills it.
+At night, hordes of zombies rise in a world's zombie areas and shamble after the living. A zombie is a soldier's body with empty hands and no mind but hunger. What a round does to one goes by where it lands, as for a soldier ([SOLDIER.md](SOLDIER.md#body-parts)). None passes out.
 
 ### Setting it up
 
@@ -720,7 +720,7 @@ The snapshot shows it in `STANCE_RISE` for as long as it climbs. The client play
 
 - **Smell.** About four times a second it picks the nearest living soldier on foot within `ZOMBIE_SMELL_RANGE` (80 m). It needs no line of sight. Someone in a vehicle is out of its reach and of no interest.
 - **Walking.** It walks the way `navigation` finds, as bots do (`bots::follow`), and keeps apart from the rest of its horde (`bots::push`). To a goal further off than `SEARCH_WITHIN` (60 m) it looks for no way and heads straight for it, round what is in front of it: a search reaches about 40 m, so one for a blast heard 150 m off would find nothing at full cost, for every zombie that heard it (`horde_tick_cost` in `zombies/tests.rs` measures a horde drawn to blasts). Each zombie has a shambling pace of its own (`ZOMBIE_PACE`). Within `ZOMBIE_LUNGE` (5 m) it lunges at full walking pace. One in `ZOMBIE_RUNNER_ONE_IN` (8) runs.
-- **Claw.** Within `ZOMBIE_CLAW_REACH` (1.4 m), facing its prey, it reaches back for `ZOMBIE_CLAW_WINDUP` ticks and then strikes for `ZOMBIE_CLAW_DAMAGE` (22) to the torso. The blow only lands if the prey is still within reach plus 0.4 m, so stepping back as it winds up is not quite enough. After the blow it recovers for `ZOMBIE_CLAW_RECOVER` ticks. With both arms gone it bites for `ZOMBIE_BITE_DAMAGE` (14).
+- **Claw.** Within `ZOMBIE_CLAW_REACH` (1.4 m), facing its prey, it reaches back for `ZOMBIE_CLAW_WINDUP` ticks and then strikes for `ZOMBIE_CLAW_DAMAGE` (22). The blow only lands if the prey is still within reach plus 0.4 m, so stepping back as it winds up is not quite enough. After the blow it recovers for `ZOMBIE_CLAW_RECOVER` ticks.
 - **Noise.** With nobody to smell, it goes to the nearest gunshot or blast it heard (the same `Noise` the bots and deer hear).
 - **Being hurt.** A zombie that is hurt turns on whoever hurt it.
 - **Its own side.** Zombies never hurt each other. Bots are on another team, so bots and zombies fight.
@@ -729,7 +729,7 @@ The scenario (`scenario/horde.rs`) keeps a list of its zombies. A dead one lies 
 
 ### On the wire
 
-- `kind` is `KIND_ZOMBIE` instead of `KIND_SOLDIER` for a zombie on foot. Everything else about it is a soldier's: limbs, `struck`, stance and so on.
+- `kind` is `KIND_ZOMBIE` instead of `KIND_SOLDIER` for a zombie on foot. Everything else about it is a soldier's: `struck`, stance and so on.
 - Bit 7 of `flags`, the rooster's crowing bit, is `FLAG_CLAWING` for a zombie: it is set from the start of the wind-up to the blow.
 - A claw's harm is `WEAPON_CLAW`.
 - A zombie's profile is on team `TEAM_ZOMBIES` (255) and marked as a bot. The client keeps zombies off the scoreboard and leaves their deaths out of the kill feed. Their kills are shown.
@@ -749,7 +749,6 @@ The scenario (`scenario/horde.rs`) keeps a list of its zombies. A dead one lies 
 ### Not done
 
 - Zombies do not climb, break doors or go after people in vehicles.
-- Only a zombie's own clips are drawn standing and walking. A one-legged zombie hops in the soldier's hop, with the zombie walk's arms.
 - A client that first sees a zombie halfway out of the ground plays the climb from the start, and it snaps up when the server says it is out. No soil is thrown up as it climbs.
 
 ## Winter and skiing

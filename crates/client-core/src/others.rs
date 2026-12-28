@@ -120,7 +120,7 @@ pub struct Rider {
     pub pitch: f32,
     /// How far through getting in or out by their seat's door, 0 to 1; 0 sitting still.
     pub step: f32,
-    /// The limbs they have lost (`LIMB_*`).
+    /// The limbs their body has lost (`LIMB_*`).
     pub limbs: u8,
     /// Their last hit as `struck` replicates it: its count, the part (`PART_*`), how much it took and
     /// from where, radians.

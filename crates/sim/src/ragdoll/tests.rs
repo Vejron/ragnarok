@@ -203,6 +203,34 @@ fn an_untethered_ragdoll_comes_to_rest_and_says_so() {
 }
 
 #[test]
+fn one_lying_unconscious_is_stepped_no_more_until_struck_or_moved() {
+    let physics = flat();
+    let mut dolls = Ragdolls::new();
+    let held = |dolls: &mut Ragdolls, x: f32, seconds: f32| {
+        for _ in 0..(seconds * 60.0) as u32 {
+            dolls.set_target(1, [x, 0.85, 0.0], [0.0; 2]);
+            dolls.step(&physics, 1.0 / 60.0);
+        }
+    };
+    // The capsule the server has lies about where the body fell.
+    dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, -2.0], 0);
+    held(&mut dolls, 0.5, 6.0);
+    assert!(dolls.asleep(1), "it comes to rest though it is held where it lies");
+    let lay = pose_of(&dolls, 1);
+    held(&mut dolls, 0.55, 3.0);
+    assert_eq!(pose_of(&dolls, 1), lay, "it does not stir, nor for the server's drift");
+    // A round into it moves it, and it settles again.
+    dolls.push(1, [0.0, 2.0, 4.0], None);
+    held(&mut dolls, 0.5, 0.2);
+    assert!(pose_of(&dolls, 1)[PELVIS][2] > lay[PELVIS][2] + 0.1, "struck, it is thrown");
+    held(&mut dolls, 0.5, 6.0);
+    assert!(dolls.asleep(1));
+    // Dragged off by a blast, it goes along.
+    held(&mut dolls, 3.0, 3.0);
+    assert!((pose_of(&dolls, 1)[PELVIS][0] - 3.0).abs() < 0.5, "{:?}", pose_of(&dolls, 1)[PELVIS]);
+}
+
+#[test]
 fn a_push_after_the_ragdoll_is_made_carries_it_and_one_to_the_head_snaps_it_back() {
     let physics = flat();
     let mut dolls = Ragdolls::new();

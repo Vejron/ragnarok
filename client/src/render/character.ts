@@ -9,7 +9,7 @@ import { surfaced } from './models'
 import { ITEM_AK5, itemDef, type ItemDef } from '@/sim/items'
 import { type Limb, poseLimb, splitLimbs } from './gibs'
 import { colorFor } from '@/profile'
-import { KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, LIMB_ALL, LIMB_ARMS, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
+import { KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, LIMB_ARMS, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD } from '@/net/codec'
 import { buildBackpack } from './backpack'
 import { buildParcel } from './parcel'
 import { Headlamp } from './headlamp'
@@ -491,7 +491,7 @@ export class Character implements FarFigure {
   private armsOnly = false
   /** The right hand, which holds the gun, the club and the disc. */
   private readonly gunHand: Node | null
-  /** The limbs it has lost (`LIMB_*`), and whether it has been told yet. */
+  /** The limbs its death took (`LIMB_*`), and whether it has been told yet. */
   private lostLimbs = 0
   private limbsKnown = false
   /** Bones by name. */
@@ -1075,7 +1075,7 @@ export class Character implements FarFigure {
   }
 
   /**
-   * Rocks it for a hit on `part` (`PART_*`, a limb by its `LIMB_*` bit) that came from bearing
+   * Rocks it for a hit on `part` (`PART_*`, or a limb's `LIMB_*`) that came from bearing
    * `from` in the world and took `amount`.
    */
   flinch(part: number, from: number, amount: number) {
@@ -1111,19 +1111,17 @@ export class Character implements FarFigure {
   }
 
   /**
-   * The limbs it has lost now, from its `limbs` (`LIMB_*`; the bleeding bits above are ignored), and
-   * which of them are new since it was last told: none the first time, or once it is in pieces. The
-   * round that kills can take a limb too, so a body lying dead still loses one.
+   * The limbs it is without now (`LIMB_*`), which only a killing blast or an ape's hands take, and
+   * which of them are new since it was last told: none the first time, or once it is in pieces.
    */
-  setLimbs(wire: number): number {
-    const lost = wire & LIMB_ALL
+  setLimbs(lost: number): number {
     if (this.limbsKnown && lost === this.lostLimbs) return 0
     this.lostLimbs = lost
     this.limbsKnown = true
-    return this.tell(Tell.Limbs, wire)
+    return this.tell(Tell.Limbs, lost)
   }
 
-  /** The limbs it has lost (`LIMB_*`). */
+  /** The limbs it is without (`LIMB_*`). */
   get limbs() {
     return this.lostLimbs
   }

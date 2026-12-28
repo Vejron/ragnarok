@@ -1,5 +1,5 @@
 import { Vector3, type Geometry, type Material, type Node } from '@ragnarok/engine'
-import { DEATH_BLAST, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD, PART_TORSO } from '@/net/codec'
+import { DEATH_BLAST, DEATH_BLED, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD, PART_REGION, PART_TORSO } from '@/net/codec'
 import type { Bloodstains } from './bloodstains'
 import type { Character } from './character'
 import type { Debris } from './debris'
@@ -58,8 +58,6 @@ const NECK = 0.7
 const CHEST = 0.25
 /** How far below a seated soldier's head their chest is, metres. */
 const SEATED_CHEST = 0.45
-/** Metres across a crawler's smear. */
-const SMEAR_WIDTH = 0.45
 /** The pieces (`limbOf` keys) each `LIMB_*` bit takes off: the forearm or the shin. The upper arm or the thigh stays on, its stump ending in the bone standing out of it. */
 const LIMB_PIECES: [number, string[]][] = [
   [LIMB_ARM_L, ['forearm_L']],
@@ -102,7 +100,7 @@ const between = (range: readonly [number, number]) => range[0] + Math.random() *
 
 /**
  * How a soldier dies. A bullet throws the body; a headshot takes the head off and leaves a fountain;
- * blasts, cars and overkill blow it into limbs. Pieces are `Debris`, so they fly, bounce and lie about.
+ * a blast can take a limb, and overkill blows it to pieces. Pieces are `Debris`, so they fly, bounce and lie about.
  */
 export class Gore {
   private readonly trails: Trail[] = []
@@ -123,11 +121,17 @@ export class Gore {
    * `avatar` has been killed in `style` (`DEATH_*`), the blow going towards `yaw` (0 faces -Z) at `power`
    * m/s. Its ragdoll is thrown by it (`Character.killed`): a round knocks the body back and a headshot
    * snaps the head back harder. A blast or a car has thrown the body already, as it moves (`motion`), so
-   * they add nothing; only overkill blows it apart.
+   * they add nothing; only overkill blows it apart. One who bled to death lies still where they
+   * passed out, and the most blood of any spreads under them.
    */
   die(avatar: Character, style: number, yaw: number, power: number) {
     const dir = this.direction.set(-Math.sin(yaw), 0, -Math.cos(yaw))
     const centre = avatar.position
+    if (style === DEATH_BLED) {
+      this.pool(() => avatar.position, 1.35 + Math.random() * 0.35, 10)
+      avatar.killed(style, yaw, power)
+      return
+    }
     this.effects.impact(centre, 'kill', dir)
     if (style === DEATH_OVERKILL) {
       this.burst(avatar, dir, power)
@@ -150,7 +154,7 @@ export class Gore {
   }
 
   /**
-   * The limbs in `limbs` (`LIMB_*` bits) come off a living `avatar`: each is thrown off the body and
+   * The limbs in `limbs` (`LIMB_*` bits) come off `avatar` as it dies: each is thrown off the body and
    * spins away bleeding, and the stump sprays.
    */
   sever(avatar: Character, limbs: number) {
@@ -171,7 +175,7 @@ export class Gore {
   }
 
   /**
-   * A living `avatar` was shot in `part` (`PART_*`, a limb by its `LIMB_*` bit) from bearing `from`
+   * A living `avatar` was shot in `part` (`PART_*`, or a limb's `LIMB_*`) from bearing `from`
    * (0 faces -Z) for `amount`, at `offset` from where it is drawn from when the round found the spot
    * (all zero or none: guessed from the part). A puff of spray at the entry, drops kicked back toward
    * the shooter, a cone of blood out of the far side that spatters the ground behind, and the wound
@@ -179,13 +183,14 @@ export class Gore {
    */
   hit(avatar: Character, part: number, from: number, amount: number, offset: { x: number; y: number; z: number } | null = null): Vector3 {
     const at = this.point
+    const region = part & PART_REGION
+    const head = region === PART_HEAD
     // In a seat it is drawn from its head, on foot from its middle.
     if (offset && (offset.x || offset.y || offset.z)) at.copy(avatar.position).add(offset)
-    else if (part === PART_HEAD) at.copy(avatar.position).y += avatar.seated ? 0 : 0.75
-    else if (part === PART_TORSO) at.copy(avatar.position).y += avatar.seated ? -SEATED_CHEST : CHEST
-    else avatar.stump(part, at)
-    const head = part === PART_HEAD
-    const through = head ? 0.18 : part === PART_TORSO ? 0.28 : 0.1
+    else if (head) at.copy(avatar.position).y += avatar.seated ? 0 : 0.75
+    else if (region === PART_TORSO) at.copy(avatar.position).y += avatar.seated ? -SEATED_CHEST : CHEST
+    else avatar.stump(region, at)
+    const through = head ? 0.18 : region === PART_TORSO ? 0.28 : 0.1
     this.struck(at, from, amount, through, head ? 1.5 : 1, avatar.pin(at))
     return at
   }
@@ -265,30 +270,6 @@ export class Gore {
     this.bleed(at, 0.2, 14, 0.8)
     const { x, z } = at()
     this.stains.blot(x + spread(0.25), this.groundAt(x, z), z + spread(0.25), 0.05 + Math.random() * 0.07)
-  }
-
-  /** A legless `avatar` crawls on, bleeding: it leaves a smear behind it, as `track`. */
-  drag(track: string, avatar: Character) {
-    const at = this.point.copy(avatar.position)
-    at.y = this.groundAt(at.x, at.z)
-    this.stains.smear(track, at, SMEAR_WIDTH * (0.8 + Math.random() * 0.4))
-  }
-
-  /** Smear `track` stops: the crawler is gone, dead or bandaged. */
-  lift(track: string) {
-    this.stains.lift(track)
-  }
-
-  /** A drop or two from each of `avatar`'s stumps in `bleeding` (`LIMB_*` bits) that still bleeds. */
-  drip(avatar: Character, bleeding: number) {
-    for (const [bit] of LIMB_PIECES) {
-      if (!(bleeding & bit)) continue
-      const stump = new Vector3()
-      this.bleed(() => avatar.stump(bit, stump), 0.25, 14, 1)
-    }
-    // And a spot on the ground under it. The stains' ring keeps the total in hand.
-    const at = avatar.position
-    this.stains.blot(at.x + spread(0.3), this.groundAt(at.x, at.z), at.z + spread(0.3), 0.06 + Math.random() * 0.08)
   }
 
   /** Where `avatar`'s chest is from now on, as the body is thrown and falls: what a dying body bleeds from. */

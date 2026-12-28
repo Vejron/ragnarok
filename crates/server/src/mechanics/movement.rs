@@ -3,7 +3,6 @@ use crate::entities::With;
 use crate::game::{Bot, Player, Rest, World};
 use shared::consts::{BACKPACK_SPEED, BUTTON_LAMP, BUTTON_SKIS, SKI_CLIP_SPEED};
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index, ITEM_NONE};
-use shared::protocol::LIMB_LEGS;
 use shared::world::THEME_WINTER;
 
 /// Walks every standing soldier by its input through the character controller, and keeps track of
@@ -19,7 +18,6 @@ impl Mechanic for Movement {
         let winter = world.map.theme == THEME_WINTER;
         for id in world.entities.ids::<With<Player>>() {
             let alive = world.entities.alive(id);
-            let lost = super::limbs::lost(world, id);
             let carrying = super::backpack::carries(world, id);
             // One at rest at their post stands as they stood (`bots::rest`).
             let rests = world.entities.get::<Bot>(id).is_some_and(|bot| bot.rest == Rest::Resting);
@@ -42,9 +40,7 @@ impl Mechanic for Movement {
                 continue;
             }
             let character = &mut player.character;
-            character.lost = lost;
-            character.skis &= lost & LIMB_LEGS == 0;
-            if switch_skis && winter && !character.ghost && lost & LIMB_LEGS == 0 && character.knock[0].hypot(character.knock[1]) < SKI_CLIP_SPEED {
+            if switch_skis && winter && !character.ghost && character.knock[0].hypot(character.knock[1]) < SKI_CLIP_SPEED {
                 character.skis = !character.skis;
                 character.knock = [0.0, 0.0];
             }
@@ -66,7 +62,7 @@ mod tests {
     use crate::game::{Command, Game, Player};
     use shared::consts::*;
     use shared::items::{ITEM_AK5, SLOT_NONE};
-    use shared::protocol::{InputFrame, LIMB_LEGS};
+    use shared::protocol::InputFrame;
     use shared::world::{THEME_WINTER, WORLD_VERSION, WorldFile};
     use tokio::sync::{mpsc, oneshot};
 
@@ -115,16 +111,11 @@ mod tests {
     }
 
     #[test]
-    fn skis_are_for_winter_worlds_and_people_with_legs() {
+    fn skis_are_for_winter_worlds() {
         let (mut game, id, _inbox) = game(0);
         let mut seq = 0;
         press(&mut game, id, &mut seq, BUTTON_SKIS, 0, 2);
         assert!(!on_skis(&game, id), "no snow");
-
-        let (mut game, id, _inbox) = self::game(THEME_WINTER);
-        game.world.entities.insert(id, super::super::limbs::Wounds { lost: LIMB_LEGS, ..Default::default() });
-        press(&mut game, id, &mut seq, BUTTON_SKIS, 0, 2);
-        assert!(!on_skis(&game, id), "no legs");
     }
 
     #[test]
@@ -265,17 +256,6 @@ mod tests {
         }
         let end = game.world.entities.of::<Player>(id).character.position;
         assert!(still[2] - end[2] > 4.0, "ten strokes took it {} m ahead", still[2] - end[2]);
-    }
-
-    #[test]
-    fn an_apes_limb_shot_to_nothing_stays_on_and_it_stays_on_its_hands() {
-        let (mut game, id, mut seq) = landed();
-        let lost = super::super::limbs::wound(&mut game.world, id, shared::protocol::LIMB_LEG_L, u8::MAX, None);
-        assert!(lost > 0, "the leg was hurt");
-        reach(&mut game, id, &mut seq, 0, stroke(1));
-        reach(&mut game, id, &mut seq, 0, stroke(2));
-        assert_eq!(super::super::limbs::lost(&game.world, id), 0);
-        assert!(game.world.entities.of::<Player>(id).character.ape.is_some());
     }
 
     #[test]

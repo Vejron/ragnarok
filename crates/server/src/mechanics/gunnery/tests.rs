@@ -250,7 +250,7 @@ fn the_roof_gun_leaves_from_the_turret_and_turns_with_it() {
     let (root, dir) = aim_from(&pose, on_turret(TANK_TURRET_PIVOT, TANK_MG_AT, quarter), quarter + 0.5, 0.0);
     game.world.entities.get_mut::<Player>(victim).unwrap().character.position = vec3::sub(vec3::along(root, dir, 20.0), [0.0, 0.3, 0.0]);
     aim_and_hold(&mut game, gunner, &mut seq, hull + quarter + 0.5, 0.0, BUTTON_FIRE, 60);
-    assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "hit somewhere");
+    assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP, "hit somewhere");
     assert_eq!(on_turret([0.0; 3], [1.0, 2.0, 0.0], 0.0), [1.0, 2.0, 0.0]);
     let [x, _, z] = on_turret([0.0; 3], [1.0, 0.0, 0.0], quarter);
     assert!(x.abs() < 1e-5 && (z + 1.0).abs() < 1e-5, "yaw + turns left, so the right side swings ahead: {x} {z}");
@@ -610,7 +610,7 @@ fn the_forward_guns_take_turns_and_hit_what_is_ahead_of_the_nose() {
     let arms = shown(&game, vid, Show::Guns);
     let expected = (30 / PBV_CANNON_COOLDOWN_TICKS) as u8;
     assert!(arms.shots.abs_diff(expected) <= 1, "{} rounds in half a second, expected about {expected}", arms.shots);
-    assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "the soldier ahead is hit");
+    assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP, "the soldier ahead is hit");
     assert!(!hits.is_empty() && hits.iter().all(|shot| shot.shooter == vid), "{hits:?}");
     assert_eq!(game.world.entities.of::<Health>(vid).hp, hp, "its own guns never hurt the plane");
     assert!(game.world.in_flight().values().all(|round| round.kind == PROJECTILE_BULLET && round.hits.is_some()), "rounds are the gun's own bullets");
@@ -737,7 +737,7 @@ fn the_rear_gun_hits_a_soldier_behind_and_only_its_gunner_works_it() {
         }
         aim_and_hold(&mut game, gunner, &mut seq, hull + std::f32::consts::PI, 0.0, BUTTON_FIRE, 1);
     }
-    assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "hit somewhere");
+    assert!(game.world.entities.of::<crate::entities::Health>(victim).hp < PLAYER_MAX_HP, "hit somewhere");
 
     // A pilot alone works only the forward guns.
     let (mut game, pilot, vid, mut seq) = ashore_crewed(0);
@@ -1625,7 +1625,7 @@ fn an_ions_blasters_take_turns_and_strike_what_is_where_they_cross_as_bolts() {
     let expected = (30 / ION_GUN_COOLDOWN_TICKS) as u8;
     let arms = shown(&game, vid, Show::Guns);
     assert!(arms.shots.abs_diff(expected) <= 1, "{} bolts in half a second, expected about {expected}", arms.shots);
-    assert!(game.world.entities.of::<Health>(victim).hp < PLAYER_MAX_HP || game.world.entities.has::<crate::mechanics::Wounds>(victim), "the soldier ahead is hit");
+    assert!(game.world.entities.of::<Health>(victim).hp < PLAYER_MAX_HP, "the soldier ahead is hit");
     assert!(!hits.is_empty() && hits.iter().all(|shot| shot.shooter == vid), "struck as the Ion's blaster: {hits:?}");
     assert_eq!(game.world.entities.of::<Health>(vid).hp, hp, "its own bolts never hurt it");
     assert!(game.seen(vid).unwrap().arms.is_some() && game.seen(vid).unwrap().turret.is_none(), "the snapshot shows its guns as a pilot's");

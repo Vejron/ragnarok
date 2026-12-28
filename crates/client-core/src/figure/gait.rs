@@ -31,11 +31,11 @@ use looks::figure::{
 };
 use rig::{Layer, Rig};
 use shared::consts::{
-    CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_RADIUS, RUN_SPEED, SKI_BOOST_TOP, STEP_OUT_S, TICK_RATE, WALK_SPEED,
+    CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, PRONE_RADIUS, RUN_SPEED, SKI_BOOST_TOP, STEP_OUT_S, TICK_RATE, WALK_SPEED,
     ZOMBIE_RISE_TICKS,
 };
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind};
-use shared::protocol::{LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_ARMS, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD};
+use shared::protocol::{LIMB_ARM_L, LIMB_ARM_R, LIMB_ARMS, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD, PART_REGION};
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_4, LN_2, PI};
 
@@ -1474,12 +1474,13 @@ impl Figure {
         self.kick_speed = KICK_START;
     }
 
-    /// Kicks the springs for a hit on `part` (`PART_*`, a limb by its `LIMB_*` bit) from bearing `from`
-    /// in the world, radians, that took `amount`.
+    /// Kicks the springs for a hit on `part` (`PART_*`, or a limb's `LIMB_*`) from bearing `from` in the world,
+    /// radians, that took `amount`: the same for all in one region of the body.
     pub fn flinch(&mut self, part: u8, from: f64, amount: f64) {
         if self.down || self.gibbed {
             return;
         }
+        let part = part & PART_REGION;
         let kick = (KICK_MIN + amount * KICK_PER_POINT).min(KICK_MAX);
         // Where it came from, from the way the body faces: 0 ahead, + to its left.
         let rel = wrap(from - self.body_yaw.unwrap_or(0.0));
@@ -1532,10 +1533,8 @@ impl Figure {
         fresh
     }
 
-    /// The limbs it has lost (`LIMB_*`; the bleeding bits above are ignored), and which are new: none the
-    /// first time, or once it is in pieces.
-    pub fn set_limbs(&mut self, wire: u8) -> u8 {
-        let lost = wire & LIMB_ALL;
+    /// The limbs its body has lost (`LIMB_*`), and which are new: none the first time, or once it is in pieces.
+    pub fn set_limbs(&mut self, lost: u8) -> u8 {
         let gained = if self.limbs_known && !self.gibbed { lost & !self.lost_limbs } else { 0 };
         self.lost_limbs = lost;
         self.limbs_known = true;
@@ -2381,7 +2380,7 @@ impl Figure {
         if ticks == 0 {
             return;
         }
-        let seconds = (f64::from(ticks) * if self.lost_limbs & LIMB_ARMS != 0 { f64::from(ONE_ARM_RELOAD) } else { 1.0 }) / table.numbers.tick_rate;
+        let seconds = f64::from(ticks) / table.numbers.tick_rate;
         let now = (before + dt / seconds).min(1.0 - 1e-3);
         self.reloading = Some(now);
         if let Some(clip) = reload_clip(self.item) {

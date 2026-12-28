@@ -137,6 +137,15 @@
     {"name": "Generallöjtnant", "merit": 255},
     {"name": "General", "merit": 300}
   ],
+  "called": [
+    {"part": 80, "word": "Headshot"},
+    {"part": 48, "word": "Headshot"},
+    {"part": 16, "word": "Headshot"},
+    {"part": 112, "word": "Neck"},
+    {"part": 32, "word": "Heart"},
+    {"part": 64, "word": "Lung"},
+    {"part": 96, "word": "Liver"}
+  ],
   "standardLoadout": [2, 5, 10, 8, 11],
   "consts": {
     "TICK_RATE": 60,

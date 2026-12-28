@@ -27,8 +27,6 @@ export interface CharacterState {
   spent: number
   /** Ran out of stamina and has not got enough back: running is walking, jumps are low. */
   winded: boolean
-  /** The limbs lost (`LIMB_*`): one leg hops, none crawls. The server's to change. */
-  lost: number
   /** Ticks of knockdown left until on their feet, counted on the ground: thrown and `lying`, then getting up (SOLDIER.md#knockdown). */
   down: number
   /** On skis: `knock` is all the speed, and walking is off. */
@@ -51,7 +49,7 @@ export function stateOf(soldier: Soldier): CharacterState {
   const s = soldier
   return {
     position: [s.x, s.y, s.z], yaw: s.yaw, vy: s.vy, grounded: s.grounded, knock: [s.knockX, s.knockZ], ride: s.ride, prone: s.prone, chute: s.chute,
-    spent: s.spent, winded: s.winded, lost: s.lost, down: s.down, skis: s.skis, skiStrain: s.skiStrain, swimming: s.swimming, ghost: s.ghost,
+    spent: s.spent, winded: s.winded, down: s.down, skis: s.skis, skiStrain: s.skiStrain, swimming: s.swimming, ghost: s.ghost,
   }
 }
 
@@ -71,7 +69,6 @@ export function fillSoldier(soldier: Soldier, state: CharacterState): Soldier {
   s.chute = state.chute
   s.spent = state.spent
   s.winded = state.winded
-  s.lost = state.lost
   s.down = state.down
   s.skis = state.skis
   s.skiStrain = state.skiStrain

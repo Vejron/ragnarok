@@ -652,7 +652,6 @@ fn the_gait_flinches_at_a_new_hit_but_not_at_the_first_word_of_an_old_one() {
 
 #[test]
 fn the_gait_cuts_a_lost_limb_short_to_a_stub_and_says_what_is_new() {
-    use shared::protocol::LIMB_BLEED_SHIFT;
     let mut s = Soldier::new();
     s.figure.set_held(&s.table, ITEM_AK5);
     s.run(0.0, 0.0, 0.0, 0.1);
@@ -665,8 +664,8 @@ fn the_gait_cuts_a_lost_limb_short_to_a_stub_and_says_what_is_new() {
     assert!(s.scaled("shin_L")[0] < 0.01);
     assert_eq!(s.scaled("thigh_R")[1], 1.0);
     assert!((s.scaled("stump_thigh_L")[1] * thigh[1] - 1.0).abs() < 1e-9, "the end is its own size");
-    // The right arm goes, bleeding: that is new.
-    assert_eq!(s.figure.set_limbs(LIMB_LEG_L | LIMB_ARM_R | (LIMB_ARM_R << LIMB_BLEED_SHIFT)), LIMB_ARM_R);
+    // The right arm goes: that is new.
+    assert_eq!(s.figure.set_limbs(LIMB_LEG_L | LIMB_ARM_R), LIMB_ARM_R);
     s.run(0.0, 0.0, 0.0, 0.1);
     assert!(s.scaled("upper_arm_R")[1] < 0.5, "just below the shoulder");
     assert!(s.scaled("forearm_R")[0] < 0.01);

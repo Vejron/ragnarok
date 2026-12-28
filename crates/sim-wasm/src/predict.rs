@@ -50,8 +50,6 @@ pub struct Soldier {
     /// Stamina used up, whole points.
     pub spent: u16,
     pub winded: bool,
-    /// The limbs lost (`LIMB_*`).
-    pub lost: u8,
     /// Ticks of knockdown left.
     pub down: u8,
     pub skis: bool,
@@ -84,7 +82,6 @@ impl From<&Soldier> for Character {
             chute: s.chute,
             spent: s.spent,
             winded: s.winded,
-            lost: s.lost,
             down: s.down,
             skis: s.skis,
             ski_strain: s.ski_strain,
@@ -114,7 +111,6 @@ impl From<&Character> for Soldier {
             chute: c.chute,
             spent: c.spent,
             winded: c.winded,
-            lost: c.lost,
             down: c.down,
             skis: c.skis,
             ski_strain: c.ski_strain,
@@ -519,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_soldier_survives_the_trip_to_the_browser_and_back() {
-        let character = Character { position: [1.5, -2.25, 1e-3], yaw: -3.0, vy: 6.5, grounded: true, knock: [0.1, -7.0], ride: 4_000_001, prone: false, chute: true, spent: 4321, winded: true, lost: 0b1010, down: 77, skis: true, ski_strain: 9, swimming: true, ghost: true, ape: None };
+        let character = Character { position: [1.5, -2.25, 1e-3], yaw: -3.0, vy: 6.5, grounded: true, knock: [0.1, -7.0], ride: 4_000_001, prone: false, chute: true, spent: 4321, winded: true, down: 77, skis: true, ski_strain: 9, swimming: true, ghost: true, ape: None };
         assert_eq!(Character::from(&Soldier::from(&character)), character);
     }
 }

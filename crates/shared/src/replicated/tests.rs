@@ -58,7 +58,7 @@ fn a_soldier_running_and_aiming_and_a_driven_car_spend_one_byte_on_their_masks()
 
 #[test]
 fn anyone_but_the_owner_is_told_everything_but_the_owners_components() {
-    let own = Replicated { vitals: Some(Vitals { hp: 40, progress: 0, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar::default()), drive: Some(Drive::default()), ..tank(0, 0) };
+    let own = Replicated { vitals: Some(Vitals { hp: 40, progress: 0, spent: 0, winded: 0, down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar::default()), drive: Some(Drive::default()), ..tank(0, 0) };
     assert_eq!(own.public(), tank(0, 0));
     let owned: Vec<&str> = schema().iter().filter(|component| component.owner).map(|component| component.name).collect();
     assert_eq!(owned, ["drive", "vitals", "hotbar", "swing"]);
@@ -265,7 +265,7 @@ fn every_component() -> Replicated {
         held: Some(Held { vehicle: 41, hand: 1 }),
         gripped: Some(Gripped { ape: 9, left: 255, right: 1, anchor: 1 }),
         side: Some(Side { team: crate::consts::TEAM_RED }),
-        limbs: Some(Limbs { lost: 0b0101_0110 }),
+        limbs: Some(Limbs { lost: 0b0110 }),
         struck: Some(Struck { count: 7, part: 4, amount: 12, yaw: -1500, x: 12, y: -45, z: 3 }),
         thrust: Some(Thrust { air: 200, flags: 3 }),
         arms: Some(Arms { shots: 9, heat: 10, rear_heat: 11, bombs: 4, flags: 2 }),
@@ -275,7 +275,7 @@ fn every_component() -> Replicated {
         kind: Some(Kind { kind: 6 }),
         projectile: Some(Projectile { kind: 2 }),
         pickup: Some(Pickup { item: 7 }),
-        vitals: Some(Vitals { hp: 73, progress: 128, spent: 4500, winded: 1, parts: [50, 40, 40, 0, 40], down: 90, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }),
+        vitals: Some(Vitals { hp: 73, progress: 128, spent: 4500, winded: 1, down: 90, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }),
         hotbar: Some(Hotbar { slots: [ItemSlot { item: 3, count: 1, ammo: 17 }, ItemSlot::default(), ItemSlot { item: 9, count: 2, ammo: 0 }, ItemSlot::default(), ItemSlot { item: 1, count: 255, ammo: 255 }] }),
         drive: Some(Drive { vx: 120, vy: -5, vz: -2500, wx: 30, wy: -400, wz: 15, steer: 250, spin: -600 }),
         seated: Some(Seated { vehicle: 70_000, seat: 2, step: 0 }),
@@ -337,7 +337,7 @@ fn scene_fixture_json() -> String {
         // A drone, linked, its battery as air; a wreck.
         (7, Replicated { thrust: Some(Thrust { air: 99, flags: 4 }), drive: Some(Drive { vx: -250, vy: 3, vz: 1200, wx: 10, wy: -3500, wz: 0, steer: -300, spin: 700 }), ..vehicle(11) }),
         // The receiver themself, piloting the plane: what is theirs, and their seat.
-        (11, Replicated { kind: Some(Kind { kind: 0 }), seated: Some(Seated { vehicle: 6, seat: 0, step: 0 }), vitals: Some(Vitals { hp: 55, progress: 255, spent: 0, winded: 0, parts: [50, 40, 40, 0, 40], down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar { slots: [ItemSlot { item: 2, count: 1, ammo: 30 }, ItemSlot::default(), ItemSlot::default(), ItemSlot::default(), ItemSlot::default()] }), ..Default::default() }),
+        (11, Replicated { kind: Some(Kind { kind: 0 }), seated: Some(Seated { vehicle: 6, seat: 0, step: 0 }), vitals: Some(Vitals { hp: 55, progress: 255, spent: 0, winded: 0, down: 0, strain: 0, breath: 255, ghost: 0, block: 0, wanted: 0 }), hotbar: Some(Hotbar { slots: [ItemSlot { item: 2, count: 1, ammo: 30 }, ItemSlot::default(), ItemSlot::default(), ItemSlot::default(), ItemSlot::default()] }), ..Default::default() }),
         // Their gunner, looking back and down, holding a gun.
         (12, Replicated { kind: Some(Kind { kind: 0 }), seated: Some(Seated { vehicle: 6, seat: 1, step: 0 }), heading: Some(Heading { yaw: -3000 }), look: Some(Look { pitch: -40 }), flags: Some(Flags { flags: 0b0000_0100, stance: 0, held: 2 }), ..Default::default() }),
         // A drone's pilot, kneeling where they stood.

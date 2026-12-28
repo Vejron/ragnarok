@@ -2,7 +2,7 @@
 //! (`RELOAD_SOUNDS` in `client_core::figure::gait`), for the player's own gun and an ape's. Everyone
 //! else's are heard as their gait reloads it (`figures::Figures::handlings`).
 
-use shared::consts::{ONE_ARM_RELOAD, TICK_RATE};
+use shared::consts::TICK_RATE;
 use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use std::collections::HashMap;
 
@@ -102,10 +102,9 @@ impl Reloads {
     }
 
     /// `id` is reloading `item`, as far as `known` (0 to 1) where that is known, the player's own
-    /// from the server; `one_arm` with an arm gone, which takes twice as long. Between what is
-    /// known the reload runs on by itself over the gun's reload, so another's, known only as a
+    /// from the server. Between what is known the reload runs on by itself over the gun's reload, so another's, known only as a
     /// flag, is heard from when it began. Returns what has come due in the `dt` seconds since.
-    pub fn run(&mut self, id: u32, item: u8, known: Option<f32>, one_arm: bool, dt: f32) -> impl Iterator<Item = Handling> + use<> {
+    pub fn run(&mut self, id: u32, item: u8, known: Option<f32>, dt: f32) -> impl Iterator<Item = Handling> + use<> {
         let frame = self.frame;
         let reload = self.going.entry(id).or_insert(Reload { item, progress: known.unwrap_or(0.0), frame });
         if reload.item != item {
@@ -115,7 +114,7 @@ impl Reloads {
         if let Some(known) = known.filter(|known| (known - reload.progress).abs() > RELOAD_SLIP) {
             reload.progress = known;
         }
-        let ticks = shared::items::def(item).map_or(0, |def| def.reload_ticks) * if one_arm { ONE_ARM_RELOAD } else { 1 };
+        let ticks = shared::items::def(item).map_or(0, |def| def.reload_ticks);
         let before = reload.progress;
         if ticks > 0 {
             // Held just short of the end until the server says it is done.
@@ -135,7 +134,7 @@ mod tests {
         let mut heard = Vec::new();
         for _ in 0..(seconds * 90.0) as usize {
             reloads.begin();
-            heard.extend(reloads.run(id, item, None, false, 1.0 / 90.0));
+            heard.extend(reloads.run(id, item, None, 1.0 / 90.0));
         }
         heard
     }
@@ -156,21 +155,21 @@ mod tests {
     fn a_reload_is_put_right_by_what_the_server_knows_and_heard_again_once_it_starts_again() {
         let mut reloads = Reloads::default();
         reloads.begin();
-        assert_eq!(reloads.run(1, ITEM_AK5, Some(0.0), false, 0.01).count(), 0);
+        assert_eq!(reloads.run(1, ITEM_AK5, Some(0.0), 0.01).count(), 0);
         // The server says it is further on than it was heard: it goes on from there, and what lay
         // between is not heard, as in the browser.
         reloads.begin();
-        assert_eq!(reloads.run(1, ITEM_AK5, Some(0.7), false, 0.01).count(), 0);
+        assert_eq!(reloads.run(1, ITEM_AK5, Some(0.7), 0.01).count(), 0);
         let rest: Vec<Handling> = (0..90).flat_map(|_| {
             reloads.begin();
-            reloads.run(1, ITEM_AK5, None, false, 1.0 / 30.0).collect::<Vec<_>>()
+            reloads.run(1, ITEM_AK5, None, 1.0 / 30.0).collect::<Vec<_>>()
         }).collect();
         assert_eq!(rest, [Handling::Rack, Handling::Release]);
         // A frame without it ends it; the next one starts from the start.
         reloads.begin();
         reloads.begin();
         reloads.begin();
-        assert_eq!(reloads.run(1, ITEM_AK5, None, false, 0.01).count(), 0);
+        assert_eq!(reloads.run(1, ITEM_AK5, None, 0.01).count(), 0);
         let seconds = shared::items::def(ITEM_AK5).unwrap().reload_ticks as f32 / TICK_RATE as f32;
         assert_eq!(heard(&mut reloads, 1, ITEM_AK5, seconds * 1.2), [Handling::MagOut, Handling::MagIn, Handling::Rack, Handling::Release], "from the start again");
     }

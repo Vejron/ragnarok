@@ -57,7 +57,7 @@ pub use crate::vehicles::pe2::*;
 pub use crate::vehicles::army_jeep::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 145;
+pub const PROTOCOL_VERSION: u8 = 146;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -489,18 +489,15 @@ const _: () = assert!(KNOCKDOWN_MAX_TICKS as u32 + GETUP_TICKS as u32 <= u8::MAX
 /// A round that hits above this height over the capsule centre hit the head: above the dummy's neck,
 /// 1.42 m over its feet.
 pub const HEAD_ZONE_Y: f32 = 0.57;
-/// Body-part health. A soldier's torso has `PLAYER_MAX_HP`, its head `HEAD_HP` and each limb `LIMB_HP`.
-/// Only the torso or the head running out kills; a limb that runs out comes off, and what the round had
-/// left over is lost. A sniper round to the head kills, as do three revolver rounds or seven AK5 rounds.
-pub const HEAD_HP: u8 = 75;
-pub const LIMB_HP: u8 = 60;
-/// A soldier mends by themselves: once they have gone `MEND_DELAY_SECONDS` unhurt, the torso and the head
-/// heal evenly back to full over `MEND_SECONDS` from nothing. Limbs do not; a lost one needs a bandage.
-/// Bots and zombies do not mend.
+/// A blast that kills with at least this much damage takes the limb nearest it off the body.
+pub const BLAST_TAKES_LIMB: u8 = 60;
+/// A soldier mends by themselves: once they have gone `MEND_DELAY_SECONDS` unhurt, they heal evenly back to
+/// full over `MEND_SECONDS` from nothing. Bots and zombies do not mend.
 pub const MEND_SECONDS: f32 = 60.0;
 pub const MEND_DELAY_SECONDS: f32 = 5.0;
 
-/// Limbs. A round below this height over the capsule centre hit a leg (below the dummy's pelvis, 0.8 m
+/// The body's coarse zones, for a round that passes between its parts (`shared::anatomy`) and for what is no round.
+/// One below this height over the capsule centre hit a leg (below the dummy's pelvis, 0.8 m
 /// up), and one between there and the head this far or more to the side of the body's middle (past the
 /// sides of its chest), an arm.
 pub const HIP_ZONE_Y: f32 = -0.05;
@@ -508,18 +505,6 @@ pub const ARM_ZONE_X: f32 = 0.18;
 /// How far out a round finds a soldier from the middle of their body: wider than the 0.35 m they
 /// move with, for the arms as they are drawn.
 pub const HURT_RADIUS: f32 = 0.43;
-/// One leg: each step is a hop up at this speed, m/s, at this share of walking speed; no running or sliding.
-pub const HOP_SPEED: f32 = 2.6;
-pub const HOP_SCALE: f32 = 0.55;
-/// One leg: a jump's take-off speed.
-pub const HOP_JUMP_SPEED: f32 = 4.5;
-/// No legs: always lying down, crawling at this share of `PRONE_SPEED`.
-pub const LEGLESS_CRAWL_SCALE: f32 = 0.7;
-/// One arm: a gun's spread (a bot's, a shotgun's pellets) grows by this, radians (aiming no longer steadies it), and a reload takes this many times as long.
-pub const ONE_ARM_SPREAD: f32 = 0.035;
-pub const ONE_ARM_RELOAD: u32 = 2;
-/// One arm: how far the aim wanders, radians, as the client sways the look it sends.
-pub const ONE_ARM_SWAY: f32 = 0.03;
 
 /// Character controller tuning. The client builds its Rapier controller from the same values.
 pub const CONTROLLER_OFFSET: f32 = 0.02;
@@ -1336,8 +1321,7 @@ pub const STAG_CAPSULE_HALF_HEIGHT: f32 = 0.3;
 pub const STAG_CAPSULE_RADIUS: f32 = 0.6;
 
 /// Zombies (GAME-MODES.md#zombies): soldiers' bodies that rise in hordes at night and hunt the living by smell.
-/// They walk as soldiers do, so they lose arms and legs as soldiers do, and crawl on with no legs;
-/// only the head or the torso kills one.
+/// They walk as soldiers do, and are shot as soldiers are.
 /// How far a zombie smells the living, metres: it needs no line of sight.
 pub const ZOMBIE_SMELL_RANGE: f32 = 80.0;
 /// Its shambling pace, slowest and fastest, as a forward axis value of 127: each zombie has its own.
@@ -1351,9 +1335,8 @@ pub const ZOMBIE_CLAW_REACH: f32 = 1.4;
 /// A claw: ticks of reaching back before it lands, and of recovering after.
 pub const ZOMBIE_CLAW_WINDUP: u32 = 24;
 pub const ZOMBIE_CLAW_RECOVER: u32 = 30;
-/// The harm a claw does, and a bite (a zombie with no arms left bites instead).
+/// The harm a claw does.
 pub const ZOMBIE_CLAW_DAMAGE: u8 = 22;
-pub const ZOMBIE_BITE_DAMAGE: u8 = 14;
 /// Ticks a zombie takes to claw its way out of the ground (6 s at `TICK_RATE`): a hand first, then the
 /// head, then it heaves itself out and stands. It does nothing else meanwhile, but can be shot.
 pub const ZOMBIE_RISE_TICKS: u32 = 360;

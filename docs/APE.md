@@ -170,7 +170,7 @@ one. There is no button.
 - **It gets into anything.** Sitting down takes it off its hands (`vehicles::seat`), and getting
   out puts it back. In a seat it drives and works the guns as a soldier does.
 - **Its body to hit** is the ape's shorter capsule while it is on its hands (`life::body_of`), its
-  head from `APE_HEAD_ZONE_Y` up. It loses no limbs (`limbs::wound`): they are hurt, and stay on.
+  head from `APE_HEAD_ZONE_Y` up. A round does twice its damage to the head and its damage to the rest.
 - **Dead**, it is off its hands and lies where it died, and comes back as any player does.
 
 ### Tearing
@@ -188,12 +188,11 @@ first to take hold. Let go of, they fly off as fast as the hand was carrying the
 (10 m/s): a soldier can be thrown. Nobody is taken out of another ape's hands.
 
 It takes both hands on the same soldier to tear. Pulled `APE_TEAR` (0.4 m) farther apart than they
-were when the second took hold, the limb or the head in one of them comes off, as if a round had
-spent all its health: a limb is lost and bleeds, a head kills (`DEATH_HEAD`), and the kill is the
-ape's by `WEAPON_TEAR` ("torn apart" in the statistics). With a limb or the head in each hand, the
+were when the second took hold, the limb or the head in one of them comes off. That kills, a limb
+as surely as the head, and the body lies without it. The kill is the ape's by `WEAPON_TEAR` ("torn apart" in the statistics). With a limb or the head in each hand, the
 one pulled farther from the body is the one that goes. That hand is then empty and must close again;
-two hands on the body tear nothing. An ape's own team is spared as by any weapon, and an ape torn
-at keeps its limbs as it does when shot.
+two hands on the body tear nothing. An ape's own team is spared as by any weapon. Nothing comes off
+another ape: torn at, it loses `APE_WRENCHED` (60) health.
 
 A hand that closes within reach of the ground or a wall also grips that, as it always does, and
 then does not move however it is pulled, so a leg is best taken above the knee.

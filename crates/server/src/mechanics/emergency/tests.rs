@@ -2,7 +2,7 @@ use super::*;
 use crate::game::{Command, Game, Profile};
 use crate::mechanics::life::{Harm, damage_entity};
 use crate::mechanics::{Civilian, TrafficCall};
-use shared::protocol::{LIMB_LEG_L, WEAPON_RIFLE};
+use shared::protocol::{PART_BRAIN, WEAPON_RIFLE};
 use shared::world::{ROAD_MINOR, Road, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -58,7 +58,7 @@ fn civilian(game: &mut Game, [x, z]: [f32; 2]) -> u32 {
 
 /// Kills `id`, by nobody's hand.
 fn kill(game: &mut Game, id: u32) {
-    assert!(damage_entity(&mut game.world, id, Harm::new(PLAYER_MAX_HP, None, WEAPON_RIFLE).head(true)));
+    assert!(damage_entity(&mut game.world, id, Harm::new(PLAYER_MAX_HP, None, WEAPON_RIFLE).through(PART_BRAIN)));
 }
 
 fn medics(game: &Game) -> Vec<u32> {
@@ -135,25 +135,26 @@ fn in_a_world_with_no_ambulances_the_dead_are_gone_as_soon_as_ever_and_nobody_co
 fn a_badly_hurt_civilian_stays_down_for_the_medics_and_one_lightly_hurt_runs() {
     let mut game = game(true);
     join(&mut game, [240.0, 30.0]);
-    let (badly, lightly, legless) = (civilian(&mut game, [208.0, 0.0]), civilian(&mut game, [212.0, 6.0]), civilian(&mut game, [210.0, -8.0]));
+    let (badly, lightly, other) = (civilian(&mut game, [208.0, 0.0]), civilian(&mut game, [212.0, 6.0]), civilian(&mut game, [210.0, -8.0]));
     let start = game.world.entities.of::<Player>(lightly).character.position;
-    damage_entity(&mut game.world, badly, Harm::new(PLAYER_MAX_HP / 10 * 7, None, WEAPON_RIFLE));
+    for id in [badly, other] {
+        damage_entity(&mut game.world, id, Harm::new(PLAYER_MAX_HP / 10 * 7, None, WEAPON_RIFLE));
+    }
     damage_entity(&mut game.world, lightly, Harm::new(PLAYER_MAX_HP / 10 * 3, None, WEAPON_RIFLE));
-    damage_entity(&mut game.world, legless, Harm::new(LIMB_HP, None, WEAPON_RIFLE).limb(Some(LIMB_LEG_L)));
     run(&mut game, 10.0);
-    for id in [badly, legless] {
+    for id in [badly, other] {
         let (mind, player) = (game.world.entities.of::<Civilian>(id), game.world.entities.of::<Player>(id));
         assert!(mind.hurt && player.character.down > 0 && game.world.entities.alive(id), "down, and alive");
     }
-    let lay = [badly, legless].map(|id| game.world.entities.of::<Player>(id).character.position);
+    let lay = [badly, other].map(|id| game.world.entities.of::<Player>(id).character.position);
     let ran = game.world.entities.of::<Player>(lightly).character.position;
     assert!(!game.world.entities.of::<Civilian>(lightly).hurt && distance_2d(start, ran) > 10.0, "the other ran {} m", distance_2d(start, ran));
     // They lie where they fell until the medics have them, one after the other in one ambulance.
     assert!(until(&mut game, 240.0, |game| medics(game).len() == 2), "the medics are out");
-    for (id, lay) in [badly, legless].into_iter().zip(lay) {
+    for (id, lay) in [badly, other].into_iter().zip(lay) {
         assert!(distance_2d(game.world.entities.of::<Player>(id).character.position, lay) < 1.0);
     }
-    assert!(until(&mut game, 120.0, |game| ![badly, legless].iter().any(|&id| game.world.entities.has::<Player>(id))), "both are taken up");
+    assert!(until(&mut game, 120.0, |game| ![badly, other].iter().any(|&id| game.world.entities.has::<Player>(id))), "both are taken up");
     let back = until(&mut game, 60.0, |game| medics(game).is_empty());
     assert!(back, "and the medics are back aboard");
     run(&mut game, 2.0);
@@ -531,7 +532,7 @@ fn a_bot_that_kills_a_civilian_is_nobodys_suspect_but_the_ambulance_still_comes(
     join(&mut game, [240.0, 30.0]);
     let bot = game.add_bot([230.0, 10.0], 1, vec![]).unwrap();
     let id = civilian(&mut game, [208.0, 0.0]);
-    damage_entity(&mut game.world, id, Harm::new(PLAYER_MAX_HP, Some(bot), WEAPON_RIFLE).head(true));
+    damage_entity(&mut game.world, id, Harm::new(PLAYER_MAX_HP, Some(bot), WEAPON_RIFLE).through(PART_BRAIN));
     run(&mut game, 8.0);
     assert!(game.world.entities.ids::<With<Wanted>>().is_empty());
     assert!(game.world.fleet.units.iter().all(|unit| unit.service != Service::Police || unit.duty == Duty::Dormant));
@@ -748,7 +749,7 @@ fn officers_do_not_count_against_the_bot_limit_and_a_dead_one_does_not_come_back
     let room = (0..crate::game::MAX_BOTS).filter(|&n| game.add_bot([-400.0 + n as f32 * 2.0, -400.0], 1, vec![[-400.0, -400.0]]).is_some()).count();
     assert_eq!(room, crate::game::MAX_BOTS, "every bot a scenario wants still has its place");
     let officer = out[0];
-    damage_entity(&mut game.world, officer, Harm::new(PLAYER_MAX_HP, Some(soldier), WEAPON_RIFLE).head(true));
+    damage_entity(&mut game.world, officer, Harm::new(PLAYER_MAX_HP, Some(soldier), WEAPON_RIFLE).through(PART_BRAIN));
     run(&mut game, 15.0);
     assert!(!game.world.entities.has::<Player>(officer), "the dead officer is gone, not back at home");
 }

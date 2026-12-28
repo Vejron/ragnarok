@@ -1,5 +1,6 @@
 import { HIT_DEALT } from './feedback'
 import { calloutLines, type ArmorMessage, type CalloutLine } from './sim/armor'
+import tables from './sim/tables.generated.json'
 
 /** A callout stays this long, ms, and fades over the last part of it. */
 export const CALLOUT_MS = 1600
@@ -8,6 +9,9 @@ const FADE_MS = 500
 const MAX_CALLOUTS = 4
 /** The same line again this soon (a machine gun's rounds on the same plate) adds to the count instead. */
 const JOIN_MS = 700
+
+/** The word for a hit on each part of the body that has one, by its `PART_*` (`shared::anatomy::CALLED`). */
+const CALLED = new Map(tables.called.map(({ part, word }) => [part, word]))
 
 export interface CalloutView {
   text: string
@@ -19,7 +23,7 @@ export interface CalloutView {
 
 /**
  * What the player is told about rounds meeting a vehicle's armour (their own, or ones that hit their
- * vehicle) and about limbs coming off (`say`).
+ * vehicle) and of their own that struck someone where it counts (`struck`).
  */
 export class Callouts {
   private lines: { line: CalloutLine; at: number; count: number }[] = []
@@ -30,9 +34,11 @@ export class Callouts {
     this.trim()
   }
 
-  /** Shows one `line`, as a round's would be. */
-  say(line: CalloutLine, now: number) {
-    this.add(line, now)
+  /** The local player's round struck someone in `part` (`PART_*`). */
+  struck(part: number, now: number) {
+    const text = CALLED.get(part)
+    if (!text) return
+    this.add({ text, tone: 'good' }, now)
     this.trim()
   }
 

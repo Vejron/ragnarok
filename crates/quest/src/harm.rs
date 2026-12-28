@@ -6,7 +6,7 @@ use anyhow::Result;
 use client_core::Client;
 use client_core::feedback::{Feedback, beat_heard, heartbeat};
 use shared::consts::{GHOST_BLOCK_NONE, PLAYER_MAX_HP};
-use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_OVERKILL, FLAG_DEAD, HIT_DEALT, HIT_KILL, Hit, Kill};
+use shared::protocol::{DEATH_BLAST, DEATH_BLED, DEATH_BODY, DEATH_OVERKILL, FLAG_DEAD, HIT_DEALT, HIT_KILL, Hit, Kill};
 use shared::quant::from_mrad;
 use shared::replicated::Replicated;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -36,6 +36,9 @@ const CHEST: f64 = 0.3;
 
 /// The longest a dead body's pool waits for it to come to rest, seconds.
 const POOL_AFTER: f32 = 4.0;
+/// How big the pool under a body is, metres, and under one who bled to death.
+const POOL: f32 = 0.55;
+const POOL_BLED: f32 = 0.95;
 /// How many puffs of smoke a ghost gives off a second.
 const GHOST_PUFFS: f32 = 14.0;
 /// How strongly and for how long, seconds, the hands are shaken by the hardest hit taken, by a shot
@@ -69,8 +72,9 @@ pub struct Harm {
     sighted: HashSet<u32>,
     /// How those the server said were killed died (`DEATH_*`), until their bodies are seen dead.
     styles: HashMap<u32, u8>,
-    /// The dead whose pool is still to spread, once their body comes to rest, and seconds since they died.
-    pooling: HashMap<u32, f32>,
+    /// The dead whose pool is still to spread, once their body comes to rest: seconds since they died, and
+    /// how big it will be, metres.
+    pooling: HashMap<u32, (f32, f32)>,
     stains: VecDeque<Stain>,
     wet: ShapeId,
     dried: ShapeId,
@@ -174,16 +178,17 @@ impl Harm {
         }
         if !dead {
             self.pooling.remove(&id);
-        } else if let Some(since) = self.pooling.get_mut(&id) {
+        } else if let Some((since, size)) = self.pooling.get_mut(&id) {
             *since += seconds;
             if still || *since >= POOL_AFTER {
+                let size = *size;
                 self.pooling.remove(&id);
-                self.stain([at[0], ground, at[2]], 0.55, pool.roll(0.0, TAU), now);
+                self.stain([at[0], ground, at[2]], size, pool.roll(0.0, TAU), now);
             }
         }
         if dead && !was_dead {
             let style = self.styles.remove(&id).unwrap_or(DEATH_BODY);
-            self.pooling.insert(id, 0.0);
+            self.pooling.insert(id, (0.0, if style == DEATH_BLED { POOL_BLED } else { POOL }));
             if matches!(style, DEATH_BLAST | DEATH_OVERKILL) {
                 for _ in 0..3 {
                     let heading = pool.roll(0.0, TAU);

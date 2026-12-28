@@ -22,7 +22,7 @@ use client_core::figure::ik::{Ik, Layer, Posing, Told};
 use client_core::figure::ragdoll::{Bodies, Body, Carriage, Dolls, HEAD_LENGTH, Held};
 use client_core::figure::turns;
 use shared::consts::{CARRY_BACKPACK, CARRY_PARCEL, CARRY_POLING, CARRY_SKIS, KIND_CB90, KIND_PE2, KIND_RG32, KIND_ZOMBIE, SLIDE_MIN_SPEED, STANCE_CHUTE, STANCE_DIVE, STANCE_DOWN, STANCE_PRONE, STANCE_RISE, STANCE_SURRENDER, STANCE_SWIM};
-use shared::protocol::{FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING, LIMB_LEGS};
+use shared::protocol::{FLAG_AIMING, FLAG_CLAWING, FLAG_CROUCHING, FLAG_DEAD, FLAG_GROUNDED, FLAG_RELOADING};
 use shared::quant::{from_cm, from_mrad};
 use shared::replicated::Replicated;
 use sim::Physics;
@@ -113,9 +113,9 @@ impl Seen {
         let swimming = swim > 0;
         let worn = entity.carry.as_ref().map_or(0, |carry| carry.what);
         let limbs = entity.limbs.as_ref().map_or(0, |limbs| limbs.lost);
-        // Knocked down, the server stands the capsule up unless the legs are gone (`Physics::knock_down`),
-        // and one who dies so stays so until they respawn: laid down dead, they lie on the feet under its middle.
-        let down = flags.stance == STANCE_DOWN && (!dead || limbs & LIMB_LEGS == LIMB_LEGS);
+        // Knocked down, the server stands the capsule up (`Physics::knock_down`), and one who dies so stays so
+        // until they respawn: laid down dead, they lie on the feet under its middle.
+        let down = flags.stance == STANCE_DOWN && !dead;
         Self {
             position,
             yaw: entity.heading.as_ref().map_or(0.0, |heading| from_mrad(heading.yaw)),
@@ -526,7 +526,7 @@ mod tests {
     use shared::consts::{KIND_SOLDIER, RUN_SPEED, STAND_CENTRE, WALK_SPEED};
     use shared::items::{ITEM_AK5, ITEM_GRENADE, ITEM_NONE};
     use shared::protocol::LIMB_ARM_L;
-    use shared::replicated::{Carry, Flags, Gripped, Kind, Limbs};
+    use shared::replicated::{Carry, Flags, Gripped, Kind};
     use std::path::Path;
     use vkengine::arena::Vertex;
     use vkengine::engine::{FigureData, Skin};
@@ -992,16 +992,12 @@ mod tests {
         entity.flags = Some(Flags { flags: FLAG_DEAD | FLAG_AIMING, stance: STANCE_SWIM, held: ITEM_NONE });
         let seen = Seen::of(&entity, [0.0; 3], [1.0, -2.0], [0.5, 0.5]);
         assert!(seen.swim == 0 && !seen.aiming && seen.velocity == [1.0, -2.0]);
-        // Knocked down and alive they lie; killed so, their capsule stands until they respawn, and
-        // only one with no legs lies on the prone ball.
+        // Knocked down and alive they lie; killed so, their capsule stands until they respawn.
         let down = |flags| Some(Flags { flags, stance: STANCE_DOWN, held: ITEM_NONE });
         entity.flags = down(0);
         assert!(Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).prone);
         entity.flags = down(FLAG_DEAD);
         assert!(!Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).prone);
-        entity.limbs = Some(Limbs { lost: LIMB_LEGS });
-        assert!(Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).prone);
-        entity.limbs = None;
         entity.flags = Some(Flags::default());
         entity.gripped = Some(Gripped { ape: 7, left: 0, right: 0, anchor: 0 });
         assert!(Seen::of(&entity, [0.0; 3], [0.0; 2], [0.0; 2]).limp);

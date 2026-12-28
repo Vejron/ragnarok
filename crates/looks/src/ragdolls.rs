@@ -8,7 +8,7 @@
 //! The soldier and the ape share the tables: the ape's skeleton carries the soldier's names for the
 //! joints they both have (APE.md).
 
-use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL};
+use shared::protocol::{DEATH_BLAST, DEATH_BLED, DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL};
 
 /// Each of the sim's ragdoll parts, in its order (pelvis, torso, head, the left arm's two, the right
 /// arm's, the left leg's, the right leg's), as the joints its segment runs between. The head's second
@@ -80,8 +80,8 @@ pub const ROUND: Throw = Throw { name: "round", along: 0.7, lift: 0.8, lift_per_
 pub const HEADSHOT: Throw = Throw { name: "headshot", along: 0.5, lift: 0.6, lift_per_power: 0.0, head_along: 1.2, head_lift: 0.8 };
 
 /// What each way of dying (`DEATH_*`) throws the body by. A blast or a car has thrown it already, as it
-/// was moving, so they add nothing, and overkill blows it apart.
-pub const THROWS: [(u8, Option<Throw>); 5] = [(DEATH_BODY, Some(ROUND)), (DEATH_HEAD, Some(HEADSHOT)), (DEATH_BLAST, None), (DEATH_ROADKILL, None), (DEATH_OVERKILL, None)];
+/// was moving, so they add nothing, overkill blows it apart, and one who bled to death was lying already.
+pub const THROWS: [(u8, Option<Throw>); 6] = [(DEATH_BODY, Some(ROUND)), (DEATH_HEAD, Some(HEADSHOT)), (DEATH_BLAST, None), (DEATH_ROADKILL, None), (DEATH_OVERKILL, None), (DEATH_BLED, None)];
 
 /// What a death of `style` throws the body by; a style not listed is a round's.
 pub fn throw_of(style: u8) -> Option<Throw> {

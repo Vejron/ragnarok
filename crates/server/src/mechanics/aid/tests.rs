@@ -1,8 +1,7 @@
 use super::*;
 use crate::battle::{Battle, Place};
 use crate::game::Game;
-use crate::mechanics::{Wounds, alight, park, seat};
-use shared::protocol::{LIMB_ARM_L, LIMB_LEG_R};
+use crate::mechanics::{alight, park, seat};
 use shared::world::{WORLD_VERSION, WorldFile};
 
 /// A battle on a flat 600 m square with nobody in it but blue's ambulance at the origin.
@@ -23,11 +22,10 @@ fn run(game: &mut Game, seconds: f32) {
     }
 }
 
-/// A soldier of `team` who stands at `at` with a leg and an arm gone and 50 health left.
+/// A soldier of `team` who stands at `at` with 50 health left.
 fn wounded(game: &mut Game, team: u8, at: [f32; 2]) -> u32 {
     let id = game.add_bot(at, team, vec![at]).unwrap();
     game.world.entities.get_mut::<Health>(id).unwrap().hp = 50;
-    game.world.entities.insert(id, Wounds { lost: LIMB_LEG_R | LIMB_ARM_L, bleeding: LIMB_LEG_R | LIMB_ARM_L, taken: [LIMB_HP, 0, 0, LIMB_HP, 20] });
     id
 }
 
@@ -36,7 +34,7 @@ fn hp(game: &Game, id: u32) -> u8 {
 }
 
 #[test]
-fn a_soldier_beside_a_standing_ambulance_of_their_side_gets_their_health_and_their_limbs_back() {
+fn a_soldier_beside_a_standing_ambulance_of_their_side_gets_their_health_back() {
     let (mut game, _) = game();
     let friend = wounded(&mut game, TEAM_BLUE, [5.0, 3.0]);
     let further = wounded(&mut game, TEAM_BLUE, [20.0, 3.0]);
@@ -47,14 +45,10 @@ fn a_soldier_beside_a_standing_ambulance_of_their_side_gets_their_health_and_the
     }
     run(&mut game, AID_DELAY as f32 - 0.2);
     assert_eq!(hp(&game, friend), 50, "not while the hurt is fresh");
-    run(&mut game, 1.0 + AID_LIMB as f32);
-    let wounds = *game.world.entities.of::<Wounds>(friend);
-    assert_eq!((wounds.lost, wounds.bleeding), (LIMB_ARM_L, 0), "the leg first, and the bleeding stops");
-    // Their health takes longer than the arm: 100 of it at 8 a second.
-    run(&mut game, 100.0 / AID_BESIDE - AID_LIMB as f32 + 1.0);
-    assert!(!ails(&game.world, friend), "{} {:?}", hp(&game, friend), game.world.entities.get::<Wounds>(friend).copied());
+    run(&mut game, 100.0 / AID_BESIDE + 1.0);
+    assert!(!ails(&game.world, friend), "{}", hp(&game, friend));
     for other in [further, enemy] {
-        assert_eq!((hp(&game, other), game.world.entities.of::<Wounds>(other).lost), (50, LIMB_LEG_R | LIMB_ARM_L));
+        assert_eq!(hp(&game, other), 50);
     }
 }
 

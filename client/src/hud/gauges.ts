@@ -1,7 +1,6 @@
 import type { Texture } from '@ragnarok/engine'
 import type { GolfMeterView, HudStats } from '@/hud'
 import { HOTBAR_ICONS } from '@/hotbarIcons'
-import { LIMB_ARM_L, LIMB_ARM_R, LIMB_LEG_L, LIMB_LEG_R } from '@/net/codec'
 import { HEN_EGGS } from '@/sim/consts'
 import { METER_CURVE, METER_HIGH, METER_LOW, METER_MISS, METER_PURE } from '@/sim/golf'
 import { HOTBAR_SLOTS, itemDef, type ItemSlot } from '@/sim/items'
@@ -56,28 +55,13 @@ export function slotDetail(slot: ItemSlot): string {
   return slot.count > 1 ? `×${slot.count}` : ''
 }
 
-/** What a body part with `left` of its health (0..1) is drawn in: white when whole, through amber, to red. */
-const partColor = (left: number) => {
-  const t = Math.max(0, Math.min(1, left))
-  return t >= 0.999 ? 'rgba(255, 255, 255, 0.85)' : `hsl(${50 * t}, 95%, ${60 + 25 * t * t}%)`
-}
-
-/** The body map's limbs, `LIMB_*` bit by bit, as lines from the shoulders or hips, in its 40×64 box. */
-const LIMB_PARTS = [
-  { bit: LIMB_ARM_L, from: [20, 18], to: [7, 32] },
-  { bit: LIMB_ARM_R, from: [20, 18], to: [33, 32] },
-  { bit: LIMB_LEG_L, from: [20, 36], to: [10, 60] },
-  { bit: LIMB_LEG_R, from: [20, 36], to: [30, 60] },
-] as const
-
 /**
- * The bottom of the screen: health, the body map, the hotbar, and in the bottom-right corner the
+ * The bottom of the screen: health, the hotbar, and in the bottom-right corner the
  * gauges (heat, air, stamina, battery, eggs and bombs), the vehicle's health and the speedometer.
  */
 export class Gauges {
   private readonly bars = new Map<string, Texture>()
   private readonly icons = new Map<number, Texture | null>()
-  private readonly body = new CanvasSprite(30, 48)
 
   /** A rounded bar `w` × `h` in `fill`, made once, for showing part of. */
   private barTexture(kind: Fill, w: number, h: number, scale: number): Texture {
@@ -111,7 +95,6 @@ export class Gauges {
   draw(p: Painter, s: HudStats, now: number) {
     if (s.hands) {
       this.health(p, s)
-      if (s.limbs) this.bodyMap(p, s.limbs, now)
       this.hotbar(p, s)
     }
     this.corner(p, s)
@@ -126,38 +109,6 @@ export class Gauges {
     const f = fill(s.hp, s.maxHp)
     if (f > 0) p.image(this.barTexture('white', 220, 22, p.scale), x, y, 220 * f, 22, 1, low ? RED : TEAL, [0, 0, f, 1])
     p.label(String(s.hp), x + 110, y + 11, { size: 13, weight: 800, color: INK_CSS }, 'center')
-  }
-
-  private bodyMap(p: Painter, limbs: NonNullable<HudStats['limbs']>, now: number) {
-    // The lost limbs still bleeding pulse; ten steps of the pulse are plenty.
-    const phase = limbs.bleeding ? Math.round((0.5 - 0.5 * Math.cos(((now / 900) % 1) * Math.PI * 2)) * 10) : 0
-    const key = `${limbs.lost}|${limbs.bleeding}|${limbs.head.toFixed(2)}|${limbs.torso.toFixed(2)}|${limbs.parts.map((v) => v.toFixed(2)).join(',')}|${phase}`
-    this.body.update(key, (g) => {
-      g.scale(30 / 40, 48 / 64)
-      g.lineWidth = 4
-      g.lineCap = 'round'
-      g.strokeStyle = partColor(limbs.head)
-      g.beginPath()
-      g.arc(20, 8, 6, 0, Math.PI * 2)
-      g.stroke()
-      g.strokeStyle = partColor(limbs.torso)
-      g.beginPath()
-      g.moveTo(20, 14)
-      g.lineTo(20, 36)
-      g.stroke()
-      LIMB_PARTS.forEach((part, i) => {
-        const lost = (limbs.lost & part.bit) !== 0
-        const bleeding = (limbs.bleeding & part.bit) !== 0
-        g.globalAlpha = lost && bleeding ? 0.35 + 0.065 * phase : 1
-        g.strokeStyle = lost ? (bleeding ? '#ff5a5f' : 'rgba(255, 255, 255, 0.15)') : partColor(limbs.parts[i] ?? 1)
-        g.beginPath()
-        g.moveTo(part.from[0], part.from[1])
-        g.lineTo(part.to[0], part.to[1])
-        g.stroke()
-      })
-      g.globalAlpha = 1
-    }, p.scale)
-    p.sprite(this.body, 16, p.height - 46 - 48)
   }
 
   /** Item `id`'s icon, rasterised from its SVG once it has loaded; null until then or when it has none. */
@@ -336,6 +287,5 @@ export class Gauges {
   dispose() {
     for (const texture of this.bars.values()) texture.dispose()
     for (const texture of this.icons.values()) texture?.dispose()
-    this.body.dispose()
   }
 }

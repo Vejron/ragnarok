@@ -1,8 +1,7 @@
 use super::*;
 use crate::game::{Command, Game, Outgoing, TEAM_BOTS};
-use crate::mechanics::Wounds;
 use crate::mechanics::for_tests::{Harm, damage_entity};
-use shared::protocol::{LIMB_ARM_L, WEAPON_RIFLE};
+use shared::protocol::WEAPON_RIFLE;
 use shared::world::{WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -50,17 +49,6 @@ fn a_hurt_bot_stays_hurt() {
     game.world.entities.get_mut::<Health>(bot).unwrap().hp = 50;
     run(&mut game, MEND_DELAY_SECONDS + 10.0);
     assert_eq!(hp(&game, bot), 50);
-}
-
-#[test]
-fn the_head_mends_but_the_limbs_do_not() {
-    let (mut game, id, _inbox) = soldier();
-    game.world.entities.insert(id, Wounds { lost: LIMB_ARM_L, bleeding: 0, taken: [0, 0, 20, 0, HEAD_HP - 1] });
-    run(&mut game, MEND_DELAY_SECONDS + MEND_SECONDS + 0.1);
-    let wounds = game.world.entities.of::<Wounds>(id);
-    assert_eq!(wounds.taken[4], 0, "the head is whole");
-    assert_eq!(wounds.taken[2], 20, "the leg is still hurt");
-    assert_eq!(wounds.lost, LIMB_ARM_L, "the arm is still gone");
 }
 
 #[test]

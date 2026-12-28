@@ -168,7 +168,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 5 | `steer` | diff | A vehicle's steering, how hard the driver works the engine (so everyone hears it rev) and how its tyres slip (so everyone sees the smoke and marks) |
 | 6 | `flags` | set | `FLAG_*` bits (grounded, dead, crouching, aiming, reloading, crowing or clawing; on a vehicle its lamps, siren and being a burnt-out wreck), the `STANCE_*` and the item held |
 | 7 | `drive` | set, owner | The exact motion of the vehicle a player drives, for the driver's prediction ([below](#drive)) |
-| 8 | `vitals` | set, owner | The player's own health, the progress of a reload or bandage, stamina, the head's and limbs' health, knockdown and ski state, breath, ghost time, and how wanted by the police they are |
+| 8 | `vitals` | set, owner | The player's own health, the progress of a reload or bandage, stamina, knockdown and ski state, breath, ghost time, and how wanted by the police they are |
 | 9 | `velocity` | diff | A projectile's velocity, cm/s |
 | 10 | `turret` | set | A gun on a mount: its yaw from the hull and pitch, the shots fired modulo 256 (a client sees a shot as a change in it), how far the last shell flew, heat and `TURRET_*` flags (stowed, jammed, empty) |
 | 11 | `thrust` | set | Air, fuel, battery or a rotor's speed as `air`, and what is firing, flying or slowing it as `THRUST_*` bits; the driver's prediction resumes from it |
@@ -182,7 +182,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 19 | `pickup` | set | What lies on the ground (`ITEM_*`) |
 | 20 | `seated` | set | Sitting in seat `seat` of `vehicle` (0 drives), and how far through getting in or out by the seat's door. The client learns its own seat from it |
 | 22 | `damage` | set | A vehicle's sides, wheels and parts, and whether it is burning; absent while unhurt |
-| 23 | `limbs` | set | Limbs lost and stumps bleeding; absent while whole |
+| 23 | `limbs` | set | The limbs a dead body lies without; absent while whole, as everyone alive is |
 | 24 | `carry` | set | `CARRY_*`: the backpack, skis, a headlamp, poling, a parcel |
 | 25 | `pintle` | set | A machine gun on a turret's roof |
 | 26 | `fell` | set | How a wild animal lying dead was killed |

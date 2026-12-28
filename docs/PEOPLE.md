@@ -113,7 +113,7 @@ A hit's flash whitens them all for `HIT_FLASH` (0.14 s).
 
 ### Lost limbs and the head
 
-Each place a limb or the head comes off is a bone of its own (`stump_<bone>`, `people.STUMP_CUTS`),
+They come off only as someone dies ([SOLDIER.md](SOLDIER.md#coming-apart)). Each place is a bone of its own (`stump_<bone>`, `people.STUMP_CUTS`),
 resting shrunk to nothing. An arm comes off just below the shoulder (`ARM_STUB`, 0.35 of the upper
 arm), a leg through the middle of the thigh (`LEG_STUB`), the head with its neck at the chest. Once a
 limb is lost the client squashes the cut bone to the stub's length, folds what hung below into its end
@@ -571,7 +571,7 @@ club, a disc) keeps the hands its clip gives it.
 
 The left hand's weight is the stance's clips' summed weight, less a reload's, whose own fingers then show. The crawls are
 left out (`grip_clips` in `gait.rs`; the build prints `GRIP <stance>: ...` with every clip whose left hand strays more
-than 3 cm). Free hands, the shared clips and a lost arm get no hold.
+than 3 cm). Free hands and the shared clips get no hold.
 
 ### Jumps in the pose
 
@@ -700,11 +700,15 @@ There is no death clip.
   for its ragdoll, or is pushed into one already made.
 - **Blood** from a dying body is pinned to its bones (`Character.pin`): the neck after a headshot, the
   chest after a round or a blast, so it falls with the body.
-- A limb lost in flight comes off the ragdoll (`Ragdolls::sever`). Only overkill (a blow more than twice
-  the health left) bursts the body into pieces; a blast or a car that just kills throws it whole, less
-  the limb the blast used up.
+- A limb the killing blast took comes off the ragdoll (`Ragdolls::sever`). Only overkill (a blast more than
+  twice the health left) bursts the body into pieces; a blast or a car that just kills throws it whole, but
+  for that limb.
+- One who has [passed out](BOTS.md#passing-out) is a ragdoll as anyone knocked down is, and one who bleeds to
+  death that way keeps it and is not thrown again.
 - **At rest**: once no part has strayed 4 cm in 0.5 s (`Ragdolls::asleep`), the ragdoll is removed and
   the bones keep its pose until respawn. A body lying still costs nothing.
+  One unconscious keeps its ragdoll, for it may get up, but is left out of the physics step until it is
+  struck, or carried off by more than `ROUSED_PAST` (0.2 m).
 - **Laid**: a body first seen already dead, one whose ragdoll cannot be made, and one dying past the cap
   with none to freeze is laid in the crawl's pose at once (`Figure::lay`, `gait::LAIN` seconds into it)
   and held there, lowered to the ground under its standing capsule.

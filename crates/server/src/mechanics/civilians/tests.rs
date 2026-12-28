@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::{Command, Game, Profile};
 use crate::mechanics::TrafficCall;
-use shared::protocol::{LIMB_LEG_L, WEAPON_GRENADE, WEAPON_RIFLE};
+use shared::protocol::{WEAPON_GRENADE, WEAPON_RIFLE};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 use tokio::sync::{mpsc, oneshot};
 
@@ -146,16 +146,13 @@ fn a_civilian_knocked_down_lies_there_and_gets_up_where_they_are_before_running_
 }
 
 #[test]
-fn a_civilian_loses_a_leg_and_dies_as_a_soldier_does_and_killing_one_is_no_kill() {
+fn a_civilian_dies_as_a_soldier_does_and_killing_one_is_no_kill() {
     let mut game = game();
     let soldier = join(&mut game);
     put(&mut game, soldier, [-40.0, 30.0]);
     let id = get_out(&mut game, [-30.0, 30.0], [-40.0, 30.0], 0);
-    let harm = crate::mechanics::life::Harm::new(LIMB_HP, Some(soldier), WEAPON_RIFLE).limb(Some(LIMB_LEG_L));
-    crate::mechanics::life::damage_entity(&mut game.world, id, harm);
-    assert_eq!(crate::mechanics::limbs::lost(&game.world, id), LIMB_LEG_L, "the leg is off, and they live");
-    let harm = crate::mechanics::life::Harm::new(HEAD_HP, Some(soldier), WEAPON_RIFLE).head(true);
-    assert!(crate::mechanics::life::damage_entity(&mut game.world, id, harm), "the head's health is all it takes");
+    let harm = crate::mechanics::life::Harm::new(12, Some(soldier), WEAPON_RIFLE).through(shared::protocol::PART_HEART);
+    assert!(crate::mechanics::life::damage_entity(&mut game.world, id, harm));
     game.step();
     assert_eq!(game.world.entities.of::<Player>(soldier).score.kills, 0, "no kill");
     assert!(game.world.entities.has::<Player>(id), "the body lies there");

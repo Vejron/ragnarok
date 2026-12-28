@@ -1,12 +1,12 @@
-//! Mending by oneself: a soldier who has gone `MEND_DELAY_SECONDS` without being hurt heals their torso and
-//! their head evenly, from nothing to full in `MEND_SECONDS`. Limbs do not mend; that is a bandage's work.
+//! Mending by oneself: a soldier who has gone `MEND_DELAY_SECONDS` without being hurt heals evenly, from nothing to
+//! full in `MEND_SECONDS`.
 //! Bots, the police among them, and zombies do not mend: once hurt, they stay hurt.
 //!
 //! In a battle a vehicle with a person in it mends as well, once it has gone `VEHICLE_DELAY` without being
 //! hurt: its hull, its turret unless that has come off, and its parts, so a track or an engine shot to pieces
 //! works again.
 
-use super::{Mechanic, armor, is_zombie, limbs};
+use super::{Mechanic, armor, is_zombie};
 use crate::battle::favour;
 use crate::entities::{Health, With};
 use crate::game::{Bot, Burning, Player, Vehicle, World};
@@ -16,8 +16,8 @@ use shared::protocol::{DAMAGE_TURRET, TURRET_GONE};
 use shared::vehicles::vehicle_def;
 use std::collections::HashMap;
 
-/// What each soldier's healing has to go on: their torso's health and their head's damage as of the
-/// last tick, to tell a fresh hurt by, and the ticks since that hurt.
+/// What each soldier's healing has to go on: their health as of the last tick, to tell a fresh hurt by, and the
+/// ticks since that hurt.
 #[derive(Default)]
 pub struct Mend {
     seen: HashMap<u32, Seen>,
@@ -32,7 +32,6 @@ const VEHICLE_SECONDS: f32 = 90.0;
 #[derive(Clone, Copy)]
 struct Seen {
     hp: u8,
-    head: u8,
     /// Ticks unhurt.
     quiet: u32,
 }
@@ -53,25 +52,16 @@ impl Mechanic for Mend {
             if !health.alive() || world.entities.has::<Bot>(id) || is_zombie(world, id) {
                 continue;
             }
-            let head = limbs::head_taken(world, id);
             let quiet = match self.seen.get(&id) {
-                Some(last) if health.hp >= last.hp && head <= last.head => last.quiet + 1,
+                Some(last) if health.hp >= last.hp => last.quiet + 1,
                 _ => 0,
             };
+            let mut hp = health.hp;
             if quiet > delay {
-                let n = quiet - delay - 1;
-                let torso = share(health.max, n, MEND_SECONDS);
-                if torso > 0 && health.hp < health.max {
-                    let mut health = world.entities.get_mut::<Health>(id).unwrap();
-                    health.hp = health.hp.saturating_add(torso).min(health.max);
-                }
-                let heal = share(HEAD_HP, n, MEND_SECONDS);
-                if heal > 0 && head > 0 {
-                    limbs::heal_head(world, id, heal);
-                }
+                hp = hp.saturating_add(share(health.max, quiet - delay - 1, MEND_SECONDS)).min(health.max);
+                world.entities.of_mut::<Health>(id).hp = hp;
             }
-            let hp = world.entities.get::<Health>(id).map_or(0, |health| health.hp);
-            seen.insert(id, Seen { hp, head: limbs::head_taken(world, id), quiet });
+            seen.insert(id, Seen { hp, quiet });
         }
         self.seen = seen;
         self.vehicles(world);

@@ -29,7 +29,7 @@ fn stats(game: &Game, id: u32) -> &Stats {
 }
 
 fn kill(game: &mut Game, victim: u32, by: u32) {
-    damage_entity(&mut game.world, victim, Harm::new(PLAYER_MAX_HP, Some(by), WEAPON_RIFLE).head(true));
+    damage_entity(&mut game.world, victim, Harm::new(PLAYER_MAX_HP, Some(by), WEAPON_RIFLE).through(PART_BRAIN));
     game.step();
 }
 

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 145
+export const PROTOCOL_VERSION = 146
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -700,24 +700,19 @@ export const GETUP_TICKS = 90
  */
 export const HEAD_ZONE_Y = 0.57
 
-/**
- * Body-part health. A soldier's torso has `PLAYER_MAX_HP`, its head `HEAD_HP` and each limb `LIMB_HP`.
- * Only the torso or the head running out kills; a limb that runs out comes off, and what the round had
- * left over is lost. A sniper round to the head kills, as do three revolver rounds or seven AK5 rounds.
- */
-export const HEAD_HP = 75
-export const LIMB_HP = 60
+/** A blast that kills with at least this much damage takes the limb nearest it off the body. */
+export const BLAST_TAKES_LIMB = 60
 
 /**
- * A soldier mends by themselves: once they have gone `MEND_DELAY_SECONDS` unhurt, the torso and the head
- * heal evenly back to full over `MEND_SECONDS` from nothing. Limbs do not; a lost one needs a bandage.
- * Bots and zombies do not mend.
+ * A soldier mends by themselves: once they have gone `MEND_DELAY_SECONDS` unhurt, they heal evenly back to
+ * full over `MEND_SECONDS` from nothing. Bots and zombies do not mend.
  */
 export const MEND_SECONDS = 60.0
 export const MEND_DELAY_SECONDS = 5.0
 
 /**
- * Limbs. A round below this height over the capsule centre hit a leg (below the dummy's pelvis, 0.8 m
+ * The body's coarse zones, for a round that passes between its parts (`shared::anatomy`) and for what is no round.
+ * One below this height over the capsule centre hit a leg (below the dummy's pelvis, 0.8 m
  * up), and one between there and the head this far or more to the side of the body's middle (past the
  * sides of its chest), an arm.
  */
@@ -729,23 +724,6 @@ export const ARM_ZONE_X = 0.18
  * move with, for the arms as they are drawn.
  */
 export const HURT_RADIUS = 0.43
-
-/** One leg: each step is a hop up at this speed, m/s, at this share of walking speed; no running or sliding. */
-export const HOP_SPEED = 2.6
-export const HOP_SCALE = 0.55
-
-/** One leg: a jump's take-off speed. */
-export const HOP_JUMP_SPEED = 4.5
-
-/** No legs: always lying down, crawling at this share of `PRONE_SPEED`. */
-export const LEGLESS_CRAWL_SCALE = 0.7
-
-/** One arm: a gun's spread (a bot's, a shotgun's pellets) grows by this, radians (aiming no longer steadies it), and a reload takes this many times as long. */
-export const ONE_ARM_SPREAD = 0.035
-export const ONE_ARM_RELOAD = 2
-
-/** One arm: how far the aim wanders, radians, as the client sways the look it sends. */
-export const ONE_ARM_SWAY = 0.03
 
 /** Character controller tuning. The client builds its Rapier controller from the same values. */
 export const CONTROLLER_OFFSET = 0.02
@@ -1945,8 +1923,7 @@ export const STAG_CAPSULE_RADIUS = 0.6
 
 /**
  * Zombies (GAME-MODES.md#zombies): soldiers' bodies that rise in hordes at night and hunt the living by smell.
- * They walk as soldiers do, so they lose arms and legs as soldiers do, and crawl on with no legs;
- * only the head or the torso kills one.
+ * They walk as soldiers do, and are shot as soldiers are.
  * How far a zombie smells the living, metres: it needs no line of sight.
  */
 export const ZOMBIE_SMELL_RANGE = 80.0
@@ -1967,9 +1944,8 @@ export const ZOMBIE_CLAW_REACH = 1.4
 export const ZOMBIE_CLAW_WINDUP = 24
 export const ZOMBIE_CLAW_RECOVER = 30
 
-/** The harm a claw does, and a bite (a zombie with no arms left bites instead). */
+/** The harm a claw does. */
 export const ZOMBIE_CLAW_DAMAGE = 22
-export const ZOMBIE_BITE_DAMAGE = 14
 
 /**
  * Ticks a zombie takes to claw its way out of the ground (6 s at `TICK_RATE`): a hand first, then the

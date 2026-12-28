@@ -190,7 +190,7 @@ pub const WEAPON_GOLF: u8 = 31;
 pub const WEAPON_CUP: u8 = 32;
 /// Shot events only: a round went through a window's glass at `x, y, z`, for every client to break that pane.
 pub const WEAPON_GLASS: u8 = 33;
-/// A zombie's claws, or its teeth once it has no arms.
+/// A zombie's claws.
 pub const WEAPON_CLAW: u8 = 34;
 /// A submarine's guided missile going off (`KIND_MISSILE`).
 pub const WEAPON_MISSILE: u8 = 35;
@@ -228,8 +228,7 @@ pub const HANDS_REACH_RIGHT: u8 = 1 << 3;
 pub const HANDS_FULL_LEFT: u8 = 1 << 4;
 pub const HANDS_FULL_RIGHT: u8 = 1 << 5;
 
-/// `replicated::Limbs::lost` bits: the limbs a soldier has lost. The same bits shifted up by
-/// `LIMB_BLEED_SHIFT` are the stumps still bleeding.
+/// `replicated::Limbs::lost` bits: the limbs a dead soldier lies without.
 pub const LIMB_ARM_L: u8 = 1 << 0;
 pub const LIMB_ARM_R: u8 = 1 << 1;
 pub const LIMB_LEG_L: u8 = 1 << 2;
@@ -237,12 +236,21 @@ pub const LIMB_LEG_R: u8 = 1 << 3;
 pub const LIMB_ARMS: u8 = LIMB_ARM_L | LIMB_ARM_R;
 pub const LIMB_LEGS: u8 = LIMB_LEG_L | LIMB_LEG_R;
 pub const LIMB_ALL: u8 = LIMB_ARMS | LIMB_LEGS;
-pub const LIMB_BLEED_SHIFT: u8 = 4;
-/// `replicated::Struck::part`: where a soldier was last hit. A limb is its `LIMB_*` bit.
 /// `replicated::Gripped`: a hand of the ape that holds nothing of the soldier.
 pub const GRIP_NONE: u8 = 0xFF;
+/// `replicated::Struck::part` and `Hit::part`: where a soldier was hit. The low bits (`PART_REGION`) say which region
+/// of the body, for the flinch and the blood: the torso, the head, or a limb by its `LIMB_*` bit. The bits above them
+/// say what in there a round went through (`shared::anatomy`), if anything worth telling.
 pub const PART_TORSO: u8 = 0;
-pub const PART_HEAD: u8 = 1 << 4;
+pub const PART_HEAD: u8 = 16;
+pub const PART_REGION: u8 = 31;
+pub const PART_FACE: u8 = 48;
+pub const PART_BRAIN: u8 = 80;
+pub const PART_NECK: u8 = 112;
+pub const PART_HEART: u8 = 32;
+pub const PART_LUNGS: u8 = 64;
+pub const PART_LIVER: u8 = 96;
+pub const PART_GUT: u8 = 128;
 
 /// `HullMark::style`: what a round left where it met a vehicle's armour.
 /// It glanced off: sparks and a ping, and no mark.
@@ -272,8 +280,10 @@ pub const DEATH_BODY: u8 = 0;
 pub const DEATH_HEAD: u8 = 1;
 pub const DEATH_BLAST: u8 = 2;
 pub const DEATH_ROADKILL: u8 = 3;
-/// Far more damage than was left to take.
+/// A blast far past what was left to take: the body bursts.
 pub const DEATH_OVERKILL: u8 = 4;
+/// Bled out where they lay, passed out (BOTS.md#wounded-and-giving-in): nothing throws the body.
+pub const DEATH_BLED: u8 = 5;
 
 /// `replicated::Projectile` kinds.
 pub const PROJECTILE_ROCKET: u8 = 0;
@@ -746,9 +756,10 @@ messages! {
     /// or your vehicle); `kind` is `HIT_*` too; `amount` is the health lost; `weapon` is `WEAPON_*`. For
     /// a taken hit `bearing` is the yaw (0 faces -Z, as for a look) from you towards where it came
     /// from, if it came from anywhere. `(x, y, z)` is about where the thing hit is, chest height for a
-    /// soldier, and `target` is its id, so clients can show a number and a flash on it.
+    /// soldier, and `target` is its id, so clients can show a number and a flash on it. `part` is what of a
+    /// soldier was hit (`PART_*`, or a limb's `LIMB_*`).
     #[derive(Eq)]
-    [S_HIT] Hit { role: u8, kind: u8, amount: u8, weapon: u8, bearing: Option<i16> as mrad, x: i32 as cm, y: i32 as cm, z: i32 as cm, target: u32 }
+    [S_HIT] Hit { role: u8, kind: u8, amount: u8, weapon: u8, bearing: Option<i16> as mrad, x: i32 as cm, y: i32 as cm, z: i32 as cm, target: u32, part: u8 }
 
     /// WebRTC signaling for channel voice, relayed by the server between players on the same voice
     /// channel and never interpreted. Client → server (`C_RTC`, on a reliable stream) `peer` is the

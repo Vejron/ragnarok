@@ -924,10 +924,11 @@ mod tests {
             })
             .collect();
         let ranks: Vec<String> = crate::ranks::RANKS.iter().map(|rank| format!("    {{\"name\": \"{}\", \"merit\": {}}}", rank.name, rank.merit)).collect();
+        let called: Vec<String> = crate::anatomy::CALLED.iter().map(|(part, word)| format!("    {{\"part\": {part}, \"word\": \"{word}\"}}")).collect();
         let standard: Vec<String> = STANDARD_LOADOUT.iter().map(u8::to_string).collect();
         let lines: Vec<String> = consts.iter().map(|(name, value)| format!("    \"{name}\": {value}")).collect();
         format!(
-            "{{\n  \"items\": [\n{}\n  ],\n  \"vehicles\": [\n{}\n  ],\n  \"treeKinds\": [\n{}\n  ],\n  \"lineKinds\": [\n{}\n  ],\n  \"graveKinds\": [\n{}\n  ],\n  \"materials\": [\n{}\n  ],\n  \"golfMeter\": [\n{}\n  ],\n  \"ranks\": [\n{}\n  ],\n  \"standardLoadout\": [{}],\n  \"consts\": {{\n{}\n  }}\n}}\n",
+            "{{\n  \"items\": [\n{}\n  ],\n  \"vehicles\": [\n{}\n  ],\n  \"treeKinds\": [\n{}\n  ],\n  \"lineKinds\": [\n{}\n  ],\n  \"graveKinds\": [\n{}\n  ],\n  \"materials\": [\n{}\n  ],\n  \"golfMeter\": [\n{}\n  ],\n  \"ranks\": [\n{}\n  ],\n  \"called\": [\n{}\n  ],\n  \"standardLoadout\": [{}],\n  \"consts\": {{\n{}\n  }}\n}}\n",
             items.join(",\n"),
             vehicles.join(",\n"),
             tree_kinds.join(",\n"),
@@ -936,6 +937,7 @@ mod tests {
             materials.join(",\n"),
             golf_meter.join(",\n"),
             ranks.join(",\n"),
+            called.join(",\n"),
             standard.join(", "),
             lines.join(",\n")
         )

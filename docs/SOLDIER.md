@@ -1,32 +1,50 @@
 # The soldier
 
-The rules of a soldier's body, as the server runs them and the client predicts them: body parts and
-their health, being knocked down, swimming and drowning, coming back as a ghost, and the first-person
+The rules of a soldier's body, as the server runs them and the client predicts them: what a hit does by
+where it lands, being knocked down, swimming and drowning, coming back as a ghost, and the first-person
 view and gyro aim. How the soldier is modelled, animated and thrown as a ragdoll is
 [PEOPLE.md](PEOPLE.md). An ape is a soldier in another mode ([APE.md](APE.md)).
 
 ## Body parts
 
-A soldier's head, torso and each limb have health of their own. Only the torso or the head running out
-kills. The server decides it all (`crates/server/src/mechanics/limbs.rs`, and `damage_entity` in
-`life.rs`). The movement a lost limb changes runs in the shared sim, so prediction agrees with the
-server. No dice are rolled: the same hit on the same part always does the same thing.
+A soldier has one health, `PLAYER_MAX_HP` (150), and a hit anywhere takes from it, so enough rounds in a
+leg kill as surely as one in the heart. What a round takes goes by what it passes through. Nobody alive
+loses a limb: a body comes apart only as it dies. The server decides it all: where a hit lands in
+`crates/server/src/mechanics/wounds.rs`, what it does in `damage_entity` (`life.rs`), by the table in
+`crates/shared/src/anatomy.rs`. No dice are rolled: the same round along the same line always does the
+same thing.
 
-### Health
+### What a round does
 
-| Part | Health | At zero |
+| Goes through | Does | AK5 / K98 / revolver / sniper rounds to kill |
 |---|---|---|
-| torso | `PLAYER_MAX_HP` (150), the soldier's `Health` | dies |
-| head | `HEAD_HP` (75) | dies, and the head comes off |
-| each arm and leg | `LIMB_HP` (60) | comes off; the soldier lives |
+| brain, heart | is the end of them | 1 / 1 / 1 / 1 |
+| face | × 3 | 5 / 2 / 2 / 1 |
+| neck, lungs, liver | × 2.5 | 5 / 2 / 2 / 1 |
+| gut | × 1.5 | 9 / 3 / 3 / 2 |
+| the rest of the torso | × 1 | 13 / 4 / 5 / 2 |
+| leg | × 0.6 | 22 / 7 / 8 / 3 |
+| arm | × 0.5 | 25 / 8 / 9 / 4 |
 
-- A round hurts only the part it struck; what it had beyond what that part had left is lost. So a
-  sniper round in the leg takes the leg but cannot kill, and one in the head kills.
-- Most blasts and a point-blank shotgun pull do not kill a soldier at full health; they throw them
-  ([Knockdown](#knockdown)). Only the mortar still kills outright.
-- A blast hurts the limb nearest it, and then the torso as much: a leg when it goes off below the hips,
-  an arm otherwise, on its side (`limbs::blasted`). The limb is hurt first, so a blast that kills still
-  takes it off, and the ragdoll flies without it.
+- **Its whole way counts**, not where it went in. The round's line is run through the parts, each an
+  ellipsoid in the soldier's own frame (`anatomy::BODY`, fitted to the skeleton in
+  `tools/character/dummy.py`), and the deadliest it crosses decides: through an arm and on into the chest
+  it is a round in the lung.
+- **A spent round**, with less than `SPENT` (6) damage left in it, such as a shotgun's pellet far off, does
+  6 times its damage to the heart or the brain instead of killing outright.
+- **A bot's round never kills a person outright.** It does 2.5 times its damage to the heart or the brain,
+  and takes at most `SPARED_MOST` (90) wherever it goes. A battle's bots are softer still
+  ([People in it](GAME-MODES.md#people-in-it)).
+- **Seated**, a soldier has the same parts hung from the head, as far as the vehicle lets a round in; a
+  driver of the traffic ([TRAFFIC.md](TRAFFIC.md)) has them too. Creatures are all torso. An ape is a head
+  (× 2) and a body.
+- **A bot badly shot up may pass out** ([BOTS.md](BOTS.md#passing-out)). A person never does.
+- A shot leg slows nobody, and a shot arm does not spoil the aim.
+
+### What a blast does
+
+- A blast takes what it takes, whatever part is nearest. Most do not kill a soldier at full health; they
+  throw them ([Knockdown](#knockdown)). Only the mortar still kills outright.
 - **Cover** stops a blast. What it does to a body, hurt and throw alike, is the share of four points of
   the body (its two ends and its two sides) that it reaches with nothing in the way (`life::exposure`):
   behind the ground, a building, bricks, a tree, a rock or a wall it does nothing, and with half the body
@@ -34,71 +52,54 @@ server. No dice are rolled: the same hit on the same part always does the same t
   cover, but crouching in a trench or a deep crater is. A house's wall or bricks within 0.37 of its radius
   are blown open and cover nobody (`Blast::breach`): 1.8 m for a grenade, 2.6 m for a tank's HE shell. A
   bridge covers however near it is, and vehicles and fences never do.
-- A driver of the traffic at the wheel has a head too (`limbs::bodied`). Out of the car they are a
-  civilian with every part ([TRAFFIC.md](TRAFFIC.md)), and keep what they lost at the wheel.
-- Seated players have no limbs to hit (their legs are inside), but their head can be hit. Creatures
-  have only a torso. An ape's limbs are hurt but never come off.
 
 ### Where a round lands
 
-The hurtbox is one capsule, 0.43 m in radius, 0.3 m shorter while crouched, with the zones 0.3 m lower.
+The hurtbox is one capsule, 0.43 m in radius, 0.3 m shorter while crouched, with the parts 0.3 m lower.
 Lying down, or knocked down, it is a capsule on its side along the heading, 1.7 m long and 0.76 m thick
 (`PRONE_HURT_HALF_LENGTH`, `PRONE_HURT_RADIUS`), its centre 0.3 m off the ground; the server does not
-know how a ragdoll landed. Where on it a round struck is worked out in the soldier's own frame
-(`limb_at`), with zones fitted to the people's bodies:
+know how a ragdoll landed. The capsule is wider than the body, so a round can meet it and pass between
+all the parts. It is still a hit, in the zone it met the capsule in (`limb_at`), as the soldier faces:
 
 | Zone | Standing | Lying down |
 |---|---|---|
-| head | above `HEAD_ZONE_Y`, 0.57 m over the capsule centre (the neck, 1.42 m up) | past `HEAD_ZONE_Y` towards the front |
+| head (× 2) | above `HEAD_ZONE_Y`, 0.57 m over the capsule centre (the neck, 1.42 m up) | past `HEAD_ZONE_Y` towards the front |
 | leg | below `HIP_ZONE_Y`, 0.05 m under the centre (under the pelvis, 0.8 m up) | the back of the body |
 | arm | between hip and head, `ARM_ZONE_X` (0.18 m) or more out to the side | out to the side at the front |
 | torso | everything else | everything else |
 
-The side is the one the round struck, as the soldier faces.
+### Coming apart
 
-**A lost limb is not there to be hit** (`past_lost_limbs`). A round's path through the soldier is
-followed in 2 cm steps, and it strikes the first point that is not where a lost limb was: from behind
-through where a leg was, it flies on; from the side through where an arm was, it goes into the chest. So
-all four limbs can be shot off and the soldier lives.
+What comes off goes by how they died (`life::ending`):
 
-An ape's two hands pull a limb or the head off whole ([APE.md](APE.md#tearing)).
+- **A round to the head** takes the head off.
+- **A blast far past what they had left**, more than twice it, or a Titan's blow, bursts the body into
+  pieces.
+- **A blast that kills** with at least `BLAST_TAKES_LIMB` (60) damage takes the limb nearest it: a leg when
+  it goes off below the hips, an arm otherwise, on its side (`wounds::limb_near`). The ragdoll flies
+  without it.
+- **An ape's hands** pull a limb or the head off, which kills ([APE.md](APE.md#tearing)).
 
-### What a lost limb does
+An ape's own body stays whole. The limbs a body lies without are its `Torn`, until its next life.
 
-| Lost | Effect |
-|---|---|
-| one leg | No running, sliding or crouching. Walking is a string of hops (`HOP_SPEED` up, at `HOP_SCALE` of walking speed), and a jump is a small one (`HOP_JUMP_SPEED`). Hopping costs no stamina. |
-| both legs | Lies down for good, crawling at `LEGLESS_CRAWL_SCALE` of crawling speed. No jumping. |
-| one arm | Guns still fire, but a shotgun's pellets spread wider by `ONE_ARM_SPREAD` and aiming no longer tightens them, the view sways (`ONE_ARM_SWAY`, carried in the look the client sends) and a reload takes `ONE_ARM_RELOAD` (2) times as long. Losing an arm drops a reload or a bandage half done. |
-| both arms | Nothing can be used but a bandage. Driving still works. |
+### Bandages and mending
 
-The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies the lost limbs into
-`Character::lost` every tick; the client's prediction reads them from its own `limbs` component.
-
-### Bleeding, bandages and mending
-
-- A stump bleeds for show only: it drips and pulses red on the HUD, but costs no health.
-- A bandage can be started whenever any part is hurt or lost, and with no arms. A finished one heals the
-  torso, the head and every remaining limb by its 40, stops all bleeding and puts one limb back whole, a
-  leg before an arm (`limbs::bandaged`).
-- A soldier mends by themselves (`mechanics/mend.rs`): after `MEND_DELAY_SECONDS` (5 s) unhurt, the
-  torso and head heal evenly, from nothing to full in `MEND_SECONDS` (60 s). Any new hurt starts the
-  wait again. Limbs never mend this way, and bots (the police too) and zombies do not mend at
-  all. Carrying the backpack mends the head and limbs as fast as the torso.
-- In a battle a side's [ambulance](GAME-MODES.md#the-ambulance) heals every part, the limbs too, of anyone
-  beside it or in it, and puts lost limbs back one by one (`mechanics/aid.rs`).
-- A new life has every part whole (`limbs::restore`).
+- A bandage can be started by anyone who is hurt, and gives back 40 health.
+- A soldier mends by themselves (`mechanics/mend.rs`): after `MEND_DELAY_SECONDS` (5 s) unhurt, from
+  nothing to full in `MEND_SECONDS` (60 s). Any new hurt starts the wait again. Bots (the police too) and
+  zombies do not mend at all.
+- In a battle a side's [ambulance](GAME-MODES.md#the-ambulance) heals anyone beside it or in it
+  (`mechanics/aid.rs`).
 
 ### On the wire
 
-- `limbs` (public, absent while whole): the lost limbs (`LIMB_*`, low four bits) and the stumps still
-  bleeding (the same bits above `LIMB_BLEED_SHIFT`).
-- `vitals` (the owner's): `hp` is the torso's, `parts` what the head and each limb have left.
-- `struck` (public, absent until the first hit of a life): the hits so far this life, the part
-  (`PART_TORSO`, `PART_HEAD` or a `LIMB_*` bit), how much it lost, the bearing it came from, and where on
-  the body a round struck (cm from the soldier's `place` as it stood after lag rewind, or from their
-  head in a seat; zero for a blast). The traffic's drivers carry it too. The shooter's `Hit` carries the
-  same point (`Harm::at`).
+- `struck` (public, absent until the first hit of a life): the hits so far this life, the part, how much
+  it lost, the bearing it came from, and where on the body a round struck (cm from the soldier's `place`
+  as it stood after lag rewind, or from their head in a seat; zero for a blast). The traffic's drivers
+  carry it too. The shooter's `Hit` carries the same part and point.
+- A part (`PART_*`) is a region in the low five bits (`PART_REGION`: the torso, the head or a limb's
+  `LIMB_*` bit), which the flinch and the blood go by, and the organ above it.
+- `limbs` (public): the limbs a body lies without (`LIMB_*`). Absent while whole, and so for everyone alive.
 
 ### Wounds and blood
 
@@ -111,20 +112,21 @@ The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies t
   three splats on the windows behind within 3 m and two on the glass the round came through, each a
   `blood` hull mark drawn by the scar shader as `SCAR_BLOOD`. Only glass takes it. It goes when the
   vehicle is put back as new.
-- **A lost limb** is cut away at its stump ([PEOPLE.md](PEOPLE.md#lost-limbs-and-the-head)); the piece is
-  thrown, bleeding, and the stump sprays (`Gore.sever`), then drips.
+- **A limb that goes as they die** is cut away at its stump
+  ([PEOPLE.md](PEOPLE.md#lost-limbs-and-the-head)); the piece is thrown, bleeding, and the stump sprays
+  (`Gore.sever`).
+- **One who bleeds to death** (`DEATH_BLED`) lies still where they passed out, and the biggest pool of
+  any death spreads under them.
 - **Blood on the ground** (`render/bloodstains.ts`, a ring of 2,000 stains): where drops land (solved
-  in closed form as they fly), round a hit, under a dripping stump, as a pool under a body that dies
-  whole, and as a smear behind a legless soldier crawling. Their colour, sheen and drying come from noise
+  in closed form as they fly), round a hit, and as a pool under a body that dies whole. Their colour, sheen and drying come from noise
   over the ground, so overlapping stains run together; they dry to brown-black and fade over 2 minutes.
 - **Blood in the air** has a particle pool of its own. Drops are beads of liquid (the engine's `drop`
   shape) of 6 to 48 mm (`SPRAY_DROP`, `FINE_DROP`, `GOB` in `render/gore.ts`); a spray (`Gore.mist`)
   leaves partly in threads along one line, with heavy gobs falling short and a fine spray. A drop is
   blurred along its motion over `DROP_BLUR` (14 ms) and never drawn under `DROP_PIXELS` (1.5 pixels)
   wide, so a far hit neither flickers nor is lost.
-- **Callouts**: the victim reads "Left leg gone! Bandage it"; the shooter "Left leg off!".
-- **The HUD** shows a small figure over the health bar while any part is hurt: each part fades from
-  white through amber to red, lost limbs are faint, bleeding ones pulse. The health bar is the torso's.
+- **Callouts**: the shooter reads where a round that counted went, "Headshot", "Neck", "Heart", "Lung" or
+  "Liver" (`anatomy::CALLED`), among the callouts of armour in the browser and before the eyes on the Quest.
 
 ## Knockdown
 
@@ -154,7 +156,7 @@ is knocked down as well ([APE.md](APE.md#the-movement)).
   health at 25 m/s (90 km/h): about 6 % at 30 km/h, 30 % at 54 km/h and 60 % at 72 km/h.
 - **Bailing out** of a four-wheeled car faster than `BAIL_SPEED` (6 m/s) throws the soldier out at its
   speed and knocks them down for as long as that speed would ([VEHICLES.md](VEHICLES.md)).
-- An open canopy is lost. A soldier lying prone is stood up to be thrown, unless they have no legs.
+- An open canopy is lost. A soldier lying prone is stood up to be thrown.
 
 | Blast (damage radius, knock at the centre) | Knocked down out to |
 |---|---|
@@ -178,8 +180,7 @@ and bots alike:
 - **Items**: `use_item` refuses everything; a reload or bandage in progress is interrupted.
 - **Vehicles**: they cannot board one.
 
-On the wire, `flags.stance` is `STANCE_DOWN` while they lie, and leaves it as they start to get up (a
-legless soldier who is down is still prone, which prediction works out from their `limbs`); the owner's
+On the wire, `flags.stance` is `STANCE_DOWN` while they lie, and leaves it as they start to get up; the owner's
 `vitals.down` carries the ticks left for prediction; and `motion` carries the throw, which launches the
 ragdoll and draws it along.
 
