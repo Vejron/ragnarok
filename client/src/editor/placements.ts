@@ -118,6 +118,7 @@ export const ITEM_KINDS: { item: number; name: string; count: number }[] = [
   { item: 1, name: 'Revolver', count: 1 },
   { item: 2, name: 'AK5', count: 1 },
   { item: 5, name: 'Sniper', count: 1 },
+  { item: 18, name: 'K98', count: 1 },
   { item: 7, name: 'Shotgun', count: 1 },
   { item: 3, name: 'Grenade', count: 2 },
   { item: 4, name: 'Bandage', count: 2 },

@@ -36,7 +36,7 @@ import type { ProjectileTrails } from '@/render/trails'
 import { crashBurst, scrapeSparks, type FxWorld } from '@/render/tyres'
 import { vehicleDef } from '@/sim/vehicles'
 import { EYE_HEIGHT, TITAN_RIDE_HEIGHT, TUPP_LASER_DAMAGE, TUPP_LASER_RANGE } from '@/sim/consts'
-import { hitscanGunFor, hitscanItemFor, ITEM_SNIPER, itemDef } from '@/sim/items'
+import { hitscanGunFor, hitscanItemFor, ITEM_AT_RIFLE, ITEM_SNIPER, itemDef } from '@/sim/items'
 import type { Surroundings } from '@/surroundings'
 import type { VehicleSounds } from '@/vehicleaudio'
 import type { WorldView } from '@/worldview'
@@ -301,17 +301,17 @@ export class Events {
   }
 
   /**
-   * A round flown here got to where the server said it struck, at `x`, `y`, `z`: sparks, or a sniper's
-   * burst, and the sound of what it struck, unless that was water or a window; one of the local player's
+   * A round flown here got to where the server said it struck, at `x`, `y`, `z`: sparks, or a sniper's or an
+   * AT rifle's burst, and the sound of what it struck, unless that was water or a window; one of the local player's
    * own chips the wall.
    */
   private bulletStruck(shooter: number, item: number, x: number, y: number, z: number) {
     const { effects, view, surroundings } = this.world
     const to = new Vector3(x, y, z)
     const throughGlass = view.glassStruck(x, y, z)
-    const sniper = item === ITEM_SNIPER
-    if (!surroundings.watery(to, sniper ? 0.45 : 0.25)) {
-      if (sniper) effects.burst(to, 0.8)
+    const heavy = item === ITEM_SNIPER || item === ITEM_AT_RIFLE
+    if (!surroundings.watery(to, heavy ? 0.45 : 0.25)) {
+      if (heavy) effects.burst(to, 0.8)
       else effects.pelletStrike(to)
       if (!throughGlass) this.struck(to)
     }

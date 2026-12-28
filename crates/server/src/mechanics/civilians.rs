@@ -28,8 +28,6 @@ pub struct Civilian {
     pub threat: [f32; 3],
     /// Ticks left standing with their hands up before they run.
     pub hands_up: u32,
-    /// Ticks left getting up off the ground after a knockdown (`GETUP_TICKS`): they stay where they are.
-    pub rising: u32,
     /// Ticks left lying there after the knockdown itself is over (`stunned`); `None` while they are
     /// not down, or before it is reckoned.
     pub lying: Option<u32>,
@@ -51,7 +49,7 @@ pub struct Civilian {
 
 impl Civilian {
     pub fn new(yaw: f32, threat: [f32; 3], hands_up: u32, slant: f32) -> Self {
-        Civilian { yaw, threat, hands_up, rising: 0, lying: None, goal: None, walk: Walk::new(), slant, afoot: 0, lain: 0, hurt: false, waited: 0, claimed: false }
+        Civilian { yaw, threat, hands_up, lying: None, goal: None, walk: Walk::new(), slant, afoot: 0, lain: 0, hurt: false, waited: 0, claimed: false }
     }
 }
 
@@ -94,6 +92,8 @@ const HURT_BELOW: f32 = 0.4;
 /// How long the knockdown that puts a badly hurt civilian on the ground lasts, ticks: they are
 /// kept down after it for as long as they wait.
 const HURT_DOWN: u8 = 60;
+/// What `Character::down` is kept at for one who lies on: a tick more than the last one lying.
+const LIES_ON: u8 = GETUP_TICKS + 2;
 /// How long a civilian knocked down lies there once the knockdown itself is over, seconds: at the
 /// least, more by how badly they are hurt, and more by chance.
 const STUNNED_MIN: f32 = 0.5;
@@ -159,7 +159,7 @@ fn badly_hurt(world: &World, id: u32) -> bool {
 fn think(world: &mut World, id: u32, civilian: &mut Civilian, dt: f32, viewers: &[[f32; 3]], crowd: &[(u32, [f32; 2])], budget: &mut usize) -> (InputFrame, bool) {
     let idle = InputFrame { yaw: to_mrad(civilian.yaw), view: world.tick as u16, ..Default::default() };
     let Some(player) = world.entities.get::<Player>(id) else { return (idle, true) };
-    let (at, down) = (player.character.position, player.character.down);
+    let (at, down, lying) = (player.character.position, player.character.down, player.character.lying());
     let unseen = viewers.iter().all(|v| distance_2d(*v, at) > UNSEEN);
     let ambulances = world.fleet.ambulance;
     let waits = |claimed: bool| ((if claimed { LIES_CLAIMED } else { LIES_WAITING }) * TICK_RATE as f32) as u32;
@@ -180,14 +180,13 @@ fn think(world: &mut World, id: u32, civilian: &mut Civilian, dt: f32, viewers: 
         }
         if civilian.waited <= waits(civilian.claimed) {
             if let Some(mut player) = world.entities.get_mut::<Player>(id) {
-                if down == 0 {
+                if !lying {
                     world.physics.knock_down(&mut player.character, HURT_DOWN);
                     player.interrupt();
-                } else if down <= 1 {
-                    player.character.down = 2;
+                } else if down < LIES_ON {
+                    player.character.down = LIES_ON;
                 }
             }
-            civilian.rising = GETUP_TICKS;
             return (idle, false);
         }
         (civilian.hurt, civilian.claimed) = (false, false);
@@ -196,22 +195,20 @@ fn think(world: &mut World, id: u32, civilian: &mut Civilian, dt: f32, viewers: 
     if unseen || civilian.afoot > (AFOOT_MAX * TICK_RATE as f32) as u32 {
         return (idle, true);
     }
-    // Knocked down: they lie there for as long as it takes them, and then get up where they are, as
-    // the getting up is drawn. Kept down meanwhile, which everyone sees as the knockdown going on.
-    if down > 0 {
-        let lying = *civilian.lying.get_or_insert_with(|| stunned(world, id));
-        if down <= 1 && lying > 0 {
-            civilian.lying = Some(lying - 1);
+    // Knocked down: they lie there for as long as it takes them, kept down meanwhile, which everyone
+    // sees as the knockdown going on, and then get up where they are.
+    if lying {
+        let left = *civilian.lying.get_or_insert_with(|| stunned(world, id));
+        if down < LIES_ON && left > 0 {
+            civilian.lying = Some(left - 1);
             if let Some(mut player) = world.entities.get_mut::<Player>(id) {
-                player.character.down = 2;
+                player.character.down = LIES_ON;
             }
         }
-        civilian.rising = GETUP_TICKS;
         return (idle, false);
     }
     civilian.lying = None;
-    if civilian.rising > 0 {
-        civilian.rising -= 1;
+    if down > 0 {
         return (idle, false);
     }
     if (world.tick + id).is_multiple_of(LOOK_EVERY)

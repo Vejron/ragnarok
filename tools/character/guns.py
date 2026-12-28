@@ -8,11 +8,15 @@ size, made of loose pieces (a stock, a barrel, a scope, a magazine) that touch w
 a headset finds it, and hands the faces back in the builder's gun space: metres from where the right
 hand holds it, x the gun's left, -y its muzzle end, z up (`build_parts`).
 
+One gun is not of the pack: the K98, which `k98.py` makes from its measurements in the same space.
+
 No Blender in here: `build_character.py` puts the faces on the right hand, and `build_pickups.py`
 writes them as the guns lying on the ground.
 """
 
 import os
+
+import k98
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guns")
 
@@ -44,6 +48,8 @@ GUNS = {
     "shotgun": dict(file="Shotgun_4", scale=0.17, grip=(0.12, -0.08)),
     # A snub-nosed revolver with a wooden grip.
     "revolver": dict(file="Revolver_4", scale=0.16, grip=(0.2, 0.15)),
+    # A Mauser K98, made from parts.
+    "k98": dict(made=k98.rifle),
 }
 
 
@@ -101,6 +107,8 @@ def fitted(name):
     its corners' places and its colour), `muzzle` (where the barrel ends), and `lens` (the middle of the
     scope's eye end and the glass's radius there, or None)."""
     spec = GUNS[name]
+    if "made" in spec:
+        return spec["made"]()
     verts, faces = read(spec["file"])
     for file, dx, dy in spec.get("add", []):
         more, more_faces = read(file)
@@ -148,7 +156,7 @@ if __name__ == "__main__":
     for name in GUNS:
         gun = fitted(name)
         m = gun["muzzle"]
-        print(f"{name}: muzzle ({m[0]:.3f}, {m[1]:.3f}, {m[2]:.3f}), {len(gun['body'])} + {len(gun['mag'])} faces")
+        print(f"{name}: muzzle ({m[0]:.3f}, {m[1]:.3f}, {m[2]:.3f}), {sum(len(corners) - 2 for corners, *_ in gun['body'] + gun['mag'])} triangles")
         if gun["lens"]:
             (x, y, z), r = gun["lens"]
             print(f"  lens: back {y - m[1]:.3f}, up {z - m[2]:.3f}, left {x - m[0]:.3f}, radius {r:.4f}")

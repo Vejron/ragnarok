@@ -97,6 +97,11 @@ pub fn rifle_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     hotbar_of(BOT_LOADOUT)
 }
 
+/// The same with a K98 in place of the AK5.
+pub fn k98_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
+    hotbar_of(BOT_LOADOUT.map(|item| if item == shared::items::ITEM_AK5 { shared::items::ITEM_K98 } else { item }))
+}
+
 /// The same for a bot that is to fight tanks: a Carl Gustaf in place of the flare gun.
 pub fn anti_tank_hotbar() -> [ItemSlot; HOTBAR_SLOTS] {
     hotbar_of(BOT_LOADOUT.map(|item| if item == shared::items::ITEM_FLARE { shared::items::ITEM_CARL_GUSTAF } else { item }))
@@ -669,7 +674,7 @@ impl Player {
     pub fn posture(&self) -> crate::entities::Posture {
         use crate::entities::Posture;
         let c = &self.character;
-        match (c.prone, c.down > 0) {
+        match (c.prone, c.lying()) {
             (true, _) => Posture::Lying { yaw: c.yaw },
             (false, true) => Posture::Down { yaw: c.yaw },
             _ if self.crouched() => Posture::Crouched,

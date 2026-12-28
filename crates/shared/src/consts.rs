@@ -57,7 +57,7 @@ pub use crate::vehicles::pe2::*;
 pub use crate::vehicles::army_jeep::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 143;
+pub const PROTOCOL_VERSION: u8 = 145;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -453,7 +453,7 @@ pub const STANCE_STANDING: u8 = 0;
 pub const STANCE_PRONE: u8 = 1;
 /// Hanging under an open parachute.
 pub const STANCE_CHUTE: u8 = 2;
-/// Knocked down by a blast: thrown, then lying helpless until `Character::down` runs out (SOLDIER.md#knockdown).
+/// Knocked down by a blast: thrown, then lying helpless until they start to get up (`Character::lying`, SOLDIER.md#knockdown).
 pub const STANCE_DOWN: u8 = 3;
 /// Hands up: a bot that has given in.
 pub const STANCE_SURRENDER: u8 = 4;
@@ -471,14 +471,21 @@ pub const STANCE_GHOST: u8 = 8;
 pub const STANCE_FORM: u8 = 9;
 /// A blast that throws a soldier at least this hard, m/s, knocks them down.
 pub const KNOCKDOWN_POWER: f32 = 7.0;
-/// Ticks they lie there once landed: this many at `KNOCKDOWN_POWER`, rising evenly to
-/// `KNOCKDOWN_MAX_TICKS` at `KNOCK_MAX_SPEED`.
+/// Ticks a bot or a civilian lies there once landed: this many at `KNOCKDOWN_POWER`, rising evenly to
+/// `KNOCKDOWN_MAX_TICKS` at `KNOCK_MAX_SPEED`. A person lies for `KNOCKDOWN_SETTLE_TICKS`.
 pub const KNOCKDOWN_MIN_TICKS: u8 = 48;
 pub const KNOCKDOWN_MAX_TICKS: u8 = 150;
-/// Ticks getting up off the ground takes once a knockdown is over (the `getup_back` and
-/// `getup_front` clips, the second at about twice the pace of Mixamo's): a mind that drives a soldier
-/// keeps them where they are meanwhile.
-pub const GETUP_TICKS: u32 = 120;
+/// Someone knocked down has come to rest once they slide no faster than this, m/s, and does not start
+/// getting up until this many ticks later, for the body to finish falling over. A person lies no
+/// longer than that.
+pub const KNOCKDOWN_REST_SPEED: f32 = 0.5;
+pub const KNOCKDOWN_SETTLE_TICKS: u8 = 4;
+/// Ticks getting up off the ground takes, the last of `Character::down` (the `getup_back` clip at the
+/// pace it was made at, and `getup_front` at about two and a half times Mixamo's): they are held where
+/// they are and can do nothing until they are on their feet.
+pub const GETUP_TICKS: u8 = 90;
+// The lying and the getting up are counted together, in a byte.
+const _: () = assert!(KNOCKDOWN_MAX_TICKS as u32 + GETUP_TICKS as u32 <= u8::MAX as u32);
 /// A round that hits above this height over the capsule centre hit the head: above the dummy's neck,
 /// 1.42 m over its feet.
 pub const HEAD_ZONE_Y: f32 = 0.57;

@@ -15,7 +15,7 @@ const TANKS: [usize; 2] = [1, 2];
 /// How many soldiers a garrison has besides those who ride, at least and at most: they walk there.
 const WALKERS: [usize; 2] = [0, 2];
 /// What its soldiers carry, one after the other.
-const KITS: [Kit; 6] = [Kit::AntiTank, Kit::Marksman, Kit::Rifle, Kit::Shotgun, Kit::Rifle, Kit::Marksman];
+const KITS: [Kit; 6] = [Kit::AntiTank, Kit::Marksman, Kit::Rifle, Kit::Shotgun, Kit::K98, Kit::Marksman];
 /// The officers of a side and the guards of its headquarters.
 const HEADQUARTERS: usize = 6;
 /// How long a vehicle waits for its troops and its gunner before it drives out without them, seconds.

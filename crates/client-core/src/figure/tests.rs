@@ -832,7 +832,7 @@ fn the_gait_is_heard_working_the_gun_through_a_reload() {
 fn each_gun_takes_as_long_to_reload_as_its_reload_clip_runs() {
     let rig = soldier();
     for (item, clip) in
-        [(ITEM_AK5, "reload"), (ITEM_SNIPER, "reload"), (ITEM_AT_RIFLE, "reload"), (ITEM_SHOTGUN, "reload_shell"), (ITEM_REVOLVER, "pistol_reload")]
+        [(ITEM_AK5, "reload"), (ITEM_SNIPER, "reload"), (ITEM_K98, "reload"), (ITEM_AT_RIFLE, "reload"), (ITEM_SHOTGUN, "reload_shell"), (ITEM_REVOLVER, "pistol_reload")]
     {
         let seconds = f64::from(def(item).unwrap().reload_ticks) / f64::from(shared::consts::TICK_RATE);
         let duration = f64::from(rig.clips[rig.clip(clip).unwrap()].duration);

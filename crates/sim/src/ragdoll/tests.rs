@@ -76,7 +76,7 @@ fn the_pelvis_is_pulled_to_where_the_soldier_is() {
     let physics = flat();
     let mut dolls = Ragdolls::new();
     dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], [10.0, 4.0, 0.0], [0.0, 0.0, -5.0], 0);
-    dolls.set_target(1, [3.0, 0.85, 1.0]);
+    dolls.set_target(1, [3.0, 0.85, 1.0], [0.0; 2]);
     run(&mut dolls, &physics, 3.0);
     let pelvis = pose_of(&dolls, 1)[PELVIS];
     assert!((pelvis[0] - 3.0).hypot(pelvis[2] - 1.0) < 0.5, "{pelvis:?}");
@@ -188,7 +188,7 @@ fn an_untethered_ragdoll_comes_to_rest_and_says_so() {
     for n in 0..60 {
         let mut dolls = Ragdolls::new();
         dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], [5.0 + n as f32 * 0.1, 4.0, 0.0], [0.0, 0.0, -5.0], 0);
-        dolls.set_target(1, [0.0, 0.85, 0.0]);
+        dolls.set_target(1, [0.0, 0.85, 0.0], [0.0; 2]);
         dolls.clear_target(1);
         run(&mut dolls, &physics, 0.1);
         assert!(!dolls.asleep(1), "still flying");
@@ -267,7 +267,7 @@ fn no_ragdoll_of_many_leaps_up_from_where_it_lies() {
         dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], velocity, spin, 0);
         // Every other is alive, and pulled to where the server has it.
         if n % 2 == 0 {
-            dolls.set_target(1, [velocity[0] * 0.35, 0.85, velocity[2] * 0.35]);
+            dolls.set_target(1, [velocity[0] * 0.35, 0.85, velocity[2] * 0.35], [0.0; 2]);
         }
         let mut speed = f32::MAX;
         for _ in 0..240 {
@@ -315,7 +315,7 @@ fn a_body_let_go_of_is_pulled_no_more() {
     let physics = flat();
     let mut dolls = Ragdolls::new();
     dolls.spawn(&physics, 1, &standing(0.0), [1.0, 0.0, 0.0], [0.0; 3], [0.0; 3], 0);
-    dolls.set_target(1, [5.0, 0.85, 0.0]);
+    dolls.set_target(1, [5.0, 0.85, 0.0], [0.0; 2]);
     run(&mut dolls, &physics, 0.1);
     dolls.clear_target(1);
     run(&mut dolls, &physics, 4.0);

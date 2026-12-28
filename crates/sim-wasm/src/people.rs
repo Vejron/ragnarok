@@ -500,7 +500,7 @@ impl People {
                     && let Some(carriage) = carriage
                 {
                     let (at, turn) = posing.model_place();
-                    dolls.ease(id, time, carriage, posing, at, turn, pose);
+                    dolls.get_up(id, time, carriage, posing, at, turn, pose);
                 }
                 for (local, out) in pose.iter().zip(locals.chunks_exact_mut(LOCAL)) {
                     out[..3].copy_from_slice(&local.translation);

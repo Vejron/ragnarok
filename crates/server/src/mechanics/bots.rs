@@ -52,7 +52,7 @@ use super::life::open_ground;
 use super::npcs::turn_towards;
 use crate::game::{Bot, BotMode, Damaged, Noise, Player, Rest, Role, Squad, Threat, Walk, World};
 use shared::consts::*;
-use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
+use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
 use shared::vehicles::vehicle_def;
 use shared::protocol::{InputFrame, ItemSlot};
 use shared::quant::to_mrad;
@@ -228,6 +228,7 @@ fn hold_distance(item: u8) -> f32 {
     match item {
         ITEM_SHOTGUN => 5.0,
         ITEM_AK5 => 15.0,
+        ITEM_K98 => 25.0,
         ITEM_SNIPER => 35.0,
         ITEM_CARL_GUSTAF | ITEM_AT_RIFLE => 60.0,
         _ => 12.0,
@@ -245,7 +246,7 @@ fn anti_tank(slot: &ItemSlot) -> bool {
 
 /// The slot to fight `threat` with at `distance`. A tank only with an anti-tank weapon (`None` when it
 /// has none); a vehicle a rifle can reach with one past `ANTI_TANK_PAST`, if it has one. Otherwise the
-/// shotgun up close, else the AK5, the revolver or the sniper, whichever it has, else any gun but the
+/// shotgun up close, else the AK5, the K98, the revolver or the sniper, whichever it has, else any gun but the
 /// anti-tank ones. `None` when it has no gun. Holding the shotgun it keeps it a little past where it
 /// would take it up, so it does not swap back and forth at the edge.
 fn pick_gun(hotbar: &[ItemSlot; HOTBAR_SLOTS], distance: f32, current: u8, threat: Threat) -> Option<u8> {
@@ -258,7 +259,7 @@ fn pick_gun(hotbar: &[ItemSlot; HOTBAR_SLOTS], distance: f32, current: u8, threa
     let slot_of = |item: u8| hotbar.iter().position(|slot| slot.item == item).map(|i| i as u8);
     let holds_shotgun = hotbar.get(current as usize).is_some_and(|slot| slot.item == ITEM_SHOTGUN);
     let close = distance < if holds_shotgun { SHOTGUN_OUT } else { SHOTGUN_IN };
-    let order = if close { [ITEM_SHOTGUN, ITEM_AK5, ITEM_REVOLVER, ITEM_SNIPER] } else { [ITEM_AK5, ITEM_REVOLVER, ITEM_SNIPER, ITEM_SHOTGUN] };
+    let order = if close { [ITEM_SHOTGUN, ITEM_AK5, ITEM_K98, ITEM_REVOLVER, ITEM_SNIPER] } else { [ITEM_AK5, ITEM_K98, ITEM_REVOLVER, ITEM_SNIPER, ITEM_SHOTGUN] };
     order.into_iter().find_map(slot_of).or_else(|| hotbar.iter().position(|slot| def(slot.item).is_some_and(|d| d.kind == ItemKind::Gun) && !anti_tank(slot)).map(|i| i as u8)).or(anti)
 }
 

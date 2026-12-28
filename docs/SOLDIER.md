@@ -128,11 +128,11 @@ The legs' effects are `legged()` in `crates/sim/src/lib.rs`. The server copies t
 
 ## Knockdown
 
-A blast, or a car, that throws a soldier hard enough knocks them down: they fly, land and lie helpless
-for a moment, then get up. Everyone sees them tumble as a ragdoll, and every death is a ragdoll too
-([PEOPLE.md](PEOPLE.md#ragdolls)). Civilians are knocked down, thrown and killed as soldiers are, and
-stand still while they get up (`GETUP_TICKS`). An ape is knocked down as well
-([APE.md](APE.md#the-movement)).
+A blast, or a car, that throws a soldier hard enough knocks them down: they fly, land, slide to rest and
+get up where they lie. A person gets up as soon as they have come to rest; a bot lies there for a moment
+first. Everyone sees them tumble as a ragdoll, and every death is a ragdoll too
+([PEOPLE.md](PEOPLE.md#ragdolls)). Civilians are knocked down, thrown and killed as soldiers are. An ape
+is knocked down as well ([APE.md](APE.md#the-movement)).
 
 ### When, and for how long
 
@@ -140,12 +140,17 @@ stand still while they get up (`GETUP_TICKS`). An ape is knocked down as well
   `blast_at` and `blast_push` in `crates/server/src/mechanics/combat.rs`). The push is
   `knock × (1 − (distance / reach)²)`, at most `KNOCK_MAX_SPEED` (20 m/s), plus a hop, so it still knocks
   soldiers down well outside where the blast hurts. Cover takes its share off ([Body parts](#body-parts)).
-- **A push of at least `KNOCKDOWN_POWER`** (7 m/s) knocks them down (`shared::movement::knockdown_ticks`):
-  for `KNOCKDOWN_MIN_TICKS` (48, 0.8 s) at 7 m/s, rising evenly to `KNOCKDOWN_MAX_TICKS` (150, 2.5 s) at
-  20 m/s. The count only runs on the ground, so the flight comes on top. A weaker push only shoves.
+- **A push of at least `KNOCKDOWN_POWER`** (7 m/s) knocks them down. A weaker one only shoves.
+- **How long they lie there** (`mechanics::lies_for`) only counts on the ground, so the flight comes on top:
+  - A person lies until they have come to rest: `KNOCKDOWN_SETTLE_TICKS` after they slide no faster than
+    `KNOCKDOWN_REST_SPEED`, 0.5 to 0.7 s after landing.
+  - A bot, a zombie or a civilian lies for `KNOCKDOWN_MIN_TICKS` (48, 0.8 s) at 7 m/s, rising evenly to
+    `KNOCKDOWN_MAX_TICKS` (150, 2.5 s) at 20 m/s (`shared::movement::knockdown_ticks`).
+- **Getting up** takes `GETUP_TICKS` (90, 1.5 s) for everyone but an ape, as long as the clip of it. They
+  stay on the spot meanwhile.
 - **A car** that hits a soldier throws them at 1.1 times its speed (`knock_players` in
-  `mechanics/vehicles.rs`). Any car going 2 m/s or more knocks them down, for the full 2.5 s from 18 m/s
-  (65 km/h). What it takes off rises with the square of the speed over 3 m/s, to all of a soldier's
+  `mechanics/vehicles.rs`). Any car going 2 m/s or more knocks them down, a bot for the full 2.5 s from
+  18 m/s (65 km/h). What it takes off rises with the square of the speed over 3 m/s, to all of a soldier's
   health at 25 m/s (90 km/h): about 6 % at 30 km/h, 30 % at 54 km/h and 60 % at 72 km/h.
 - **Bailing out** of a four-wheeled car faster than `BAIL_SPEED` (6 m/s) throws the soldier out at its
   speed and knocks them down for as long as that speed would ([VEHICLES.md](VEHICLES.md)).
@@ -163,7 +168,9 @@ stand still while they get up (`GETUP_TICKS`). An ape is knocked down as well
 
 ### What it takes away
 
-While `Character::down > 0` (`crates/sim/src/lib.rs`), for players and bots alike:
+`Character::down` (`crates/sim/src/lib.rs`) counts the ticks until they are on their feet: lying
+(`Character::lying`) until the last `GETUP_TICKS`, which are the getting up. While it is over 0, for players
+and bots alike:
 
 - **Movement**: input is replaced by nothing, facing as they were. Gravity, the throw and collisions
   carry on, and on the ground the throw slides to a stop at `KNOCK_KEEP_GROUND`. The server and the
@@ -171,9 +178,10 @@ While `Character::down > 0` (`crates/sim/src/lib.rs`), for players and bots alik
 - **Items**: `use_item` refuses everything; a reload or bandage in progress is interrupted.
 - **Vehicles**: they cannot board one.
 
-On the wire, `flags.stance` is `STANCE_DOWN` while knocked down (a legless soldier who is down is still
-prone, which prediction works out from their `limbs`); the owner's `vitals.down` carries the ticks left
-for prediction; and `motion` carries the throw, which launches the ragdoll.
+On the wire, `flags.stance` is `STANCE_DOWN` while they lie, and leaves it as they start to get up (a
+legless soldier who is down is still prone, which prediction works out from their `limbs`); the owner's
+`vitals.down` carries the ticks left for prediction; and `motion` carries the throw, which launches the
+ragdoll and draws it along.
 
 ## Swimming
 
@@ -373,6 +381,7 @@ height over its bore:
 | Revolver | 0.78 | 0.03 | At arm's length |
 | Ak 5, Psg 90 | 0.78, 1.02 | 0.125, 0.115 | Over the top of the scope: aiming with them goes on in behind its lens ([PEOPLE.md](PEOPLE.md#scopes)) |
 | AT rifle | 1.25 | 0.09 | Over the barrel |
+| K98 | 1.1 | 0.045 | Over the notch of its rear sight and the post at the muzzle |
 
 The Carl Gustaf has no sight eye: its shoulder pose does not hold the tube level, so the eye stays in the
 head.

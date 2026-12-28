@@ -272,6 +272,7 @@ export const WEAPON_GMLRS = 43
  * a kill.
  */
 export const WEAPON_SMASH = 44
+export const WEAPON_K98 = 45
 
 /**
  * `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes

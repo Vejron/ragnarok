@@ -185,6 +185,7 @@ fn hit(world: &mut World, id: u32, card: Card, position: [f32; 3], velocity: [f3
     let before = health(world);
     super::life::damage_entity(world, victim, super::life::Harm::new(amount, attacker, WEAPON_DISC).from(card.last));
     let hurt = health(world) < before;
+    let down = super::lies_for(world, victim, KNOCKDOWN_POWER);
     // Whoever it could not hurt (the thrower's own side) it does not knock over either.
     if hurt
         && speed >= DISC_KNOCKDOWN_SPEED
@@ -198,7 +199,7 @@ fn hit(world: &mut World, id: u32, card: Card, position: [f32; 3], velocity: [f3
         character.vy = KNOCK_HOP;
         character.grounded = false;
         character.ride = 0;
-        world.physics.knock_down(character, KNOCKDOWN_MIN_TICKS);
+        world.physics.knock_down(character, down);
         player.interrupt();
     }
     // Off them it falls: back the way it came, with most of its speed gone.

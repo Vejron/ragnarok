@@ -435,7 +435,7 @@ impl Figures {
             lowered = ik.lay(layer, posing, &Told::of(figure, near, false), Some(ground), locals);
             if let (Some(time), Some(carriage)) = (rising, carriage.as_ref()) {
                 let (at, turn) = posing.model_place();
-                dolls.ease(id, time, carriage, posing, at, turn, locals);
+                dolls.get_up(id, time, carriage, posing, at, turn, locals);
             }
         } else if posed || locals.is_empty() {
             if posed {
@@ -804,15 +804,23 @@ mod tests {
         assert!(up[0].1.ragdoll.is_none() && playing(&figures, 1)[0].0.starts_with("getup"), "{:?}", playing(&figures, 1));
         let (eased, unease) = (drawn_at(&figures, &up[0], alive.seen.position, "hips"), drawn_at(&clips, &twin[0], alive.seen.position, "hips"));
         assert!(distance(eased, left) < 0.05 && distance(unease, left) > 0.1, "the hips at {eased:?}, left at {left:?}, the clip's at {unease:?}");
-        for _ in 0..(f64::from(looks::ragdolls::GETUP_BLEND) / f64::from(DT)) as usize + 1 {
+        // Eased into the clips' pose, they are carried from where they lay to where the server has them
+        // over the rest of the getting up.
+        let mut aside = 1.0;
+        while figures.gaits[&1].figure.rising().is_some() {
             clips = figures.clone();
             let up = frame(&mut figures, &mut dolls, &physics, &[alive]);
             let twin = frame(&mut clips, &mut Dolls::default(), &physics, &[alive]);
             if figures.gaits[&1].figure.rising().is_some_and(|time| time >= f64::from(looks::ragdolls::GETUP_BLEND)) {
-                assert_eq!(up[0].0, twin[0].0, "eased all the way into the clips");
+                let turned = [0, 1, 2, 4, 5, 6, 8, 9, 10];
+                let same = up[0].0.iter().zip(&twin[0].0).all(|(a, b)| turned.iter().all(|&k| (a[k] - b[k]).abs() < 1e-3));
+                assert!(same, "posed as the clips have them");
+                let off = distance(drawn_at(&figures, &up[0], alive.seen.position, "hips"), drawn_at(&clips, &twin[0], alive.seen.position, "hips"));
+                assert!(off <= aside + 1e-3, "drawn back from {aside} m off to {off} m");
+                aside = off;
             }
         }
-        assert!(figures.gaits[&1].figure.rising().is_some_and(|time| time >= f64::from(looks::ragdolls::GETUP_BLEND)));
+        assert!(aside < 0.01, "up {aside} m from where the server has them");
     }
 
     #[test]

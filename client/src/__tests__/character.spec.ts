@@ -67,7 +67,7 @@ describe('Character holding things', () => {
         expect(c.asset!.clips.has(prefix + name), prefix + name).toBe(true)
       }
     }
-    for (const name of ['weapon_ak5', 'weapon_sniper', 'weapon_shotgun', 'weapon_at_rifle', 'weapon_revolver', 'weapon_grenade', 'weapon_bandage', 'weapon_ak5_mag', 'mag_ak5', 'muzzle_ak5', 'muzzle_sniper', 'muzzle_shotgun', 'muzzle_at_rifle', 'muzzle_revolver', 'muzzle_carl_gustaf']) {
+    for (const name of ['weapon_ak5', 'weapon_sniper', 'weapon_k98', 'weapon_shotgun', 'weapon_at_rifle', 'weapon_revolver', 'weapon_grenade', 'weapon_bandage', 'weapon_ak5_mag', 'mag_ak5', 'muzzle_ak5', 'muzzle_sniper', 'muzzle_k98', 'muzzle_shotgun', 'muzzle_at_rifle', 'muzzle_revolver', 'muzzle_carl_gustaf']) {
       expect(c.asset!.scene.getObjectByName(name), name).toBeTruthy()
     }
     c.dispose()

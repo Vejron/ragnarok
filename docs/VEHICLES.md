@@ -771,7 +771,7 @@ vehicle never drives or collides with:
 
 A round's `Pen` is millimetres at the muzzle falling to a figure at a range, a kind (`Ball`, `Ap`, `He`) and a
 calibre, on the `ItemDef`, the mount's `Fire`, or by projectile (`projectiles::pen_of`). A revolver goes
-through 4 mm, the AK5 8, the sniper's AP 12, the AT rifle's 40 (a tank's sides and rear). A tank's AP shell
+through 4 mm, the AK5 8, the K98 9, the sniper's AP 12, the AT rifle's 40 (a tank's sides and rear). A tank's AP shell
 goes through 90 mm and kills whoever it strikes; its HE only 15 but bursts big. Bombs, mortars and cannon
 shells are HE.
 

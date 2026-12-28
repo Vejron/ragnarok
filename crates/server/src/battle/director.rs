@@ -24,7 +24,7 @@ use platoon::Platoon;
 
 use super::{Battle, Enlisted, Place, SIDES, Told, count, counter, merit, spotting};
 use crate::entities::{Respawn, With};
-use crate::game::{Bot, Crew, Drill, Game, Player, Rest, Seats, Vehicle, World, anti_tank_hotbar, marksman_hotbar, medic_hotbar, rifle_hotbar, shotgun_hotbar, starting_hotbar};
+use crate::game::{Bot, Crew, Drill, Game, Player, Rest, Seats, Vehicle, World, anti_tank_hotbar, k98_hotbar, marksman_hotbar, medic_hotbar, rifle_hotbar, shotgun_hotbar, starting_hotbar};
 use crate::mechanics::{DRIVER, Graph, Screen, alight, disabled, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
 use shared::consts::{AMV_RANGE_MAX, BLUE_COLOR, KIND_AMV, KIND_ARMY_JEEP, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
@@ -65,9 +65,13 @@ fn carries(kind: u8) -> bool {
     !lobs(kind) && def.exit.is_some() && def.seats > 2 && gunner_seat(kind).is_some()
 }
 
-/// What the troop in seat `index` of a carrier or a helicopter carries: the first of them a Carl Gustaf.
-fn rifles(index: usize) -> Kit {
-    if index == 2 { Kit::AntiTank } else { Kit::Rifle }
+/// What the troop in seat `index` of a carrier or a helicopter carries: the first of them a Carl Gustaf, and the second a K98 where `k98` says so.
+fn rifles(index: usize, k98: bool) -> Kit {
+    match index {
+        2 => Kit::AntiTank,
+        3 if k98 => Kit::K98,
+        _ => Kit::Rifle,
+    }
 }
 
 /// The posts of the crew of vehicle `unit`, and of the troops who ride in it if any do, for one parked at `spot` facing `yaw`: they are beside
@@ -79,7 +83,7 @@ fn crewed(unit: &Unit, index: usize, number: usize, spot: [f32; 2], yaw: f32) ->
     let home = |back: f32| [spot[0] + cos * 3.6 + sin * back, spot[1] - sin * 3.6 + cos * back];
     let post = |what: &str, seat: usize| Post { medic, kit: if medic { Kit::Bandages } else { Kit::Rifle }, ..Post::new(format!("{name} {number} {what}"), home(1.5 * seat as f32), Some((index, seat))) };
     let gunner = Post { home: home(1.5), ..post(if medic { "medic" } else { "gunner" }, gunner_seat(unit.kind).unwrap_or(1)) };
-    let troops = if unit.troops { (2..vehicle_def(unit.kind).seats).map(|seat| Post { kit: rifles(seat), ..post("rifle", seat) }).collect() } else { Vec::new() };
+    let troops = if unit.troops { (2..vehicle_def(unit.kind).seats).map(|seat| Post { kit: rifles(seat, number.is_multiple_of(2)), ..post("rifle", seat) }).collect() } else { Vec::new() };
     (vec![post("driver", DRIVER), gunner], troops)
 }
 
@@ -99,6 +103,8 @@ impl Army {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kit {
     Rifle,
+    /// A K98 in place of the AK5.
+    K98,
     /// A Carl Gustaf beside the rifle.
     AntiTank,
     Marksman,
@@ -111,6 +117,7 @@ impl Kit {
     fn hotbar(self) -> [shared::protocol::ItemSlot; shared::items::HOTBAR_SLOTS] {
         match self {
             Kit::Rifle => rifle_hotbar(),
+            Kit::K98 => k98_hotbar(),
             Kit::AntiTank => anti_tank_hotbar(),
             Kit::Marksman => marksman_hotbar(),
             Kit::Shotgun => shotgun_hotbar(),
@@ -639,7 +646,7 @@ impl Director {
             game.world.entities.insert(vid, Enlisted(team));
             let unit = self.units[side].len();
             self.units[side].push(Unit::new(vid, KIND_HUEY));
-            let post = |what: &str, index: usize| Post { kit: rifles(index), ..Post::new(format!("{} {} {what}", vehicle_def(KIND_HUEY).name, n + 1), stand(&game.world, base, n + index), Some((unit, index))) };
+            let post = |what: &str, index: usize| Post { kit: rifles(index, true), ..Post::new(format!("{} {} {what}", vehicle_def(KIND_HUEY).name, n + 1), stand(&game.world, base, n + index), Some((unit, index))) };
             pilots.extend([post("pilot", DRIVER), post("gunner", gunner_seat(KIND_HUEY).unwrap_or(1))]);
             troops.extend((2..vehicle_def(KIND_HUEY).seats).map(|index| post("rifle", index)));
         }
@@ -660,7 +667,7 @@ impl Director {
         let clear: Vec<[f32; 2]> = spots(&game.world, base, RANKS).into_iter().filter(|&spot| stood.iter().all(|&at| far(at, spot) > 6.0) && pads.iter().all(|&at| far(at, spot) > PAD_ON_FOOT)).take(self.army.infantry + self.army.drones).collect();
         let mut clear = clear.into_iter();
         let operators: Vec<Post> = clear.by_ref().take(self.army.drones).enumerate().map(|(n, home)| Post { operator: true, kit: Kit::Drones, ..Post::new(format!("Drone operator {}", n + 1), home, None) }).collect();
-        let foot = clear.enumerate().map(|(n, home)| Post { kit: if n.is_multiple_of(FOOT_SQUAD) { Kit::AntiTank } else { Kit::Rifle }, ..Post::new(format!("Rifleman {}", n + 1), home, None) });
+        let foot = clear.enumerate().map(|(n, home)| Post { kit: rifles(2 + n % FOOT_SQUAD, true), ..Post::new(format!("Rifleman {}", n + 1), home, None) });
         self.posts[side] = crews.into_iter().chain(pilots).chain(troops).chain(operators).chain(foot).collect();
         squad::muster(&mut self.posts[side], &self.units[side]);
         tracing::info!(side, vehicles = self.units[side].len(), soldiers = self.posts[side].len(), "army mustered");

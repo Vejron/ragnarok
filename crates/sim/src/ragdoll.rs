@@ -76,8 +76,8 @@ const STRAIGHT: f32 = 0.15;
 
 /// Ragdoll parts never touch each other, of the same ragdoll or another: only the scenery.
 const PART_GROUP: Group = Group::GROUP_4;
-/// A body is pulled towards where the server has the soldier at this stiffness (1/s²) and damping (1/s), no harder
-/// than `TETHER_MOST` (m/s²), horizontally only: the ground decides the height.
+/// A body is pulled towards where the server has the soldier at this stiffness (1/s²), and towards going as fast as
+/// they do at this damping (1/s), no harder than `TETHER_MOST` (m/s²), horizontally only: the ground decides the height.
 const TETHER_STIFFNESS: f32 = 40.0;
 const TETHER_DAMPING: f32 = 10.0;
 const TETHER_MOST: f32 = 40.0;
@@ -168,8 +168,9 @@ impl<'a> Frames<'a> {
 
 struct Doll {
     parts: [Option<RigidBodyHandle>; PARTS],
-    /// Where the server has the soldier: the body is pulled until its pelvis is there.
-    target: Option<[f32; 3]>,
+    /// Where the server has the soldier, and how fast they go there along the ground (`[x, z]`, m/s): the
+    /// body is pulled along until its pelvis is there.
+    target: Option<([f32; 3], [f32; 2])>,
     /// Where each part was when it last moved more than `REST_DRIFT`, and how long it has stayed
     /// within that of there since, seconds: a body that only shivers in place has come to rest.
     rest: [Vector; PARTS],
@@ -328,10 +329,11 @@ impl Ragdolls {
         true
     }
 
-    /// Where the server has ragdoll `key`'s soldier now: the body is pulled until its pelvis is there.
-    pub fn set_target(&mut self, key: u32, target: [f32; 3]) {
+    /// Where the server has ragdoll `key`'s soldier now, and how fast they go along the ground (`[x, z]`,
+    /// m/s): the body is pulled along until its pelvis is there.
+    pub fn set_target(&mut self, key: u32, target: [f32; 3], velocity: [f32; 2]) {
         if let Some(doll) = self.dolls.get_mut(&key) {
-            doll.target = Some(target);
+            doll.target = Some((target, velocity));
         }
     }
 
@@ -483,11 +485,11 @@ impl Ragdolls {
     fn tether(&mut self) {
         for doll in self.dolls.values() {
             let mut pull = Vector::ZERO;
-            if let (Some(target), Some(pelvis)) = (doll.target, doll.parts[PELVIS].and_then(|handle| self.bodies.get(handle))) {
+            if let (Some((target, [vx, vz])), Some(pelvis)) = (doll.target, doll.parts[PELVIS].and_then(|handle| self.bodies.get(handle))) {
                 let bodies = || doll.parts.iter().flatten().filter_map(|&handle| self.bodies.get(handle));
                 let mass: f32 = bodies().map(|body| body.mass()).sum();
                 let velocity = bodies().map(|body| body.linvel() * body.mass()).sum::<Vector>() / mass.max(1.0);
-                pull = (Vector::from(target) - pelvis.translation()) * TETHER_STIFFNESS - velocity * TETHER_DAMPING;
+                pull = (Vector::from(target) - pelvis.translation()) * TETHER_STIFFNESS + (Vector::new(vx, 0.0, vz) - velocity) * TETHER_DAMPING;
                 pull.y = 0.0;
                 pull = pull.clamp_length_max(TETHER_MOST);
             }

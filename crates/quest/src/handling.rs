@@ -3,7 +3,7 @@
 //! else's are heard as their gait reloads it (`figures::Figures::handlings`).
 
 use shared::consts::{ONE_ARM_RELOAD, TICK_RATE};
-use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
+use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use std::collections::HashMap;
 
 /// A sound of a gun being worked (`GunHandling`).
@@ -68,7 +68,7 @@ const CYLINDER: [(f32, Handling); 4] = [(0.18, Handling::CylinderOut), (0.5, Han
 /// reloaded by hand (`RELOAD_CLIP`).
 fn heard_through(item: u8) -> &'static [(f32, Handling)] {
     match item {
-        ITEM_AK5 | ITEM_SNIPER | ITEM_AT_RIFLE => &MAGAZINE,
+        ITEM_AK5 | ITEM_SNIPER | ITEM_K98 | ITEM_AT_RIFLE => &MAGAZINE,
         ITEM_SHOTGUN => &SHELLS,
         ITEM_REVOLVER => &CYLINDER,
         _ => &[],

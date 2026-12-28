@@ -241,6 +241,8 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
         }
         let (power, falloff) = blast_push(blast.knock, reach, distance);
         let (power, falloff) = (power * exposed, falloff * exposed);
+        // Hard enough, it knocks them down: thrown, then lying there until they get up (SOLDIER.md#knockdown).
+        let down = super::lies_for(world, id, power);
         let mut player = world.entities.of_mut::<Player>(id);
         let c = &mut player.character;
         let flat = away[0].hypot(away[2]);
@@ -250,8 +252,6 @@ fn burst(world: &mut World, blast: Blast, direct: Option<Direct>, spare: Option<
         c.vy = BLAST_HOP_MIN + (BLAST_HOP - BLAST_HOP_MIN) * falloff;
         c.grounded = false;
         c.ride = 0;
-        // Hard enough, it knocks them down: thrown, then lying there a moment (SOLDIER.md#knockdown).
-        let down = shared::movement::knockdown_ticks(power);
         if down > 0 {
             world.physics.knock_down(c, down);
             player.interrupt();
@@ -916,8 +916,9 @@ fn sight(world: &World, shooter: u32, back: u32, origin: [f32; 3], dir: [f32; 3]
     met.or(wall)
 }
 
-/// Fires gun `item` from player `id`'s gun (their head, in a seat), towards what the crosshair is on.
-fn fire_gun(world: &mut World, id: u32, item: &ItemDef) {
+/// Fires gun `gun` (`ITEM_*`) from player `id`'s gun (their head, in a seat), towards what the crosshair is on.
+fn fire_gun(world: &mut World, id: u32, gun: u8) {
+    let Some(item) = def(gun) else { return };
     let Some(Aim { origin, dir, vehicle, back, reach }) = aim(world, id, item) else { return };
     let buttons = world.entities.get::<Player>(id).map_or(0, |player| player.input.buttons());
     make_shot(world, origin, Some(id), dir);
@@ -925,7 +926,6 @@ fn fire_gun(world: &mut World, id: u32, item: &ItemDef) {
     if item.projectile {
         // The round leaves the gun and flies on its own, so it takes time to arrive and drops a little.
         let velocity = dir.map(|v| v * BULLET_SPEED);
-        let gun = gun_for_weapon(item.weapon);
         let bullet_id = world.launch(Flying::new(PROJECTILE_BULLET, id, origin, velocity, (item.range / BULLET_SPEED * TICK_RATE as f32).ceil() as u32).aboard(vehicle).of(gun).rewound(back));
         // Clients fly it themselves from this: where, which way, how fast, and when.
         let [x, y, z] = origin.map(to_cm);
@@ -1328,7 +1328,7 @@ fn use_item(world: &mut World, id: u32) {
             if trigger && player.hands.fire_cooldown == 0 && !empty {
                 player.hands.fire_cooldown = item.cooldown_ticks;
                 player.hands.hotbar[slot].ammo -= 1;
-                fire_gun(world, id, &item);
+                fire_gun(world, id, held.item);
             }
         }
         ItemKind::Grenade | ItemKind::Launcher | ItemKind::Flare => {

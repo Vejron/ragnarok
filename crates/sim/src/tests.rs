@@ -540,10 +540,16 @@ fn a_fall_tumbles_on_and_stops() {
     let input = InputFrame { yaw: 1500, ..Default::default() };
     physics.move_character(&mut character, &input, TICK_DT);
     assert!(character.down > 0, "{character:?}");
-    while character.down > 0 {
+    while character.lying() {
         physics.move_character(&mut character, &input, TICK_DT);
     }
-    assert!(start - character.position[2] > 6.0, "{:?}", character.position);
+    let stopped = character.position;
+    assert!(start - stopped[2] > 6.0, "{stopped:?}");
+    // They get up only once the tumble is over, and stay there while they do.
+    while character.down > 0 {
+        physics.move_character(&mut character, &InputFrame { forward: 127, ..input }, TICK_DT);
+    }
+    assert!((character.position[2] - stopped[2]).abs() < 0.05, "{stopped:?} to {:?}", character.position);
 }
 
 #[test]

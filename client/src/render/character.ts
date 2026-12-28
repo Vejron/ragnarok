@@ -81,6 +81,8 @@ const SIGHTS: Record<string, { back: number; up: number; left: number }> = {
   // Over the top of the scope, a hand's breadth behind it: from here the view goes in behind its lens (`ScopeLens`).
   weapon_ak5: { back: 0.78, up: 0.125, left: 0 },
   weapon_sniper: { back: 1.02, up: 0.115, left: 0 },
+  // Over the plain sights, the rear one's notch and the post at the muzzle, far enough back that the bolt is whole in the view.
+  weapon_k98: { back: 1.1, up: 0.045, left: 0 },
   // Down the rib to the bead, high enough that the stock, dipping a little to the shoulder, stays under the eye.
   weapon_shotgun: { back: 0.85, up: 0.07, left: 0 },
   weapon_at_rifle: { back: 1.25, up: 0.09, left: 0 },

@@ -339,7 +339,7 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
         STANCE_DIVE
     } else if c.swimming {
         STANCE_SWIM
-    } else if c.down > 0 { STANCE_DOWN } else if player.surrendered { STANCE_SURRENDER } else if c.chute { STANCE_CHUTE } else if c.prone { STANCE_PRONE } else { STANCE_STANDING };
+    } else if c.lying() { STANCE_DOWN } else if player.surrendered { STANCE_SURRENDER } else if c.chute { STANCE_CHUTE } else if c.prone { STANCE_PRONE } else { STANCE_STANDING };
     let [x, y, z] = c.position.map(to_cm);
     let reach = c.ape.map(|ape| {
         let [[lx, ly, lz], [rx, ry, rz]] = ape.reach.map(|hand| hand.map(to_cm_i16));

@@ -242,15 +242,16 @@ pub fn bail(world: &mut World, id: u32) {
     let Some(vid) = world.entities.get::<Player>(id).and_then(|player| player.seat).map(|seat| seat.vehicle) else { return };
     let Some(pose) = world.physics.car_pose(vid) else { return };
     super::alight(world, id);
-    let Some(mut player) = world.entities.get_mut::<Player>(id) else { return };
     let speed = vec3_speed(&pose);
+    let down = super::super::lies_for(world, id, speed.max(KNOCKDOWN_POWER));
+    let Some(mut player) = world.entities.get_mut::<Player>(id) else { return };
     let out = [player.character.position[0] - pose.position[0], player.character.position[2] - pose.position[2]];
     let length = out[0].hypot(out[1]).max(1e-4);
     let character = &mut player.character;
     character.knock = [pose.velocity[0] + out[0] / length * BAIL_PUSH, pose.velocity[2] + out[1] / length * BAIL_PUSH];
     character.vy = BAIL_HOP;
     character.grounded = false;
-    world.physics.knock_down(character, shared::movement::knockdown_ticks(speed.max(KNOCKDOWN_POWER)));
+    world.physics.knock_down(character, down);
     player.interrupt();
     let share = ((speed - BAIL_HURT_FROM) / (BAIL_LETHAL - BAIL_HURT_FROM)).clamp(0.0, 1.0);
     let amount = (share * share * f32::from(PLAYER_MAX_HP)).round() as u8;

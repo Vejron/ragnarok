@@ -122,7 +122,7 @@ fn a_shot_at_the_ground_hits_nobody_and_ends_on_it() {
     let (mut game, shooter, target, _, _) = duel();
     game.world.entities.get_mut::<Player>(shooter).unwrap().input = InputFrame { seq: 1, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_FIRE, pitch: to_mrad(-0.8), view: 0, slot: 0, collective: 0, hands: None };
     game.world.shots.clear();
-    fire_gun(&mut game.world, shooter, ak5());
+    fire_gun(&mut game.world, shooter, ITEM_AK5);
     for _ in 0..10 {
         projectiles::step(&mut game.world, 1.0 / TICK_RATE as f32, Stage::Hands);
     }
@@ -591,6 +591,26 @@ fn the_revolver_needs_a_press_per_shot_and_hits_hard() {
     hold_slot(&mut game, shooter, &mut seq, 0, 1, 12);
     assert_eq!(game.world.entities.of::<crate::entities::Health>(target).hp, PLAYER_MAX_HP - 2 * revolver.damage);
     assert!(game.world.shots.iter().all(|shot| shot.weapon == WEAPON_REVOLVER) || game.world.shots.is_empty());
+}
+
+#[test]
+fn a_k98_fires_a_round_a_press_and_a_second_apart() {
+    let (mut game, shooter, target, mut seq, _) = duel();
+    let k98 = def(ITEM_K98).unwrap();
+    give(&mut game, shooter, 1, ITEM_K98, 1);
+    let fired = |game: &Game| k98.mag - game.world.entities.of::<Player>(shooter).hands.hotbar[1].ammo;
+    let aim = aim_for(&game, shooter, 0);
+    // The trigger held for longer than the bolt takes: one round.
+    for _ in 0..k98.cooldown_ticks + 10 {
+        press(&mut game, shooter, &mut seq, BUTTON_FIRE, 1, aim);
+    }
+    assert_eq!(fired(&game), 1);
+    assert_eq!(game.world.entities.of::<crate::entities::Health>(target).hp, PLAYER_MAX_HP - k98.damage);
+    // Pulled as fast as a finger goes: another at once, and the next when the bolt has been worked.
+    for tick in 0..k98.cooldown_ticks {
+        press(&mut game, shooter, &mut seq, if tick % 2 == 0 { 0 } else { BUTTON_FIRE }, 1, aim);
+    }
+    assert_eq!(fired(&game), 2);
 }
 
 #[test]
@@ -1262,7 +1282,7 @@ fn a_shotgun_pull_announces_every_pellet() {
     let (mut game, shooter, _, _, _) = duel();
     game.world.entities.get_mut::<Player>(shooter).unwrap().input = InputFrame { seq: 1, strafe: 0, forward: 0, yaw: 0, buttons: BUTTON_FIRE, pitch: to_mrad(AIM_20M), view: 0, slot: 4, collective: 0, hands: None };
     game.world.shots.clear();
-    fire_gun(&mut game.world, shooter, def(ITEM_SHOTGUN).unwrap());
+    fire_gun(&mut game.world, shooter, ITEM_SHOTGUN);
     let gun = def(ITEM_SHOTGUN).unwrap();
     let shots = &game.world.shots;
     assert_eq!(shots.len(), usize::from(gun.pellets));
@@ -1296,6 +1316,20 @@ fn a_gun_round_flies_and_is_announced_once_instead_of_listed_every_snapshot() {
     assert_eq!((spawn.id, spawn.shooter, spawn.item), (*bullet.0, shooter, ITEM_AK5));
     assert!((spawn.vz as f32 / 100.0 + BULLET_SPEED).abs() < 1.0, "fired along -Z at the bullet speed: {}", spawn.vz);
     assert!(game.seen_projectiles().is_empty(), "flown by the clients, not listed in every snapshot");
+}
+
+#[test]
+fn every_round_that_flies_is_the_gun_it_left() {
+    // The AT rifle's is credited as the sniper's, but goes through armour as its own.
+    for item in (1..ITEM_COUNT).filter(|&item| def(item).is_some_and(|gun| gun.kind == ItemKind::Gun && gun.projectile)) {
+        let (mut game, shooter, _, mut seq, _) = duel();
+        give(&mut game, shooter, 0, item, 1);
+        let aim = aim_for(&game, shooter, 0);
+        press(&mut game, shooter, &mut seq, BUTTON_FIRE, 0, aim);
+        let flying: Vec<u8> = game.world.in_flight().values().filter(|round| round.kind == PROJECTILE_BULLET).map(|round| round.item).collect();
+        assert_eq!(flying, [item]);
+        assert_eq!(game.world.bullets.iter().map(|spawn| spawn.item).collect::<Vec<_>>(), [item], "as its client flies it");
+    }
 }
 
 #[test]
@@ -1882,17 +1916,22 @@ fn down_of(game: &Game, id: u32) -> u8 {
 }
 
 #[test]
-fn a_blast_knocks_down_for_longer_the_closer_it_was_and_not_at_all_far_off() {
-    let mut downs = Vec::new();
+fn a_blast_knocks_a_bot_down_for_longer_the_closer_it_was_a_person_only_until_they_stop_and_neither_far_off() {
+    let (mut bots, mut people) = (Vec::new(), Vec::new());
     // The blast hurts out to 6 m and throws out to twice that.
     for away in [0.5, 7.0, 11.5] {
-        let (mut game, _, target, _, _) = duel();
-        shove(&mut game, target, away, KNOCK_MAX_SPEED);
-        downs.push(down_of(&game, target));
+        for (bot, downs) in [(true, &mut bots), (false, &mut people)] {
+            let (mut game, _, target, _, _) = duel();
+            if bot {
+                game.world.entities.insert(target, crate::game::Bot::new([0.0; 2], Vec::new()));
+            }
+            shove(&mut game, target, away, KNOCK_MAX_SPEED);
+            downs.push(down_of(&game, target));
+        }
     }
-    assert!(downs[0] > downs[1] && downs[1] > 0, "past where it hurts it still knocks down: {downs:?}");
-    assert_eq!(downs[2], 0, "at the edge of its reach it only shoves: {downs:?}");
-    assert!(downs[0] <= KNOCKDOWN_MAX_TICKS);
+    assert!(bots[0] > bots[1] && bots[1] > GETUP_TICKS, "past where it hurts it still knocks down: {bots:?}");
+    assert_eq!(people[..2], [GETUP_TICKS + KNOCKDOWN_SETTLE_TICKS; 2], "a person gets up as soon as they have stopped");
+    assert_eq!((bots[2], people[2]), (0, 0), "at the edge of its reach it only shoves");
 }
 
 #[test]
@@ -1904,7 +1943,7 @@ fn knocked_down_a_soldier_is_thrown_and_can_do_nothing_until_they_are_up() {
     shove(&mut game, target, 0.5, KNOCK_MAX_SPEED);
     assert!(down_of(&game, target) > 0);
     // Firing, walking and jumping all come to nothing while down.
-    let mut flew = 0;
+    let (mut flew, mut rising, mut stopped) = (0, 0, before);
     while down_of(&game, target) > 0 {
         seq += 1;
         // Up when the count runs out, and free to shoot then: a frame is played a tick after it is
@@ -1914,6 +1953,12 @@ fn knocked_down_a_soldier_is_thrown_and_can_do_nothing_until_they_are_up() {
         game.step();
         flew += 1;
         assert!(flew < 600, "never got up");
+        let character = game.world.entities.of::<Player>(target).character;
+        if character.lying() {
+            stopped = character.position;
+        } else if character.down > 0 {
+            rising += 1;
+        }
     }
     let after = game.world.entities.of::<Player>(target).character;
     assert_eq!(game.world.entities.of::<Player>(target).hands.hotbar[0].ammo, ammo, "not a shot fired");
@@ -1921,6 +1966,9 @@ fn knocked_down_a_soldier_is_thrown_and_can_do_nothing_until_they_are_up() {
     assert!(after.grounded);
     // Up again, they walk.
     let up = after.position;
+    let [slid, risen] = [up[0] - stopped[0], up[2] - stopped[2]];
+    assert!(slid.hypot(risen) < 0.05, "they got up where they had come to rest: {stopped:?} to {up:?}");
+    assert_eq!(rising, u32::from(GETUP_TICKS), "for as long as the clip lasts");
     hold(&mut game, target, &mut seq, 0.0, 0, 1);
     for _ in 0..30 {
         seq += 1;
@@ -2130,7 +2178,7 @@ fn lying_down_a_soldier_sees_and_shoots_from_the_head_at_the_front_of_their_body
 fn knocked_down_a_soldier_is_low_and_flat_where_they_lie() {
     let mut game = game();
     let (id, centre) = target(&mut game);
-    game.world.entities.get_mut::<Player>(id).unwrap().character.down = 30;
+    game.world.entities.get_mut::<Player>(id).unwrap().character.down = GETUP_TICKS + 30;
     let body = crate::mechanics::life::body(&game.world, id, 0).unwrap();
     assert!(body.lying.is_some());
     let floor = centre - STAND_CENTRE;

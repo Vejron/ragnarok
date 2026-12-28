@@ -13,7 +13,7 @@ use rapier3d::prelude::*;
 use shared::carve::{Shell, Tri};
 use shared::ghost::ghost_velocity;
 use shared::consts::*;
-use shared::movement::{begin_slide, decay_knock, desired_translation, knockdown_ticks, settle_vertical, slope_scale, spend_stamina, steer_chute, stones_scale, toggle_chute, wish_velocity};
+use shared::movement::{begin_slide, decay_knock, desired_translation, settle_vertical, slope_scale, spend_stamina, steer_chute, stones_scale, toggle_chute, wish_velocity};
 use shared::protocol::{InputFrame, LIMB_LEGS};
 use shared::quant::from_cm;
 use shared::ski::{SkiGround, SkiMap, bad_landing, over_crest, ski_flight, ski_step};
@@ -73,8 +73,9 @@ pub struct Character {
     pub winded: bool,
     /// The limbs it has lost (`LIMB_*`): one leg hops, none crawls. The server sets it; it does not change here.
     pub lost: u8,
-    /// Knocked down by a blast: ticks left lying helpless, counted only on the ground, so the flight
-    /// is extra. Nothing the player asks for happens meanwhile; they are thrown and slide to a stop.
+    /// Knocked down by a blast: ticks left until they are on their feet, counted only on the ground, so
+    /// the flight is extra. They lie (`lying`) until the last `GETUP_TICKS`, which are the getting up.
+    /// Nothing the player asks for happens meanwhile; they are thrown, slide to a stop and get up there.
     pub down: u8,
     /// On skis: `knock` is the skier's whole speed, and walking is off. The server sets it.
     pub skis: bool,
@@ -89,6 +90,26 @@ pub struct Character {
     /// alone, `knock` and `vy` its velocity, and its capsule is the ape's (`APE_CENTRE` over its
     /// feet). The server makes one of a soldier (`Physics::become_ape`).
     pub ape: Option<Ape>,
+}
+
+impl Character {
+    /// Knocked down and not yet getting up: thrown, or lying where they landed.
+    pub fn lying(&self) -> bool {
+        self.down > GETUP_TICKS
+    }
+
+    /// One tick on the ground of a knockdown (`down`). The last `KNOCKDOWN_SETTLE_TICKS` lying count only
+    /// once they have slid to rest (`KNOCKDOWN_REST_SPEED`), and getting up they stay on the spot.
+    fn recover(&mut self) {
+        let sliding = self.knock[0].hypot(self.knock[1]) > KNOCKDOWN_REST_SPEED;
+        if sliding && self.lying() && self.down <= GETUP_TICKS + KNOCKDOWN_SETTLE_TICKS {
+            return;
+        }
+        if self.down == GETUP_TICKS + 1 {
+            self.knock = [0.0, 0.0];
+        }
+        self.down = self.down.saturating_sub(1);
+    }
 }
 
 /// What an ape's hands were doing as its last tick ended.
@@ -1225,7 +1246,7 @@ impl Physics {
                 character.ski_strain = 0;
                 character.vy = SKI_FALL_HOP;
                 character.grounded = false;
-                self.knock_down(character, knockdown_ticks(speed.max(KNOCKDOWN_POWER)));
+                self.knock_down(character, KNOCKDOWN_SETTLE_TICKS);
             }
         } else if character.skis && !character.chute {
             // Thrown down on skis: a tumble that takes a while to stop.
@@ -1238,7 +1259,7 @@ impl Physics {
         }
         character.yaw = shared::quant::from_mrad(input.yaw);
         if grounded {
-            character.down = character.down.saturating_sub(1);
+            character.recover();
         }
     }
 
@@ -1409,13 +1430,13 @@ impl Physics {
         hit.map(|(_, hit)| (TERRAIN_TOP - hit.time_of_impact, [hit.normal.x, hit.normal.y, hit.normal.z]))
     }
 
-    /// Knocks `character` down for `ticks` (more if it already is): the canopy, if open, is lost, and
-    /// one lying prone is stood back up to be thrown, if there is room.
+    /// Knocks `character` down, to lie for `ticks` once landed (more if it already is) and then get up:
+    /// the canopy, if open, is lost, and one lying prone is stood back up to be thrown, if there is room.
     pub fn knock_down(&self, character: &mut Character, ticks: u8) {
         if ticks == 0 {
             return;
         }
-        character.down = character.down.max(ticks);
+        character.down = character.down.max(ticks.saturating_add(GETUP_TICKS));
         character.chute = false;
         if character.lost & LIMB_LEGS != LIMB_LEGS {
             self.change_stance(character, false);

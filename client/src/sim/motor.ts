@@ -1,5 +1,6 @@
 import init, { ClientSim, Soldier } from './wasm/sim'
 import { DAMAGE_TURRET, TURRET_GONE, type InputFrame } from '@/net/codec'
+import { GETUP_TICKS } from './consts'
 import type { Turn } from './rear'
 import type { TileRef } from '@/world'
 
@@ -28,7 +29,7 @@ export interface CharacterState {
   winded: boolean
   /** The limbs lost (`LIMB_*`): one leg hops, none crawls. The server's to change. */
   lost: number
-  /** Ticks of knockdown left: thrown by a blast and lying helpless, counted on the ground (SOLDIER.md#knockdown). */
+  /** Ticks of knockdown left until on their feet, counted on the ground: thrown and `lying`, then getting up (SOLDIER.md#knockdown). */
   down: number
   /** On skis: `knock` is all the speed, and walking is off. */
   skis: boolean
@@ -38,6 +39,11 @@ export interface CharacterState {
   swimming: boolean
   /** A ghost (SOLDIER.md#ghosts): flies through everything, `knock` and `vy` its velocity. The server's to change. */
   ghost: boolean
+}
+
+/** Whether they are knocked down and not yet getting up (`Character::lying`): a ragdoll has their body. */
+export function lying(state: CharacterState): boolean {
+  return state.down > GETUP_TICKS
 }
 
 /** The soldier as the game reads it, from what the WASM wrote into `soldier`. */

@@ -6,7 +6,7 @@ use crate::figure::far::mix_gait;
 use crate::figure::gait::{News, Seen, Table};
 use crate::figure::turns;
 use rig::{Joint, Mix};
-use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
+use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use std::f64::consts::PI;
 
 fn soldier() -> Rig {
@@ -182,6 +182,7 @@ fn every_joint_the_layer_reads_is_one_of_the_soldiers_and_nothing_stands_above_t
         "muzzle_ak5",
         "muzzle_at_rifle",
         "muzzle_carl_gustaf",
+        "muzzle_k98",
         "muzzle_revolver",
         "muzzle_shotgun",
         "muzzle_sniper",
@@ -195,7 +196,7 @@ fn every_joint_the_layer_reads_is_one_of_the_soldiers_and_nothing_stands_above_t
     assert!(ik.grips[..4].iter().all(Option::is_some));
     // Every gun has its muzzle, on the right hand as the grips are.
     let hand = rig.joint("hand_R");
-    for item in [ITEM_AK5, ITEM_SNIPER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_CARL_GUSTAF, ITEM_AT_RIFLE] {
+    for item in [ITEM_AK5, ITEM_SNIPER, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_CARL_GUSTAF, ITEM_AT_RIFLE] {
         let muzzle = ik.muzzles[usize::from(item)].unwrap_or_else(|| panic!("item {item} has no muzzle"));
         assert_eq!(rig.joints[muzzle].parent, hand, "item {item}");
     }
@@ -510,6 +511,7 @@ fn a_gun_held_ready_before_its_own_eyes_lies_along_the_look_with_the_left_hand_o
     for (item, muzzle, grip) in [
         (ITEM_AK5, "muzzle_ak5", Some("grip")),
         (ITEM_SNIPER, "muzzle_sniper", Some("grip")),
+        (ITEM_K98, "muzzle_k98", Some("grip")),
         (ITEM_SHOTGUN, "muzzle_shotgun", Some("grip")),
         (ITEM_AT_RIFLE, "muzzle_at_rifle", Some("grip")),
         (ITEM_REVOLVER, "muzzle_revolver", None),

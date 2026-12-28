@@ -286,6 +286,18 @@ fn it_leads_a_moving_target_and_aims_over_the_drop() {
 }
 
 #[test]
+fn it_fights_with_its_k98_rather_than_a_revolver_or_a_sniper() {
+    let mut game = game(false);
+    let bot = guard(&mut game, 0.5);
+    let items = [shared::items::ITEM_REVOLVER, shared::items::ITEM_SNIPER, shared::items::ITEM_K98, 0, 0];
+    game.world.entities.get_mut::<Player>(bot).unwrap().hands.hotbar = crate::game::hotbar_of(items);
+    let human = join(&mut game);
+    put(&mut game, human, [0.0, -40.0]);
+    run(&mut game, 0.5);
+    assert_eq!(game.world.entities.of::<Player>(bot).held().item, shared::items::ITEM_K98);
+}
+
+#[test]
 fn it_takes_the_shotgun_up_close_and_a_rifle_further_out() {
     let mut game = game(false);
     let bot = guard(&mut game, 0.5);

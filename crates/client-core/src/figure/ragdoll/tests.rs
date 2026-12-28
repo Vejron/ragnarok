@@ -9,8 +9,8 @@
 use super::*;
 use crate::figure::gait::{Figure, Seen, Table};
 use rig::Mix;
-use shared::consts::GETUP_TICKS;
-use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_HEAD, LIMB_ARM_L};
+use shared::consts::{GETUP_TICKS, KNOCKDOWN_SETTLE_TICKS};
+use shared::protocol::{DEATH_BLAST, DEATH_BODY, DEATH_HEAD, InputFrame, LIMB_ARM_L};
 use shared::world::{WORLD_VERSION, WorldFile};
 use std::collections::HashMap;
 
@@ -208,6 +208,49 @@ fn a_knockdown_is_a_ragdoll_until_up_then_it_gets_up() {
     assert!((up[1] - standing[1]).abs() < 0.1, "{up:?} against {standing:?}");
     assert!((up[0] - at[0]).hypot(up[2] - at[2]) < 0.3, "{up:?} over {at:?}");
     assert!(crowd.weight(1, "getup_back") < 0.5 && crowd.weight(1, "getup_front") < 0.5);
+}
+
+#[test]
+fn a_person_thrown_gets_up_as_their_body_comes_to_rest_and_from_where_it_lies() {
+    let physics = flat();
+    for (power, hop, way) in [(7.0f32, 4.0f32, 0.0f32), (12.0, 6.5, 2.1), (20.0, 7.0, 4.2)] {
+        let (mut crowd, mut dolls) = (Crowd::new(), Dolls::default());
+        // The server's soldier, thrown as a blast throws one.
+        let mut soldier = sim::Character { position: [0.0, sim::STANDING_Y, 0.0], grounded: true, ..Default::default() };
+        crowd.see(&mut dolls, 1, soldier.position.map(f64::from), false, false, [0.0; 3], 0);
+        crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
+        (soldier.knock, soldier.vy, soldier.grounded) = ([power * way.sin(), -power * way.cos()], hop, false);
+        physics.knock_down(&mut soldier, KNOCKDOWN_SETTLE_TICKS);
+        let (mut lay, mut before, mut rising, mut landed) = ([0.0; 3], [0.0; 3], 0, 0);
+        while soldier.down > 0 {
+            physics.step_character(&mut soldier, &InputFrame::default(), DT, 1.0, false, None);
+            landed += u32::from(soldier.grounded && soldier.lying());
+            assert!(landed < 60, "thrown at {power} m/s they lie there for a second");
+            crowd.see(&mut dolls, 1, soldier.position.map(f64::from), soldier.lying(), false, [f64::from(soldier.knock[0]), f64::from(soldier.vy), f64::from(soldier.knock[1])], 0);
+            crowd.frame(&mut dolls, Some(&physics), [0.0; 3]);
+            if soldier.lying() {
+                (before, lay) = (lay, crowd.joint(1, "hips"));
+                continue;
+            }
+            rising += 1;
+            if rising == 1 {
+                let speed = (lay[0] - before[0]).hypot(lay[2] - before[2]) / f64::from(DT);
+                assert!(speed < 1.5 && lay[1] < 0.4, "thrown at {power} m/s the body still goes {speed} m/s, {} m up", lay[1]);
+            } else if let Some(time) = crowd.kept[&1].figure.rising() {
+                let Crowd { carriage, posing, kept, .. } = &mut crowd;
+                let kept = kept.get_mut(&1).unwrap();
+                dolls.get_up(1, time, carriage, posing, kept.at, kept.turn, &mut kept.locals);
+                let hips = crowd.joint(1, "hips");
+                let off = (hips[0] - lay[0]).hypot(hips[2] - lay[2]);
+                assert!(rising > 20 || off < 0.15, "thrown at {power} m/s the body slides {off} m as it starts to get up");
+            }
+        }
+        // The last of these ticks finds them on their feet.
+        assert_eq!(rising - 1, u32::from(GETUP_TICKS), "held where they are for as long as the clip lasts");
+        let up = crowd.joint(1, "hips");
+        let off = (up[0] - f64::from(soldier.position[0])).hypot(up[2] - f64::from(soldier.position[2]));
+        assert!(off < 0.15, "and up where the server has them: {off} m off");
+    }
 }
 
 #[test]

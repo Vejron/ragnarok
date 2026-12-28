@@ -127,15 +127,15 @@ fn a_civilian_knocked_down_lies_there_and_gets_up_where_they_are_before_running_
     let blast = crate::mechanics::combat::Blast { point: [feet[0] - 1.0, feet[1] - 0.8, feet[2]], radius: 3.0, damage: 0.0, knock: 16.0, dir: [0.0, 1.0, 0.0], attacker: None, weapon: WEAPON_GRENADE };
     crate::mechanics::combat::blast(&mut game.world, blast);
     assert!(game.world.entities.of::<Player>(id).character.down > 0, "knocked down");
-    // Until the knockdown is over.
+    // Until they have lain there for as long as it takes them.
     let mut ticks = 0;
-    while game.world.entities.of::<Player>(id).character.down > 0 {
+    while game.world.entities.of::<Player>(id).character.lying() {
         game.step();
         ticks += 1;
         assert!(ticks < 10 * TICK_RATE, "never got up");
     }
     let up = at(&game, id);
-    for _ in 0..GETUP_TICKS - 2 {
+    while game.world.entities.of::<Player>(id).character.down > 0 {
         game.step();
     }
     let rising = at(&game, id);
@@ -185,7 +185,7 @@ fn knocked_for(game: &mut Game, id: u32) -> u32 {
     let blast = crate::mechanics::combat::Blast { point: [feet[0] - 1.0, feet[1] - 0.8, feet[2]], radius: 3.0, damage: 0.0, knock: 16.0, dir: [0.0, 1.0, 0.0], attacker: None, weapon: WEAPON_GRENADE };
     crate::mechanics::combat::blast(&mut game.world, blast);
     let mut ticks = 0;
-    while game.world.entities.of::<Player>(id).character.down > 0 {
+    while game.world.entities.of::<Player>(id).character.lying() {
         game.step();
         ticks += 1;
         assert!(ticks < 30 * TICK_RATE, "never got up");

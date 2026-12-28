@@ -58,8 +58,11 @@ export const ITEM_PUTTER = 15
 export const ITEM_DISC_DRIVER = 16
 export const ITEM_DISC_PUTTER = 17
 
+/** A Mauser K98, a bolt-action rifle with plain sights: a round a second, twelve to its magazine. */
+export const ITEM_K98 = 18
+
 /** One past the largest item id. */
-export const ITEM_COUNT = 18
+export const ITEM_COUNT = 19
 
 /** The input's `slot` with nothing in hand: the gun is slung, the hands are free. */
 export const SLOT_NONE = 255

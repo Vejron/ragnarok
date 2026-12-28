@@ -103,6 +103,14 @@ pub(crate) fn human(world: &World, id: u32) -> bool {
     !world.entities.has::<crate::game::Bot>(id) && !is_noncombatant(world, id) && !is_zombie(world, id)
 }
 
+/// How many ticks player `id` lies there once landed, thrown at `power` m/s (`Physics::knock_down`), or
+/// none if that leaves them on their feet: a bot or a civilian longer the harder it was, while a person
+/// gets up as soon as they have come to rest (SOLDIER.md#knockdown).
+pub(crate) fn lies_for(world: &World, id: u32, power: f32) -> u8 {
+    let ticks = shared::movement::knockdown_ticks(power);
+    if human(world, id) { ticks.min(shared::consts::KNOCKDOWN_SETTLE_TICKS) } else { ticks }
+}
+
 pub trait Mechanic: Send {
     /// Its name, for timings and logs.
     fn name(&self) -> &'static str {

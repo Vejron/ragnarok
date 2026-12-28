@@ -710,9 +710,10 @@ fn roadkill_damage(speed: f32) -> u8 {
 }
 
 /// How a car at `car` going at `velocity` throws someone at `at` it hits: their knock (`[x, z]`, m/s),
-/// how fast up, and the ticks they are knocked down. The direction leans on the car's heading with a
-/// little outward push; hit by a car that is going at all, they are knocked down, as a blast would (SOLDIER.md#knockdown).
-fn car_throw(car: [f32; 3], velocity: [f32; 3], at: [f32; 3]) -> ([f32; 2], f32, u8) {
+/// how fast up, and how hard a blast would have to be to knock them down as it does (`lies_for`), 0 if
+/// it does not. The direction leans on the car's heading with a little outward push; hit by a car that
+/// is going at all, they are knocked down, as a blast would (SOLDIER.md#knockdown).
+fn car_throw(car: [f32; 3], velocity: [f32; 3], at: [f32; 3]) -> ([f32; 2], f32, f32) {
     let speed = velocity[0].hypot(velocity[2]);
     let unit = |v: [f32; 2]| {
         let length = v[0].hypot(v[1]);
@@ -722,8 +723,8 @@ fn car_throw(car: [f32; 3], velocity: [f32; 3], at: [f32; 3]) -> ([f32; 2], f32,
     let direction = if speed > 1.0 { unit([ahead[0] * 0.75 + outward[0] * 0.25, ahead[1] * 0.75 + outward[1] * 0.25]) } else { outward };
     let power = (speed * KNOCK_SPEED_FACTOR).clamp(KNOCK_MIN_PUSH, KNOCK_MAX_SPEED);
     let vy = (KNOCK_HOP + KNOCK_HOP_PER_SPEED * speed).min(KNOCK_HOP_MAX);
-    let down = if speed >= CAR_KNOCKDOWN_SPEED { shared::movement::knockdown_ticks(power.max(KNOCKDOWN_POWER)) } else { 0 };
-    ([direction[0] * power, direction[1] * power], vy, down)
+    let floors = if speed >= CAR_KNOCKDOWN_SPEED { power.max(KNOCKDOWN_POWER) } else { 0.0 };
+    ([direction[0] * power, direction[1] * power], vy, floors)
 }
 
 /// Throws every standing player a car overlaps. The direction leans on the car's heading with a
@@ -745,9 +746,10 @@ fn knock_players(world: &mut World) {
             continue;
         }
         super::bots::startle(world, id);
-        let mut player = world.entities.of_mut::<Player>(id);
         let speed = hit.velocity[0].hypot(hit.velocity[2]);
-        let (knock, vy, down) = car_throw(hit.position, hit.velocity, player.character.position);
+        let (knock, vy, floors) = car_throw(hit.position, hit.velocity, world.entities.of::<Player>(id).character.position);
+        let down = super::lies_for(world, id, floors);
+        let mut player = world.entities.of_mut::<Player>(id);
         let character = &mut player.character;
         character.knock = knock;
         character.vy = vy;

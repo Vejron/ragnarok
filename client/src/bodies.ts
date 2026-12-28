@@ -8,7 +8,7 @@ import { STANCE_DOWN } from './sim/consts'
 import type { ChaseCam } from './render/chase'
 import type { Gore } from './render/gore'
 import { bleedingOf, limbName, lostOf } from './sim/limbs'
-import type { CharacterState, Vec3 } from './sim/motor'
+import { lying, type CharacterState, type Vec3 } from './sim/motor'
 import type { People } from './render/people'
 import type { Character } from './render/character'
 import type { Ape } from './render/ape'
@@ -117,7 +117,7 @@ export class Bodies {
       if (key === 0) {
         const local = me.state
         if (!local || !me.at) continue
-        const down = local.down > 0 && !me.seated
+        const down = lying(local) && !me.seated
         if (down && !this.wasDown) this.chase.kick(Math.min(0.6, Math.hypot(local.knock[0], local.knock[1]) / 30))
         this.wasDown = down
         body.fallen(down, me.dead, me.at, [local.knock[0], local.vy, local.knock[1]], local.lost)

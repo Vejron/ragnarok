@@ -139,7 +139,7 @@ impl Director {
         let (outposts, relief) = self.man_checkpoints(game, battle, side, &mut numbers);
         let officers = self.officers(&mut game.world, battle, side);
         // Those who only stand guard come last: as many of them are left out as there are people.
-        let guards = (0..self.army.infantry).map(|n| Post { kit: if n % FOOT_SQUAD == 1 { Kit::Marksman } else { Kit::Rifle }, beat: vec![field.world(GUARD_POSTS[n % GUARD_POSTS.len()])], ..Post::new(format!("Guard {}", n + 1), field.world(GUARD_POSTS[n % GUARD_POSTS.len()]), None) });
+        let guards = (0..self.army.infantry).map(|n| Post { kit: [Kit::Rifle, Kit::Marksman, Kit::K98, Kit::Rifle][n % FOOT_SQUAD], beat: vec![field.world(GUARD_POSTS[n % GUARD_POSTS.len()])], ..Post::new(format!("Guard {}", n + 1), field.world(GUARD_POSTS[n % GUARD_POSTS.len()]), None) });
         self.posts[side] = crews.into_iter().chain(outposts).chain(pilots).chain(officers).chain(troops).chain(relief).chain(guards).collect();
         squad::muster(&mut self.posts[side], &self.units[side]);
         tracing::info!(side, vehicles = self.units[side].len(), soldiers = self.posts[side].len(), "army mustered");

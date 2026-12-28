@@ -20,7 +20,7 @@ import { ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_NONE, fillsHands,
 import { backswingPhase, downswingPhase } from './render/golfclub'
 import { InputController, type PhoneApp } from './sim/input'
 import type { Character } from './render/character'
-import { loadSim, SimMotor, type CharacterState, type Neighbour, type VehiclePose } from './sim/motor'
+import { loadSim, lying, SimMotor, type CharacterState, type Neighbour, type VehiclePose } from './sim/motor'
 import { Terrain } from './sim/terrain'
 import { VehicleDriver, type DrivenPose, type Feet, type Fists, type Swing } from './sim/driver'
 import { carried } from './sim/rear'
@@ -1812,7 +1812,7 @@ export class Game {
     const door = this.seat && mount ? doorStep(mount, this.seat.kind, this.seat.index, this.seat.step, this.doorAt) : null
     if (sitting) me.seat(this.seatAt, this.seatTurn, this.input.yaw, this.input.pitch, dt, view?.stand === true, door)
     else me.update(position, flying ? local.yaw : lookYaw, vx, vz, local.grounded, dt, flying ? 0 : lookPitch, this.crouching || flying,
-      this.crouching && local.grounded && Math.hypot(local.knock[0], local.knock[1]) > SLIDE_MIN_SPEED, local.prone || local.down > 0, local.chute, local.vy)
+      this.crouching && local.grounded && Math.hypot(local.knock[0], local.knock[1]) > SLIDE_MIN_SPEED, local.prone || lying(local), local.chute, local.vy)
     this.shine(me)
     // The local player's own steps are heard in their head.
     for (const weight of me.takeSteps()) if (!sitting && this.player.alive) this.sounds.step(null, this.surroundings.stepGround(position[0]!, position[1]!, position[2]!), weight)

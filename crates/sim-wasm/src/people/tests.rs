@@ -19,7 +19,7 @@ fn on_foot(people: &mut People, x: f64, z: f64, vz: f64, dt: f64) {
 fn a_far_soldier_is_posed_and_placed_in_the_slot_it_is_drawn_in() {
     let mut people = people();
     let joints = people.joints();
-    assert_eq!(joints, 48);
+    assert_eq!(joints, 49);
     let head = people.joint("head");
     assert!(head >= 0 && people.joint("no such joint") == -1);
     // Soldier 2, its head gone, posed far off and drawn in slot 1 at (0, 0, 3).

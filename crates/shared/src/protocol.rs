@@ -216,6 +216,7 @@ pub const WEAPON_GMLRS: u8 = 43;
 /// A Titan going through a wall (TITAN.md): masonry breaking there. The shooter is the Titan. Never the weapon of
 /// a kill.
 pub const WEAPON_SMASH: u8 = 44;
+pub const WEAPON_K98: u8 = 45;
 
 /// `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes
 /// on), and a hand is being moved by its pilot (otherwise it hangs).

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 143
+export const PROTOCOL_VERSION = 145
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -642,7 +642,7 @@ export const STANCE_PRONE = 1
 /** Hanging under an open parachute. */
 export const STANCE_CHUTE = 2
 
-/** Knocked down by a blast: thrown, then lying helpless until `Character::down` runs out (SOLDIER.md#knockdown). */
+/** Knocked down by a blast: thrown, then lying helpless until they start to get up (`Character::lying`, SOLDIER.md#knockdown). */
 export const STANCE_DOWN = 3
 
 /** Hands up: a bot that has given in. */
@@ -673,18 +673,26 @@ export const STANCE_FORM = 9
 export const KNOCKDOWN_POWER = 7.0
 
 /**
- * Ticks they lie there once landed: this many at `KNOCKDOWN_POWER`, rising evenly to
- * `KNOCKDOWN_MAX_TICKS` at `KNOCK_MAX_SPEED`.
+ * Ticks a bot or a civilian lies there once landed: this many at `KNOCKDOWN_POWER`, rising evenly to
+ * `KNOCKDOWN_MAX_TICKS` at `KNOCK_MAX_SPEED`. A person lies for `KNOCKDOWN_SETTLE_TICKS`.
  */
 export const KNOCKDOWN_MIN_TICKS = 48
 export const KNOCKDOWN_MAX_TICKS = 150
 
 /**
- * Ticks getting up off the ground takes once a knockdown is over (the `getup_back` and
- * `getup_front` clips, the second at about twice the pace of Mixamo's): a mind that drives a soldier
- * keeps them where they are meanwhile.
+ * Someone knocked down has come to rest once they slide no faster than this, m/s, and does not start
+ * getting up until this many ticks later, for the body to finish falling over. A person lies no
+ * longer than that.
  */
-export const GETUP_TICKS = 120
+export const KNOCKDOWN_REST_SPEED = 0.5
+export const KNOCKDOWN_SETTLE_TICKS = 4
+
+/**
+ * Ticks getting up off the ground takes, the last of `Character::down` (the `getup_back` clip at the
+ * pace it was made at, and `getup_front` at about two and a half times Mixamo's): they are held where
+ * they are and can do nothing until they are on their feet.
+ */
+export const GETUP_TICKS = 90
 
 /**
  * A round that hits above this height over the capsule centre hit the head: above the dummy's neck,

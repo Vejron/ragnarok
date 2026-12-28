@@ -2,7 +2,7 @@
 
 use crate::armor::Pen;
 use crate::consts::TICK_RATE;
-use crate::protocol::{KIND_DRONE, KIND_LOITER, WEAPON_DISC, WEAPON_DRONE, WEAPON_GOLF, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_REVOLVER, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SNIPER};
+use crate::protocol::{KIND_DRONE, KIND_LOITER, WEAPON_DISC, WEAPON_DRONE, WEAPON_GOLF, WEAPON_FLARE, WEAPON_GRENADE, WEAPON_K98, WEAPON_LAUNCHER, WEAPON_LOITER, WEAPON_REVOLVER, WEAPON_RIFLE, WEAPON_SHOTGUN, WEAPON_SNIPER};
 
 /// Slots in the hotbar. A player picks one with the `slot` field of their input.
 pub const HOTBAR_SLOTS: usize = 5;
@@ -41,8 +41,10 @@ pub const ITEM_PUTTER: u8 = 15;
 /// and fading; the putter flies short and straight, for the basket.
 pub const ITEM_DISC_DRIVER: u8 = 16;
 pub const ITEM_DISC_PUTTER: u8 = 17;
+/// A Mauser K98, a bolt-action rifle with plain sights: a round a second, twelve to its magazine.
+pub const ITEM_K98: u8 = 18;
 /// One past the largest item id.
-pub const ITEM_COUNT: u8 = 18;
+pub const ITEM_COUNT: u8 = 19;
 /// The input's `slot` with nothing in hand: the gun is slung, the hands are free.
 pub const SLOT_NONE: u8 = 255;
 
@@ -193,7 +195,7 @@ impl Recoil {
     pub const NONE: Recoil = Recoil { rise: 0.0, left: 0.0, jitter: 0.0 };
 }
 
-/// How long a magazine change takes, ticks: the AK5's, the sniper's and the AT rifle's. The length of the
+/// How long a magazine change takes, ticks: the AK5's, the sniper's, the K98's and the AT rifle's. The length of the
 /// soldier's `reload` clip, which plays over it (PEOPLE.md#gun-handling; `character.spec.ts` keeps them equal).
 pub const RELOAD_MAG_TICKS: u32 = 2 * TICK_RATE;
 /// How long the shotgun takes to reload, ticks: four shells into the tube and the pump worked, as long
@@ -338,6 +340,33 @@ const SNIPER: ItemDef = ItemDef {
     stance: Stance::Rifle,
     sound: GunSound::Sniper,
     weapon: WEAPON_SNIPER,
+};
+
+const K98: ItemDef = ItemDef {
+    name: "K98",
+    kind: ItemKind::Gun,
+    auto: false,
+    damage: 40,
+    // The bolt worked by a quick hand.
+    cooldown_ticks: TICK_RATE,
+    mag: 12,
+    // As long as the magazine change clip (PEOPLE.md#gun-handling).
+    reload_ticks: RELOAD_MAG_TICKS,
+    range: 400.0,
+    spread: 0.02,
+    // A full-power cartridge: it kicks harder than the revolver, less than the sniper's.
+    recoil: Recoil { rise: 0.022, left: 0.002, jitter: 0.004 },
+    projectile: true,
+    pellets: 1,
+    // A long barrel: it hits as hard at 200 m as at the muzzle.
+    falloff: Falloff { start: 200.0, end: 400.0, min: 0.8 },
+    pen: Pen::ball(9.0, 6.0, 400.0, 7.92),
+    aim_speed: 0.55,
+    scope: false,
+    stack: 1,
+    stance: Stance::Rifle,
+    sound: GunSound::Sniper,
+    weapon: WEAPON_K98,
 };
 
 const SHOTGUN: ItemDef = ItemDef {
@@ -649,13 +678,9 @@ pub fn def(item: u8) -> Option<&'static ItemDef> {
         ITEM_PUTTER => Some(&PUTTER),
         ITEM_DISC_DRIVER => Some(&DISC_DRIVER),
         ITEM_DISC_PUTTER => Some(&DISC_PUTTER),
+        ITEM_K98 => Some(&K98),
         _ => None,
     }
-}
-
-/// The gun a shot event of `weapon` came from, or `ITEM_NONE`.
-pub fn gun_for_weapon(weapon: u8) -> u8 {
-    (1..ITEM_COUNT).find(|&i| def(i).is_some_and(|d| d.kind == ItemKind::Gun && d.weapon == weapon)).unwrap_or(ITEM_NONE)
 }
 
 /// How much slower the player of `item` (in hand, or 0 for none) walks with `buttons`: only a gun or a

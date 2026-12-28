@@ -132,18 +132,18 @@ fn holds_gun(world: &World, vid: u32, hand: usize) -> bool {
 
 /// Throws soldier `id` with `velocity`, knocking them down if it is hard enough to.
 fn throw(world: &mut World, id: u32, velocity: [f32; 3]) {
-    let Some(mut player) = world.entities.get_mut::<Player>(id) else { return };
     let flat = velocity[0].hypot(velocity[2]);
     let scale = if flat > THROW_MAX_SPEED { THROW_MAX_SPEED / flat } else { 1.0 };
-    let power = vec3::length(velocity);
+    let down = super::lies_for(world, id, vec3::length(velocity));
+    let Some(mut player) = world.entities.get_mut::<Player>(id) else { return };
     let player = &mut *player;
     let character = &mut player.character;
     character.knock = [velocity[0] * scale, velocity[2] * scale];
     character.vy = velocity[1];
     character.grounded = false;
     character.ride = 0;
-    if power >= KNOCKDOWN_POWER {
-        world.physics.knock_down(character, shared::movement::knockdown_ticks(power.min(KNOCK_MAX_SPEED)));
+    if down > 0 {
+        world.physics.knock_down(character, down);
         player.interrupt();
     }
     player.hit_cooldown = HIT_COOLDOWN;

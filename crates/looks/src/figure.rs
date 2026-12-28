@@ -9,7 +9,7 @@
 
 use crate::ByClient;
 use shared::consts::{KIND_CIVILIAN, KIND_COMMANDER, KIND_MEDIC, KIND_OFFICER, KIND_SOLDIER, KIND_ZOMBIE};
-use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
+use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_GRENADE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 
 /// What a kind of person wears (`Look` in the browser, PEOPLE.md): its name, and the bodies of
 /// the file one of them is drawn in, picked by their id (`SALT_BODY`).
@@ -119,7 +119,7 @@ pub fn top(kind: u8, id: u32, colour: u32) -> Option<u32> {
 
 /// The node of the file drawn in the hands of someone holding each item (`ITEM_*`) that shows: a flare
 /// gun has a pistol grip and borrows the revolver, and bricks are a block in the hand as a bandage is.
-pub const WEAPONS: [(u8, &str); 10] = [
+pub const WEAPONS: [(u8, &str); 11] = [
     (ITEM_AK5, "weapon_ak5"),
     (ITEM_SNIPER, "weapon_sniper"),
     (ITEM_REVOLVER, "weapon_revolver"),
@@ -130,6 +130,7 @@ pub const WEAPONS: [(u8, &str); 10] = [
     (ITEM_BRICKS, "weapon_bandage"),
     (ITEM_CARL_GUSTAF, "weapon_carl_gustaf"),
     (ITEM_AT_RIFLE, "weapon_at_rifle"),
+    (ITEM_K98, "weapon_k98"),
 ];
 
 /// The node drawn in the hands of someone holding `item`, for an item that shows.

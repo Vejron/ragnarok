@@ -366,6 +366,7 @@ the shooter's aim `rise` radians and turns it `left` radians to the left, give o
 | AK5 | 0.004 rad | 0.0012 | 0.0008 |
 | Revolver | 0.014 | 0.003 | 0.002 |
 | Sniper | 0.035 | 0 | 0.008 |
+| K98 | 0.022 | 0.002 | 0.004 |
 
 The climb goes into the aim itself (`GunClimb`, handed to `InputController.climb` over about 0.075 s, so
 the aim rises rather than jumps), and the server is sent the raised aim: a burst walks up and left unless
@@ -378,7 +379,7 @@ held down, a 30-round AK5 burst about 7°. Down a scope four fifths of the kick 
 
 From `crates/looks/src/tracers.rs`, laid by `client/src/render/trails.ts`:
 
-- A round's tracer (`BULLET`: the revolver's, the AK5's, the sniper's, the AT rifle's and every vehicle's
+- A round's tracer (`BULLET`: the revolver's, the AK5's, the sniper's, the K98's, the AT rifle's and every vehicle's
   machine gun) is a soft streak of light that hangs a moment where the round flew and fades out behind
   it: brightest along its middle with no edge to its sides (`Ribbon::soft`) and swelling from a rounded point at its head (`Ribbon::round`), 4 cm wide up close and
   widened far off to stay four pixels across (to 14 cm at most). Each piece lasts 0.22 s, so at 280 m/s

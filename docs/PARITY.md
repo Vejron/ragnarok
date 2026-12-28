@@ -142,7 +142,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 | Crater earth | `CRATER_EARTH` | `EARTH`, about half as bright | Drifted |
 | A snapshot dropped on a baseline not held | Its shots are lost with it (its rounds are flown) | Its shots are played | The browser's news has no shots for a dropped snapshot |
 | A vehicle's gun's round into water | Splashes (`Surroundings.watery`) | Stops with no splash | The Quest's splashes are laid after its gunfire is drawn |
-| A round striking | An Ion's bolt green (`Effects.blasterStrike`); a sniper's round bursts, water looked for 0.45 m round it | As a bullet; every round sparks alike, 0.25 m | Each client's own effects |
+| A round striking | An Ion's bolt green (`Effects.blasterStrike`); a sniper's or an AT rifle's round bursts, water looked for 0.45 m round it | As a bullet; every round sparks alike, 0.25 m | Each client's own effects |
 | The kill feed | 6 s, five lines | 8 s, three lines | On purpose: the wrist is small and read in a glance |
 
 ## What one client has and the other does not

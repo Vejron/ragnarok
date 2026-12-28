@@ -32,4 +32,6 @@ export const HOTBAR_ICONS: Record<number, string> = {
   16: '<ellipse cx="12" cy="13" rx="10" ry="4" fill="#ff6a1a" stroke="currentColor" stroke-width="1.2"/><ellipse cx="12" cy="12" rx="6.5" ry="2.2" fill="none" stroke="#ffd0a8" stroke-width="1"/><path d="M1 7h4M2 10h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
   // Putter disc: deep and blunt, over the basket's chains
   17: '<ellipse cx="12" cy="8" rx="8" ry="3.6" fill="#2a7fd6" stroke="currentColor" stroke-width="1.2"/><path d="M4 8.5v2c0 2 3.6 3.6 8 3.6s8-1.6 8-3.6v-2" fill="#2a7fd6" stroke="currentColor" stroke-width="1.2"/><path d="M8 17v5M12 17.5V22M16 17v5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="1.5 1.5"/>',
+  // K98: a long barrel in a wooden stock, the bolt's knob turned down and a short magazine
+  18: '<path d="M0 10.5h15v2H0z" fill="currentColor"/><path d="M2.5 12h12.5l3-.8 6 1.3v4.6l-7-2.3-2.6.7H2.5z" fill="#8a5a2b"/><path d="M9.5 14.5h3.6v3.4H9.5z" fill="currentColor"/><path d="M14.2 11.5l1.6 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M1.6 10.5V8.8" stroke="currentColor" stroke-width="1.2"/>',
 }

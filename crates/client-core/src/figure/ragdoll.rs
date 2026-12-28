@@ -20,7 +20,7 @@ use super::ik::{Posing, Q, V3, back, hypot, rotate, slerp};
 use looks::ragdolls::{CAP, DRIVEN, GETUP_BLEND, HEAD, SEGMENTS, SPIN_MOST, SPIN_PER_SPEED, throw_of};
 pub use looks::ragdolls::{APE_HEAD_LENGTH, HEAD_LENGTH};
 use rig::{Local, Rig};
-use shared::consts::{CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS};
+use shared::consts::{CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, TICK_RATE};
 use sim::{Physics, RAGDOLL_PARTS, RAGDOLL_POSE_FLOATS, RAGDOLL_SEGMENT_FLOATS, Ragdolls};
 use std::collections::{HashMap, HashSet};
 
@@ -337,11 +337,13 @@ struct Lying {
     locals: Vec<Local>,
 }
 
-/// Just up from a ragdoll: each driven joint's world matrix as it was left, and seconds since.
+/// Just up from a ragdoll: each driven joint's world matrix as it was left, and seconds since; and how far
+/// along the ground (`[x, z]`, metres) its hips lay from where its clip of getting up starts, once posed by it.
 #[derive(Clone, Debug)]
 struct Risen {
     from: [D; DRIVEN_COUNT],
     clock: f32,
+    aside: Option<[f64; 2]>,
 }
 
 /// Every body knocked down or falling as it dies, and those lying dead.
@@ -623,6 +625,29 @@ impl Dolls {
         if doll.made == self.frame { Held::Made { at, turn: doll.turn, pelvis } } else { Held::Moving { at, turn: doll.turn, pelvis } }
     }
 
+    /// Poses soldier `key`, `time` seconds into the clip of getting up that `locals` hold: the clip starts
+    /// where the body lies, not where the server has the soldier, and is carried there over the whole of
+    /// it, so the body does not slide along the ground as it begins; and it is eased out of how the
+    /// ragdoll left it (`ease`, whose arguments these are).
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_up(&mut self, key: u32, time: f64, carriage: &Carriage, posing: &mut Posing, at: [f64; 3], turn: [f64; 4], locals: &mut [Local]) {
+        let Some(risen) = self.risen.get_mut(&key) else { return };
+        let Some(lay) = carriage.driven.iter().position(|&(joint, _)| joint == carriage.hips).map(|k| &risen.from[k]) else { return };
+        posing.load(locals);
+        posing.place(at, turn);
+        let mut hips = from_singles(&posing.world(carriage.hips));
+        // One not drawn as it began is up where the server has it.
+        let begun = time < f64::from(GETUP_BLEND);
+        let [x, z] = *risen.aside.get_or_insert_with(|| if begun { [lay[12] - hips[12], lay[14] - hips[14]] } else { [0.0; 2] });
+        let k = (time * f64::from(TICK_RATE) / f64::from(GETUP_TICKS)).min(1.0);
+        let left = 1.0 - k * k * (3.0 - 2.0 * k);
+        hips[12] += x * left;
+        hips[14] += z * left;
+        posing.set_world(carriage.hips, &hips);
+        posing.store(locals);
+        self.ease(key, time, carriage, posing, at, turn, locals);
+    }
+
     /// Eases figure `key`, just up from a ragdoll and posed by its clips as `locals` with its model at
     /// `at` turned by `turn`, out of how the ragdoll left it, `time` seconds after it was let go: all of
     /// it at first, none of it `GETUP_BLEND` later. Each joint the ragdoll drove goes from where it was
@@ -665,7 +690,7 @@ impl Dolls {
         }
         if !fallen.dead {
             let target = fallen.at.map(|c| c as f32);
-            self.world.set_target(key, target);
+            self.world.set_target(key, target, [fallen.velocity[0] as f32, fallen.velocity[2] as f32]);
             self.note(Logged::Target { key, at: target.map(f64::from) });
         }
         if severed != 0 {
@@ -740,7 +765,7 @@ impl Dolls {
             self.note(Logged::Free { key });
         } else {
             let target = fallen.at.map(|c| c as f32);
-            self.world.set_target(key, target);
+            self.world.set_target(key, target, [fallen.velocity[0] as f32, fallen.velocity[2] as f32]);
             self.note(Logged::Target { key, at: target.map(f64::from) });
         }
         if let Some((_, head)) = thrown {
@@ -785,7 +810,7 @@ impl Dolls {
         let sign = if back { -1.0 } else { 1.0 };
         let along = [(head[0] - hips[0]) * sign, (head[2] - hips[2]) * sign];
         let yaw = (along[0] * along[0] + along[1] * along[1] > 1e-4).then(|| (-along[0]).atan2(-along[1]));
-        self.risen.insert(doll.key, Risen { from, clock: 0.0 });
+        self.risen.insert(doll.key, Risen { from, clock: 0.0, aside: None });
         self.rises.push(Rise { key: doll.key, back, yaw });
     }
 

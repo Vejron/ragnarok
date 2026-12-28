@@ -157,7 +157,11 @@ impl Physics {
         character.swimming = false;
         character.skis = false;
         if grounded {
-            character.down = character.down.saturating_sub(1);
+            character.recover();
+            // It has no clip of getting up: once at rest it is back on its hands.
+            if !character.lying() {
+                character.down = 0;
+            }
         }
     }
 }

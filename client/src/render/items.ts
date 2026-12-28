@@ -2,7 +2,7 @@ import { Group, Material, Mesh, boxGeometry, sphereGeometry, type Geometry } fro
 import { buildDisc } from './disc'
 import { litMaterial } from './lit'
 import { ModelFile } from './models'
-import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_LOITER, ITEM_GRENADE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER } from '@/sim/items'
+import { ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_LOITER, ITEM_GRENADE, ITEM_K98, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER } from '@/sim/items'
 
 const GUN_METAL = 0x3b3f47
 const GUN_TRIM = 0xf2a33a
@@ -48,6 +48,7 @@ export const GUN_MODELS = new Map<number, ModelFile>([
   [ITEM_REVOLVER, new ModelFile('gun_revolver')],
   [ITEM_AK5, new ModelFile('gun_ak5')],
   [ITEM_SNIPER, new ModelFile('gun_sniper')],
+  [ITEM_K98, new ModelFile('gun_k98')],
   [ITEM_SHOTGUN, new ModelFile('gun_shotgun')],
 ])
 

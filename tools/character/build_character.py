@@ -34,7 +34,7 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
     (the body's skin texture, `skin_light_man`; the client puts on each person's own, `skin_<tone>_<sex>`,
     held by the `skins` mesh's materials). Each weapon is its own
     mesh, `weapon_<name>`, skinned to the right hand and made in the pose it is held in; the AK5,
-    sniper, shotgun and revolver are models fitted to the hand by `guns.py`, the others built from parts.
+    sniper, K98, shotgun and revolver are fitted to the hand by `guns.py`, the others built from parts.
   * Hands and feet: `fingers_*` curls the four fingers together and `thumb_*` the thumb; `toes_*` bends
     at the ball of the foot. No clip keys them itself: `bake` closes the hands on what the stance holds
     (`GRIP_CURL`) unless the clip is `empty_handed`, and `roll_toes` bends the toes up wherever a pose
@@ -498,6 +498,14 @@ WEAPONS = [
         [("gun", (0, 0, 0), "sniper", "body")],
         guns.fitted("sniper")["muzzle"],
         [("box", (0, -0.135, -0.035), (0.03, 0.07, 0.07), STEEL)],
+    ),
+    (
+        # A Mauser K98 in a walnut stock, with a short box magazine of twelve under its receiver (`k98.py`).
+        "k98",
+        "rifle",
+        [("gun", (0, 0, 0), "k98", "body")],
+        guns.fitted("k98")["muzzle"],
+        [("gun", (0, 0, 0), "k98", "mag")],
     ),
     (
         # A pump shotgun: a wooden stock and pump, the barrel over its tube magazine.

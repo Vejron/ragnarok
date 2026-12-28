@@ -34,7 +34,7 @@ use shared::consts::{
     CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, ONE_ARM_RELOAD, PRONE_RADIUS, RUN_SPEED, SKI_BOOST_TOP, STEP_OUT_S, TICK_RATE, WALK_SPEED,
     ZOMBIE_RISE_TICKS,
 };
-use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind};
+use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind};
 use shared::protocol::{LIMB_ALL, LIMB_ARM_L, LIMB_ARM_R, LIMB_ARMS, LIMB_LEG_L, LIMB_LEG_R, PART_HEAD};
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_4, LN_2, PI};
@@ -157,7 +157,7 @@ fn aim_clip(stance: Stance) -> Option<usize> {
 /// not reloaded.
 fn reload_clip(item: u8) -> Option<usize> {
     match item {
-        ITEM_AK5 | ITEM_SNIPER | ITEM_AT_RIFLE => Some(RELOAD),
+        ITEM_AK5 | ITEM_SNIPER | ITEM_K98 | ITEM_AT_RIFLE => Some(RELOAD),
         ITEM_SHOTGUN => Some(RELOAD_SHELL),
         ITEM_REVOLVER => Some(PISTOL_RELOAD),
         _ => None,
@@ -243,6 +243,7 @@ fn kick_of(item: u8) -> Kick {
         ITEM_AK5 => (0.02, 0.04, 0.025),
         ITEM_REVOLVER => (0.03, 0.25, 0.03),
         ITEM_SNIPER => (0.06, 0.12, 0.08),
+        ITEM_K98 => (0.055, 0.12, 0.07),
         ITEM_SHOTGUN => (0.07, 0.18, 0.1),
         ITEM_AT_RIFLE => (0.08, 0.1, 0.12),
         ITEM_CARL_GUSTAF => (0.05, 0.06, 0.1),
@@ -2349,7 +2350,7 @@ impl Figure {
         let can_raise = items::fills_hands(self.item) && aim.is_some() && (able > 0.5 || lying > 0.5);
         let up_wanted = self.aim_held && can_raise;
         let sights =
-            weapon_of(self.item).is_some_and(|mesh| matches!(mesh, "weapon_ak5" | "weapon_sniper" | "weapon_shotgun" | "weapon_at_rifle" | "weapon_revolver"));
+            weapon_of(self.item).is_some_and(|mesh| matches!(mesh, "weapon_ak5" | "weapon_sniper" | "weapon_k98" | "weapon_shotgun" | "weapon_at_rifle" | "weapon_revolver"));
         self.ready = if self.arms_only && can_raise && sights { FIRST_PERSON_READY } else { 0.0 };
         let rate = if up_wanted || self.raised < self.ready { RAISE_RATE } else { LOWER_RATE };
         self.raised = chase(self.raised, if up_wanted { 1.0 } else { self.ready }, rate, dt);

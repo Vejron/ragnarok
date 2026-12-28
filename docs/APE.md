@@ -148,8 +148,8 @@ thing and climbs a wall by pressing into it.
 as it does a soldier (`Character::down`, `STANCE_DOWN`). While it is down, `swing` gives way to
 `tumble`. The hands hang limp at its sides and hold nothing, whatever the player does. The body
 flies as it was thrown, under `APE_GRAVITY` and with no `APE_FLING`, then slides to a stop on the
-ground as a knocked-down soldier does (`decay_knock`). The knockdown counts down only on the
-ground. Once it is up, the hands take hold again. Both clients draw it as a ragdoll meanwhile, as
+ground as a knocked-down soldier does (`decay_knock`). It is up as soon
+as it has come to rest, and the hands take hold again. Both clients draw it as a ragdoll meanwhile, as
 they draw a soldier: [In the browser](#in-the-browser) and [On the Quest](#on-the-quest).
 
 ### Being one

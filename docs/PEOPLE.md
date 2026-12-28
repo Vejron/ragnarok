@@ -295,15 +295,17 @@ which loose pieces are dropped or added, and which are its scope and its magazin
 build's gun space: x the gun's left, -y the muzzle, z up, the grip at the stance's hand. A scope's
 pieces are widened by half (`SCOPE_WIDER`), since an eye in a headset has to find them, and its glass at
 the eye's end is left out: each client draws the lens there. `python3 tools/character/guns.py` prints
-each muzzle and lens, which `WEAPONS` and `looks::sights` are written from. The AT rifle and the Carl
-Gustaf are built from parts (`build_parts`): boxes, tilted boxes, tubes, rods and blobs.
+each muzzle and lens, which `WEAPONS` and `looks::sights` are written from. The K98 is not of the pack:
+`tools/character/k98.py` makes it from its measurements, in the same space and about as many triangles as the
+sniper. The AT rifle and the Carl Gustaf are built from parts (`build_parts`): boxes, tilted boxes, tubes,
+rods and blobs.
 
-`tools/vehicles/build_pickups.py` writes the same four guns as `gun_<name>.glb`, which the browser shows
+`tools/vehicles/build_pickups.py` writes the same five guns as `gun_<name>.glb`, which the browser shows
 for one lying on the ground (`render/items.ts`).
 
 Every gun has its own muzzle bone (`muzzle_<name>`), so the flash and smoke leave the right barrel. The
 bone lies as the gun does (x its left, y back along the barrel, z up), so a scope's lens is placed in
-its frame. The AK5, sniper and AT rifle each have their magazine as a mesh of its own (`weapon_<name>_mag`) and a loose
+its frame. The AK5, sniper, K98 and AT rifle each have their magazine as a mesh of its own (`weapon_<name>_mag`) and a loose
 copy bound to the left hand (`mag_<name>`). The rifles share a magazine well (`MAG_WELL`), so one reload
 clip serves them all. `looks::figure::WEAPONS` says which mesh each item shows in the hand.
 
@@ -381,6 +383,7 @@ after it, so it goes too. The chest rocks back with it.
 | AK5 | 0.02 | 0.04 | 0.025 |
 | Revolver | 0.03 | 0.25 | 0.03 |
 | Sniper | 0.06 | 0.12 | 0.08 |
+| K98 | 0.055 | 0.12 | 0.07 |
 | Shotgun | 0.07 | 0.18 | 0.10 |
 | AT rifle | 0.08 | 0.10 | 0.12 |
 | Carl Gustaf | 0.05 | 0.06 | 0.10 |
@@ -397,7 +400,7 @@ stance's idle upper body, and it fades in and out over its first and last `RELOA
 
 | Clip | Guns | What happens | Length |
 |---|---|---|---|
-| `reload` | AK5, sniper, AT rifle | The gun tips onto its side; the left hand takes the magazine out (`MAG_OUT`), drops it (`MAG_DROP`), takes a new one from the pouch (`MAG_NEW`), puts it in (`MAG_IN`), and racks the charging handle (`RACK_BACK`, `RACK_GO`) | 2.0 s |
+| `reload` | AK5, sniper, K98, AT rifle | The gun tips onto its side; the left hand takes the magazine out (`MAG_OUT`), drops it (`MAG_DROP`), takes a new one from the pouch (`MAG_NEW`), puts it in (`MAG_IN`), and racks the charging handle (`RACK_BACK`, `RACK_GO`) | 2.0 s |
 | `reload_shell` | shotgun | Four shells into the loading port (`SHELLS_IN`), then the pump | 2.4 s |
 | `pistol_reload` | revolver | The cylinder swings out (`CYLINDER_OUT`), the left hand goes to the pouch and back, the cylinder is flicked shut (`CYLINDER_IN`) | 1.6 s |
 
@@ -620,8 +623,8 @@ server's. When and why is [SOLDIER.md](SOLDIER.md#knockdown).
   (`undo_jolts`).
 - **Launch**: the body sets off as one at the soldier's throw, turning head over heels about its middle and
   the level axis across the throw, at `SPIN_PER_SPEED` (0.25 rad/s per m/s) up to `SPIN_MOST` (3.5 rad/s).
-- **Tether**: a damped spring pulls every part alike, horizontally, until the pelvis is where the server has
-  the soldier, so getting up does not jump. A dead body has none (`Ragdolls::clear_target`).
+- **Tether**: a spring pulls every part alike, horizontally, until the pelvis is where the server has the
+  soldier, damped towards going as fast as the soldier does, so the body comes to rest as they do. A dead body has none (`Ragdolls::clear_target`).
 
 ### Driving it
 
@@ -637,9 +640,11 @@ put its pose on the model) and by the Quest through `figures::ragdolls`.
   and the model's place come back to the browser as locals (`localsPtr`) and the news
   (`NEWS_DOLL_AT`, `NEWS_DOLL_TURN`).
 - **Getting up**: when the stance leaves `DOWN` the ragdoll lets go and the soldier gets up with
-  `getup_back` or `getup_front`, whichever side they lie on, facing the way the body lies, in 2 s,
-  easing out of the ragdoll's pose over the first `GETUP_BLEND` (0.3 s) by `Dolls::ease`. An ape has no
-  get-up clip and eases into its clips the same way.
+  `getup_back` or `getup_front`, whichever side they lie on, facing the way the body lies, in 1.5 s
+  (`GETUP_TICKS`), while the server holds them on the spot. The clip starts where the body lies and is
+  carried to where the server has the soldier over the whole of it (`Dolls::get_up`), easing out of the
+  ragdoll's pose over the first `GETUP_BLEND` (0.3 s) by `Dolls::ease`. An ape has no get-up clip and only
+  eases into its clips.
 - **The local player** sees their own ragdoll; the camera follows their capsule, with a jolt as hard as
   they were thrown.
 
