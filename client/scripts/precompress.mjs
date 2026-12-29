@@ -20,8 +20,9 @@ const EXTENSIONS = new Set(['.js', '.mjs', '.css', '.html', '.wasm', '.json', '.
 const MIN_SIZE = 1024
 /** A copy is kept only if it is at most this fraction of the original's size. */
 const MAX_RATIO = 0.9
-/** Files larger than this, bytes, are compressed at a lower quality: quality 11 runs at about 1 MB/s. */
-const LARGE = 4 << 20
+/** Brotli's qualities: the best, at about 1 MB/s, and a quicker one for the world's tiles, which are most of the bytes. */
+const BEST = 11
+const QUICK = 9
 
 const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..', 'dist'))
 
@@ -52,7 +53,7 @@ async function worker() {
     const data = await readFile(path)
     const packed = await compress(data, {
       params: {
-        [constants.BROTLI_PARAM_QUALITY]: size > LARGE || path.includes('/tiles/') ? 9 : 11,
+        [constants.BROTLI_PARAM_QUALITY]: path.includes('/tiles/') ? QUICK : BEST,
         [constants.BROTLI_PARAM_SIZE_HINT]: size,
       },
     })

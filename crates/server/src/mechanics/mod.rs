@@ -51,7 +51,7 @@ pub use carwash::Carwash;
 pub use dealers::Dealers;
 pub use civilians::{CIVILIAN_SLANT, Civilian, Civilians, is_noncombatant};
 pub use buses::{Bus, BusCall, BusDriver, Buses};
-pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Mission, Operator, Run, Screen, Sortie, Stage, Task, Toss, glide, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
+pub use bots::{Bots, Course, DRIVER, Flight, GUNNER, Mission, Operator, Run, Screen, Sortie, Stage, Task, Toss, disarmed, glide, gunner_of, gunner_seat, lobs, nearest_waypoint, road_route, skids_over};
 pub use combat::{Combat, armoured, bearing, position_of};
 #[cfg(test)]
 pub use combat::{cook_off, damage_object, damage_vehicle};
@@ -90,7 +90,7 @@ pub use traffic::{Driver, Fleet, Traffic, TrafficCall, seat_crew};
 pub(crate) use traffic::{Graph, road_graph, road_way};
 pub use armor::disabled;
 pub use steering::Felt;
-pub use steering::manoeuvre::Move;
+pub use steering::manoeuvre::{Move, Search as Turning};
 pub use vehicles::{Vehicles, add_tank, alight, park, take_home, remove_vehicle, seat, step_byte};
 pub use wildlife::{Wildlife, fell, grazing};
 pub use zombies::{Zombie, Zombies, clawing, is_zombie, rising, start_rising};
@@ -238,6 +238,14 @@ pub(crate) mod for_tests {
     pub fn hit_part(world: &mut crate::game::World, vid: u32, slot: usize, amount: f32, attacker: Option<u32>) {
         super::armor::hit_part(world, vid, slot, amount, attacker, false);
         super::combat::part_struck(world, vid, amount as u8, attacker, [0.0; 3]);
+    }
+
+    /// Kills soldier `id`, by nobody's hand.
+    pub fn kill(world: &mut crate::game::World, id: u32) {
+        use super::life::{Harm, damage_entity};
+        use shared::consts::PLAYER_MAX_HP;
+        use shared::protocol::{PART_BRAIN, WEAPON_RIFLE};
+        assert!(damage_entity(world, id, Harm::new(PLAYER_MAX_HP, None, WEAPON_RIFLE).through(PART_BRAIN)));
     }
 
     pub fn add_vehicle(world: &mut crate::game::World, kind: u8, position: [f32; 3], yaw: f32) -> u32 {

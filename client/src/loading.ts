@@ -25,6 +25,8 @@ export interface LoadProgress {
   fraction: number
   /** What is still arriving behind the first frame (the vehicles' models), or null. */
   background: string | null
+  /** What the page is doing instead of starting (switching to a new build), or null. */
+  instead: string | null
 }
 
 /**
@@ -75,13 +77,14 @@ export class LoadTracker {
   private readonly stages = freshStages()
   private fraction = 0
   private background: string | null = null
+  private other: string | null = null
 
   constructor(private readonly onChange: (progress: LoadProgress) => void = () => {}) {}
 
   /** Where the start is now. */
   get progress(): LoadProgress {
     this.fraction = Math.max(this.fraction, fractionOf(this.stages))
-    return { stages: this.stages.map((stage) => ({ ...stage })), fraction: this.fraction, background: this.background }
+    return { stages: this.stages.map((stage) => ({ ...stage })), fraction: this.fraction, background: this.background, instead: this.other }
   }
 
   /** Runs `work` as stage `key`: running until it settles, then done or failed, and timed. */
@@ -122,6 +125,12 @@ export class LoadTracker {
   /** Marks the moment `name` as `load.<name>`, measured from the page's opening. */
   reached(name: string) {
     measured(name, 0)
+  }
+
+  /** Says what the page is doing instead of starting, or with null that it is starting after all. */
+  instead(label: string | null) {
+    this.other = label
+    this.onChange(this.progress)
   }
 
   /** Says what is still arriving behind the first frame, until `work` settles. */

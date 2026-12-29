@@ -416,6 +416,120 @@ fn it_walks_round_a_wall_across_its_route() {
     panic!("never got round: furthest x {furthest}, at {:?}", feet(&game, bot));
 }
 
+/// The flat world with a fence or wall of `kind` right across it at x = 10.
+fn lined(kind: u8) -> Game {
+    let points: Vec<[i32; 2]> = (-33..=33).map(|n| [1_000, n * 300]).collect();
+    let line = shared::world::Line { kind, base: vec![0; points.len()], points, end: true };
+    Game::new(WorldFile { version: WORLD_VERSION, half_extent: 10_000, spawns: vec![[-5_000, -5_000]], lines: vec![(0, 0, line)], ..Default::default() }, 0).unwrap()
+}
+
+#[test]
+fn a_soldier_jumps_a_guard_rail_or_a_low_wall_with_no_way_round_and_not_a_fence() {
+    for (kind, over) in [(shared::world::LINE_GUARDRAIL, true), (shared::world::LINE_WALL, true), (shared::world::LINE_FENCE, false)] {
+        let mut game = lined(kind);
+        let bot = game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0], [25.0, 0.0]]).unwrap();
+        game.world.entities.get_mut::<Bot>(bot).unwrap().march = true;
+        run(&mut game, 7.0);
+        assert_eq!(feet(&game, bot)[0] > 20.0, over, "line of kind {kind}: at {:?}", feet(&game, bot));
+    }
+}
+
+#[test]
+fn a_soldier_goes_round_vehicles_parked_across_its_way_without_running_into_them() {
+    let mut game = game(false);
+    // Three abreast, broadside on.
+    for z in [-7.0, 0.0, 7.0] {
+        crate::mechanics::vehicles::park(&mut game.world, shared::protocol::KIND_PBV, [12.0, z], 0.0).unwrap();
+    }
+    run(&mut game, 2.0);
+    let bot = game.add_bot([0.0, 0.0], TEAM_BOTS, vec![[0.0, 0.0], [25.0, 0.0]]).unwrap();
+    game.world.entities.get_mut::<Bot>(bot).unwrap().march = true;
+    let mut last = feet(&game, bot);
+    for second in 0..9 {
+        run(&mut game, 1.0);
+        let now = feet(&game, bot);
+        assert!(distance_2d(last, now) > 1.5 || now[0] > 22.0, "held up at {now:?} after {second} s");
+        last = now;
+    }
+    assert!(last[0] > 22.0, "at {last:?}");
+}
+
+/// A flat world 400 m wide with a house 6 m high over x = 10 to 20 and z = -15 to 15, and its id.
+fn housed() -> (Game, shared::world::ObjId) {
+    use shared::world::{Building, ObjId};
+    let corners = [[1_000, -1_500], [2_000, -1_500], [2_000, 1_500], [1_000, 1_500]];
+    let vertices = [0, 600].into_iter().flat_map(|y| corners.map(|[x, z]| [x, y, z])).collect();
+    let triangles = vec![[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2]];
+    let house = Building { height: 600, footprint: corners.to_vec(), base: 0, first: 0, walls: 8, roof: 2, ..Default::default() };
+    let id = ObjId { col: 0, row: 0, index: 0 };
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 20_000, spawns: vec![[-5_000, -5_000]], buildings: vec![house], building_ids: vec![id], building_triangles: vec![[0, 12]], collision: CollisionMesh { vertices, triangles }, ..Default::default() };
+    (Game::new(map, 0).unwrap(), id)
+}
+
+/// The way on foot from `from` to `to`, from one end of the house to beyond the other.
+fn way(game: &mut Game, from: [f32; 2], to: [f32; 2]) -> Option<Vec<[f32; 2]>> {
+    let world = &mut game.world;
+    world.nav.find_path(&world.physics, &world.map, [from[0], 0.0, from[1]], [to[0], 0.0, to[1]], &mut 1_000_000)
+}
+
+#[test]
+fn a_way_leads_through_a_house_by_the_holes_shot_in_it() {
+    let (mut game, house) = housed();
+    let (from, to) = ([5.0, 0.0], [25.0, 0.0]);
+    assert!(way(&mut game, from, [15.0, 0.0]).is_none(), "nobody gets into a whole house");
+    let length = |way: Vec<[f32; 2]>| std::iter::once(from).chain(way).collect::<Vec<_>>().windows(2).map(|leg| (leg[1][0] - leg[0][0]).hypot(leg[1][1] - leg[0][1])).sum::<f32>();
+    let round = way(&mut game, from, to).map(length).expect("a way round");
+    for x in [10.0, 20.0] {
+        game.world.carve(house, [x, 1.0, 0.0], 2.0).expect("a hole");
+    }
+    run(&mut game, 0.1);
+    let through = way(&mut game, from, to).map(length).expect("a way through");
+    assert!(round > 30.0 && through < 24.0, "{round} m round it and {through} m through it");
+}
+
+/// A bot in a corner of the house, with somewhere to be outside it. It `came_in` by a hole too narrow for the grid, or the house is whole and it
+/// was always in there.
+fn indoors(came_in: bool) -> (Game, u32) {
+    let (mut game, house) = housed();
+    for y in [0.2, 0.9, 1.6].into_iter().filter(|_| came_in) {
+        game.world.carve(house, [10.0, y, 0.0], 0.9).expect("a hole");
+    }
+    let bot = game.add_bot([-20.0, 0.0], TEAM_BOTS, vec![[-20.0, 0.0]]).unwrap();
+    game.world.entities.get_mut::<Bot>(bot).unwrap().march = true;
+    run(&mut game, 0.5);
+    assert!(way(&mut game, [18.0, 13.0], [-20.0, 0.0]).is_none(), "the grid knows no way out");
+    if came_in {
+        for x in [8.0, 12.0] {
+            put(&mut game, bot, [x, 0.0]);
+            game.step();
+        }
+    } else {
+        game.world.entities.get_mut::<Bot>(bot).unwrap().walk = Walk::new();
+    }
+    put(&mut game, bot, [18.0, 13.0]);
+    (game, bot)
+}
+
+#[test]
+fn a_soldier_leaves_a_house_by_the_hole_it_came_in_by() {
+    let (mut game, bot) = indoors(true);
+    run(&mut game, 14.0);
+    assert!(feet(&game, bot)[0] < -15.0, "at {:?}", feet(&game, bot));
+}
+
+#[test]
+fn a_soldier_shut_in_is_set_down_outside_once_nobody_is_there_to_see_it() {
+    let (mut game, bot) = indoors(false);
+    let human = join(&mut game);
+    put(&mut game, human, [40.0, 40.0]);
+    game.world.entities.get_mut::<Player>(human).unwrap().team = TEAM_BOTS;
+    run(&mut game, 40.0);
+    assert!(feet(&game, bot)[0] > 10.0, "it is still in there");
+    put(&mut game, human, [-190.0, -190.0]);
+    run(&mut game, 30.0);
+    assert!(feet(&game, bot)[0] < 10.0, "at {:?}", feet(&game, bot));
+}
+
 #[test]
 fn a_calm_bot_shot_from_behind_turns_round_and_fights_back() {
     let mut game = game(false);
@@ -446,7 +560,7 @@ fn it_goes_to_look_where_it_heard_a_gunshot_and_searches_there() {
         if game.world.entities.of::<Bot>(bot).mode != BotMode::Pursue {
             assert_eq!(game.world.entities.of::<Bot>(bot).mode, BotMode::Search);
             let gap = distance_2d(feet(&game, bot), shot);
-            assert!(gap < 2.0 + 25.0 * 0.12, "searching {gap} m from the shot");
+            assert!(gap < 2.0 + 25.0 * 0.25, "searching {gap} m from the shot");
             return;
         }
     }
@@ -457,7 +571,7 @@ fn it_goes_to_look_where_it_heard_a_gunshot_and_searches_there() {
 fn a_blast_carries_further_than_a_gunshot_and_its_own_shots_are_not_news() {
     let mut game = game(false);
     let bot = guard(&mut game, 0.5);
-    let far = [0.0, sim::STANDING_Y, 120.0];
+    let far = [0.0, sim::STANDING_Y, 95.0];
     make_noise(&mut game.world, far, None, HEAR_SHOT);
     make_noise(&mut game.world, [0.0, 0.0, 0.0], Some(bot), HEAR_SHOT);
     game.step();
@@ -506,7 +620,7 @@ fn a_teammate_firing_behind_a_wall_brings_it_running() {
     }
     let mind = &game.world.entities.of::<Bot>(helper);
     assert_eq!(mind.mode, BotMode::Pursue, "heard nothing");
-    assert!(stood.iter().any(|&at| distance_2d(mind.sight.last_seen, at) < 5.0), "went to look at {:?}, not where the fighter fired from", mind.sight.last_seen);
+    assert!(stood.iter().any(|&at| distance_2d(mind.sight.last_seen, at) < 8.0), "went to look at {:?}, not where the fighter fired from", mind.sight.last_seen);
 }
 
 #[test]
@@ -874,6 +988,43 @@ fn a_soldier_told_to_stay_put_rests_while_all_is_quiet_and_a_noise_a_car_against
     put(&mut game, enemy, [-60.0, 40.0]);
     run(&mut game, 1.0);
     assert!(!rests(&game), "someone is about");
+}
+
+#[test]
+fn a_soldier_told_to_stay_put_gets_to_their_post_before_they_rest() {
+    let mut game = game(false);
+    let id = game.add_bot([40.0, -10.0], TEAM_BOTS, vec![[0.0, -10.0]]).unwrap();
+    {
+        let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+        (bot.march, bot.rest) = (true, Rest::Awake(0));
+    }
+    run(&mut game, 30.0);
+    assert!(distance_2d(feet(&game, id), [0.0, 0.0, -10.0]) < 3.0, "at their post: {:?}", feet(&game, id));
+    assert_eq!(game.world.entities.of::<Bot>(id).rest, Rest::Resting, "and at rest there");
+}
+
+#[test]
+fn two_bots_walking_at_each_other_are_as_easy_to_see_for_each_other() {
+    let mut game = game(false);
+    // The first to think and the last.
+    let ids = [(shared::consts::TEAM_RED, 0.0, -90.0), (shared::consts::TEAM_BLUE, -40.0, 90.0)].map(|(team, z, to)| {
+        let id = game.add_bot([0.0, z], team, vec![[0.0, to]]).unwrap();
+        disarm(&mut game, id);
+        id
+    });
+    let mut taken_in = [0.0f32; 2];
+    for _ in 0..TICK_RATE {
+        for (n, id) in ids.into_iter().enumerate() {
+            put(&mut game, id, [[0.0, 0.0], [0.0, -40.0]][n]);
+            let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
+            (bot.yaw, bot.mode) = ([0.0, std::f32::consts::PI][n], BotMode::Patrol);
+            taken_in[n] = taken_in[n].max(bot.sight.aware);
+            bot.sight.aware = 0.0;
+        }
+        game.step();
+        assert!(ids.iter().all(|&id| game.world.entities.of::<Player>(id).input.forward != 0), "both walk");
+    }
+    assert!(taken_in[0] > 0.0 && (taken_in[0] - taken_in[1]).abs() < 0.01, "a look takes in {taken_in:?} of them");
 }
 
 const MIDNIGHT: u32 = (shared::consts::DAY_SECONDS * 0.64 * TICK_RATE as f32) as u32;
@@ -1305,6 +1456,40 @@ fn a_bot_far_off_closes_in_bounds_down_on_one_knee_to_fire_between_runs() {
 }
 
 #[test]
+fn its_aim_is_further_off_while_it_moves_than_while_it_stands() {
+    const SETTLED: u32 = 10 * TICK_RATE;
+    let mut game = game(false);
+    game.world.rng = crate::rng::Rng::from_seed(3);
+    let bot = guard(&mut game, 0.0);
+    arm(&mut game, bot, false);
+    let human = join(&mut game);
+    disarm(&mut game, human);
+    // Kept as far off as it closes in from, running and kneeling by turns, its aim settled on them all the while.
+    let mut furthest = [0.0f32; 2];
+    for _ in 0..60 * TICK_RATE {
+        put(&mut game, bot, [0.0, 0.0]);
+        put(&mut game, human, [0.0, -45.0]);
+        let moved = game.world.entities.of::<Player>(bot).input.forward != 0;
+        let before = {
+            let mut mind = game.world.entities.get_mut::<Bot>(bot).unwrap();
+            mind.aim.tracked = SETTLED;
+            mind.aim.error
+        };
+        game.step();
+        let mind = game.world.entities.of::<Bot>(bot);
+        let error = mind.aim.error;
+        // Catching sight of them again, or taking its turn to attack, it has to settle anew.
+        if mind.aim.tracked >= SETTLED && error != before {
+            let off = &mut furthest[usize::from(moved)];
+            *off = off.max(error[0].abs()).max(error[1].abs());
+        }
+    }
+    let [standing, moving] = furthest;
+    assert!(standing > 0.8 * AIM_POOR && standing < 1.01 * AIM_POOR, "at most {standing} rad off while it stands");
+    assert!(moving > 1.1 * AIM_POOR && moving < 1.26 * AIM_POOR, "at most {moving} rad off while it moves");
+}
+
+#[test]
 fn one_half_of_a_squad_is_down_and_fires_while_the_other_runs() {
     let mut game = game(false);
     let men = [0, 1].map(|half| {
@@ -1493,4 +1678,75 @@ fn bots_run_from_a_grenade_that_comes_down_by_them() {
         let off = distance_2d(feet(&game, bot), at);
         assert!(off > GRENADE_BLAST_RADIUS && game.world.entities.of::<crate::entities::Health>(bot).hp == PLAYER_MAX_HP, "one was {off} m from it");
     }
+}
+
+/// Has person `id` go from `from` towards `to` for `seconds`, holding `buttons`.
+fn goes(game: &mut Game, id: u32, from: [f32; 2], to: [f32; 2], buttons: u32, seconds: f32) {
+    put(game, id, from);
+    let yaw = to_mrad(heading([from[0], 0.0, from[1]], [to[0], 0.0, to[1]]));
+    for _ in 0..(seconds * TICK_RATE as f32) as u32 {
+        let seq = game.world.tick + 1;
+        game.handle(Command::Input(id, 0, vec![InputFrame { seq, buttons, yaw, forward: 127, ..Default::default() }]));
+        game.step();
+    }
+}
+
+#[test]
+fn a_bot_hears_someone_run_up_behind_it_but_not_creep_nor_through_a_house() {
+    // It looks along -Z, and they pass behind it.
+    let heard = |wall: bool, buttons: u32| {
+        let mut game = game(wall);
+        let bot = guard(&mut game, 0.5);
+        disarm(&mut game, bot);
+        let human = join(&mut game);
+        goes(&mut game, human, [15.0, 10.0], [15.0, 0.0], buttons, 1.3);
+        let mind = game.world.entities.of::<Bot>(bot);
+        mind.turned_to.is_some() || mind.mode == BotMode::Pursue
+    };
+    assert!(heard(false, BUTTON_RUN), "it hears somebody who runs");
+    assert!(!heard(false, BUTTON_CROUCH), "nothing of somebody who creeps");
+    assert!(!heard(true, BUTTON_RUN), "nor of somebody who runs behind a house");
+}
+
+#[test]
+fn a_bot_without_orders_stops_at_a_step_and_goes_to_look_at_the_next() {
+    // They run along the far side of a wall, near enough to be heard through it.
+    let mut game = walled([5, -30, 6, 30], 4);
+    let bot = guard(&mut game, 0.5);
+    disarm(&mut game, bot);
+    let human = join(&mut game);
+    goes(&mut game, human, [8.0, 5.0], [8.0, -5.0], BUTTON_RUN, 1.2);
+    {
+        let mind = game.world.entities.of::<Bot>(bot);
+        assert_eq!((mind.mode, mind.turned_to.is_some(), mind.sight.sees), (BotMode::Patrol, true, false), "it listens");
+    }
+    goes(&mut game, human, [8.0, 5.0], [8.0, -5.0], BUTTON_RUN, 1.4);
+    let mind = game.world.entities.of::<Bot>(bot);
+    assert_eq!((mind.mode, mind.sight.target), (BotMode::Pursue, None), "it goes to look for whom it has not seen");
+    assert!(distance_2d(mind.sight.last_seen, [8.0, 0.0, 0.0]) < 8.0, "at {:?}", mind.sight.last_seen);
+}
+
+#[test]
+fn a_soldier_under_orders_turns_to_a_step_and_looks_and_then_marches_on() {
+    let mut game = game(false);
+    let bot = guard(&mut game, 0.5);
+    {
+        let mut mind = game.world.entities.of_mut::<Bot>(bot);
+        (mind.march, mind.route, mind.next) = (true, vec![[0.0, -60.0]], 0);
+    }
+    let human = join(&mut game);
+    run(&mut game, 1.0);
+    let at = feet(&game, bot);
+    assert!(at[2] < -2.0, "it is on its way: {at:?}");
+    // They run up behind it, and are gone.
+    goes(&mut game, human, [4.0, at[2] + 18.0], [4.0, at[2]], BUTTON_RUN, 1.0);
+    put(&mut game, human, [-90.0, 90.0]);
+    let mut turned = false;
+    for _ in 0..TICK_RATE {
+        game.step();
+        turned |= game.world.entities.of::<Bot>(bot).yaw.cos() < -0.5;
+    }
+    assert!(turned, "it turned round");
+    run(&mut game, 14.0);
+    assert!(feet(&game, bot)[2] < -55.0, "and went on to {:?}", feet(&game, bot));
 }

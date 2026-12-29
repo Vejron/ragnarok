@@ -1,7 +1,7 @@
 /** The Ford Escort: five seats in a small, slow hatchback. */
 
 import { KIND_ESCORT } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { ESCORT_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { ESCORT_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const ESCORT: VehicleKind = {
   kind: KIND_ESCORT,
   model: (id) => new CarModel('escort', id),
-  load: loadCarModels,
+  load: () => loadCarModel('escort'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

@@ -1,7 +1,7 @@
 /** The RG-32: a driver, two passengers firing their own guns, and a gunner on the machine gun in the roof hatch. */
 
 import { KIND_RG32 } from '@/net/codec'
-import { loadCarModels } from '@/render/car'
+import { loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { Rg32Model } from '@/render/rg32'
 import { RG32_MG_COOLDOWN_TICKS, RG32_MG_PITCH_MAX, RG32_MG_PITCH_MIN } from '@/sim/consts'
@@ -11,7 +11,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const RG32: VehicleKind = {
   kind: KIND_RG32,
   model: (id) => new Rg32Model(id),
-  load: loadCarModels,
+  load: () => loadCarModel('rg32'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: RG32_MG_COOLDOWN_TICKS,

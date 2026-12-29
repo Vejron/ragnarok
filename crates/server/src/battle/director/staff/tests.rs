@@ -344,3 +344,21 @@ fn two_platoons_sent_to_the_same_checkpoint_come_at_it_by_different_ways() {
         assert!(far(a, b) > ELSEWHERE / 2.0, "{a:?} and {b:?}");
     }
 }
+
+#[test]
+fn every_vehicle_of_a_garrison_keeps_its_gunner_aboard_while_its_riders_stand_about() {
+    use crate::game::Seats;
+    let mut game = front(&[&[KIND_RG32]]);
+    steps(&mut game, 10.0);
+    let world = &game.world;
+    let director = game.director.as_ref().unwrap();
+    let units: Vec<&Unit> = director.platoons.iter().zip(&director.units).flat_map(|(platoons, units)| platoons.iter().filter(|platoon| platoon.garrison).flat_map(|platoon| &platoon.units).map(|&u| &units[u])).collect();
+    assert!(units.iter().any(|unit| unit.kind == KIND_RG32));
+    for unit in units {
+        let seats = world.entities.of::<Seats>(unit.vid);
+        let sat: Vec<usize> = (0..seats.len()).filter(|&index| seats.rider(index).is_some()).collect();
+        let mut crew = vec![DRIVER, gunner_seat(unit.kind).unwrap()];
+        crew.sort();
+        assert_eq!(sat, crew, "a {}", vehicle_def(unit.kind).name);
+    }
+}

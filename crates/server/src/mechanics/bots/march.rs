@@ -2,9 +2,9 @@
 //! then standing there. The gunner fights on the way, and the driver only slows for it: a column that
 //! halted at every shot would never get anywhere.
 
-use super::crew::{DRIVER, controls, gunner_seat};
+use super::crew::{controls, gunner_of};
 use super::*;
-use crate::game::{Seats, Walk};
+use crate::game::Walk;
 use crate::mechanics::{disabled, steering};
 use shared::quant::wrap_angle;
 use sim::CarPose;
@@ -106,7 +106,7 @@ pub(super) fn drive(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &Car
     }
     bot.stood = if speed.abs() < STANDS { bot.stood + 1 } else { 0 };
     let mut limit = TOP.min(spec.cruise_speed());
-    let fights = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(gunner_seat(kind).unwrap_or(DRIVER))).and_then(|id| world.entities.get::<Bot>(id)).is_some_and(|gunner| gunner.sight.sees);
+    let fights = gunner_of(world, vid, kind).and_then(|id| world.entities.get::<Bot>(id)).is_some_and(|gunner| gunner.sight.sees);
     if fights {
         limit *= FIGHTING;
     }
@@ -222,11 +222,19 @@ pub(super) fn get_out(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &C
     if bot.walk.tries > TRIES {
         return false;
     }
-    bot.walk.moves = steering::manoeuvre::plan(world, vid, kind, pose, goal).unwrap_or_default();
+    super::detour::shun(world, bot, kind, pose);
+    bot.walk.turning = Some(Box::new(steering::manoeuvre::Search::new(*pose, goal)));
+    look_to_turn(world, bot, vid, kind);
+    true
+}
+
+/// A tick of looking for how to turn about. With no way to, it backs straight out.
+fn look_to_turn(world: &World, bot: &mut Bot, vid: u32, kind: u8) {
+    let Some(found) = bot.walk.turning.as_mut().and_then(|search| search.go_on(world, vid, kind)) else { return };
+    (bot.walk.turning, bot.walk.moves) = (None, found);
     if bot.walk.moves.is_empty() {
         bot.walk.reverse_left = (REVERSE * bot.walk.tries as f32 * TICK_RATE as f32) as u32;
     }
-    true
 }
 
 /// Standing behind vehicle `other`, `gap` metres off, until that has moved on: that is not being stuck. When that one has to back
@@ -241,6 +249,11 @@ pub(super) fn wait(world: &World, bot: &mut Bot, other: u32, gap: f32, halt: Inp
 
 /// A tick of turning about, one move of it after the other; `None` for a driver who is not, or has done so.
 pub(super) fn turn_about(world: &World, bot: &mut Bot, vid: u32, kind: u8, pose: &CarPose, idle: InputFrame) -> Option<InputFrame> {
+    if bot.walk.turning.is_some() {
+        look_to_turn(world, bot, vid, kind);
+        new_goal(bot);
+        return Some(controls(0.0, 0.0, true, idle));
+    }
     let made = *bot.walk.moves.first()?;
     let (spec, speed) = (&vehicle_def(kind).spec, pose.forward_speed);
     let (wheels, tight) = (steering::wheels(spec), steering::manoeuvre::bend_of(spec));

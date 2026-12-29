@@ -22,6 +22,8 @@ const run = (command: string, args: string[]) => {
 
 /** The cargo profile, which is also the name of the directory its output lands in. */
 const profile = process.argv.includes('--release') ? 'release' : 'wasm-dev'
+/** The build that ships leaves out its functions' names, a seventh of the file, so a stack trace from it numbers them. */
+const names = profile === 'release' ? ['--remove-name-section'] : []
 
 run('cargo', ['build', '-p', 'sim-wasm', '--target', 'wasm32-unknown-unknown', '--profile', profile])
-run('wasm-bindgen', [resolve(root, `target/wasm32-unknown-unknown/${profile}/sim_wasm.wasm`), '--out-dir', out, '--target', 'web', '--out-name', 'sim'])
+run('wasm-bindgen', [resolve(root, `target/wasm32-unknown-unknown/${profile}/sim_wasm.wasm`), '--out-dir', out, '--target', 'web', '--out-name', 'sim', ...names])

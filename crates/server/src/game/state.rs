@@ -165,7 +165,7 @@ pub struct Player {
     pub barrel_age: u32,
     /// Ticks until a car can hit this player again.
     pub hit_cooldown: u32,
-    /// The input applied this tick.
+    /// The input applied this tick; a bot's, until its mind has written that, the last tick's.
     pub input: InputFrame,
     pub inputs: JitterBuffer,
     /// Newest client input sequence already applied, echoed in snapshots for reconciliation.
@@ -347,6 +347,10 @@ pub struct Bot {
     pub operator: Option<crate::mechanics::Operator>,
     /// The vehicle it crews and its seat there, when it is one of a crew.
     pub crew: Option<Crew>,
+    /// Alone at the wheel, whether it has stopped and works the gun from there.
+    pub at_gun: bool,
+    /// The last sound it stopped for and turned to: where that seemed to come from, and the tick.
+    pub turned_to: Option<([f32; 3], u32)>,
     /// Of the crew of an ambulance: unarmed, it looks for no fight, and no bot fires at it.
     pub medic: bool,
     /// An ambulance is out to fetch it: it stays where it is.
@@ -463,18 +467,31 @@ pub struct Walk {
     pub path: Vec<[f32; 2]>,
     pub path_to: [f32; 2],
     pub replan_in: u32,
-    /// A driver getting out of where it is stuck: the moves it turns about by, the next first, and whether something is in the way of that;
-    /// or ticks left of backing straight out; and how often it has tried on the way to this goal.
+    /// Whether none was found, so that it heads straight there.
+    pub no_way: bool,
+    /// Where it last got stuck, which it finds its way round until this tick.
+    pub shuns: Option<([f32; 2], u32)>,
+    /// Where it was last in the open, as far as is known, and, indoors, where it was first after that: the way it came in by.
+    pub came_in: (Option<[f32; 2]>, Option<[f32; 2]>),
+    /// Where it has been held for so many ticks of walking, however its way has changed meanwhile.
+    pub held: ([f32; 2], u32),
+    /// A spot it has not got away from, and for how many ticks it has walked meanwhile.
+    pub about: ([f32; 2], u32),
+    /// A driver getting out of where it is stuck: its search for how to turn about; the moves it does that by, the next first, and whether something is in
+    /// the way of that; or ticks left of backing straight out; and how often it has tried on the way to this goal.
+    pub turning: Option<Box<crate::mechanics::Turning>>,
     pub moves: Vec<crate::mechanics::Move>,
     pub blocked: bool,
     pub reverse_left: u32,
     pub tries: u32,
+    /// Whether it looks for a way round once it is out, and how many of the points it could go on from it has found none to.
+    pub seeks: Option<usize>,
 }
 
 impl Walk {
     /// Nowhere to go yet.
     pub fn new() -> Self {
-        Walk { best: f32::MAX, stalled: 0, path: Vec::new(), path_to: [0.0; 2], replan_in: 0, moves: Vec::new(), blocked: false, reverse_left: 0, tries: 0 }
+        Walk { best: f32::MAX, stalled: 0, path: Vec::new(), path_to: [0.0; 2], replan_in: 0, no_way: false, shuns: None, came_in: (None, None), held: ([f32::MAX; 2], 0), about: ([f32::MAX; 2], 0), turning: None, moves: Vec::new(), blocked: false, reverse_left: 0, tries: 0, seeks: None }
     }
 
     /// A driver who is backing, or about to.
@@ -572,6 +589,8 @@ impl Bot {
             fires_on: None,
             operator: None,
             crew: None,
+            at_gun: false,
+            turned_to: None,
             medic: false,
             waits: false,
             temper: Temper::EVEN,
@@ -680,9 +699,17 @@ impl Player {
 
     /// Where the soldier's eye is, for the stance they are in.
     pub fn eye(&self) -> [f32; 3] {
-        let c = &self.character;
         // A swimmer's crouch takes them down, not their head.
-        let buttons = if c.swimming { 0 } else { self.input.buttons() };
+        self.eye_holding(if self.character.swimming { 0 } else { self.input.buttons() })
+    }
+
+    /// Where it is when they do not crouch: over what they kneel behind.
+    pub fn eye_risen(&self) -> [f32; 3] {
+        self.eye_holding(0)
+    }
+
+    fn eye_holding(&self, buttons: u32) -> [f32; 3] {
+        let c = &self.character;
         // An ape's eyes are nearer the middle of its shorter capsule, and it neither crouches nor lies down.
         let [x, y, z] = if c.ape.is_some() { [0.0, APE_EYE_HEIGHT, 0.0] } else { eye_offset(buttons, c.prone, c.yaw) };
         [c.position[0] + x, c.position[1] + y, c.position[2] + z]

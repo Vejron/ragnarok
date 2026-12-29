@@ -1,7 +1,7 @@
 /** The Volvo 240 estate: five seats in the brick, its old four droning along. */
 
 import { KIND_VOLVO_240 } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { VOLVO_240_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { VOLVO_240_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const VOLVO_240: VehicleKind = {
   kind: KIND_VOLVO_240,
   model: (id) => new CarModel('volvo_240', id),
-  load: loadCarModels,
+  load: () => loadCarModel('volvo_240'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

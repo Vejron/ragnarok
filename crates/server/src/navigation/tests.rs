@@ -239,7 +239,7 @@ fn chunk_cost_in_cells() {
         let started = Instant::now();
         for (di, dj) in (-3..=3).flat_map(|di| (-3..=3).map(move |dj| (di, dj))) {
             let key = (ci.div_euclid(CHUNK) + di, cj.div_euclid(CHUNK) + dj);
-            grid.chunks.insert(key, build_chunk(&ON_FOOT, physics, map, key));
+            grid.chunks.insert(key, build_chunk(&ON_FOOT, physics, map, &FxHashSet::default(), key));
             chunks += 1;
         }
         building += started.elapsed();

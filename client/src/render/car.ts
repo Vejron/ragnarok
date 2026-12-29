@@ -131,16 +131,12 @@ export async function parseCarModel(kind: CarKind, data: ArrayBuffer) {
   }, { merge: true, keep: CAR_KEEP, surface }))
 }
 
-export async function loadCarModels() {
-  await Promise.all(
-    (Object.keys(KINDS) as CarKind[]).map(async (kind) => {
-      const { url, surface } = KINDS[kind]
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
-      await parseCarModel(kind, await response.arrayBuffer())
-      if (surface) void loadSurface(kind, surface)
-    }),
-  )
+export async function loadCarModel(kind: CarKind) {
+  const { url, surface } = KINDS[kind]
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`could not load ${url}: ${response.status}`)
+  await parseCarModel(kind, await response.arrayBuffer())
+  if (surface) void loadSurface(kind, surface)
 }
 
 /** How far the headlights' beam is dipped below the nose: a rise over a run of 1. */
@@ -254,7 +250,7 @@ export class CarModel implements VehicleModel {
   /** `name` is which of the car bodies it is. */
   constructor(name: CarKind, id: number) {
     const asset = assets.get(name)
-    if (!asset) throw new Error('loadCarModels() must finish before cars are created')
+    if (!asset) throw new Error(`loadCarModel('${name}') must finish before one is created`)
     const { kind, wheelRadius, maxSteer, seats, secondSteer, surface, chips } = KINDS[name]
     const { drive } = vehicleDef(kind)
     this.wheelRadius = wheelRadius

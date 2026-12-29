@@ -1,7 +1,7 @@
 /** The police car: a Volvo 240 in white and blue with a light bar, its five seats and its old four. */
 
 import { KIND_POLICE_CAR } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { POLICE_CAR_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { POLICE_CAR_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const POLICE_CAR: VehicleKind = {
   kind: KIND_POLICE_CAR,
   model: (id) => new CarModel('police_car', id),
-  load: loadCarModels,
+  load: () => loadCarModel('police_car'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

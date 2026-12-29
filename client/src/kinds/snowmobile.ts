@@ -1,7 +1,7 @@
 /** The snowmobile: two riders one behind the other, a gun in tow, and a two-stroke's scream up any slope. */
 
 import { KIND_SNOWMOBILE } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { SNOWMOBILE_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const SNOWMOBILE: VehicleKind = {
   kind: KIND_SNOWMOBILE,
   model: (id) => new CarModel('snowmobile', id),
-  load: loadCarModels,
+  load: () => loadCarModel('snowmobile'),
   ride: { distance: DRIVING_DISTANCE, reload: SHELL_COOLDOWN_TICKS, seats: [{ rig: DRIVE, role: 'sled', board: 'E: drive the snowmobile', chase: true, gauges: ['boost'] }, RIDE_ALONG] },
   fx: {
     wheels: SNOWMOBILE_WHEELS,

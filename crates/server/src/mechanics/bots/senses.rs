@@ -1,7 +1,7 @@
 //! Awareness: a bot does not see someone the moment a ray reaches them. It takes them in over time,
 //! quickly if they are near, on their feet, moving or carrying a lit lamp, slowly if they are far,
 //! low, still or in the dark. Half way there it stops and stares, which is the sign you have to get
-//! out of its way. Noises give only a rough idea of where they came from. Standing crops hide whoever
+//! out of its way. Standing crops hide whoever
 //! is low enough in them (`crop_cover`), and a smoke screen whatever is in it or behind it
 //! (`smoke_hides`).
 
@@ -42,9 +42,6 @@ const CROP_DEPTH: f32 = 2.0;
 const CROP_CLEARANCE: f32 = 0.5;
 /// A share of a day either side of sunrise and sunset, over which it goes dark.
 const DUSK: f64 = 0.05;
-/// A noise further off than this it hears only roughly, metres, off by this share of the distance.
-const EXACT: f32 = 15.0;
-const ROUGH: f32 = 0.12;
 /// A vehicle with someone in it is big and loud: it is taken in at once within this, metres, and
 /// this many times faster than someone on foot further off.
 const VEHICLE_AT_ONCE: f32 = 40.0;
@@ -169,15 +166,4 @@ pub(super) fn notice(world: &World, bot: &mut Bot, other: u32, at: [f32; 3], eye
 /// It looked and there was no one.
 pub(super) fn fade(bot: &mut Bot) {
     bot.sight.aware = (bot.sight.aware - FADE * LOOK_EVERY as f32 / TICK_RATE as f32).max(0.0);
-}
-
-/// Where bot `id`, at `at`, thinks a noise at `from` was: a little off, the further the more, and
-/// always the same way off for one bot, so that a squad does not converge on one point.
-pub(super) fn roughly(id: u32, at: [f32; 3], from: [f32; 3]) -> [f32; 3] {
-    let distance = distance_2d(at, from);
-    if distance <= EXACT {
-        return from;
-    }
-    let (sin, cos) = (id as f32 * 2.4).sin_cos();
-    [from[0] + cos * distance * ROUGH, from[1], from[2] + sin * distance * ROUGH]
 }

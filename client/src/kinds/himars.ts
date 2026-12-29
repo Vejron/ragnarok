@@ -5,7 +5,7 @@
  */
 
 import { KIND_HIMARS } from '@/net/codec'
-import { loadCarModels } from '@/render/car'
+import { loadCarModel } from '@/render/car'
 import { HimarsModel } from '@/render/himars'
 import { HIMARS_DISTANCE } from '@/render/scene'
 import { HIMARS_AIM_BACK, HIMARS_AIM_UP, HIMARS_COOLDOWN_TICKS, HIMARS_PITCH_MAX, HIMARS_RELOAD_TICKS, HIMARS_ROCKETS, HIMARS_SEAT_HEADS } from '@/sim/consts'
@@ -18,7 +18,7 @@ const LOOK_DOWN = -0.5
 export const HIMARS: VehicleKind = {
   kind: KIND_HIMARS,
   model: (id) => new HimarsModel(id),
-  load: loadCarModels,
+  load: () => loadCarModel('himars'),
   ride: {
     distance: HIMARS_DISTANCE,
     reload: HIMARS_COOLDOWN_TICKS,

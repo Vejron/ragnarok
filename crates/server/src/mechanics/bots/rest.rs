@@ -58,6 +58,11 @@ pub(super) fn settle(world: &mut World, ids: &[u32], noises: &[Noise], movers: &
             }
         };
         world.entities.of_mut::<Bot>(id).rest = next;
+        if next == Rest::Resting {
+            // They let go of everything, and keep looking the way they did.
+            let mut player = world.entities.of_mut::<Player>(id);
+            player.input = InputFrame { strafe: 0, forward: 0, buttons: 0, collective: 0, ..player.input };
+        }
     }
 }
 

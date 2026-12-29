@@ -209,7 +209,7 @@ impl Emergency {
     /// The input that walks medic `id`, at `at`, on towards `goal`.
     #[allow(clippy::too_many_arguments)]
     fn walk(&mut self, world: &mut World, id: u32, medic: &mut Medic, at: [f32; 3], goal: [f32; 3], dt: f32, crowd: &[(u32, [f32; 2])], budget: &mut usize) -> (InputFrame, bool) {
-        let toward = follow(world, &mut medic.walk, at, goal, budget);
+        let toward = follow(world, &mut medic.walk, at, goal, false, budget);
         let want = steer(world, at, bend(heading(at, toward), push(id, at, crowd)));
         medic.yaw = turn_towards(medic.yaw, want, TURN_RATE * dt);
         let facing = (turn_towards(medic.yaw, want, PI) - medic.yaw).abs() < WALK_WITHIN;

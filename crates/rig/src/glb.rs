@@ -53,7 +53,8 @@ fn numbers(node: &Value, key: &str, default: &[f32]) -> Vec<f32> {
     node[key].as_array().map_or(default.to_vec(), |values| values.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect())
 }
 
-/// glTF's component type of a 32-bit float.
+/// glTF's component types of a 16-bit whole number and a 32-bit float.
+const SHORT: u64 = 5122;
 const FLOAT: u64 = 5126;
 
 /// A `.glb` file taken apart: its description and its one buffer.
@@ -97,8 +98,12 @@ impl<'a> Glb<'a> {
     pub fn values<const N: usize>(&self, index: &Value) -> Result<Vec<[f32; N]>> {
         let accessor = self.accessor(index)?;
         ensure!(accessor.width == N, "an accessor of {} numbers an element, not {N}", accessor.width);
+        // Floats and normalised shorts, as a clip's keys all are (`tools/gltf_prune.py`): read with nothing to decide a number.
+        if accessor.kind == SHORT && accessor.normalised {
+            let short = |at: usize| f32::from(i16::from_le_bytes([self.bin[at], self.bin[at + 1]])) / 32767.0;
+            return Ok((0..accessor.count).map(|element| std::array::from_fn(|k| short(accessor.start + element * accessor.stride + k * 2))).collect());
+        }
         if accessor.kind == FLOAT {
-            // Floats, as a clip's keys all are: read with nothing to decide a number.
             let float = |at: usize| f32::from_le_bytes([self.bin[at], self.bin[at + 1], self.bin[at + 2], self.bin[at + 3]]);
             return Ok((0..accessor.count).map(|element| std::array::from_fn(|k| float(accessor.start + element * accessor.stride + k * 4))).collect());
         }

@@ -238,7 +238,7 @@ fn walk(world: &mut World, id: u32, officer: &mut Officer, at: [f32; 3], goal: [
         officer.walk.path.clear();
         fresh_goal(&mut officer.walk);
     }
-    let toward = follow(world, &mut officer.walk, at, goal, budget);
+    let toward = follow(world, &mut officer.walk, at, goal, false, budget);
     let want = steer(world, at, bend(heading(at, toward), push(id, at, crowd)));
     officer.yaw = turn_towards(officer.yaw, want, TURN_RATE * dt);
     officer.pitch = 0.0;

@@ -191,25 +191,38 @@ fn it_does_not_fire_on_someone_close_enough_for_the_burst_to_reach_it() {
 }
 
 #[test]
-fn a_stuck_tank_backs_out_and_gives_the_waypoint_up() {
+fn a_tank_goes_round_a_wall_on_the_way_to_its_next_waypoint() {
     let mut game = game(true, vec![]);
-    // The second waypoint is behind the wall, which a tank cannot push through.
-    let (vid, [driver, _]) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0], [40.0, 0.0], [0.0, -50.0]]);
-    let mut reversed = false;
-    let mut gave_up = false;
-    for _ in 0..(80 * TICK_RATE) {
-        game.step();
-        reversed |= tank(&game, vid).forward_speed < -1.0;
+    let (vid, [driver, _]) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0], [40.0, 0.0]]);
+    for _ in 0..40 {
+        run(&mut game, 1.0);
         let [x, _, z] = tank(&game, vid).position;
-        assert!(x < 21.0, "never through the wall: {x}");
-        if game.world.entities.of::<Bot>(driver).next == 2 && reversed {
-            gave_up = true;
-        }
-        if gave_up && x.hypot(z + 50.0) < WAYPOINT_REACHED + 1.0 {
+        if (x - 40.0).hypot(z) < WAYPOINT_REACHED + 1.0 {
+            assert_eq!(game.world.entities.of::<Bot>(driver).walk.tries, 0, "it did not have to run up against it first");
             return;
         }
     }
-    panic!("reversed {reversed}, gave up {gave_up}, at {:?}", tank(&game, vid).position);
+    panic!("at {:?}", tank(&game, vid).position);
+}
+
+#[test]
+fn a_tank_gives_up_a_waypoint_it_has_no_way_to() {
+    // The second waypoint is in a house.
+    let map = WorldFile { version: WORLD_VERSION, half_extent: 30_000, spawns: vec![[-25_000, -25_000]], collision: crate::mechanics::for_tests::houses(&[[20, -30, 60, 30]]), ..Default::default() };
+    let mut game = Game::new(map, 0).unwrap();
+    let (vid, _) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0], [40.0, 0.0], [0.0, -50.0]]);
+    let mut reversed = false;
+    for _ in 0..80 {
+        run(&mut game, 1.0);
+        reversed |= game.world.entities.of::<Seats>(vid).rider(DRIVER).is_some_and(|driver| game.world.entities.of::<Bot>(driver).walk.tries > 0);
+        let [x, _, z] = tank(&game, vid).position;
+        assert!(x < 20.0, "never into the house: {x}");
+        if x.hypot(z + 50.0) < WAYPOINT_REACHED + 1.0 {
+            assert!(reversed, "it tried");
+            return;
+        }
+    }
+    panic!("tried {reversed}, at {:?}", tank(&game, vid).position);
 }
 
 #[test]
@@ -284,6 +297,21 @@ fn a_crewman_put_out_of_reach_of_its_tank_fights_on_foot() {
     assert_eq!(seated(&game, driver), None);
     let hp = game.world.entities.of::<crate::entities::Health>(person).hp;
     assert!(hp < shared::consts::PLAYER_MAX_HP || game.world.entities.of::<Player>(person).score.deaths > 0, "it shot them on foot");
+}
+
+#[test]
+fn a_gunner_left_alone_far_from_home_drives_the_tank_on() {
+    let mut game = game(false, vec![]);
+    let (vid, [driver, gunner]) = crew(&mut game, [0.0, 0.0], vec![[0.0, 0.0], [0.0, -150.0]]);
+    run(&mut game, 15.0);
+    let [_, _, z] = tank(&game, vid).position;
+    assert!(z < -70.0, "it is on its way: {z}");
+    // It comes back to life by where it started from.
+    crate::mechanics::for_tests::kill(&mut game.world, driver);
+    run(&mut game, 8.0);
+    assert_eq!(seated(&game, gunner), Some((vid, DRIVER)));
+    run(&mut game, 10.0);
+    assert!((tank(&game, vid).position[2] - z).abs() > 20.0, "at {:?}", tank(&game, vid).position);
 }
 
 /// Not a regression test: tank crews let loose on the committed fixture city with no one about, to

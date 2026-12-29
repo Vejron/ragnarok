@@ -1,7 +1,7 @@
 /** The Opel Omega: five seats and a smooth six that cruises fast. */
 
 import { KIND_OMEGA } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { OMEGA_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { OMEGA_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const OMEGA: VehicleKind = {
   kind: KIND_OMEGA,
   model: (id) => new CarModel('omega', id),
-  load: loadCarModels,
+  load: () => loadCarModel('omega'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

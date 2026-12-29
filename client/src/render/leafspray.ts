@@ -299,6 +299,11 @@ export function leafSpray(): Uint8Array {
   return (drawn ??= bakeLeafSpray())
 }
 
+/** Hands over the picture drawn elsewhere (`bakeLeafSpray` in a worker), for `leafSpray` to give without drawing it. */
+export function adoptLeafSpray(pixels: Uint8Array) {
+  drawn ??= pixels
+}
+
 /** The share of a square that must be leaf for a card to show there from far off. */
 const SHOWS_FROM = 0.3
 /** For each size of square, the share of each that is leaf, and after them the leaves' mean red, green and blue in each. */

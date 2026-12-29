@@ -50,7 +50,7 @@ export interface VehicleKind {
   kind: number
   /** Builds the model it is drawn as. */
   model: (id: number) => VehicleModel
-  /** Fetches what its models are built from, before any is made. */
+  /** Fetches what its models are built from, before any is made (`KindModels`). */
   load?: () => Promise<unknown>
   ride: RideView
   fx: KindFx

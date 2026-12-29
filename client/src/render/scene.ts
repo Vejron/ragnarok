@@ -5,7 +5,8 @@ import { HeldPhoneView } from './heldphone'
 import { ContactShadows } from './contact'
 import { setWaterLight, setWaterPlane, setWaterReflection } from './water'
 import { lightWindows } from './world'
-import { rebakeTreeImpostors, setTreeDetail } from './trees'
+import { bakeTreesAgain } from './treebake'
+import { setTreeDetail } from './trees'
 import { CLASSIC, SOFT, loadLook, wintry, type Look, type Palette } from './look'
 import { winter } from './season'
 import { loadQuality, PRESETS, resolveQuality, type Preset } from './quality'
@@ -314,7 +315,7 @@ export class Scene {
    * buildings, the trees' impostors) are made again.
    */
   private restore() {
-    rebakeTreeImpostors()
+    bakeTreesAgain()
     this.onRendererReplaced?.()
   }
 

@@ -17,7 +17,7 @@ use crate::game::World;
 use bevy_ecs::message::{Message, Messages};
 
 /// Something loud a bot may hear: where it was, who made it (none for a wreck going up, say), and
-/// how far it carries, metres. Walls do not stop it. A gunshot also says which way the round went.
+/// how far it carries, metres, with nothing in the way. A gunshot also says which way the round went.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Noise {
     pub at: [f32; 3],

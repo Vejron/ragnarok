@@ -1,7 +1,7 @@
 /** The Saab 9000: five seats in a big turbo hatchback. */
 
 import { KIND_SAAB_9000 } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { SAAB_9000_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { SAAB_9000_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const SAAB_9000: VehicleKind = {
   kind: KIND_SAAB_9000,
   model: (id) => new CarModel('saab_9000', id),
-  load: loadCarModels,
+  load: () => loadCarModel('saab_9000'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

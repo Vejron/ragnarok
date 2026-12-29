@@ -11,6 +11,7 @@ import { RotorModel } from '@/render/rotor'
 import { FOOTFALL } from '@/render/looks'
 import { VehicleFx, slamDust, stepDust, type FxWorld } from '@/render/tyres'
 import { kindView } from '@/kinds'
+import type { KindModels } from '@/kinds/models'
 import { missileLaunch, tubeSmoke } from '@/render/launch'
 import { HimarsModel, TUBE_SMOKES as HIMARS_TUBE_SMOKES } from '@/render/himars'
 import { isMissile } from '@/sim/kinds'
@@ -125,6 +126,8 @@ export interface Instruments {
 /** What vehicles are drawn into, and the local player's part in them. */
 export interface VehicleWorld {
   root: Node
+  /** The kinds' models as they come (`KindModels`). Without it, every one is here already. */
+  models?: Pick<KindModels, 'ready' | 'want'>
   sounds: VehicleSounds
   effects: Effects
   /** Machine gun rounds in flight. */
@@ -325,17 +328,26 @@ export class Vehicles implements Presenter<Frame> {
     return HEIGHTS
   }
 
+  /** The model of vehicle `id`, new in sight, or none while its kind's is being fetched. */
+  private build(id: number, kind: number): VehicleModel | undefined {
+    const { models, root } = this.world
+    if (models && !models.ready(kind)) {
+      models.want(kind)
+      return undefined
+    }
+    const model = kindView(kind).model(id)
+    this.models.set(id, model)
+    root.add(model.root)
+    return model
+  }
+
   private draw(id: number, { entity }: Sampled, frame: Frame) {
     const kind = entity.kind!.kind
-    let model = this.models.get(id)
-    if (!model) {
-      model = kindView(kind).model(id)
-      this.models.set(id, model)
-      this.world.root.add(model.root)
-      // A guided missile is a vehicle of its own, born at its launch: a Titan's shoulder tubes send no
-      // shot, so it is heard leaving when it first appears (a submarine's tube and a HIMARS's also blast, `launches`, `rockets`).
-      if (isMissile(kind)) this.world.sounds.launch([entity.place!.x, entity.place!.y, entity.place!.z], 'rocket')
-    }
+    // A guided missile is a vehicle of its own, born at its launch: a Titan's shoulder tubes send no
+    // shot, so it is heard leaving when it first appears (a submarine's tube and a HIMARS's also blast, `launches`, `rockets`).
+    if (isMissile(kind) && !this.motion.has(id)) this.world.sounds.launch([entity.place!.x, entity.place!.y, entity.place!.z], 'rocket')
+    // One whose model has not come yet is in the game, heard and ridden, and is drawn once it has.
+    const model = this.models.get(id) ?? this.build(id, kind)
     const driven = this.world.driven()
     const mine = driven !== null && driven.id === id ? driven : null
     const place = entity.place!
@@ -387,7 +399,7 @@ export class Vehicles implements Presenter<Frame> {
       if (pivot && this.world.seated() === id) this.world.instruments?.speedo(pivot, drawnAt, drawnTurn, speed)
     }
     if (model instanceof Bv206Model) model.setBend(bend)
-    model.update(drawnAt, drawnTurn, steer, seats, turret, arms)
+    model?.update(drawnAt, drawnTurn, steer, seats, turret, arms)
     if (model instanceof TankModel) model.setPintle(pintle)
     if (model instanceof TankModel || model instanceof Bv206Model) {
       // Its wheels are drawn plain from far off.

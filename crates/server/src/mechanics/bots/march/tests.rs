@@ -1,6 +1,7 @@
 use super::*;
-use crate::game::{Crew, Drill, Game, Rest, TEAM_BOTS};
+use crate::game::{Crew, Drill, Game, Rest, Seats, TEAM_BOTS};
 use crate::mechanics::for_tests::houses;
+use crate::mechanics::bots::crew::DRIVER;
 use crate::mechanics::seat;
 use shared::consts::{KIND_PBV, KIND_RG32, KIND_STRF, KIND_TANK};
 use shared::terrain::Ground;
@@ -125,4 +126,35 @@ fn a_car_whose_driver_rests_on_a_slope_stays_where_it_stands() {
     touches(&mut game, 15.0);
     let stands = place(&game, car);
     assert!((stands[0] - stood[0]).hypot(stands[1] - stood[1]) < 0.3, "from {stood:?} to {stands:?}");
+}
+
+#[test]
+fn a_driver_under_orders_finds_a_way_round_a_wall_too_long_to_feel_its_way_past() {
+    for (kind, seconds) in [(KIND_TANK, 60.0), (KIND_RG32, 60.0)] {
+        let mut game = town(&[[-60, -32, 60, -30]]);
+        let vid = driven(&mut game, kind, [0.0, 0.0], 0.0, &[[0.0, -80.0], [0.0, -120.0]]);
+        touches(&mut game, seconds);
+        assert!(place(&game, vid)[1] < -70.0, "kind {kind} is at {:?}", place(&game, vid));
+    }
+}
+
+#[test]
+fn a_driver_alone_in_a_tank_stops_to_fire_at_whom_it_sees_and_then_drives_on() {
+    let mut game = town(&[]);
+    let vid = driven(&mut game, KIND_TANK, [0.0, 0.0], 0.0, &[[0.0, -200.0]]);
+    let driver = game.world.entities.of::<Seats>(vid).rider(DRIVER).unwrap();
+    game.world.entities.of_mut::<Bot>(driver).aim.skill = 1.0;
+    let foe = game.add_bot([25.0, -70.0], shared::consts::TEAM_BLUE, vec![[25.0, -70.0]]).unwrap();
+    let shots = |game: &Game| game.world.entities.of::<crate::game::Mounts>(vid).turret().unwrap().shots;
+    let mut stood = false;
+    for _ in 0..60 * TICK_RATE {
+        game.step();
+        stood |= shots(&game) > 0 && game.world.physics.car_pose(vid).unwrap().forward_speed.abs() < 0.3;
+        if place(&game, vid)[1] < -190.0 {
+            break;
+        }
+    }
+    let fell = game.world.entities.of::<Player>(foe).score.deaths;
+    assert!(stood && fell > 0, "it stopped: {stood}, and fired {} rounds: they fell {fell} times", shots(&game));
+    assert!(place(&game, vid)[1] < -190.0, "and drove on to {:?}", place(&game, vid));
 }

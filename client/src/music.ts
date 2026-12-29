@@ -1,3 +1,4 @@
+import { assetUrl } from './assets'
 import { audioContext } from './audio'
 
 /**
@@ -6,7 +7,7 @@ import { audioContext } from './audio'
  * so joining a game costs nothing. A missing file or a browser that will not play leaves it silent.
  */
 
-const TRACK = `${import.meta.env?.BASE_URL ?? '/'}music/set_the_world_on_fire.m4a`
+const TRACK = assetUrl('music/set_the_world_on_fire.m4a')
 const LEVEL = 0.35
 /** Time constants of the fades, s: a fade is about three of them. */
 const FADE_IN = 0.8

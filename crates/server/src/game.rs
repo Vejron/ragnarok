@@ -819,9 +819,13 @@ impl Game {
         (self.mechanics.get(part).map_or_else(|| AFTER[part - self.mechanics.len()], |mechanic| mechanic.name()), took)
     }
 
-    /// One fixed simulation step, noting in `took` what each part of it took.
-    pub fn step(&mut self) {
+    /// Takes each player's next input. A bot keeps the one its mind wrote the tick before until that writes the next (`Bots`): the
+    /// others' minds see by it whether it walks or crouches, and so does its own.
+    fn take_inputs(&mut self) {
         for id in self.world.entities.ids::<With<Player>>() {
+            if self.world.entities.has::<Bot>(id) {
+                continue;
+            }
             let mut player = self.world.entities.of_mut::<Player>(id);
             let consumed = player.inputs.pop();
             player.input = consumed.input;
@@ -829,6 +833,11 @@ impl Game {
                 player.ack = consumed.input.seq();
             }
         }
+    }
+
+    /// One fixed simulation step, noting in `took` what each part of it took.
+    pub fn step(&mut self) {
+        self.take_inputs();
         self.took.clear();
         let mut since = std::time::Instant::now();
         let mut lap = move || {
@@ -1908,14 +1917,7 @@ mod tests {
                 game.handle(Command::Input(*id, t.saturating_sub(2), vec![frame]));
             }
             let started = Instant::now();
-            for id in game.world.entities.ids::<With<Player>>() {
-                let mut player = game.world.entities.of_mut::<Player>(id);
-                let consumed = player.inputs.pop();
-                player.input = consumed.input;
-                if consumed.fresh {
-                    player.ack = consumed.input.seq();
-                }
-            }
+            game.take_inputs();
             for (index, mechanic) in game.mechanics.iter_mut().enumerate() {
                 let at = Instant::now();
                 mechanic.on_tick(&mut game.world, TICK_DT);

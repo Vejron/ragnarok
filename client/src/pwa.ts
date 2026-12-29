@@ -8,12 +8,11 @@ const CHECK_EVERY_MS = 10 * 60 * 1000
 export const updateReady = ref(false)
 
 let registration: ServiceWorkerRegistration | undefined
-let update: ((reload?: boolean) => Promise<void>) | undefined
 
 /** Registers the service worker, and checks for a new build now and then and whenever the page comes back. */
 export function registerPwa() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
-  update = registerSW({
+  registerSW({
     onNeedRefresh: () => (updateReady.value = true),
     onRegisteredSW(_url, found) {
       registration = found
@@ -30,45 +29,45 @@ async function check() {
 
 /** Switches to the waiting build and reloads. */
 export function applyUpdate() {
-  void update?.(true)
+  const waiting = registration?.waiting
+  if (!waiting) return
+  navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true })
+  waiting.postMessage({ type: 'SKIP_WAITING' })
 }
 
 /**
  * For a page that does not match the server (another protocol, build or world): forgets the world the
  * service worker kept, fetches the new build if there is one, and reloads into it. `reason` names what
- * the server runs; a page reloads once per reason, so a server ahead of every build there is leaves
- * the page standing with its warning rather than reloading round and round. False when it will not
- * reload: it already did for this reason.
+ * the server runs; a tab reloads once for each reason, so a server ahead of every build there is leaves
+ * the page standing with its warning rather than reloading round and round, however many reasons take
+ * turns. False when it will not reload: it already did for this reason.
  */
 export async function updateNow(reason: string): Promise<boolean> {
   const key = 'ragnarok:reloaded-for'
   try {
-    if (sessionStorage.getItem(key) === reason) return false
-    sessionStorage.setItem(key, reason)
+    const before = sessionStorage.getItem(key)?.split('\n') ?? []
+    if (before.includes(reason)) return false
+    sessionStorage.setItem(key, [...before, reason].join('\n'))
   } catch {
     return false
   }
   // The manifest is asked for afresh anyway (`loadManifest`); this also drops a minimap kept from before.
   await globalThis.caches?.delete('world').catch(() => false)
+  // `registerPwa` registers it once the page has loaded; one from an earlier visit is there from the start.
+  registration ??= await globalThis.navigator?.serviceWorker?.getRegistration().catch(() => undefined)
   await check()
-  if (registration?.waiting || registration?.installing) {
-    updateReady.value = true
-    // Lets an installing worker finish; `onNeedRefresh` has run by the time it waits.
-    const waiting = registration.waiting ?? (await installed(registration.installing!))
-    if (waiting) {
-      applyUpdate()
-      return true
-    }
-  }
-  location.reload()
+  // One being installed is newer than one that waits already, and takes its place.
+  if (registration?.installing) await installed(registration.installing)
+  if (registration?.waiting) applyUpdate()
+  else location.reload()
   return true
 }
 
-function installed(worker: ServiceWorker): Promise<ServiceWorker | null> {
+/** Resolves once `worker` has been installed, or has failed to be. */
+function installed(worker: ServiceWorker): Promise<void> {
   return new Promise((resolve) => {
     worker.addEventListener('statechange', () => {
-      if (worker.state === 'installed') resolve(worker)
-      else if (worker.state === 'redundant') resolve(null)
+      if (worker.state === 'installed' || worker.state === 'redundant') resolve()
     })
   })
 }

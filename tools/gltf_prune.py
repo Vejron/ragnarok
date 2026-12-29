@@ -1,5 +1,6 @@
 """
-Takes out of a `.glb` the animation tracks that say nothing, after Blender has exported it.
+Takes out of a `.glb` the animation tracks that say nothing, after Blender has exported it, and
+writes the turns that are left in half the bytes.
 
 Blender writes a translation, a rotation and a scale track for every bone in every clip, though most
 bones never move from where they rest or change size: the soldier's 177 clips came to 19,000 tracks,
@@ -14,6 +15,11 @@ do not drive it, so with one track left it still writes the property every frame
 value: nothing that is drawn changes, whatever the blend.
 
 What the dropped tracks pointed at (samplers, accessors, buffer views, bytes) goes with them.
+
+A rotation's four numbers lie between -1 and 1, and Blender writes each as a 32-bit float. They are
+stored as normalised 16-bit integers instead, as glTF allows and both clients' readers take: a turn is
+then out by at most a few hundred-thousandths of a radian, a tenth of a millimetre at the end of a
+rifle, and the soldier's clips compress to half the size.
 
     python3 tools/gltf_prune.py client/public/models/player.glb [more.glb ...]
 
@@ -30,6 +36,7 @@ EPSILON = 1e-5
 REST = {"translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]}
 SIZE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
 FLOAT = 5126
+SHORT = 5122
 
 
 def read_glb(path):
@@ -87,6 +94,28 @@ def at_rest(values, rest, path):
         if not (same or flipped):
             return False
     return True
+
+
+def shorten_turns(doc, binary):
+    """Rewrites every rotation track's keys as normalised shorts, and returns the buffer with them at its end."""
+    binary = bytearray(binary)
+    for animation in doc.get("animations", []):
+        for channel in animation["channels"]:
+            if channel["target"]["path"] != "rotation":
+                continue
+            accessor = doc["accessors"][animation["samplers"][channel["sampler"]]["output"]]
+            values = floats(doc, binary, animation["samplers"][channel["sampler"]]["output"])
+            # Tracks may share their keys: those already written are no longer floats.
+            if values is None:
+                continue
+            keys = struct.pack(f"<{len(values)}h", *(round(max(-1.0, min(1.0, v)) * 32767) for v in values))
+            binary += b"\x00" * (-len(binary) % 4)
+            doc["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(keys)})
+            binary += keys
+            accessor.update(bufferView=len(doc["bufferViews"]) - 1, componentType=SHORT, normalized=True)
+            for stale in ("byteOffset", "min", "max"):
+                accessor.pop(stale, None)
+    return bytes(binary)
 
 
 def reindex(doc, name, used, refer):
@@ -157,6 +186,8 @@ def prune(path, out=None, only=None, hidden=(), images=None):
     # A clip is never left with nothing: the client finds its length in its tracks.
     if any(not a["channels"] for a in doc.get("animations", [])):
         raise ValueError(f"{path}: a clip would be left with no track")
+
+    binary = shorten_turns(doc, binary)
 
     # The accessors still referred to, then the buffer views, then the bytes.
     def accessor_refs():

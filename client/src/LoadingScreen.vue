@@ -15,8 +15,8 @@ const props = defineProps<{
 }>()
 
 const stages = computed(() => props.progress?.stages ?? [])
-/** The stage to name under the bar: the first still running. */
-const now = computed(() => stages.value.find((stage) => stage.state === 'running')?.label ?? 'Loading the game')
+/** What to say under the bar: the first stage still running, unless the page is doing something else instead. */
+const now = computed(() => props.progress?.instead ?? stages.value.find((stage) => stage.state === 'running')?.label ?? 'Loading the game')
 const percent = computed(() => Math.round((props.progress?.fraction ?? 0) * 100))
 </script>
 

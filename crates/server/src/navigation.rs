@@ -2,13 +2,19 @@
 //! world, each with the height of its floor or blocked, searched with A*. Bots use it to go round
 //! buildings, walls and trees instead of walking into them.
 //!
-//! A cell's floor is the topmost static surface under its middle: the ground, a bridge, or a roof.
+//! A cell's floor is the topmost static surface under its middle: the ground, a bridge, or a roof. Under
+//! the roof of a house it is the ground floor, where somebody can stand there: a house nobody has shot a hole in is
+//! an island of its own, and one with a hole that reaches the ground is walked into, and out of, by that.
 //! It is blocked when a 1 m box over it, from a step's height above that floor to above a standing
 //! body's head, touches anything static: a wall, a tree, a rock, the world's edge, or ground too
 //! steep to climb, or a fence runs through it. Buildings are hollow meshes, so the box test is what makes their walls, which are
 //! thin, block the cells they pass through. Two cells next to each other join only when their
 //! floors are within `Goer::rise`, so a roof is an island of its own and a bridge joins the road at
 //! its ends.
+//!
+//! A guard rail or a low wall shuts the cells it runs through too, but for whoever can jump one (`find_path_over`): to
+//! them it is dear ground, crossed only where the way round is long. Vehicles that stand about are no part of
+//! the grid. A search is told of those near its start (`keep_off`), and goes round them.
 //!
 //! The grid is built a chunk of 16 x 16 cells at a time, when a search first looks there, and a
 //! chunk is built again after a building in it is bitten or comes down (`forget`). That is dear, so a
@@ -21,11 +27,12 @@
 //! round, and shut to a light one. One on wheels would much rather go round a ditch, which it may stick in: tracks climb out of it.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sim::{Physics, Stops};
+use sim::{CarPose, Obj, Physics, Stops};
 use shared::consts::CAPSULE_RADIUS;
 use shared::terrain;
-use shared::vehicles::vehicle_def;
-use shared::world::WorldFile;
+use shared::vec3;
+use shared::vehicles::{Role, Shape, vehicle_def};
+use shared::world::{BUILDING_BRIDGE, ObjId, WorldFile};
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, VecDeque};
@@ -87,24 +94,40 @@ const ISLAND: usize = 400;
 const NEAR_OPEN: i32 = 2;
 const NEAR_LEVEL: f32 = 1.0;
 /// What building a chunk costs, counted in the cells a search looks at: about as long (`chunk_cost_in_cells`).
-const CHUNK_COST: usize = 4_000;
+pub const CHUNK_COST: usize = 4_000;
 /// A cell is shut to a soldier when a fence or wall passes this near its middle, metres: over half a cell's
 /// diagonal, so no step from cell to cell, straight or slanting, crosses one however thin it is.
 const FENCE_REACH: f32 = 0.75;
+/// A line no higher than this over the floor, metres, is jumped by whoever can, with nothing over it up to `HOP_ROOM`: a guard rail
+/// or a low wall, and not a fence, which a winded soldier does not get over.
+pub const HOP_OVER: f32 = 1.05;
+const HOP_ROOM: f32 = 2.9;
+/// How much dearer a cell with such a line in it is than open ground. There are two of them across a line, so it is jumped to save about 16 m.
+const HOPPED: i32 = 9;
+/// Under a roof at least so high over the ground, metres, the ground floor is looked for from `STOREY` metres over the ground.
+const ROOF: f32 = 2.4;
+const STOREY: f32 = 2.5;
+/// A vehicle that goes no faster than this over the ground, m/s, stands, and the cells it stands in are looked up again once it has moved so far, metres.
+const STANDS: f32 = 0.5;
+const MOVED: f32 = 0.3;
+/// Whoever walks there is lifted so far over the floor to see whether they fit, metres, for the floor not to be in their way.
+const STEP: f32 = 0.15;
 
 type Cell = (i32, i32);
 
-/// The ground in a cell: how high its floor is, NaN if it is shut; and to a vehicle, whether there is a tree or a wall on it that
-/// a heavy one would break, whether a ditch runs through it, and whether it is a bridge's.
+/// The ground in a cell: how high its floor is, NaN if it is shut; whether there is something on it that only some get over, a tree or a wall that
+/// a heavy vehicle would break or a low line that a soldier would jump; whether it is the ground floor of a house; and to a vehicle, whether a ditch
+/// runs through it, and whether it is a bridge's.
 #[derive(Clone, Copy, Debug)]
 struct Ground {
     floor: f32,
     rough: bool,
+    indoors: bool,
     ditch: bool,
     deck: bool,
 }
 
-const SHUT: Ground = Ground { floor: f32::NAN, rough: false, ditch: false, deck: false };
+const SHUT: Ground = Ground { floor: f32::NAN, rough: false, indoors: false, ditch: false, deck: false };
 
 const SIDES: [Cell; 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 const AROUND: [Cell; 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
@@ -119,9 +142,16 @@ pub struct NavGrid {
     most: Option<usize>,
     /// Whether the last search was.
     short: bool,
-    /// Whether the search under way is for a vehicle that breaks trees and walls, and for one on wheels, which sticks in ditches.
+    /// Whether the search under way is for one that gets over what is `rough`: a vehicle that breaks trees and walls, or a soldier who jumps
+    /// low lines; and whether it is for a vehicle on wheels, which sticks in ditches.
     breaks: bool,
     sticks: bool,
+    /// The cells shut to the search under way whatever is on them (`keep_off`), and those vehicles stand in, by the vehicle: where its
+    /// middle was when they were looked up.
+    shut: FxHashSet<Cell>,
+    standing: FxHashMap<u32, ([f32; 3], Vec<Cell>)>,
+    /// The bridges of the world, once asked for: what is under one is not indoors.
+    bridges: Option<FxHashSet<ObjId>>,
     /// Chunks yet to be built before anyone asks for them (`plan`).
     planned: VecDeque<Cell>,
 }
@@ -134,7 +164,7 @@ impl Default for NavGrid {
 
 impl NavGrid {
     fn of(goer: Goer) -> Self {
-        Self { goer, chunks: FxHashMap::default(), fresh: 0, most: None, short: false, breaks: false, sticks: false, planned: VecDeque::new() }
+        Self { goer, chunks: FxHashMap::default(), fresh: 0, most: None, short: false, breaks: false, sticks: false, shut: FxHashSet::default(), standing: FxHashMap::default(), bridges: None, planned: VecDeque::new() }
     }
 
     /// The grid an army's vehicles go across country by.
@@ -153,7 +183,6 @@ impl NavGrid {
     }
 
     /// How many chunks have been built.
-    #[cfg(test)]
     pub fn built(&self) -> usize {
         self.chunks.len()
     }
@@ -175,7 +204,8 @@ impl NavGrid {
             }
             Entry::Vacant(unbuilt) => {
                 self.fresh += 1;
-                unbuilt.insert(build_chunk(&self.goer, physics, map, key))
+                let bridges = self.bridges.get_or_insert_with(|| map.building_ids.iter().zip(&map.buildings).filter(|(_, building)| building.kind == BUILDING_BRIDGE).map(|(&id, _)| id).collect());
+                unbuilt.insert(build_chunk(&self.goer, physics, map, bridges, key))
             }
         };
         cells[(j.rem_euclid(CHUNK) * CHUNK + i.rem_euclid(CHUNK)) as usize]
@@ -191,6 +221,14 @@ impl NavGrid {
     pub fn level(&mut self, physics: &Physics, map: &WorldFile, at: [f32; 2]) -> Option<f32> {
         let cell = self.cell_of(at);
         Some(self.ground(physics, map, cell).floor).filter(|floor| !floor.is_nan())
+    }
+
+    /// Whether somebody with their feet at `at` is indoors, on the ground floor of a house; `None` where nobody can be at that height, and where
+    /// nobody has looked yet.
+    pub fn indoors(&self, at: [f32; 3]) -> Option<bool> {
+        let (i, j) = self.cell_of([at[0], at[2]]);
+        let ground = self.chunks.get(&(i.div_euclid(CHUNK), j.div_euclid(CHUNK)))?[(j.rem_euclid(CHUNK) * CHUNK + i.rem_euclid(CHUNK)) as usize];
+        ((ground.floor - at[1]).abs() <= NEAR_LEVEL).then_some(ground.indoors)
     }
 
     /// Whether there is room at `at` and `round` it (metres), with no tree, wall or ditch in the way.
@@ -213,7 +251,7 @@ impl NavGrid {
     /// How many times as dear as open ground `cell` is to whoever the search under way is for.
     fn dear(&mut self, physics: &Physics, map: &WorldFile, cell: Cell) -> i32 {
         let ground = self.ground(physics, map, cell);
-        let (rough, ditch) = (if self.breaks && ground.rough { ROUGH } else { 1 }, if self.sticks && ground.ditch { DITCHED } else { 1 });
+        let (rough, ditch) = (if self.breaks && ground.rough { if self.goer.drives { ROUGH } else { HOPPED } } else { 1 }, if self.sticks && ground.ditch { DITCHED } else { 1 });
         rough.max(ditch)
     }
 
@@ -256,12 +294,12 @@ impl NavGrid {
             let p = [from[0] + d[0] * t, from[1] + d[1] * t];
             let middle = self.cell_of(p);
             // What would have to be broken or crossed on the way is gone round, or the search decides to go through it.
-            if self.dear(physics, map, middle) > 1 || !self.joins(physics, map, last, middle) {
+            if self.dear(physics, map, middle) > 1 || !self.joins(physics, map, last, middle) || self.shut.contains(&middle) {
                 return false;
             }
             for s in [1.0, -1.0] {
                 let beside = self.cell_of([p[0] + side[0] * s, p[1] + side[1] * s]);
-                if !self.joins(physics, map, middle, beside) {
+                if self.dear(physics, map, beside) > 1 || !self.joins(physics, map, middle, beside) || self.shut.contains(&beside) {
                     return false;
                 }
             }
@@ -280,7 +318,7 @@ impl NavGrid {
                 .map(|(di, dj)| (cell.0 + di, cell.1 + dj))
                 .collect();
             around.sort_by_key(|&(i, j)| (i - cell.0).pow(2) + (j - cell.1).pow(2));
-            around.into_iter().find(|&c| self.floor(physics, map, c).is_some_and(|floor| (floor - level).abs() <= NEAR_LEVEL))
+            around.into_iter().find(|c| !self.shut.contains(c) && self.floor(physics, map, *c).is_some_and(|floor| (floor - level).abs() <= NEAR_LEVEL))
         })
     }
 
@@ -325,6 +363,78 @@ impl NavGrid {
         self.most = None;
         *budget = budget.saturating_sub((self.fresh - fresh) * CHUNK_COST);
         found
+    }
+
+    /// `find_path` for a soldier who jumps guard rails and low walls where the way round is long.
+    pub fn find_path_over(&mut self, physics: &Physics, map: &WorldFile, from: [f32; 3], to: [f32; 3], budget: &mut usize) -> Option<Vec<[f32; 2]>> {
+        self.breaks = true;
+        let found = self.find_path(physics, map, from, to, budget);
+        self.breaks = false;
+        found
+    }
+
+    /// Shuts the cells vehicle `car` of `kind` stands in to the searches that follow, until `keep_off_nothing`: but not if it is on
+    /// the move, or if the way sought ends at it, at `to`.
+    pub fn keep_off(&mut self, physics: &Physics, map: &WorldFile, car: u32, kind: u8, to: [f32; 2]) {
+        let Some(pose) = physics.car_pose(car).filter(|pose| pose.velocity[0].hypot(pose.velocity[2]) < STANDS) else { return };
+        if self.standing.get(&car).is_none_or(|(at, _)| vec3::distance(*at, pose.position) > MOVED) {
+            let cells = self.stands_in(physics, map, kind, &pose);
+            self.standing.insert(car, (pose.position, cells));
+        }
+        let ends = self.cell_of(to);
+        if let Some((_, cells)) = self.standing.get(&car).filter(|(_, cells)| !cells.contains(&ends)) {
+            self.shut.extend(cells);
+        }
+    }
+
+    /// The cells whoever goes by this grid cannot be in for a vehicle of `kind` that stands there as `pose` says.
+    fn stands_in(&self, physics: &Physics, map: &WorldFile, kind: u8, pose: &CarPose) -> Vec<Cell> {
+        let spec = &vehicle_def(kind).spec;
+        // Its boxes seen from above, in the frame of the car each belongs to: their middle and half extents.
+        let solid = spec.solids.iter().filter(|solid| matches!(solid.role, Role::Part | Role::Turret | Role::Wings)).map(|solid| (solid.at, half_extents(&solid.shape)));
+        let front = std::iter::once(([0.0; 3], spec.half_extents)).chain(solid).map(|part| (*pose, part));
+        let rear = spec.rear.as_ref().zip(pose.rear()).map(|(rear, pose)| (pose, ([0.0; 3], rear.spec.half_extents)));
+        let mut cells: Vec<Cell> = Vec::new();
+        for (pose, (at, half)) in front.chain(rear) {
+            let middle = pose.world_point(at);
+            let half = [half[0], half[2]].map(|half| half + if self.goer.drives { self.goer.half } else { CAPSULE_RADIUS });
+            let (reach, middle) = (half[0].hypot(half[1]), [middle[0], middle[2]]);
+            let (lo, hi) = (self.cell_of(middle.map(|v| v - reach)), self.cell_of(middle.map(|v| v + reach)));
+            cells.extend((lo.0..=hi.0).flat_map(|i| (lo.1..=hi.1).map(move |j| (i, j))).filter(|&cell| {
+                let [x, z] = self.centre(cell);
+                let off = pose.local_dir([x - middle[0], 0.0, z - middle[1]]);
+                off[0].abs() < half[0] && off[2].abs() < half[1]
+            }));
+        }
+        cells.sort_unstable();
+        cells.dedup();
+        if self.goer.drives {
+            return cells;
+        }
+        // Under a wing, or between the legs of one that walks, there may be room for a soldier.
+        cells.retain(|&(i, j)| {
+            let built = self.chunks.get(&(i.div_euclid(CHUNK), j.div_euclid(CHUNK))).map(|cells| cells[(j.rem_euclid(CHUNK) * CHUNK + i.rem_euclid(CHUNK)) as usize].floor);
+            let [x, z] = self.centre((i, j));
+            let floor = built.filter(|floor| !floor.is_nan()).unwrap_or_else(|| map.ground.height_at(x, z));
+            !physics.character_fits([x, floor + sim::STANDING_Y + STEP, z])
+        });
+        cells
+    }
+
+    /// Shuts the ground within `round` metres of `at` to the searches that follow.
+    pub fn keep_off_spot(&mut self, at: [f32; 2], round: f32) {
+        let (lo, hi) = (self.cell_of(at.map(|v| v - round)), self.cell_of(at.map(|v| v + round)));
+        let near = |&cell: &Cell| {
+            let [x, z] = self.centre(cell);
+            (x - at[0]).hypot(z - at[1]) <= round
+        };
+        let cells: Vec<Cell> = (lo.0..=hi.0).flat_map(|i| (lo.1..=hi.1).map(move |j| (i, j))).filter(near).collect();
+        self.shut.extend(cells);
+    }
+
+    /// Opens again what `keep_off` shut.
+    pub fn keep_off_nothing(&mut self) {
+        self.shut.clear();
     }
 
     /// `find_path` for a vehicle of `kind`: a heavy one breaks trees and walls, and others have to go round them.
@@ -381,6 +491,9 @@ impl NavGrid {
                 let next = (cell.0 + di, cell.1 + dj);
                 // Across a corner only when both cells beside it join too: no cutting a wall's end.
                 let diagonal = di != 0 && dj != 0;
+                if !self.shut.is_empty() && (self.shut.contains(&next) || diagonal && (self.shut.contains(&(cell.0 + di, cell.1)) || self.shut.contains(&(cell.0, cell.1 + dj)))) {
+                    continue;
+                }
                 if !self.joins(physics, map, cell, next)
                     || diagonal && !(self.joins(physics, map, cell, (cell.0 + di, cell.1)) && self.joins(physics, map, cell, (cell.0, cell.1 + dj)))
                 {
@@ -456,6 +569,17 @@ impl NavGrid {
     }
 }
 
+/// Half the box round `shape`, metres.
+fn half_extents(shape: &Shape) -> [f32; 3] {
+    match *shape {
+        Shape::Cylinder { half_height, radius } => [radius, half_height, radius],
+        Shape::Cuboid(half) => half,
+        Shape::Capsule { half_height, radius } => [radius, half_height + radius, radius],
+        Shape::Frustum { top, bottom, half_height } => [top[0].max(bottom[0]), half_height, top[1].max(bottom[1])],
+        Shape::Glasshouse { foot, top, width, half_height } => [width[0].max(width[1]), half_height, foot.into_iter().chain(top).fold(0.0, |most, z| z.abs().max(most))],
+    }
+}
+
 /// The cells from `start` to `goal`, both included, from what each was reached from.
 fn trace(came: &FxHashMap<Cell, Cell>, start: Cell, goal: Cell) -> Vec<Cell> {
     let mut cells = vec![goal];
@@ -489,8 +613,20 @@ fn ditches(ground: &terrain::Ground, corner: [i32; 2], size: i32) -> impl Fn([f3
     }
 }
 
+/// The ground floor at `[x, z]` under a roof at `roof`, if that is a house's and somebody can stand there.
+fn ground_floor(goer: &Goer, physics: &Physics, map: &WorldFile, bridges: &FxHashSet<ObjId>, [x, z]: [f32; 2], roof: f32) -> Option<f32> {
+    let ground = map.ground.height_at(x, z);
+    if roof - ground < ROOF || physics.objects_like(&[[x, roof, z]], 0.05, |object| matches!(object, Obj::Building(house) if !bridges.contains(house))).is_empty() {
+        return None;
+    }
+    let from = (ground + STOREY).min(roof - 0.1);
+    let floor = from - physics.cast_ray_static([x, from, z], [0.0, -1.0, 0.0], STOREY + goer.rise)?;
+    let (half, middle) = ([goer.half, (goer.top - goer.from) / 2.0, goer.half], [x, floor + (goer.top + goer.from) / 2.0, z]);
+    (!physics.box_touches_static(middle, half)).then_some(floor)
+}
+
 /// The ground of every cell of chunk `key` for `goer`.
-fn build_chunk(goer: &Goer, physics: &Physics, map: &WorldFile, (ci, cj): Cell) -> Box<[Ground]> {
+fn build_chunk(goer: &Goer, physics: &Physics, map: &WorldFile, bridges: &FxHashSet<ObjId>, (ci, cj): Cell) -> Box<[Ground]> {
     let mut cells = vec![SHUT; (CHUNK * CHUNK) as usize].into_boxed_slice();
     let across = CHUNK * goer.cell as i32;
     let ditched = goer.drives.then(|| ditches(&map.ground, [ci * across, cj * across], across));
@@ -504,7 +640,10 @@ fn build_chunk(goer: &Goer, physics: &Physics, map: &WorldFile, (ci, cj): Cell) 
             // A vehicle that breaks what stands there does not climb it.
             let down = if goer.drives { physics.cast_ray_unbroken([x, top, z], [0.0, -1.0, 0.0], reach) } else { physics.cast_ray_static([x, top, z], [0.0, -1.0, 0.0], reach) };
             let Some(down) = down else { continue };
-            let floor = top - down;
+            let (mut floor, mut indoors) = (top - down, false);
+            if !goer.drives && let Some(inside) = ground_floor(goer, physics, map, bridges, [x, z], floor) {
+                (floor, indoors) = (inside, true);
+            }
             let half = [goer.half, (goer.top - goer.from) / 2.0, goer.half];
             let middle = [x, floor + (goer.top + goer.from) / 2.0, z];
             let ground = &mut cells[(row * CHUNK + column) as usize];
@@ -519,16 +658,18 @@ fn build_chunk(goer: &Goer, physics: &Physics, map: &WorldFile, (ci, cj): Cell) 
                     let deck = floor - map.ground.height_at(x, z) > DECK;
                     // A bridge goes over it.
                     let ditch = !deck && ditched.as_ref().is_some_and(|ditched| ditched([x, z]));
-                    *ground = Ground { floor, rough: stops == Stops::Light, ditch, deck };
+                    *ground = Ground { floor, rough: stops == Stops::Light, ditch, deck, ..SHUT };
                 }
                 continue;
             }
             // A fence or wall is thin enough to pass between two cells' boxes, corner to corner: a cell it
             // runs near is shut. (The floor's ray goes through a fence, and a wall's top is no floor
             // since the box below it meets the wall.)
-            let fenced = || !physics.objects_like(&[[x, floor + FENCE_REACH, z]], FENCE_REACH, |object| matches!(object, sim::Obj::Line(_))).is_empty();
-            if !physics.box_touches_static(middle, half) && !fenced() {
-                ground.floor = floor;
+            let fenced = !physics.objects_like(&[[x, floor + FENCE_REACH, z]], FENCE_REACH, |object| matches!(object, Obj::Line(_))).is_empty();
+            // Nothing in it stands higher than somebody jumps, and there is room for them over that.
+            let low = || !physics.box_touches_static([x, floor + (HOP_OVER + HOP_ROOM) / 2.0, z], [FENCE_REACH, (HOP_ROOM - HOP_OVER) / 2.0, FENCE_REACH]);
+            if fenced && low() || !fenced && !physics.box_touches_static(middle, half) {
+                *ground = Ground { floor, rough: fenced, indoors, ..SHUT };
             }
         }
     }

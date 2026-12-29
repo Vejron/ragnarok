@@ -347,7 +347,8 @@ it (`Eye`). Arming a vehicle is a row of data; [VEHICLE-KINDS.md](VEHICLE-KINDS.
   within its travel.
 - **A driver alone works the turret.** A mount with a `stand_in` seat is worked by that seat while its own is
   empty: a tank's lone driver aims with the mouse while driving with W/S/A/D (`standIn`, `crewedSeatView` on
-  the client). Bots never stand in.
+  the client). A bot alone in it does so only while it stands still, since it steers with its look
+  ([BOTS.md](BOTS.md#tank-crews)).
 - **Shells** are projectiles (`projectiles.rs`), falling under gravity and bursting at the first thing they
   meet; a ray from the turret ring to the muzzle catches a barrel poked into a wall. They are not
   lag-compensated or predicted. `MountDef::recoil` kicks the hull back (`Physics::kick_car`).

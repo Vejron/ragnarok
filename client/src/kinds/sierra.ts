@@ -1,7 +1,7 @@
 /** The Ford Sierra: five seats in a rounded family hatchback. */
 
 import { KIND_SIERRA } from '@/net/codec'
-import { CarModel, loadCarModels } from '@/render/car'
+import { CarModel, loadCarModel } from '@/render/car'
 import { DRIVING_DISTANCE } from '@/render/scene'
 import { SIERRA_SEATS, SHELL_COOLDOWN_TICKS } from '@/sim/consts'
 import { SIERRA_WHEELS } from '@/sim/slip'
@@ -10,7 +10,7 @@ import { DRIVE, RIDE_ALONG, type VehicleKind } from './kind'
 export const SIERRA: VehicleKind = {
   kind: KIND_SIERRA,
   model: (id) => new CarModel('sierra', id),
-  load: loadCarModels,
+  load: () => loadCarModel('sierra'),
   ride: {
     distance: DRIVING_DISTANCE,
     reload: SHELL_COOLDOWN_TICKS,

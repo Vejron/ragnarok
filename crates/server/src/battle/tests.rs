@@ -263,10 +263,13 @@ struct Driving {
     marched: u32,
     by_road: u32,
     strayed: u32,
-    /// Seconds drivers had their foot down or their wheels turned, and of those how many they got nowhere.
+    /// Seconds drivers had their foot down or their wheels turned, and of those how many they got nowhere, neither turning on the spot
+    /// nor just setting off.
     drove: u32,
     stuck: u32,
     was: std::collections::HashMap<u32, [f32; 2]>,
+    /// Which way each pointed when it was last driven, and since when and until when it has been.
+    pointed: std::collections::HashMap<u32, (f32, u32, u32)>,
     /// Vehicles that have got nowhere for a while: where, since when, and for how many seconds of that their driver tried.
     fast: std::collections::HashMap<u32, ([f32; 2], u32, u32)>,
 }
@@ -337,8 +340,14 @@ impl Driving {
             let parts = shared::armor::unpack([8, 9].map(|slot| world.entities.of::<Vehicle>(vid).damage[slot]));
             if driver.input.forward.unsigned_abs().max(driver.input.strafe.unsigned_abs()) > 30 && parts[..4].iter().all(|&part| part != shared::armor::State::Gone) {
                 self.drove += 1;
-                self.stuck += u32::from((at[0] - was[0]).hypot(at[1] - was[1]) < 0.7);
-                let seconds = world.tick / TICK_RATE;
+                let (seconds, yaw) = (world.tick / TICK_RATE, world.physics.car_pose(vid).unwrap().yaw());
+                let pointed = self.pointed.entry(vid).or_insert((yaw, seconds, seconds));
+                if seconds > pointed.2 + 1 {
+                    pointed.1 = seconds;
+                }
+                let turns = shared::quant::wrap_angle(yaw - pointed.0).abs() > 0.15;
+                self.stuck += u32::from((at[0] - was[0]).hypot(at[1] - was[1]) < 0.7 && !turns && seconds - pointed.1 > 2);
+                (pointed.0, pointed.2) = (yaw, seconds);
                 let fast = self.fast.entry(vid).or_insert((at, seconds, 0));
                 if (at[0] - fast.0[0]).hypot(at[1] - fast.0[1]) > STUCK_FAST.1 {
                     *fast = (at, seconds, 0);
@@ -370,6 +379,147 @@ impl Driving {
             "DRIVING {} shoves in {} s, {} into a house in {} s, {} into a wall in {} s | on the march {} s, {:.1}% off the road | drove {} s, {:.1}% going nowhere, backed {} times in {} s",
             self.shoves[0], seconds(self.shoves[1]), self.houses[0], seconds(self.houses[1]), self.walls[0], seconds(self.walls[1]), self.marched, share(self.strayed, self.by_road), self.drove, share(self.stuck, self.drove), self.backs[0], seconds(self.backs[1])
         );
+    }
+}
+
+/// Soldiers on foot who walk and get nowhere: up against something, or round and round on one spot.
+#[derive(Default)]
+struct Caught {
+    /// Ticks soldiers spent walking.
+    walked: u32,
+    /// Where each has been since when, for how many ticks of it they walked, and when they last did; and what they are caught by.
+    since: std::collections::HashMap<u32, ([f32; 2], u32, u32, String)>,
+    /// How often they were caught by what, and for how many ticks.
+    by: std::collections::BTreeMap<String, [u32; 2]>,
+    /// The same by the square of `PLACE` metres they were in.
+    places: std::collections::BTreeMap<([i32; 2], String), [u32; 2]>,
+}
+
+impl Caught {
+    /// One is caught who has walked for so many ticks without getting this far, metres.
+    const AFTER: u32 = TICK_RATE;
+    const NOWHERE: f32 = 0.6;
+    const PLACE: f32 = 8.0;
+
+    /// What holds soldier `id` where they are, and what they are about.
+    fn holds(world: &World, id: u32, [x, y, z]: [f32; 3]) -> String {
+        let roof = world.physics.cast_ray_static([x, y, z], [0.0, 1.0, 0.0], 40.0).is_some();
+        let cars: Vec<u32> = world.physics.cars_within([x, z], 5.0).collect();
+        let by = match world.physics.objects_near([x, y, z], 0.8).first() {
+            Some(sim::Obj::Line(line)) => world.line_piece(*line).map_or_else(|| "a line".into(), |piece| format!("a line {} m high", piece.def.height)),
+            _ if !cars.is_empty() => if cars.iter().any(|&vid| world.entities.dead(vid)) { "a wreck".into() } else { "a vehicle".into() },
+            Some(sim::Obj::Building(_)) => "a house".into(),
+            Some(_) => "a tree".into(),
+            None => "nothing".into(),
+        };
+        let bot = world.entities.get::<crate::game::Bot>(id);
+        let about = bot.map(|bot| format!("{:?}{}{}", bot.mode, if bot.march { " under orders" } else { "" }, if bot.walk.path.len() < 2 { ", straight on" } else { "" })).unwrap_or_default();
+        format!("{}{by} ({about})", if roof { "indoors, " } else { "" })
+    }
+
+    fn tick(&mut self, world: &World) {
+        for (id, player) in world.entities.all::<Player>().filter(|(id, player)| player.seat.is_none() && !player.character.chute && world.entities.alive(*id)) {
+            // Someone thrown to the ground goes nowhere until they are up again, whatever they would.
+            if player.input.forward == 0 && player.input.strafe == 0 || player.character.down > 0 {
+                continue;
+            }
+            let [x, y, z] = player.character.position;
+            self.walked += 1;
+            let since = self.since.entry(id).or_insert(([x, z], 0, world.tick, String::new()));
+            if (x - since.0[0]).hypot(z - since.0[1]) > Self::NOWHERE || world.tick - since.2 > TICK_RATE {
+                *since = ([x, z], 0, world.tick, String::new());
+            }
+            (since.1, since.2) = (since.1 + 1, world.tick);
+            if since.1 < Self::AFTER {
+                continue;
+            }
+            let anew = since.1 == Self::AFTER;
+            if anew {
+                since.3 = Self::holds(world, id, [x, y, z]);
+            }
+            let place = self.places.entry(([x, z].map(|v| (v / Self::PLACE).floor() as i32), since.3.clone())).or_default();
+            for count in [place, self.by.entry(since.3.clone()).or_default()] {
+                *count = [count[0] + u32::from(anew), count[1] + 1];
+            }
+        }
+    }
+
+    fn print(&self) {
+        let [times, caught] = self.by.values().fold([0; 2], |all, by| [all[0] + by[0], all[1] + by[1]]);
+        println!("ON FOOT walked {} s, {:.2}% of it caught, {times} times", self.walked / TICK_RATE, 100.0 * caught as f32 / self.walked.max(1) as f32);
+        let mut by: Vec<_> = self.by.iter().collect();
+        by.sort_by_key(|(_, by)| std::cmp::Reverse(by[1]));
+        for (what, [times, ticks]) in by.into_iter().take(12) {
+            println!("      caught by {what}: {} s, {times} times", ticks / TICK_RATE);
+        }
+        let mut places: Vec<_> = self.places.iter().collect();
+        places.sort_by_key(|(_, place)| std::cmp::Reverse(place[1]));
+        for (([x, z], what), [times, ticks]) in places.into_iter().take(12) {
+            println!("      caught near {:.0},{:.0}: {} s, {times} times, by {what}", (*x as f32 + 0.5) * Self::PLACE, (*z as f32 + 0.5) * Self::PLACE, ticks / TICK_RATE);
+        }
+    }
+}
+
+/// Whether the guns of the vehicles that somebody drives are manned while there is an enemy about.
+#[derive(Default)]
+struct Manned {
+    /// Seconds one with an enemy within `NEAR` was driven, those of them with nobody at a gun that works, and of those how many somebody
+    /// else rode along.
+    driven: u32,
+    empty: u32,
+    ridden: u32,
+}
+
+impl Manned {
+    const NEAR: f32 = 150.0;
+
+    fn at(&mut self, world: &World) {
+        use crate::game::Seats;
+        for (vid, enlisted) in world.entities.all::<Enlisted>().filter(|(vid, _)| !world.entities.dead(*vid)) {
+            let (vehicle, Some(at)) = (world.entities.of::<Vehicle>(vid), super::director::flat(world, vid)) else { continue };
+            let (Some(gunner), Some(seats)) = (crate::mechanics::gunner_seat(vehicle.kind), world.entities.get::<Seats>(vid)) else { continue };
+            let near = |(id, player): (u32, &Player)| player.team != enlisted.0 && world.entities.alive(id) && crate::mechanics::position_of(world, id).is_some_and(|p| (p[0] - at[0]).hypot(p[2] - at[1]) < Self::NEAR);
+            if vehicle_def(vehicle.kind).body.flies || seats.rider(0).is_none() || vehicle.damage[shared::protocol::DAMAGE_TURRET] == shared::protocol::TURRET_GONE || !world.entities.all::<Player>().any(near) {
+                continue;
+            }
+            self.driven += 1;
+            if seats.rider(gunner).is_none() {
+                self.empty += 1;
+                self.ridden += u32::from((1..vehicle_def(vehicle.kind).seats).any(|seat| seats.rider(seat).is_some()));
+            }
+        }
+    }
+
+    fn print(&self) {
+        println!("GUNS driven near an enemy for {} s, {:.1}% of it with nobody at the gun, {:.1}% though somebody rode along", self.driven, 100.0 * self.empty as f32 / self.driven.max(1) as f32, 100.0 * self.ridden as f32 / self.driven.max(1) as f32);
+    }
+}
+
+/// How often soldiers under orders turned to the enemy they heard, and what they saw there.
+#[derive(Default)]
+struct Ears {
+    turned: u32,
+    /// How many of those had somebody in sight within `SOON`, and who is still to, since when.
+    saw: u32,
+    waiting: std::collections::HashMap<u32, u32>,
+}
+
+impl Ears {
+    const SOON: u32 = 3 * TICK_RATE;
+
+    fn tick(&mut self, world: &World) {
+        for (id, bot) in world.entities.all::<crate::game::Bot>().filter(|(_, bot)| bot.march) {
+            if let Some((_, tick)) = bot.turned_to && world.tick.wrapping_sub(tick) <= 1 && self.waiting.insert(id, tick) != Some(tick) {
+                self.turned += 1;
+            }
+            if bot.sight.sees && self.waiting.remove(&id).is_some_and(|tick| world.tick.wrapping_sub(tick) < Self::SOON) {
+                self.saw += 1;
+            }
+        }
+    }
+
+    fn print(&self) {
+        println!("HEARD the enemy close by and turned {} times, {} of them with somebody in sight within {} s", self.turned, self.saw, Self::SOON / TICK_RATE);
     }
 }
 
@@ -603,6 +753,9 @@ fn a_battle_of_the_armies_alone() {
     let mut moved = 0;
     let mut looks = Looks::default();
     let mut driving = Driving::default();
+    let mut caught = Caught::default();
+    let mut manned = Manned::default();
+    let mut ears = Ears::default();
     let mut grenades = Grenades::default();
     let mut mortars = Mortars::default();
     let mut drones = Drones::default();
@@ -618,6 +771,8 @@ fn a_battle_of_the_armies_alone() {
             took.push(started.elapsed());
             parts.push(game.took().to_vec());
             driving.tick(&game);
+            caught.tick(&game.world);
+            ears.tick(&game.world);
             grenades.tick(&game.world);
             mortars.fell(&game.world);
             drones.tick(&game.world);
@@ -640,6 +795,7 @@ fn a_battle_of_the_armies_alone() {
         looks.at(&game.world);
         story.at(&game, seconds);
         driving.at(&game);
+        manned.at(&game.world);
         mortars.at(&game.world);
         let battle = game.world.battle.as_ref().unwrap();
         if seconds % 60 != 0 && battle.ended.is_none() {
@@ -677,6 +833,9 @@ fn a_battle_of_the_armies_alone() {
     flights.print();
     looks.print();
     driving.print();
+    caught.print();
+    manned.print();
+    ears.print();
     grenades.print();
     mortars.print();
     drones.print();
@@ -1488,6 +1647,70 @@ fn a_carrier_that_cannot_move_any_more_is_left_by_its_troops_and_then_by_its_cre
     assert!(until(&mut game, 30, |game| aboard(game) == 0), "and its crew after them");
     assert!(until(&mut game, 30, |game| !crate::mechanics::disabled(&game.world, carrier)), "it is brought home and put right");
     assert!(middle(&game, carrier)[0] < -150.0);
+}
+
+/// The one who sits in seat `index` of vehicle `vid`.
+fn rider(game: &crate::game::Game, vid: u32, index: usize) -> Option<u32> {
+    game.world.entities.of::<crate::game::Seats>(vid).rider(index)
+}
+
+/// Makes the one in seat `index` of vehicle `vid` fall.
+fn falls(game: &mut crate::game::Game, vid: u32, index: usize) {
+    let id = rider(game, vid, index).unwrap();
+    crate::mechanics::for_tests::kill(&mut game.world, id);
+}
+
+#[test]
+fn a_gunner_who_has_walked_back_to_its_tank_takes_the_wheel_once_the_driver_has_fallen() {
+    use shared::consts::KIND_TANK;
+    let mut game = field_of(army_of(&[&[KIND_TANK]]), 600);
+    no_enemy(&mut game);
+    let tank = blues(&game)[0].0;
+    assert!(until(&mut game, 60, |game| middle(game, tank)[0] > -110.0), "it sets out");
+    let gunner = rider(&game, tank, 1).unwrap();
+    crate::mechanics::alight(&mut game.world, gunner);
+    assert!(until(&mut game, 20, |game| rider(game, tank, 1) == Some(gunner)), "it climbs back in");
+    falls(&mut game, tank, 0);
+    assert!(until(&mut game, 10, |game| rider(game, tank, 0) == Some(gunner)), "and drives it on");
+}
+
+#[test]
+fn a_soldier_who_rides_along_takes_the_gun_once_the_gunner_has_fallen() {
+    use shared::consts::KIND_PBV;
+    let mut game = field_of(army_of(&[&[KIND_PBV, KIND_PBV]]), 600);
+    no_enemy(&mut game);
+    let carrier = blues(&game)[0].0;
+    assert!(until(&mut game, 60, |game| middle(game, carrier)[0] > -130.0), "it sets out");
+    let troops: Vec<u32> = (2..vehicle_def(KIND_PBV).seats).filter_map(|index| rider(&game, carrier, index)).collect();
+    falls(&mut game, carrier, 1);
+    assert!(until(&mut game, 3, |game| rider(game, carrier, 1).is_some_and(|id| troops.contains(&id))), "nobody is at the gun");
+}
+
+#[test]
+fn a_crew_gets_out_under_fire_of_a_tank_that_neither_moves_nor_fires_and_stays_in_one_that_still_fires() {
+    use shared::armor::Part;
+    use shared::consts::KIND_TANK;
+    for gun_gone in [false, true] {
+        let mut game = field_of(army_of(&[&[KIND_TANK]]), 600);
+        no_enemy(&mut game);
+        let tank = blues(&game)[0].0;
+        assert!(until(&mut game, 60, |game| middle(game, tank)[0] > -110.0), "it sets out");
+        let foe = join(&mut game, "red");
+        for part in [Part::Engine, Part::Breech].into_iter().take(1 + usize::from(gun_gone)) {
+            crate::mechanics::for_tests::hit_part(&mut game.world, tank, part.slot().unwrap(), 255.0, None);
+        }
+        let mut out = None;
+        for second in 0..40 {
+            game.world.entities.of_mut::<Player>(foe).character.position = [middle(&game, tank)[0] + 60.0, sim::STANDING_Y, 20.0];
+            game.world.entities.of_mut::<crate::entities::Health>(foe).hp = 100;
+            steps(&mut game, 1.0);
+            if game.world.entities.of::<crate::game::Seats>(tank).vacant() {
+                out = out.or(Some(second));
+            }
+        }
+        assert_eq!(out.is_some_and(|second| second < 6), gun_gone, "gun gone: {gun_gone}, out after {out:?} s");
+        assert!(gun_gone || out.is_none(), "it fights on from where it stands");
+    }
 }
 
 /// How the platoons of blue that spread out by the point come at it, over two minutes against an enemy

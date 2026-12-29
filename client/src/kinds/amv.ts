@@ -6,7 +6,7 @@
 
 import { KIND_AMV } from '@/net/codec'
 import { AmvModel } from '@/render/amv'
-import { loadCarModels } from '@/render/car'
+import { loadCarModel } from '@/render/car'
 import { AMV_DISTANCE } from '@/render/scene'
 import { AMV_COOLDOWN_TICKS, AMV_RELOAD_TICKS } from '@/sim/consts'
 import { AMV_WHEELS } from '@/sim/slip'
@@ -15,7 +15,7 @@ import { DRIVE, type VehicleKind } from './kind'
 export const AMV: VehicleKind = {
   kind: KIND_AMV,
   model: (id) => new AmvModel(id),
-  load: loadCarModels,
+  load: () => loadCarModel('amv'),
   ride: {
     distance: AMV_DISTANCE,
     // A third of a second between the two tubes, then three seconds to load both.

@@ -27,7 +27,7 @@ use platoon::Platoon;
 use super::{Battle, Enlisted, Place, SIDES, Told, count, counter, merit, spotting};
 use crate::entities::{Respawn, With};
 use crate::game::{Bot, Crew, Drill, Game, Player, Rest, Seats, Vehicle, World, anti_tank_hotbar, k98_hotbar, marksman_hotbar, medic_hotbar, rifle_hotbar, shotgun_hotbar, starting_hotbar};
-use crate::mechanics::{DRIVER, Graph, Screen, alight, disabled, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
+use crate::mechanics::{DRIVER, GUNNER, Graph, Screen, alight, disabled, disarmed, gunner_of, gunner_seat, human, lobs, park, position_of, road_graph, road_way, seat, spawn_usable, take_home};
 use shared::consts::{AMV_RANGE_MAX, BLUE_COLOR, KIND_AMV, KIND_ARMY_JEEP, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32, RED_COLOR, TICK_RATE};
 use shared::protocol::NOTICE_SAY;
 use shared::quant::to_cm;
@@ -67,6 +67,11 @@ fn carries(kind: u8) -> bool {
     !lobs(kind) && def.exit.is_some() && def.seats > 2 && gunner_seat(kind).is_some()
 }
 
+/// Whether whoever has seat `index` of a vehicle of `kind` only rides along: they neither drive it nor work its gun, which an RG-32 has a back seat for.
+fn along_for_the_ride(kind: u8, index: usize) -> bool {
+    index != DRIVER && index != gunner_seat(kind).unwrap_or(GUNNER)
+}
+
 /// What the troop in seat `index` of a carrier or a helicopter carries: the first of them a Carl Gustaf, and the second a K98 where `k98` says so.
 fn rifles(index: usize, k98: bool) -> Kit {
     match index {
@@ -85,7 +90,7 @@ fn crewed(unit: &Unit, index: usize, number: usize, spot: [f32; 2], yaw: f32) ->
     let home = |back: f32| [spot[0] + cos * 3.6 + sin * back, spot[1] - sin * 3.6 + cos * back];
     let post = |what: &str, seat: usize| Post { medic, kit: if medic { Kit::Bandages } else { Kit::Rifle }, ..Post::new(format!("{name} {number} {what}"), home(1.5 * seat as f32), Some((index, seat))) };
     let gunner = Post { home: home(1.5), ..post(if medic { "medic" } else { "gunner" }, gunner_seat(unit.kind).unwrap_or(1)) };
-    let troops = if unit.troops { (2..vehicle_def(unit.kind).seats).map(|seat| Post { kit: rifles(seat, number.is_multiple_of(2)), ..post("rifle", seat) }).collect() } else { Vec::new() };
+    let troops = if unit.troops { (0..vehicle_def(unit.kind).seats).filter(|&seat| along_for_the_ride(unit.kind, seat)).map(|seat| Post { kit: rifles(seat, number.is_multiple_of(2)), ..post("rifle", seat) }).collect() } else { Vec::new() };
     (vec![post("driver", DRIVER), gunner], troops)
 }
 
@@ -214,6 +219,8 @@ const TOLD_EVERY: u32 = TICK_RATE / 2;
 const EVERY: u32 = 30;
 /// Within this of the base a vehicle, or a soldier, counts as there, metres past its edge.
 const HOME: f32 = 25.0;
+/// Nobody takes the seat of a crewman who is on foot within so many metres of the vehicle: they are about to climb back in.
+const CLIMBS_BACK: f32 = 40.0;
 /// The troops get out once their carrier has stopped, or as good as, m/s.
 const DISMOUNT: f32 = 2.0;
 /// How far apart the points of a route are, metres: driven, and on foot, where each leg is searched.
@@ -322,7 +329,7 @@ impl Unit {
 
     /// Whether whoever has seat `index` is one of the troops it takes along, who fight on foot once they are out.
     fn takes_along(&self, index: usize) -> bool {
-        index >= 2 && (self.troops || self.hovers())
+        along_for_the_ride(self.kind, index) && (self.troops || self.hovers())
     }
 
     /// Whether it belongs in the base and comes back there alone, wherever the front is: a plane or a helicopter, which needs the room
@@ -420,7 +427,7 @@ pub(super) fn on_ground(world: &World, [x, z]: [f32; 2]) -> [f32; 3] {
 }
 
 /// Where vehicle `vid` stands, on the ground or on a bridge.
-pub(super) fn stands_on(world: &World, vid: u32) -> Option<[f32; 3]> {
+pub(crate) fn stands_on(world: &World, vid: u32) -> Option<[f32; 3]> {
     const UNDER: f32 = 4.0;
     let [x, y, z] = world.physics.car_pose(vid)?.position;
     Some([x, world.physics.cast_ray_static([x, y, z], [0.0, -1.0, 0.0], UNDER).map_or(world.map.ground.height_at(x, z), |fall| y - fall), z])
@@ -1079,6 +1086,8 @@ impl Director {
                 Some(p) if !post.fell && !(self.platoons[side][p].state == platoon::State::FallingBack && self.on_their_own(world, side, post)) => self.platoons[side][p].place.clone().or_else(|| self.task(battle, side, p)).map_or_else(|| base.clone(), |(place, _)| place),
                 _ => self.post_at(battle, side, post.member.map_or(n, |member| member.squad), post.fell),
             };
+            let free = |index: usize| post.unit.is_some_and(|(unit, _)| self.seat_free(world, side, unit, index));
+            let (wheel_free, gun_free) = (free(DRIVER), post.unit.and_then(|(unit, _)| gunner_seat(self.units[side][unit].kind)).filter(|&index| free(index)));
             let post = &mut self.posts[side][n];
             let Some(id) = post.bot else { continue };
             if !hovers && post.unit.is_some_and(|(unit, _)| self.units[side][unit].flies()) {
@@ -1112,7 +1121,13 @@ impl Director {
                 if hovers && (self.units[side][unit].lift == Some(lift::Lift::Boards) || world.entities.get::<Seats>(vid).is_some_and(|seats| seats.rider(DRIVER).is_some())) {
                     continue;
                 }
-                if seat.index >= 2 && self.units[side][unit].troops {
+                if self.units[side][unit].troops && along_for_the_ride(self.units[side][unit].kind, seat.index) {
+                    // One of the troops takes the gun, if its gunner has fallen.
+                    let armed = !lobs(self.units[side][unit].kind) && !disarmed(world, vid, self.units[side][unit].kind);
+                    if let Some(gunner) = gun_free.filter(|_| armed && !self.units[side][unit].left) {
+                        moves_to(world, id, vid, gunner);
+                        continue;
+                    }
                     // The troops: out once the platoon has met the enemy or is nearly there, and the carrier has stopped.
                     // One that cannot move any more takes them no further.
                     let slow = world.physics.car_pose(vid).is_some_and(|pose| vec3::length(pose.velocity) < DISMOUNT);
@@ -1135,14 +1150,9 @@ impl Director {
                     continue;
                 }
                 if seat.index != DRIVER {
-                    // Alone in it with nobody at the wheel: it takes the wheel.
-                    let alone = world.entities.get::<Seats>(vid).is_some_and(|seats| seats.rider(DRIVER).is_none());
-                    if alone && !world.entities.get::<Bot>(id).is_some_and(|bot| bot.sight.sees) && post.sent.is_none() {
-                        alight(world, id);
-                        crate::mechanics::seat(world, id, vid, DRIVER);
-                        if let Some(mut bot) = world.entities.get_mut::<Bot>(id) {
-                            bot.crew = Some(Crew { vehicle: vid, seat: DRIVER });
-                        }
+                    // With nobody at the wheel, and nobody to fight: it takes the wheel.
+                    if wheel_free && !world.entities.get::<Bot>(id).is_some_and(|bot| bot.sight.sees) {
+                        moves_to(world, id, vid, DRIVER);
                     }
                     continue;
                 }
@@ -1177,7 +1187,7 @@ impl Director {
                 let stands = if world.entities.dead(vid) { Some([vehicle[0], vehicle[2]]) } else { flat(world, vid) };
                 let taken = world.entities.get::<Seats>(vid).is_none_or(|seats| seats.rider(index).is_some() || seats.riders().any(|rider| human(world, rider))) || self.units[side][unit].left;
                 let off = stands.map_or(f32::MAX, |at| far(here, at));
-                let troops = index >= 2 && self.units[side][unit].troops;
+                let troops = self.units[side][unit].troops && along_for_the_ride(self.units[side][unit].kind, index);
                 let climbs_in = !troops || post.rides;
                 let walks_back = if self.front.is_some() { f32::MAX } else { WALK_BACK };
                 let taken_home = self.front.is_some() && !troops && self.units[side][unit].held == 0 && off > LONG_WALK && stands.is_some_and(|at| base.holds(at));
@@ -1254,6 +1264,15 @@ impl Director {
         }
     }
 
+    /// Whether nobody has seat `index` of unit `u`, nor is about to take it again.
+    fn seat_free(&self, world: &World, side: usize, u: usize, index: usize) -> bool {
+        let vid = self.units[side][u].vid;
+        let whose = self.posts[side].iter().find(|post| post.unit == Some((u, index))).and_then(|post| post.bot);
+        let on_foot = |id: u32| world.entities.alive(id) && world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_none());
+        let climbs_back = whose.filter(|&id| on_foot(id)).and_then(|id| flat(world, id)).zip(flat(world, vid)).is_some_and(|(at, there)| far(at, there) < CLIMBS_BACK);
+        world.entities.get::<Seats>(vid).is_some_and(|seats| seats.rider(index).is_none()) && !climbs_back
+    }
+
     /// Has the man in post `n`, who has a beat, walk it or stand there.
     fn stand_guard(&mut self, world: &mut World, side: usize, n: usize) {
         let post = &mut self.posts[side][n];
@@ -1286,13 +1305,23 @@ impl Director {
     }
 }
 
+/// Has bot `id`, who rides in vehicle `vid`, take seat `index` of its crew.
+fn moves_to(world: &mut World, id: u32, vid: u32, index: usize) {
+    alight(world, id);
+    if seat(world, id, vid, index)
+        && let Some(mut bot) = world.entities.get_mut::<Bot>(id)
+    {
+        bot.crew = Some(Crew { vehicle: vid, seat: index });
+    }
+}
+
 /// Sets bot `id` off down `route`. Sent to the same place again, one that is stuck goes on with what it was doing
 /// to get loose.
 fn send(world: &mut World, id: u32, route: Vec<[f32; 2]>) {
     let Some(mut bot) = world.entities.get_mut::<Bot>(id) else { return };
     let was = std::mem::take(&mut bot.walk);
     if bot.route.last() == route.last() {
-        bot.walk = crate::game::Walk { tries: was.tries, reverse_left: was.reverse_left, moves: was.moves, ..Default::default() };
+        bot.walk = crate::game::Walk { tries: was.tries, reverse_left: was.reverse_left, turning: was.turning, moves: was.moves, seeks: was.seeks, shuns: was.shuns, ..Default::default() };
     }
     (bot.route, bot.next, bot.pause_left, bot.rest) = (route, 0, 0, Rest::Never);
 }

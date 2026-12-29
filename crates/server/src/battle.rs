@@ -21,6 +21,7 @@ mod merit;
 mod spotting;
 
 pub use director::{Army, Commander, Director, KINDS, garrisoned, outfit};
+pub(crate) use director::stands_on;
 pub use merit::merit_of;
 pub use spotting::Spotted;
 

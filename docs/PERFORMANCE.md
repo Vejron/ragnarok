@@ -192,23 +192,38 @@ shrinks and is not in the typed arrays: read `memory.buffer.byteLength` with `--
 ## Cold start: `load-bench.mjs`
 
 ```sh
-node client/scripts/load-bench.mjs [--world umea] [--runs 5] [--down 20 --latency 40] [--no-build]
+node client/scripts/load-bench.mjs [--world umea] [--runs 5] [--down 20 --latency 40] [--cpu 4] [--warm] [--no-build]
 ```
 
 It builds the client as a deploy does (release WASM, `vite build`, left in `src/sim/wasm` until `npm run
 build:wasm`), serves it over HTTP/2 with brotli, and loads it with an empty cache and no service worker
 `--runs` times. Each stage of `Game.start` leaves a `load.<stage>` measure (`client/src/loading.ts`); the
-bench prints their medians, `first-frame` and `shown`, and what was downloaded first. `--down` and
-`--latency` throttle the page but not its workers, so they compare builds, not lines. `--shot <png>
---shot-at <ms>` saves a picture. A fast line's cold start is about 0.8 s to the first frame.
+bench prints their medians, `first-frame`, `shown` and `joinable` (`connect` may start), and what was
+downloaded before them. `--down` and `--latency` throttle the page and `--cpu` slows its main thread, but
+neither touches its workers, so they compare builds, not lines or machines. `--shot <png> --shot-at <ms>`
+saves a picture. A desktop on a fast line draws its first frame in about 0.6 s and can join at 0.8 s.
+
+`--warm` measures a reload, with the browser's caches and the service worker in use, and lists every request
+that reached the server: only `build.txt` and the files that are revalidated (a 304 each) should. It fails if
+a file named by its content was fetched again.
 
 - **The start runs in parallel** (`Game.start`): device, manifest, physics and the soldier's model at once.
 - **The first frame waits for the near tiles only** (`PRIME_RADIUS`, 150 m), fetched and prepared before
   they can be attached (`TileStreamer.seek`).
-- **The trees' atlas is baked in a worker** (`render/treebake.ts`), taken by `adoptTreeAtlas`.
-- **Vehicles' and animals' models come after the first frame**, and `connect` waits for them.
-- **Silent tracks are pruned from models** (`tools/gltf_prune.py`), as the `Animator` tops up rest values.
-- **Assets are asked for by content hash** (`assetUrl`), so they are cached for good.
+- **The trees' pictures are made in a worker** (`render/treebake.ts`). The first tile waits for the leaves'
+  only; the impostors' atlas takes seconds to bake, and until it comes the trees beyond their solids'
+  range are not drawn. The worker keeps both in the browser (`treekeep.ts`), named by the code, looks and
+  solids they were made from (`__TREE_BAKE__`), so only the first load after a change of the trees bakes.
+- **Models come after the first frame**, and `connect` waits for the small ones: guns, animals, parachutes
+  and a battle's flags. **A vehicle's is fetched when its kind is first seen**, the rest two at a time behind
+  the game (`KindModels`). A vehicle without its model yet is in the game, and is drawn once it has it.
+- **One worker unpacks the vehicles' baked surfaces**, one after another (`render/baked.ts`).
+- **Clips are pruned and packed** (`tools/gltf_prune.py`): silent tracks go, as the `Animator` tops up rest
+  values, and turns are stored as 16-bit integers.
+- **Assets are asked for by content hash** (`assetUrl`), so they are cached for good. Everything else is
+  revalidated each time (`cache_policy` in the server's `main.rs`).
+- **A page of an earlier build finds out at the start** ([NETWORKING.md](NETWORKING.md#same-build-same-world)),
+  before it loads a game it would have to leave.
 - **The loading screen** (`LoadingScreen.vue`, `LoadTracker`) weights its bar by `STAGE_WEIGHTS`, and its
   first state is plain HTML in `index.html`.
 
@@ -232,6 +247,6 @@ bench prints their medians, `first-frame` and `shown`, and what was downloaded f
 - A crowd's near soldiers still cost the scene walk over their bones (`updateWorld`).
 - `considerLevels` allocates about 17 KB a frame; tile textures are uncompressed RGBA8; window glass is
   unwelded; the vertex layout is 64 bytes for every mesh.
-- The atlas bake could be shipped as images; the physics' WASM is compiled twice; pipelines are made on
-  first draw; each vehicle model could be fetched on first sight.
+- The first visit's atlas bake could be shipped as images; the physics' WASM is compiled twice; pipelines
+  are made on first draw.
 - Play-test on the laptop the game is played on: the main thread's numbers are a desktop's.

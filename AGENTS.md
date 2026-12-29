@@ -73,7 +73,7 @@ cd client && npm run build:wasm && npm run type-check && npm run lint && npx vit
 - A server test that feeds input with `press(...)` sees it acted on a couple of ticks later (the jitter buffer holds two frames).
 - **A change to the netcode or to the world's reset** also needs the synthetic players, who play in real time for half a minute and so run only when asked: `cargo test -p server --test stress -- --ignored a_`.
 - Tests are deterministic: a server test's world has a fixed seed, and client specs mock `Math.random` and `performance.now`. Never assert on wall-clock time or unseeded chance.
-- **Keep `target/` small.** Rebuilds slow down badly once it grows; check `du -sh target` and `cargo clean` when they feel slow.
+- **Keep `target/` small.** Rebuilds slow down badly once it grows. When they feel slow, check `du -sh target/*`, and with no server running from it clean the two folders that grow: `cargo clean --profile dev && cargo clean --profile wasm-dev`. **Never a bare `cargo clean`:** `target/quest` holds the Quest's APKs and Meta's upload tool, which cargo cannot make again.
 - `npm run build:wasm` is the fast dev profile; performance runs want `--release`.
 - In zsh, quote `grep --include=*.rs` globs.
 - Blender is at `/Applications/Blender.app/Contents/MacOS/Blender`. `Blender -b -P tools/vehicles/build_car.py -- --only <kind> --preview <dir>` builds one car and renders it.

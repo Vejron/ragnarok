@@ -239,7 +239,8 @@ fn begins(world: &World, id: u32, bot: &Bot, at: [f32; 3]) -> Option<Throw> {
 /// The look along which bot `id` gets a grenade from where it stands to burst by `mark`, without hurting its own: a flat throw if that does it,
 /// or else a high one over what is in between.
 fn works_out(world: &World, id: u32, mark: [f32; 3]) -> Option<[f32; 2]> {
-    let eye = world.entities.get::<Player>(id)?.eye();
+    // It throws on its feet, whatever it does now.
+    let eye = world.entities.get::<Player>(id)?.eye_risen();
     let own = |burst: [f32; 3]| world.entities.all::<Player>().any(|(other, player)| other != id && player.seat.is_none() && world.entities.alive(other) && same_team(world, id, other) && vec3::distance(player.character.position, burst) < OWN);
     let mut rays = RAYS;
     for high in [false, true] {

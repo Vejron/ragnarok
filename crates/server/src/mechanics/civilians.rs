@@ -230,7 +230,7 @@ fn think(world: &mut World, id: u32, civilian: &mut Civilian, dt: f32, viewers: 
         fresh_goal(&mut civilian.walk);
     }
     let Some(goal) = civilian.goal else { return (idle, false) };
-    let toward = follow(world, &mut civilian.walk, at, goal, budget);
+    let toward = follow(world, &mut civilian.walk, at, goal, false, budget);
     let want = steer(world, at, bend(heading(at, toward), push(id, at, crowd)));
     civilian.yaw = turn_towards(civilian.yaw, want, TURN_RATE * dt);
     let facing = (turn_towards(civilian.yaw, want, PI) - civilian.yaw).abs() < RUN_WITHIN;

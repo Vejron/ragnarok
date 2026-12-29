@@ -1,4 +1,4 @@
-import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, type DetailLevel, type Node, cylinderGeometry, icosphereGeometry, mat4 } from '@ragnarok/engine'
+import { Color, Geometry, Group, InstancedMesh, Mesh, ShaderMaterial, Texture, type DetailLevel, type Node, type PixelData, cylinderGeometry, icosphereGeometry, mat4 } from '@ragnarok/engine'
 import { TREE_BIRCH, TREE_BASKET, TREE_PINE, TREE_SPRUCE, type Tree } from '@/world'
 import { LEAF_SPRAY_PX, LEAF_SPRAY_SPREAD, LEAF_SPRAY_WIDTH, SPRAY_CLUSTER, SPRAY_PINE, SPRAY_SPRUCE, SPRAY_STRANDS, leafSpray, sprayCut, type SprayRegion } from './leafspray'
 import { IMPOSTOR_ATLAS_PX, IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PX, IMPOSTOR_MARGIN, IMPOSTOR_SHEET, IMPOSTOR_SPREAD, IMPOSTOR_TILES, bakeImpostor, emptyAtlas, type CutOut, type ImpostorAtlas, type ImpostorFrame } from './impostors'
@@ -1498,7 +1498,7 @@ interface Shapes {
   levels: DetailLevel[]
 }
 
-let shared: { geometries: Map<number, Shapes>; frames: Map<number, ImpostorFrame>; atlas: { albedo: Texture; normalDepth: Texture; spray: Texture }; material: ShaderMaterial; standalone: ShaderMaterial } | undefined
+let shared: { geometries: Map<number, Shapes>; atlas: { albedo: Texture; normalDepth: Texture; spray: Texture }; material: ShaderMaterial; standalone: ShaderMaterial } | undefined
 /** The quality's `treeDetail`, for the fade's distances. */
 let treeDetail = 1
 
@@ -1529,8 +1529,15 @@ function cutOut(solid: Geometry, sheet = IMPOSTOR_SHEET): CutOut {
 
 /** The atlas a worker baked before the first tree was built, until `prototypes` takes it. */
 let ahead: ImpostorAtlas | null = null
+/** Whether a worker is baking the atlas: trees built meanwhile are drawn with a blank one, so only near ones show. */
+let expected = false
+/** An atlas with nothing in it: one texel, off the tree. */
+const blank = () => ({ data: new Uint8Array(4), width: 1, height: 1 })
 
-/** Every kind's impostor pictures, baked from its solid: half a second of work on the browser's sheet, with no scene or DOM in it. */
+/** Every kind's solid, which its impostor's pictures are taken of, in the atlas's order. */
+export const treeSolids = (): Geometry[] => KIND_TILES.map((kind) => treeGeometries(kind).full)
+
+/** Every kind's impostor pictures, baked from its solid: seconds of work on the browser's sheet, with no scene or DOM in it. */
 export function bakeTreeAtlas(sheet = IMPOSTOR_SHEET): ImpostorAtlas {
   const pixels = emptyAtlas(sheet)
   for (const kind of KIND_TILES) {
@@ -1540,23 +1547,42 @@ export function bakeTreeAtlas(sheet = IMPOSTOR_SHEET): ImpostorAtlas {
   return pixels
 }
 
-/** Hands over an atlas baked elsewhere (`bakeTreeAtlas` in a worker), for the first tree built to use. */
-export function adoptTreeAtlas(pixels: ImpostorAtlas) {
-  if (!shared) ahead = pixels
+/**
+ * Says that a worker is baking the atlas and will hand it over (`adoptTreeAtlas`): until then the far trees'
+ * impostors are blank, whatever they showed before.
+ */
+export function expectTreeAtlas() {
+  expected = true
+  if (shared) showAtlas(blank(), blank())
+}
+
+/** Hands over an atlas baked elsewhere (`bakeTreeAtlas` in a worker), for the trees there are and those built later. */
+export function adoptTreeAtlas({ albedo, normalDepth }: ImpostorAtlas) {
+  expected = false
+  if (!shared) ahead = { albedo, normalDepth }
+  else showAtlas(wholeAtlas(albedo), wholeAtlas(normalDepth))
+}
+
+const wholeAtlas = (data: Uint8Array) => ({ data, width: IMPOSTOR_ATLAS_PX, height: IMPOSTOR_ATLAS_PX })
+
+/** Draws the impostors from these pictures from the next frame on. */
+function showAtlas(albedo: PixelData, normalDepth: PixelData) {
+  for (const [texture, source] of [[shared!.atlas.albedo, albedo], [shared!.atlas.normalDepth, normalDepth]] as const) {
+    texture.source = source
+    texture.needsUpdate()
+  }
 }
 
 function prototypes() {
   if (!shared) {
     const geometries = new Map<number, Shapes>()
-    const frames = new Map<number, ImpostorFrame>()
-    // Baked ahead in a worker (`bakeTreesAhead`) where there is one, else here and now.
-    const pixels = ahead ?? emptyAtlas()
-    const baked = ahead !== null
+    // Baked in a worker (`bakeTreesAhead`) where there is one, before now or still to come, else here and now.
+    const pixels = ahead ?? (expected ? null : emptyAtlas())
+    const bakes = pixels !== null && ahead === null
     ahead = null
     for (const kind of KIND_TILES) {
       const { full, impostor, coarse, shadow, frame } = treeGeometries(kind)
-      frames.set(kind, frame)
-      if (!baked) bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels, true, cutOut(full))
+      if (bakes) bakeImpostor(full, frame, KIND_TILES.indexOf(kind), pixels, true, cutOut(full))
       // The impostor is turned in the vertex shader, which the shadow pass does not run: it casts from solids.
       const levels: DetailLevel[] = [
         { geometry: impostor, from: TREE_LEVELS_FROM[0]!, fade: TREE_FADE, shadow: coarse },
@@ -1564,15 +1590,14 @@ function prototypes() {
       ]
       geometries.set(kind, { full, levels })
     }
-    // Nine megabytes each, baked once: only the GPU keeps them (`rebakeTreeImpostors` bakes them again for a new one).
-    const texture = (data: Uint8Array, srgb: boolean) =>
-      new Texture({ data, width: IMPOSTOR_ATLAS_PX, height: IMPOSTOR_ATLAS_PX }, { srgb, wrap: 'clamp', mipmaps: true, uploadOnce: true })
+    // Nine megabytes each: only the GPU keeps them (`bakeTreesAgain` gets them again for a new one).
+    const texture = (data: Uint8Array | undefined, srgb: boolean) =>
+      new Texture(data ? wholeAtlas(data) : blank(), { srgb, wrap: 'clamp', mipmaps: true, uploadOnce: true })
     // The leaves' picture is small and kept, so a new device is given it again with nothing baked.
     const spray = new Texture({ data: leafSpray(), width: LEAF_SPRAY_WIDTH, height: LEAF_SPRAY_PX }, { srgb: false, wrap: 'clamp', mipmaps: true })
-    const atlas = { albedo: texture(pixels.albedo, true), normalDepth: texture(pixels.normalDepth, false), spray }
+    const atlas = { albedo: texture(pixels?.albedo, true), normalDepth: texture(pixels?.normalDepth, false), spray }
     shared = {
       geometries,
-      frames,
       atlas,
       material: foliage(atlas, TREE_LEVELS_FROM[0]! * treeDetail, TREE_FADE * treeDetail),
       // A felled tree is a mesh of its own, drawn as a solid however far off.
@@ -1583,19 +1608,10 @@ function prototypes() {
   return shared
 }
 
-/** Moves the fade with the quality's `treeDetail`, which the renderer scales the levels by. */
-/**
- * Bakes the trees' impostors again, for a new graphics device: the atlas's pixels were let go once
- * the old one had them.
- */
-export function rebakeTreeImpostors() {
-  if (!shared) return
-  const pixels = emptyAtlas()
-  for (const kind of KIND_TILES) bakeImpostor(shared.geometries.get(kind)!.full, shared.frames.get(kind)!, KIND_TILES.indexOf(kind), pixels, true, cutOut(shared.geometries.get(kind)!.full))
-  for (const [texture, data] of [[shared.atlas.albedo, pixels.albedo], [shared.atlas.normalDepth, pixels.normalDepth]] as const) {
-    texture.source = { data, width: IMPOSTOR_ATLAS_PX, height: IMPOSTOR_ATLAS_PX }
-    texture.needsUpdate()
-  }
+/** Bakes the trees' impostors on this thread, where no worker can: at once for the trees there are, else with the first one built. */
+export function bakeTreesHere() {
+  expected = false
+  if (shared) adoptTreeAtlas(bakeTreeAtlas())
 }
 
 /** Which way the wind blows, a unit \`[x, z]\`: the trees sway along it. */
@@ -1607,6 +1623,7 @@ export function setTreeWind(direction: readonly [number, number]) {
   shared.material.needsUpdate()
 }
 
+/** Moves the fade with the quality's `treeDetail`, which the renderer scales the levels by. */
 export function setTreeDetail(detail: number) {
   treeDetail = detail
   if (!shared) return

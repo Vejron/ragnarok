@@ -8,6 +8,10 @@
 //!
 //! Both write their input as a player in that seat would, so `Vehicles` and `Gunnery` drive the
 //! real tank. A crewman on foot (respawned, or put out) walks back to its tank and gets in.
+//!
+//! One of them left alone does the work of both. A gunner takes the wheel once it has nobody to fight, and a driver who can reach
+//! the gun from where it sits stops when it sees someone, fires (`stand_in`), and after a while drives on. A tank that
+//! neither moves nor fires any more is no use to them, and they get out.
 
 use shared::vec3;
 use super::*;
@@ -16,8 +20,9 @@ use crate::entities::NetId;
 use crate::game::{Crew, Mounts, Player, Seats, Vehicle};
 use crate::mechanics::combat::{armoured, position_of};
 use crate::mechanics::gunnery::{lay, pivot};
-use crate::mechanics::{disabled, steering};
-use shared::mounts::{Aim as Turning, Fire, MountDef, Show};
+use crate::mechanics::{alight, armor, disabled, human, steering};
+use shared::armor::Part;
+use shared::mounts::{Aim as Turning, Fire, MountDef, Need, Show};
 use shared::vec3::along;
 use crate::mechanics::vehicles::seat;
 use sim::CarPose;
@@ -97,7 +102,7 @@ const SWEEP_RATE: f32 = 0.6;
 /// The driver stops this near where the gunner last saw someone, metres.
 const CHASE_STOP: f32 = 15.0;
 /// Close enough to a waypoint to head for the next one, metres.
-const WAYPOINT_REACHED: f32 = 5.0;
+pub(super) const WAYPOINT_REACHED: f32 = 5.0;
 /// Steering per radian off the heading it wants, and the error past which it turns on the spot.
 const STEER_GAIN: f32 = 2.0;
 const PIVOT: f32 = 0.7;
@@ -125,6 +130,9 @@ const FEELS_ALONG: usize = 4;
 const BOARD_RANGE: f32 = 60.0;
 /// It gets in from this far out from the vehicle's side, metres.
 const BESIDE_IT: f32 = 0.6;
+/// A driver alone in it fights from where it has stopped for so many ticks, and then drives on for so many whoever is in sight.
+const STANDS_FOR: u32 = 20 * TICK_RATE;
+const DRIVES_ON: u32 = 10 * TICK_RATE;
 /// A route made along a road runs this far each way from the nearest point of it, metres, with
 /// waypoints at least `ROAD_SPACING` apart.
 const ROAD_REACH: f32 = 300.0;
@@ -207,6 +215,23 @@ fn gun_def(kind: u8) -> Option<&'static MountDef> {
 /// The seat that works the gun of a vehicle of `kind`, if it has one.
 pub fn gunner_seat(kind: u8) -> Option<usize> {
     gun_def(kind).map(|def| def.seat)
+}
+
+/// Who works the gun of vehicle `vid` of `kind`: whoever sits at it, or whoever is alone at the wheel and works it from there.
+pub fn gunner_of(world: &World, vid: u32, kind: u8) -> Option<u32> {
+    let (def, seats) = (gun_def(kind)?, world.entities.get::<Seats>(vid)?);
+    let stands_in = || def.stand_in.and_then(|seat| seats.rider(seat)).filter(|&driver| world.entities.get::<Bot>(driver).is_none_or(|bot| bot.at_gun));
+    seats.rider(def.seat).or_else(stands_in)
+}
+
+/// Whether vehicle `vid` of `kind` has a gun and that is shot to pieces.
+pub fn disarmed(world: &World, vid: u32, kind: u8) -> bool {
+    let gone = |need: &Need| match need {
+        Need::Turret => world.entities.get::<Vehicle>(vid).is_some_and(|vehicle| vehicle.damage[DAMAGE_TURRET] == TURRET_GONE),
+        Need::Breech => armor::part_gone(world, vid, Part::Breech),
+        _ => false,
+    };
+    gun_def(kind).is_some_and(|def| def.needs.iter().any(gone))
 }
 
 /// Whether the gun of a vehicle of `kind` is a mortar, whose crew fights from far behind the others.
@@ -337,37 +362,72 @@ pub(super) enum Boarding {
     Aboard,
     /// It is on its way to it, to here beside it.
     Walk([f32; 3]),
-    /// It has no tank to go back to: wrecked, gone, too far, or someone else in its seat.
+    /// It has no tank to go back to: wrecked, gone, too far, no use any more, or with others in both seats.
     No,
 }
 
-/// Whether crewman `id`, on foot at `at`, gets back into its tank, walks to it, or does without.
-pub(super) fn board(world: &mut World, id: u32, crew: Crew, at: [f32; 3]) -> Boarding {
-    let Some(seats) = world.entities.get::<Seats>(crew.vehicle) else { return Boarding::No };
-    if world.entities.dead(crew.vehicle) || seats.rider(crew.seat).is_some() {
+/// Whether crewman `id`, on foot at `at`, gets back into its tank, walks to it, or does without. When its mate has taken its seat meanwhile, it
+/// takes its mate's.
+pub(super) fn board(world: &mut World, id: u32, bot: &mut Bot, crew: Crew, at: [f32; 3]) -> Boarding {
+    let (Some(seats), Some(kind)) = (world.entities.get::<Seats>(crew.vehicle), world.entities.get::<Vehicle>(crew.vehicle).map(|vehicle| vehicle.kind)) else { return Boarding::No };
+    let mates = gunner_seat(kind).and_then(|gunner| if crew.seat == DRIVER { Some(gunner) } else { (crew.seat == gunner).then_some(DRIVER) });
+    let Some(free) = std::iter::once(crew.seat).chain(mates).find(|&index| seats.rider(index).is_none()) else { return Boarding::No };
+    if world.entities.dead(crew.vehicle) || done_for(world, crew.vehicle, kind) {
         return Boarding::No;
     }
+    let crew = Crew { seat: free, ..crew };
     let Some(pose) = world.physics.car_pose(crew.vehicle) else { return Boarding::No };
     let distance = vec3::distance(pose.position, at);
     if distance <= ENTER_RADIUS - 0.5 && seat(world, id, crew.vehicle, crew.seat) {
+        bot.crew = Some(crew);
         return Boarding::Aboard;
     }
     if distance > BOARD_RANGE {
         return Boarding::No;
     }
     // To the nearer side: from behind or in front of a long one it would come up against the hull, too far from its middle to get in.
-    let Some(kind) = world.entities.get::<Vehicle>(crew.vehicle).map(|vehicle| vehicle.kind) else { return Boarding::No };
     let out = vehicle_def(kind).spec.half_extents[0] + BESIDE_IT;
     let [left, right] = [-out, out].map(|x| pose.world_point([x, 0.0, 0.0]));
     Boarding::Walk(if vec3::distance(left, at) < vec3::distance(right, at) { left } else { right })
 }
 
+/// Whether vehicle `vid` of `kind` neither moves nor fires any more.
+fn done_for(world: &World, vid: u32, kind: u8) -> bool {
+    disabled(world, vid) && disarmed(world, vid, kind)
+}
+
+/// Whether whoever has seat `index` in the crew of vehicle `vid` is on their way back to it, or will be once they have come back to life.
+fn comes_back(world: &World, vid: u32, index: usize, at: [f32; 3]) -> bool {
+    let near = |id: u32| !world.entities.alive(id) || position_of(world, id).is_some_and(|there| vec3::distance(there, at) < BOARD_RANGE);
+    world.entities.all::<Bot>().any(|(id, bot)| bot.crew.is_some_and(|crew| crew.vehicle == vid && crew.seat == index) && near(id))
+}
+
 /// One tick of crewman `id`'s work in seat `index` of vehicle `vid`: driving or gunnery.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: usize, noises: &[Noise], people: &People, dt: f32) -> InputFrame {
+pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: usize, noises: &[Noise], scene: &Scene, budget: &mut usize, dt: f32) -> InputFrame {
     let idle = InputFrame { view: world.tick as u16, slot: bot.slot, ..Default::default() };
     let Some(pose) = world.physics.car_pose(vid) else { return idle };
     let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return idle };
+    // Under orders their platoon sees to who sits where, and to whether they get out.
+    if !bot.march && !vehicle_def(kind).body.flies {
+        if done_for(world, vid, kind) && !world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| human(world, rider))) {
+            alight(world, id);
+            return idle;
+        }
+        let nobody_drives = || world.entities.get::<Seats>(vid).is_some_and(|seats| seats.rider(DRIVER).is_none());
+        if index != DRIVER && bot.mode == BotMode::Patrol && (world.tick + id).is_multiple_of(TICK_RATE) && nobody_drives() && !comes_back(world, vid, DRIVER, pose.position) {
+            alight(world, id);
+            if seat(world, id, vid, DRIVER) {
+                bot.crew = Some(Crew { vehicle: vid, seat: DRIVER });
+            }
+            return idle;
+        }
+    }
+    if index == DRIVER
+        && let Some(input) = stand_in(world, id, bot, vid, kind, &pose, noises, scene, dt, idle)
+    {
+        return input;
+    }
     if index == DRIVER {
         if let Some(rotor) = vehicle_def(kind).spec.rotor.as_ref().filter(|_| bot.march) {
             return super::rotor::fly(world, bot, vid, rotor, &pose, idle);
@@ -378,7 +438,10 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
         if bot.march && vehicle_def(kind).body.flies {
             return super::pilot::fly(world, id, bot, vid, &pose, idle);
         }
-        return if bot.march { super::march::drive(world, bot, vid, kind, &pose, idle) } else { drive(world, bot, vid, &pose, idle) };
+        if !bot.march {
+            return drive(world, bot, vid, kind, &pose, budget, idle);
+        }
+        return super::detour::seek(world, bot, vid, kind, &pose, idle, budget).unwrap_or_else(|| super::march::drive(world, bot, vid, kind, &pose, idle));
     }
     if lobs(kind) {
         return match gun_def(kind) {
@@ -387,10 +450,33 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
         };
     }
     match Gun::of(kind) {
-        Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, people, dt, idle),
+        Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, scene, dt, idle),
         // Who only rides along looks ahead, and keeps their own gun inside.
         _ => InputFrame { yaw: to_mrad(pose.yaw()), ..idle },
     }
+}
+
+/// A tick of a driver with nobody at the gun of vehicle `vid`, if it is one that the driver reaches from the wheel: it looks out as the gunner would,
+/// and stops to fire on whom it sees. `None` while it drives.
+#[allow(clippy::too_many_arguments)]
+fn stand_in(world: &mut World, id: u32, bot: &mut Bot, vid: u32, kind: u8, pose: &CarPose, noises: &[Noise], scene: &Scene, dt: f32, idle: InputFrame) -> Option<InputFrame> {
+    bot.at_gun = false;
+    let weapon = Gun::of(kind).filter(|weapon| weapon.def.stand_in == Some(DRIVER))?;
+    if world.entities.get::<Seats>(vid)?.rider(weapon.def.seat).is_some() || disarmed(world, vid, kind) {
+        return None;
+    }
+    // Looking out leaves its way as it was. Whoever throws the smoke is not there.
+    let (next, walk) = (bot.next, std::mem::take(&mut bot.walk));
+    bot.screen = None;
+    let fires = gun(world, id, bot, vid, &weapon, pose, noises, scene, dt, idle);
+    (bot.next, bot.walk) = (next, walk);
+    let stands = disabled(world, vid) || (world.tick + id * TICK_RATE) % (STANDS_FOR + DRIVES_ON) < STANDS_FOR;
+    if !(bot.sight.sees && stands) {
+        return None;
+    }
+    bot.at_gun = true;
+    new_goal(bot);
+    Some(InputFrame { buttons: fires.buttons | BUTTON_JUMP, ..fires })
 }
 
 /// Throttle and steering as a driver's axes, with the handbrake on when `halt`.
@@ -400,7 +486,7 @@ pub(super) fn controls(throttle: f32, steer: f32, halt: bool, idle: InputFrame) 
 }
 
 /// The driver's tick: where the gunner's state sends it, then steering there.
-fn drive(world: &World, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFrame) -> InputFrame {
+fn drive(world: &mut World, bot: &mut Bot, vid: u32, kind: u8, pose: &CarPose, budget: &mut usize, idle: InputFrame) -> InputFrame {
     let at = pose.position;
     let halt = controls(0.0, 0.0, true, idle);
     if disabled(world, vid) {
@@ -455,17 +541,18 @@ fn drive(world: &World, bot: &mut Bot, vid: u32, pose: &CarPose, idle: InputFram
     };
 
     bot.stood = if pose.forward_speed.abs() < STANDS { bot.stood + 1 } else { 0 };
-    let kind = world.entities.get::<crate::game::Vehicle>(vid).map_or(KIND_TANK, |vehicle| vehicle.kind);
-    let want = heading(at, goal);
     if let Some(input) = super::march::turn_about(world, bot, vid, kind, pose, idle) {
         return input;
     }
     if bot.walk.reverse_left > 0 {
         return super::march::back(world, bot, vid, kind, pose, idle);
     }
-    // Round whatever stands on the way, and behind whoever of its own is on the move there.
+    // By a way round walls, and past whatever else stands on it, and behind whoever of its own is on the move there.
+    let [x, z] = super::detour::towards(world, bot, vid, kind, pose, [goal[0], goal[2]], budget);
+    let (goal, want) = ([x, at[1], z], heading(at, [x, at[1], z]));
+    let corners = bot.walk.path.iter().skip(1);
     let further = bot.route.iter().cycle().skip(bot.next + 1).take(if bot.mode == BotMode::Patrol { FEELS_ALONG.min(bot.route.len()) } else { 0 });
-    let way: Vec<[f32; 2]> = std::iter::once([goal[0], goal[2]]).chain(further.copied()).collect();
+    let way: Vec<[f32; 2]> = std::iter::once([x, z]).chain(corners.chain(further).copied()).collect();
     let felt = steering::feel(world, vid, kind, pose, [at[0], at[2]], &way, bot);
     limit = limit.min(felt.cap);
     if let Some(other) = felt.behind.filter(|_| limit < 0.5) {
@@ -660,7 +747,7 @@ pub(crate) fn in_the_open(world: &World, eye: [f32; 3], own: u32, target: u32, a
 /// The gunner's tick: hearing, looking, then laying the gun and firing, or turning it to where it
 /// is going to look, or sweeping it round.
 #[allow(clippy::too_many_arguments)]
-fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: &CarPose, noises: &[Noise], people: &People, dt: f32, idle: InputFrame) -> InputFrame {
+fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: &CarPose, noises: &[Noise], scene: &Scene, dt: f32, idle: InputFrame) -> InputFrame {
     let at = pose.position;
     let chase = (CHASE * TICK_RATE as f32) as u32;
     let Some(vehicle) = world.entities.get::<Vehicle>(vid) else { return idle };
@@ -675,7 +762,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
     let persons = battle && bot.sight.vehicle.is_some_and(|ridden| favour::favoured(world, ridden));
 
     // A hit on the tank, or a fight heard, sends it after where that came from.
-    let heard = bot.hit_from.take().or_else(|| hear(world, id, bot, at, noises).filter(|&from| bot.mode != BotMode::Pursue || distance_2d(at, from) + NEARER_NOISE < distance_2d(at, bot.sight.last_seen)));
+    let heard = bot.hit_from.take().or_else(|| super::hearing::hear(world, id, bot, eye, noises, &scene.heard).filter(|&from| bot.mode != BotMode::Pursue || distance_2d(at, from) + NEARER_NOISE < distance_2d(at, bot.sight.last_seen)));
     if let Some(from) = heard
         && !(bot.mode == BotMode::Pursue && bot.sight.sees)
     {
@@ -688,7 +775,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
         let helicopters = if world.battle.is_some() && matches!(weapon.def.fire, Fire::Shell { .. }) { HELICOPTERS_FROM } else { sight };
         let from = Lookout { eye, pose, sight, slow, arc: weapon.arc, aloft, helicopters };
-        let (seen, unnoticed) = spot_from_turret(world, people, id, vid, &from, bot.sight.target.filter(|_| bot.sight.sees), noticed(bot));
+        let (seen, unnoticed) = spot_from_turret(world, &scene.people, id, vid, &from, bot.sight.target.filter(|_| bot.sight.sees), noticed(bot));
         if battle {
             let ridden = seen.and_then(|(other, _)| world.entities.get::<Player>(other)?.seat).filter(|seat| !seat.remote).map(|seat| seat.vehicle);
             take_notice(world, bot, ridden.filter(|&ridden| favour::favoured(world, ridden)), unnoticed, eye, pose.yaw() + turret.yaw);

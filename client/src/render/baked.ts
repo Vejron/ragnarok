@@ -29,22 +29,45 @@ export function adoptSurface(to: Surface, normal: LevelData, surface: LevelData)
   to.surface.needsUpdate()
 }
 
+/** Whether the GPU reads blocks, asked for once. */
+let blocks: Promise<boolean> | null = null
+/** The worker that unpacks surfaces while there are any to unpack, how many are left, and the last of them asked for. */
+let worker: Worker | null = null
+let left = 0
+let last: Promise<unknown> = Promise.resolve()
+
+/** Has the worker unpack one surface, once it is done with those asked for before. */
+function unpack(ask: UnpackAsk): Promise<UnpackReply> {
+  left++
+  const reply = last.then(() => new Promise<UnpackReply>((resolve) => {
+    worker ??= new Worker(new URL('./basis.worker.ts', import.meta.url), { type: 'module', name: 'surfaces' })
+    worker.onmessage = (event: MessageEvent<UnpackReply>) => resolve(event.data)
+    worker.onerror = (event) => {
+      // One that broke answers nobody: the next surface gets another.
+      worker?.terminate()
+      worker = null
+      resolve({ failed: event.message })
+    }
+    worker.postMessage(ask)
+  }))
+  last = reply.then(() => {
+    if (--left > 0) return
+    worker?.terminate()
+    worker = null
+  })
+  return reply
+}
+
 /**
  * Fetches the surface baked for `models/<name>.glb` (`tools/vehicles/surface.py`) and gives it to `to`.
- * It is unpacked in a worker of its own, so nothing waits for it: a vehicle is drawn plain until then,
- * and stays so if it cannot be read or there are no workers (tests).
+ * They are unpacked one after another in a worker, so nothing waits for one: a vehicle is drawn plain until
+ * then, and stays so if it cannot be read or there are no workers (tests).
  */
 export async function loadSurface(name: string, to: Surface): Promise<void> {
   if (typeof Worker === 'undefined') return
   const whole = (path: string) => new URL(assetUrl(path), location.href).href
-  const ask: UnpackAsk = { normal: whole(`models/${name}.normal.ktx2`), surface: whole(`models/${name}.surface.ktx2`), blocks: await readsBlocks() }
-  const worker = new Worker(new URL('./basis.worker.ts', import.meta.url), { type: 'module', name: 'surfaces' })
-  const reply = await new Promise<UnpackReply>((resolve) => {
-    worker.onmessage = (event: MessageEvent<UnpackReply>) => resolve(event.data)
-    worker.onerror = (event) => resolve({ failed: event.message })
-    worker.postMessage(ask)
-  })
-  worker.terminate()
+  const ask: UnpackAsk = { normal: whole(`models/${name}.normal.ktx2`), surface: whole(`models/${name}.surface.ktx2`), blocks: await (blocks ??= readsBlocks()) }
+  const reply = await unpack(ask)
   if ('failed' in reply) console.warn(`${name}'s surface did not load: ${reply.failed}`)
   else adoptSurface(to, reply.normal, reply.surface)
 }

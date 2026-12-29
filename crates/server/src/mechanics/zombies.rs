@@ -205,7 +205,7 @@ fn think(world: &mut World, id: u32, zombie: &mut Zombie, dt: f32, noises: &[Noi
         zombie.walk.path.clear();
         goal
     } else {
-        follow(world, &mut zombie.walk, at, goal, budget)
+        follow(world, &mut zombie.walk, at, goal, false, budget)
     };
     let want = steer(world, at, bend(heading(at, toward), push(id, at, crowd)));
     zombie.yaw = turn_towards(zombie.yaw, want, TURN_RATE * dt);

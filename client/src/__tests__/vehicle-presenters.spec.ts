@@ -101,6 +101,21 @@ describe('the vehicle presenters', () => {
     expect(vehicles.placed.get(4)).toMatchObject({ x: 9, y: 1, z: 9, steer: 0.5 })
   })
 
+  it('have a vehicle in the game before its model has come, and draw it once it has', () => {
+    const { store, vehicles, world, draw } = harness()
+    const wanted: number[] = []
+    let here = false
+    world.models = { ready: () => here, want: (kind) => wanted.push(kind) }
+    store.push(10, new Map([[3, tank(1)], [7, rider(3, 1)]]))
+    draw(10)
+    expect(vehicles.model(3)).toBeUndefined()
+    expect(vehicles.placed.get(3)).toMatchObject({ kind: KIND_TANK, x: 1, seats: [0, 7, 0] })
+    expect(wanted).toEqual([KIND_TANK])
+    here = true
+    draw(11)
+    expect(vehicles.model(3)).toBeInstanceOf(TankModel)
+  })
+
   it('flash, bang and recoil when a gun’s counter moves, and not at first sight', () => {
     const { log, store, draw } = harness()
     store.push(10, new Map([[3, tank(1, { shots: 5 })], [7, rider(3, 1)]]))

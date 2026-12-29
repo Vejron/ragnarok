@@ -69,6 +69,3 @@ const byKind = new Map(KINDS.map((kind) => [kind.kind, kind]))
 
 /** How a vehicle of `kind` is presented. Unknown kinds are jeeps. */
 export const kindView = (kind: number): VehicleKind => byKind.get(kind) ?? JEEP
-
-/** Fetches what every kind's models are built from. */
-export const loadVehicleModels = () => Promise.all([...new Set(KINDS.flatMap((kind) => (kind.load ? [kind.load] : [])))].map((load) => load()))

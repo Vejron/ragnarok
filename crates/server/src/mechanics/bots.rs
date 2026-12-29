@@ -16,8 +16,10 @@
 mod airfield;
 mod cover;
 mod crew;
+mod detour;
 mod evade;
 mod grenade;
+mod hearing;
 mod lob;
 mod march;
 mod operator;
@@ -42,7 +44,7 @@ pub(super) use rest::startle;
 pub use screen::Screen;
 pub(crate) use senses::darkness;
 pub(crate) use crew::in_the_open;
-pub use crew::{DRIVER, GUNNER, gunner_seat, lobs, nearest_waypoint};
+pub use crew::{DRIVER, GUNNER, disarmed, gunner_of, gunner_seat, lobs, nearest_waypoint};
 
 use shared::vec3;
 use super::Mechanic;
@@ -52,7 +54,7 @@ use crate::entities::With;
 use super::combat::same_team;
 use super::life::open_ground;
 use super::npcs::turn_towards;
-use crate::game::{Bot, BotMode, Damaged, Noise, Player, Rest, Role, Squad, Threat, Walk, World};
+use crate::game::{Bot, BotMode, Damaged, Noise, Player, Rest, Role, Squad, Threat, Vehicle, Walk, World};
 use people::People;
 use shared::consts::*;
 use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
@@ -65,6 +67,8 @@ use std::f32::consts::{PI, TAU};
 pub struct Bots {
     /// How far through the noises it has listened.
     heard: MessageCursor<Noise>,
+    /// Where everyone on foot stood when they last took a step.
+    stood: std::collections::HashMap<u32, [f32; 3]>,
 }
 
 /// How far a bot sees, metres.
@@ -108,6 +112,24 @@ const SEARCH_PER_TICK: usize = 8_000;
 /// It looks for a way again when its goal moves this far, metres, or this often on the way.
 const GOAL_MOVED: f32 = 2.0;
 const REPLAN_TICKS: u32 = 2 * TICK_RATE;
+/// The vehicles it goes round are those with their middle this near when it looks for a way, metres.
+const STANDS_IN_THE_WAY: f32 = 30.0;
+/// Stuck, it looks for a way that keeps so far off the spot this far ahead of it, metres, for so many ticks.
+const SHUNS: f32 = 1.0;
+const SHUNS_AHEAD: f32 = 0.9;
+const SHUNS_FOR: u32 = 10 * TICK_RATE;
+/// It jumps a guard rail or a low wall from this far off, metres, seen from this far over its feet.
+const JUMPS_FROM: f32 = 1.5;
+const KNEE: f32 = 0.5;
+/// Someone who has walked for so many ticks and is still within `NOWHERE` metres of one spot, or shut in a house, is set down on the nearest open ground, no further
+/// than `SET_DOWN` metres off, if no person is within `UNSEEN` metres to see it.
+const LOST_FOR: u32 = 20 * TICK_RATE;
+const NOWHERE: f32 = 10.0;
+const SET_DOWN: f32 = 60.0;
+const UNSEEN: f32 = 200.0;
+/// A goal further off than this, metres, is beyond what one search looks through: it looks for the way to somewhere about `LEG` metres on instead.
+const FAR: f32 = 70.0;
+const LEG: f32 = 40.0;
 /// Close enough to a corner of its way to head for the next one, metres.
 const CORNER_REACHED: f32 = 0.8;
 /// Height above the ground the line between waypoints is checked at, metres.
@@ -469,24 +491,6 @@ pub fn make_shot(world: &mut World, at: [f32; 3], by: Option<u32>, line: [f32; 3
     }
 }
 
-/// Where the nearest of `noises` that bot `id`, standing at `at`, hears and would go to look at came
-/// from: not its own, and not so far from its route that it would give up on the way. A teammate's
-/// gunfire counts: it goes to help. Their engine does not.
-fn hear(world: &World, id: u32, bot: &Bot, at: [f32; 3], noises: &[Noise]) -> Option<[f32; 3]> {
-    noises
-        .iter()
-        .map(|noise| (noise, vec3::distance(noise.at, at)))
-        .filter(|(noise, distance)| *distance <= noise.reach)
-        .filter(|(noise, _)| off_route(bot, noise.at) < LEASH)
-        .filter(|(noise, _)| noise.by != Some(id))
-        // A police officer listens for the one they are after.
-        .filter(|(noise, _)| world.entities.get::<super::Officer>(id).is_none_or(|officer| noise.by == Some(officer.suspect)))
-        // An engine its own side drives is nothing to look at.
-        .filter(|(noise, _)| noise.line.is_some() || noise.reach >= HEAR_BLAST || !noise.by.is_some_and(|by| same_team(world, id, by)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(noise, _)| noise.at)
-}
-
 /// How far `at` is from the bot's route: from the nearest of its waypoints, or from home while it has none.
 fn off_route(bot: &Bot, at: [f32; 3]) -> f32 {
     let from = |[x, z]: [f32; 2]| (at[0] - x).hypot(at[2] - z);
@@ -520,18 +524,36 @@ pub(super) fn fresh_goal(walk: &mut Walk) {
 
 /// The point to head for on the way to `goal`: the next corner of the way there. The way is looked
 /// for when it has none, when the goal has moved, and every `REPLAN_TICKS` on the way, as long as
-/// there is some of this tick's `budget` of cells left. With no way found it heads straight for the goal.
-pub(super) fn follow(world: &mut World, walk: &mut Walk, at: [f32; 3], goal: [f32; 3], budget: &mut usize) -> [f32; 3] {
+/// there is some of this tick's `budget` of cells left. It goes round the vehicles that stand near and the spot where the walker
+/// last got stuck, and over guard rails and low walls if whoever walks `jumps`. With no way found it heads straight for the goal.
+pub(super) fn follow(world: &mut World, walk: &mut Walk, at: [f32; 3], goal: [f32; 3], jumps: bool, budget: &mut usize) -> [f32; 3] {
     let (here, to) = ([at[0], at[2]], [goal[0], goal[2]]);
     let feet = |p: [f32; 3]| [p[0], p[1] - sim::STANDING_Y, p[2]];
     walk.replan_in = walk.replan_in.saturating_sub(1);
     let moved = (to[0] - walk.path_to[0]).hypot(to[1] - walk.path_to[1]) > GOAL_MOVED;
     if (walk.path.is_empty() || moved || walk.replan_in == 0) && *budget > 0 {
         let was = walk.path.first().copied();
-        let found = world.nav.find_path(&world.physics, &world.map, feet(at), feet(goal), budget);
+        // Further off than one search gets, it goes by way of somewhere nearer.
+        let far = (to[0] - here[0]).hypot(to[1] - here[1]);
+        let goal = if far > FAR { nearer(world, at, goal, budget).unwrap_or(goal) } else { goal };
+        for car in world.physics.cars_within(here, STANDS_IN_THE_WAY) {
+            let Some(kind) = world.entities.get::<Vehicle>(car).map(|vehicle| vehicle.kind) else { continue };
+            world.nav.keep_off(&world.physics, &world.map, car, kind, to);
+        }
+        if let Some((spot, _)) = walk.shuns.filter(|&(_, until)| world.tick < until) {
+            world.nav.keep_off_spot(spot, SHUNS);
+        }
+        let found = if jumps {
+            world.nav.find_path_over(&world.physics, &world.map, feet(at), feet(goal), budget)
+        } else {
+            world.nav.find_path(&world.physics, &world.map, feet(at), feet(goal), budget)
+        };
+        world.nav.keep_off_nothing();
         // Not yet: it goes on the way it was going, and looks further the next tick.
         let later = found.is_none() && world.nav.cut_short();
+        let found = found.or_else(|| if later { None } else { out_by_the_way_in(world, walk, at, jumps, budget) });
         if !later || walk.path.is_empty() {
+            walk.no_way = found.is_none();
             walk.path = found.unwrap_or_else(|| vec![to]);
             walk.path_to = to;
         }
@@ -547,6 +569,55 @@ pub(super) fn follow(world: &mut World, walk: &mut Walk, at: [f32; 3], goal: [f3
     }
     let [x, z] = walk.path.first().copied().unwrap_or(to);
     [x, at[1], z]
+}
+
+/// Notes the way whoever walks at `at` came into the house they are in.
+fn note_the_way_in(world: &World, walk: &mut Walk, at: [f32; 3]) {
+    let here = [at[0], at[2]];
+    match world.nav.indoors([at[0], at[1] - sim::STANDING_Y, at[2]]) {
+        Some(false) => walk.came_in = (Some(here), None),
+        Some(true) => walk.came_in.1 = walk.came_in.1.or(Some(here)),
+        None => {}
+    }
+}
+
+/// The way out of the house somebody at `at` is in and knows no other way out of: by where they came in, which may be a hole narrower than
+/// the grid has room for.
+fn out_by_the_way_in(world: &mut World, walk: &Walk, at: [f32; 3], jumps: bool, budget: &mut usize) -> Option<Vec<[f32; 2]>> {
+    let (Some(out), Some(inside)) = walk.came_in else { return None };
+    let feet = [at[0], at[1] - sim::STANDING_Y, at[2]];
+    let to = [inside[0], feet[1], inside[1]];
+    let near = distance_2d(at, to) < CORNER_REACHED;
+    let mut way = if near {
+        Vec::new()
+    } else if jumps {
+        world.nav.find_path_over(&world.physics, &world.map, feet, to, budget).unwrap_or_else(|| vec![inside])
+    } else {
+        world.nav.find_path(&world.physics, &world.map, feet, to, budget).unwrap_or_else(|| vec![inside])
+    };
+    way.push(out);
+    Some(way)
+}
+
+/// Open ground about `LEG` metres on the way from `at` to `goal`, if there is some.
+fn nearer(world: &mut World, at: [f32; 3], goal: [f32; 3], budget: &mut usize) -> Option<[f32; 3]> {
+    let straight = heading(at, goal);
+    let spots = [LEG, 1.3 * LEG, 0.7 * LEG].into_iter().flat_map(|far| [0.0, 0.3, -0.3, 0.6, -0.6].map(|off| (far, straight + off)));
+    for (far, yaw) in spots {
+        let [x, z] = [at[0] - yaw.sin() * far, at[2] - yaw.cos() * far];
+        let cell = world.nav.cell_of([x, z]);
+        // Looking at ground nobody has looked at yet costs a piece of the budget.
+        let before = world.nav.built();
+        let open = world.nav.floor(&world.physics, &world.map, cell);
+        *budget = budget.saturating_sub((world.nav.built() - before) * crate::navigation::CHUNK_COST);
+        if let Some(floor) = open.filter(|&floor| world.nav.indoors([x, floor, z]) == Some(false)) {
+            return Some([x, floor + sim::STANDING_Y, z]);
+        }
+        if *budget == 0 {
+            break;
+        }
+    }
+    None
 }
 
 /// Whether it is the turn of someone's half of their `squad` to run on tick `tick`, rather than to be down and fire.
@@ -577,6 +648,36 @@ pub(super) fn steer(world: &World, at: [f32; 3], want: f32) -> f32 {
         return want;
     }
     DETOURS.iter().map(|offset| want + offset).find(|&yaw| free(yaw)).unwrap_or(want)
+}
+
+/// How far ahead along `yaw` a guard rail or a wall low enough to jump stands before someone at `at`, metres, if that is near.
+fn low_line(world: &World, at: [f32; 3], yaw: f32) -> Option<f32> {
+    let knee = [at[0], at[1] - sim::STANDING_Y + KNEE, at[2]];
+    match world.physics.cast_ray_object(knee, [-yaw.sin(), 0.0, -yaw.cos()], JUMPS_FROM)? {
+        (far, Some(sim::Obj::Line(line))) => world.line_piece(line).filter(|piece| piece.def.height <= crate::navigation::HOP_OVER).map(|_| far),
+        _ => None,
+    }
+}
+
+/// Sets bot `id`, who has got nowhere for `LOST_FOR`, down on the nearest open ground, if there is no person near to see it.
+fn set_down(world: &mut World, id: u32, at: [f32; 3]) -> bool {
+    let person = |(other, player): (u32, &Player)| !world.entities.has::<Bot>(other) && distance_2d(player.character.position, at) < UNSEEN;
+    if world.entities.all::<Player>().any(person) {
+        return false;
+    }
+    let spot = (2..=(SET_DOWN / 2.0) as i32).flat_map(|ring| (0..16).map(move |n| (ring as f32 * 2.0, n as f32 / 16.0 * TAU))).find_map(|(far, round)| {
+        let [x, z] = [at[0] + round.cos() * far, at[2] + round.sin() * far];
+        let spot = [x, open_ground(world, x, z)? + sim::STANDING_Y, z];
+        let cell = world.nav.cell_of([x, z]);
+        (world.physics.character_fits([x, spot[1] + 0.1, z]) && world.nav.open(&world.physics, &world.map, cell)).then_some(spot)
+    });
+    let Some(spot) = spot else { return false };
+    tracing::debug!(bot = id, ?at, ?spot, "bot lost; set down in the open");
+    if let Some(mut player) = world.entities.get_mut::<Player>(id) {
+        player.character.position = spot;
+        player.character.vy = 0.0;
+    }
+    true
 }
 
 /// One tick of a fight with the target it can see, at `distance`, with the gun in `slot`: it turns
@@ -725,12 +826,13 @@ fn reload(world: &World, id: u32, bot: &Bot, mut input: InputFrame) -> InputFram
 }
 
 /// What all the bots need to know of the world as the tick begins, found out once for them all: whom there is to see, and what there
-/// is to get out of the way of, vehicles on the move and live grenades.
+/// is to get out of the way of, vehicles on the move and live grenades, and whose steps there are to hear.
 #[derive(Default)]
 struct Scene {
     people: People,
     movers: Vec<evade::Mover>,
     grenades: Vec<grenade::Live>,
+    heard: hearing::Heard,
 }
 
 /// One tick of bot `id`'s thinking: what it does now, as the input a player would send.
@@ -783,7 +885,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
             // Until what they are in is down there is nothing to do.
             _ if super::airdrop::in_the_air(world, seat.vehicle) => idle,
             _ if seat.remote && bot.operator.is_some() => operator::fly(world, id, bot, seat.vehicle, idle),
-            Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, &scene.people, dt),
+            Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, scene, budget, dt),
             _ => idle,
         };
     }
@@ -791,8 +893,11 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         return input;
     }
     let at = player.character.position;
-    let eye = player.eye();
+    // Kneeling, it still keeps watch over what it kneels behind.
+    let eye = player.eye_risen();
+    // What it did the tick before.
     let stepping = player.input.forward != 0 || player.input.strafe != 0;
+    note_the_way_in(world, &mut bot.walk, at);
     let away = push(id, at, crowd);
     // A vehicle coming at it: out of the way first, whatever else it is about.
     if bot.dodge == 0
@@ -835,8 +940,9 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
             return None;
         }
         let busy = bot.mode == BotMode::Pursue;
-        hear(world, id, bot, at, noises).map(|from| senses::roughly(id, at, from)).filter(|&from| !busy || distance_2d(at, from) + NEARER_NOISE < distance_2d(at, bot.sight.last_seen))
+        hearing::hear(world, id, bot, eye, noises, &scene.heard).filter(|&from| !busy || distance_2d(at, from) + NEARER_NOISE < distance_2d(at, bot.sight.last_seen))
     });
+    let heard = heard.or_else(|| hearing::listen(world, id, bot, eye, noises, &scene.heard));
     if let Some(from) = heard
         && !(bot.mode == BotMode::Pursue && bot.sight.sees)
         && !bot.mode.committed()
@@ -948,7 +1054,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
 
     // A crewman on foot goes back to its tank, unless it is fighting someone it can see.
     let boarding = match bot.crew {
-        Some(crew) if !(bot.mode == BotMode::Pursue && bot.sight.sees) => crew::board(world, id, crew, at),
+        Some(crew) if !(bot.mode == BotMode::Pursue && bot.sight.sees) => crew::board(world, id, bot, crew, at),
         _ => crew::Boarding::No,
     };
     if bot.mode == BotMode::Patrol
@@ -964,9 +1070,10 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         BotMode::Patrol => {
             let Some(&[x, z]) = bot.route.get(bot.next) else { return idle };
             let goal = [x, at[1], z];
-            if bot.sight.aware >= senses::SUSPICIOUS {
+            let stares = (bot.sight.aware >= senses::SUSPICIOUS).then(|| heading(at, bot.sight.last_seen));
+            if let Some(yaw) = stares.or_else(|| hearing::looks(world, bot, at)) {
                 // Something there: it stops and stares.
-                bot.yaw = turn_towards(bot.yaw, heading(at, bot.sight.last_seen), TURN_RATE * dt);
+                bot.yaw = turn_towards(bot.yaw, yaw, TURN_RATE * dt);
                 return InputFrame { yaw: to_mrad(bot.yaw), ..idle };
             }
             if let Some(squad) = bot.squad.filter(|_| bot.march && bot.next + 1 >= bot.route.len() && distance_2d(at, goal) < REACHED) {
@@ -1143,8 +1250,35 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         },
     } };
 
-    let toward = follow(world, &mut bot.walk, at, goal, budget);
-    if stalled(bot, distance_2d(at, toward)) {
+    let toward = follow(world, &mut bot.walk, at, goal, true, budget);
+    // Shut in a house under orders it is as lost walking to and fro in it.
+    let shut_in = bot.march && bot.walk.came_in.1.is_some() && bot.walk.no_way;
+    if (at[0] - bot.walk.about.0[0]).hypot(at[2] - bot.walk.about.0[1]) > NOWHERE && !shut_in {
+        bot.walk.about = ([at[0], at[2]], 0);
+    }
+    bot.walk.about.1 += 1;
+    if (at[0] - bot.walk.held.0[0]).hypot(at[2] - bot.walk.held.0[1]) > PROGRESS {
+        bot.walk.held = ([at[0], at[2]], 0);
+    }
+    bot.walk.held.1 += 1;
+    let stuck = stalled(bot, distance_2d(at, toward)) || bot.walk.held.1 > 2 * STALL_TICKS;
+    if stuck {
+        bot.walk.held.1 = 0;
+    }
+    let lost = stuck || shut_in && bot.walk.about.1.is_multiple_of(TICK_RATE);
+    if lost && bot.walk.about.1 > LOST_FOR && set_down(world, id, at) {
+        bot.walk = Walk::new();
+        return idle;
+    }
+    if stuck {
+        // It first tries another way there, if there may be one, that keeps off what it is up against.
+        if bot.march && !bot.walk.no_way && bot.walk.shuns.is_none_or(|(_, until)| world.tick >= until) {
+            let (sin, cos) = heading(at, toward).sin_cos();
+            bot.walk.shuns = Some(([at[0] - sin * SHUNS_AHEAD, at[2] - cos * SHUNS_AHEAD], world.tick + SHUNS_FOR));
+            bot.walk.path.clear();
+            new_goal(bot);
+            return idle;
+        }
         // Stuck: on patrol it moves on to the next waypoint, and in a pursuit it looks round here.
         bot.walk.path.clear();
         new_goal(bot);
@@ -1161,12 +1295,15 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         }
         return idle;
     }
-    let want = steer(world, at, bend(heading(at, toward), away));
+    let straight = bend(heading(at, toward), away);
+    // Over a guard rail or a low wall in its way it jumps, and does not look for a way beside it.
+    let low = low_line(world, at, straight);
+    let want = if low.is_some() { straight } else { steer(world, at, straight) };
     bot.yaw = turn_towards(bot.yaw, want, TURN_RATE * dt);
     let facing = (turn_towards(bot.yaw, want, PI) - bot.yaw).abs() < WALK_WITHIN;
     InputFrame {
         forward: if !facing { 0 } else if run { 127 } else if bot.squad.is_some_and(|squad| squad.eases) { EASY_PACE } else { bot.pace },
-        buttons: if run { BUTTON_RUN } else { 0 },
+        buttons: if run { BUTTON_RUN } else { 0 } | if low.is_some() && facing { BUTTON_JUMP } else { 0 },
         ..InputFrame { yaw: to_mrad(bot.yaw), ..idle }
     }
 }
@@ -1221,7 +1358,7 @@ impl Mechanic for Bots {
         let mut budget = SEARCH_PER_TICK;
         let mut rays = cover::RAYS_PER_TICK;
         let ids = world.entities.ids::<With<Bot>>();
-        let scene = if ids.is_empty() { Scene::default() } else { Scene { people: People::of(world), movers: evade::movers(world), grenades: grenade::live(world) } };
+        let scene = if ids.is_empty() { Scene::default() } else { Scene { people: People::of(world), movers: evade::movers(world), grenades: grenade::live(world), heard: hearing::Heard::of(world, &mut self.stood) } };
         let mut throws = grenade::PER_TICK;
         if world.tick.is_multiple_of(tokens::ASSIGN_EVERY) {
             tokens::assign(world, &ids);

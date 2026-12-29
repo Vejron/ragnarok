@@ -118,12 +118,7 @@ const pwa = VitePWA({
         handler: 'CacheFirst',
         options: { cacheName: 'models', expiration: { maxEntries: 400, purgeOnQuotaError: true } },
       },
-      // Not hashed: served from the cache, refreshed behind it for the next launch.
-      {
-        urlPattern: /\/music\//,
-        handler: 'StaleWhileRevalidate',
-        options: { cacheName: 'assets', expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true } },
-      },
+      // The music is asked for by its hash too, but in ranges, which only the browser's own cache can keep.
     ],
   },
 })
@@ -144,10 +139,28 @@ const buildId: Plugin = {
   },
 }
 
+/** What the trees' pictures are drawn by, beside the solids they are of. */
+const TREE_BAKE_SOURCES = ['trees.ts', 'leafspray.ts', 'impostors.ts'].map((name) => fileURLToPath(new URL(`./src/render/${name}`, import.meta.url)))
+const LOOKS = fileURLToPath(new URL('./src/render/looks.generated.json', import.meta.url))
+
+/**
+ * `__TREE_BAKE__`: the hash of the code and the looks the trees' pictures are baked by, which a browser that
+ * kept them (`src/render/treekeep.ts`) knows them by. Empty in development, where the code changes under it.
+ */
+const treeBake: Plugin = {
+  name: 'tree-bake',
+  config(_, { command }) {
+    const hash = createHash('sha256')
+    for (const path of TREE_BAKE_SOURCES) hash.update(readFileSync(path))
+    hash.update(JSON.stringify(JSON.parse(readFileSync(LOOKS, 'utf8')).trees))
+    return { define: { __TREE_BAKE__: JSON.stringify(command === 'build' ? hash.digest('hex').slice(0, 12) : '') } }
+  },
+}
+
 const PUBLIC = fileURLToPath(new URL('./public', import.meta.url))
 
 /**
- * `virtual:assets`: the hash of every model and sound under `public/`, by its path. They keep their
+ * `virtual:assets`: the hash of every model, sound and song under `public/`, by its path. They keep their
  * names in the build, so the page asks for each with its hash (`assetUrl`, `?h=`), which lets the
  * server and the service worker keep it for good: a deploy then sends again only what changed.
  */
@@ -157,7 +170,7 @@ const assetHashes: Plugin = {
   load(id) {
     if (id !== '\0virtual:assets') return
     const hashes: Record<string, string> = {}
-    for (const dir of ['models', 'sfx']) {
+    for (const dir of ['models', 'sfx', 'music']) {
       for (const name of readdirSync(join(PUBLIC, dir)).sort()) {
         hashes[`${dir}/${name}`] = createHash('sha256').update(readFileSync(join(PUBLIC, dir, name))).digest('hex').slice(0, 12)
       }
@@ -168,7 +181,7 @@ const assetHashes: Plugin = {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue(), ui({ ui: { colors: { primary: 'amber', neutral: 'zinc' } } }), editorWorlds, screenshots, buildId, assetHashes, pwa],
+  plugins: [vue(), ui({ ui: { colors: { primary: 'amber', neutral: 'zinc' } } }), editorWorlds, screenshots, buildId, treeBake, assetHashes, pwa],
   server: {
     proxy: {
       // The map editor's API (`cargo run -p editor`).

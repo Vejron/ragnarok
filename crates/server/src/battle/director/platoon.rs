@@ -275,8 +275,7 @@ impl Director {
     /// Whether the gunner of unit `u` has an enemy on the ground in sight.
     fn sees(&self, world: &World, side: usize, u: usize) -> bool {
         let unit = &self.units[side][u];
-        let gunner = gunner_seat(unit.kind).and_then(|index| world.entities.get::<Seats>(unit.vid)?.rider(index));
-        let Some(target) = gunner.and_then(|id| world.entities.get::<Bot>(id).filter(|bot| bot.sight.sees)?.sight.target) else { return false };
+        let Some(target) = gunner_of(world, unit.vid, unit.kind).and_then(|id| world.entities.get::<Bot>(id).filter(|bot| bot.sight.sees)?.sight.target) else { return false };
         let ridden = world.entities.get::<Player>(target).and_then(|player| player.seat);
         !ridden.and_then(|seat| world.entities.get::<Vehicle>(seat.vehicle)).is_some_and(|vehicle| shared::vehicles::vehicle_def(vehicle.kind).body.flies)
     }
@@ -769,7 +768,8 @@ impl Director {
         for &u in out {
             let Some(at) = flat(world, self.units[side][u].vid).filter(|_| !disabled(world, self.units[side][u].vid)) else { continue };
             let mut waits = false;
-            for post in self.posts[side].iter_mut().filter(|post| post.unit.is_some_and(|(unit, index)| unit == u && index >= 2)) {
+            let kind = self.units[side][u].kind;
+            for post in self.posts[side].iter_mut().filter(|post| post.unit.is_some_and(|(unit, index)| unit == u && along_for_the_ride(kind, index))) {
                 let Some(id) = post.bot.filter(|&id| world.entities.alive(id)) else { continue };
                 let on_foot = world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_none());
                 if on_foot && flat(world, id).is_some_and(|there| far(there, at) < RIDES_ON) {
@@ -898,15 +898,17 @@ impl Director {
         bot.route.iter().skip(bot.next).fold((0.0, here), |(left, last), &next| (left + far(last, next), next)).0
     }
 
-    /// Whether the crew of unit `u` have no more business in it: it cannot move, or has stuck fast on its way somewhere, they have stood there for a while,
-    /// and nobody is in sight to fight, nor, for a battery, within its reach. A person aboard is not left alone: they mend it.
+    /// Whether the crew of unit `u` have no more business in it: it can neither move nor fire; or it cannot move, or has stuck fast on its way somewhere,
+    /// they have stood there for a while, and nobody is in sight to fight, nor, for a battery, within its reach. A person aboard is not left alone: they mend it.
     pub(super) fn given_up(&self, world: &World, battle: &Battle, side: usize, u: usize) -> bool {
         let unit = &self.units[side][u];
         let reaches = || lobs(unit.kind) && self.platoon_of(side, u).and_then(|p| self.stands_behind(battle, side, p)).zip(flat(world, unit.vid)).is_some_and(|(place, at)| far(place.at, at) < AMV_RANGE_MAX);
         let person = || world.entities.get::<Seats>(unit.vid).is_some_and(|seats| seats.riders().any(|id| human(world, id)));
         let waits = || self.driver(world, side, u).and_then(|id| world.entities.get::<Bot>(id)).is_none_or(|bot| bot.drill != Drill::default());
         let stuck = unit.nowhere > STUCK_FOR * TICK_RATE && !waits();
-        (stuck || unit.still > GIVES_UP * TICK_RATE && disabled(world, unit.vid)) && !self.sees(world, side, u) && !reaches() && !person()
+        let done_for = || disabled(world, unit.vid) && disarmed(world, unit.vid, unit.kind);
+        let idle = || (stuck || unit.still > GIVES_UP * TICK_RATE && disabled(world, unit.vid)) && !self.sees(world, side, u) && !reaches();
+        (unit.still > 0 && done_for() || idle()) && !person()
     }
 
     /// Whether the driver of unit `u` has still to get it to where it was sent. One who has tried for long in vain stands far from there with nothing left of
@@ -920,12 +922,12 @@ impl Director {
 
     /// Whether any of the troops of unit `u` who mean to ride in it are not in it yet.
     pub(super) fn troops_out(&self, world: &World, side: usize, u: usize) -> bool {
-        self.posts[side].iter().filter(|post| post.rides && post.unit.is_some_and(|(unit, index)| unit == u && index >= 2)).filter_map(|post| post.bot).any(|id| world.entities.alive(id) && world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_none()))
+        self.posts[side].iter().filter(|post| post.rides && post.unit.is_some_and(|(unit, index)| unit == u && along_for_the_ride(self.units[side][u].kind, index))).filter_map(|post| post.bot).any(|id| world.entities.alive(id) && world.entities.get::<Player>(id).is_some_and(|player| player.seat.is_none()))
     }
 
     /// Whether any troops are still in the back of unit `u`.
     pub(super) fn troops_in(&self, world: &World, side: usize, u: usize) -> bool {
-        self.units[side][u].troops && world.entities.get::<Seats>(self.units[side][u].vid).is_some_and(|seats| (2..seats.len()).any(|index| seats.rider(index).is_some_and(|id| world.entities.has::<Bot>(id))))
+        self.units[side][u].troops && world.entities.get::<Seats>(self.units[side][u].vid).is_some_and(|seats| (0..seats.len()).filter(|&index| along_for_the_ride(self.units[side][u].kind, index)).any(|index| seats.rider(index).is_some_and(|id| world.entities.has::<Bot>(id))))
     }
 
     /// Spread out: into a line outside the place, on the platoon's own side of it, and from there in.

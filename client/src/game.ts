@@ -91,7 +91,7 @@ import { PROJECTILE_DISC_PUTTER, encodeHands, encodePhone, encodeRtc, KIND_AMV, 
 import { TankMusic } from './music'
 import { VoiceChat } from './voice'
 import { PlaneModel } from './render/plane'
-import { loadVehicleModels } from './kinds'
+import { KindModels } from './kinds/models'
 import { animationFocus, Crowd } from './render/character'
 import { Events } from './events'
 import { Arcs } from './arcs'
@@ -157,8 +157,9 @@ import { Scanners } from './entities/presenters/scanner'
 import { Roosters } from './entities/presenters/roosters'
 import { Animals } from './entities/presenters/animals'
 import { PRIME_RADIUS, TileStreamer } from './stream'
-import { frozen, loadManifest, NO_WATER, THEME_WINTER, WORLD_BASE, worldHash, type TileData, type TileRef, type WorldData } from './world'
+import { frozen, loadManifest, NO_WATER, THEME_WINTER, WORLD_BASE, type TileData, type TileRef, type WorldData } from './world'
 import { updateNow } from './pwa'
+import { BUILD, otherBuild } from './build'
 import { HudLayer } from '@ragnarok/engine'
 import { Panels } from './render/panels'
 import { InGameHud } from './hud/index'
@@ -217,8 +218,6 @@ const SIGHT_EYE = new Vector3()
 /** How far out the view from a gun's sights meets the server's ray from the eye when that ray meets nothing, metres. */
 const SIGHT_CONVERGE = 300
 const PING_INTERVAL_MS = 1000
-/** This page's build, as the server names the one it hands out in `welcome`: 0 in development, where nothing is checked. */
-const BUILD = __BUILD_ID__ ? worldHash(new TextEncoder().encode(__BUILD_ID__)) : 0
 /** Mouse-look is this much slower down a scope, to match the narrower view. */
 const SCOPE_LOOK_SCALE = 0.3
 /** On foot it is that slow down a scope of four times, and as much quicker as a scope magnifies less. */
@@ -637,8 +636,14 @@ export class Game {
   private readonly loading: LoadTracker
   /** The models of everything but the soldier, loading or loaded: what `connect` waits for. */
   private models: Promise<unknown> = Promise.resolve()
+  /** Those, and then every vehicle's. */
+  private arriving: Promise<unknown> = Promise.resolve()
+  /** The vehicles' models, as they come. */
+  private readonly kindModels = new KindModels()
   /** Whether a frame has been drawn yet. */
   private drawn = false
+  /** Whether everything the first join waited for has come. */
+  private joinable = false
 
   constructor(container: HTMLElement, private readonly onStats: (stats: HudStats) => void, onLoad: (progress: LoadProgress) => void = () => {}) {
     this.loading = new LoadTracker(onLoad)
@@ -711,7 +716,7 @@ export class Game {
       },
     )
     const world: VehicleWorld = {
-      root: this.scene.scene, sounds: this.sounds, effects: this.effects, rounds: this.rounds, debris: this.debris, lights: this.scene.scene.lights, fx: () => this.fxWorld,
+      root: this.scene.scene, models: this.kindModels, sounds: this.sounds, effects: this.effects, rounds: this.rounds, debris: this.debris, lights: this.scene.scene.lights, fx: () => this.fxWorld,
       others: () => this.others.wasm,
       wheelHeights: (kind, position, rotation, hubs, out) => this.motor?.wheelHeights(kind, position, rotation, hubs, out),
       // As far down as the Quest looks under a Skua.
@@ -794,6 +799,7 @@ export class Game {
     // is awaited where it is first needed.
     const gpu = load.run('renderer', () => this.scene.init())
     const manifest = load.run('world', () => loadManifest())
+    const other = otherBuild()
     const sim = load.run('physics', () => loadSim())
     // An ape holds the soldier's weapons.
     const soldier = load.run('soldier', () => this.crowd.load().then(() => { this.troop.soldier = this.crowd.asset }))
@@ -802,6 +808,13 @@ export class Game {
     // The GPU first: with no WebGPU there is nothing to draw, and the error says so.
     await gpu
     const { world, hash } = await manifest
+    // A page of the build before a deploy goes now, not once it has loaded the game and been told by `welcome`.
+    const served = await other
+    if (served !== null) {
+      load.instead('Updating to the new version')
+      if (await updateNow(`build ${served}`)) return
+      load.instead(null)
+    }
     // Only now is the world's place known (in dev, the one the editor activated).
     this.hud.tiles = this.mapTiles
     void this.mapTiles.init(WORLD_BASE)
@@ -815,9 +828,10 @@ export class Game {
     }
     this.view.world = world
     // The tile worker fetches its script and starts its own copy of the physics while the rest arrives,
-    // and the trees' impostors are baked off this thread.
+    // and the trees' pictures are made off this thread: only the leaves' is waited for, before the first tile.
     this.view.warm()
-    const trees = load.time('trees', () => bakeTreesAhead())
+    const trees = bakeTreesAhead()
+    void load.time('trees', () => trees.done)
     // On a hilly world the plane sits just under the terrain, so it only shows where a tile is late; the
     // view lowers it under sea beds as their tiles come in.
     const backdrop = buildGround(world.halfExtent, world.groundCell > 0 ? -0.05 : 0)
@@ -872,7 +886,7 @@ export class Game {
     this.view.focus(x, z)
     const tiles = this.tiles
     // The tiles are fetched and prepared from now on, and attached once the physics is here to take
-    // them and the trees' atlas to build them with.
+    // them and the leaves' picture to build their trees with.
     let attach = () => {}
     const attachable = new Promise<void>((resolve) => (attach = resolve))
     const primed = load.run('terrain', async () => {
@@ -881,11 +895,12 @@ export class Game {
       await tiles.prime(x, z, PRIME_RADIUS, (done, of) => load.count('terrain', done, of))
     })
     primed.catch(() => {})
-    // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
-    // for their models, and on a slow line they do not take its share: they are asked for once what
-    // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), CANOPY_MODEL.load(), CARGO_CHUTE_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
-    this.models.catch(() => {})
+    // What the server sends is only seen once it does, so the first frame does not wait for its models,
+    // and on a slow line they do not take its share: they are asked for once what the first frame needs
+    // has arrived. The vehicles' come after these, and nothing waits for them (`KindModels`).
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), CANOPY_MODEL.load(), CARGO_CHUTE_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
+    this.arriving = this.models.then(() => load.time('vehicles', () => this.kindModels.rest()))
+    for (const pending of [this.models, this.arriving]) pending.catch(() => {})
     await sim
     this.backoff = new Backoff(1000, 30_000, Math.random())
     this.clock = new ServerClock()
@@ -929,7 +944,7 @@ export class Game {
     // A wall the driven vehicle breaks through is seen to break as it hits, not a round trip later.
     this.driver.onBreach = (holes) => this.view.rammed(holes)
     this.driver.onForget = () => this.view.forgetRams()
-    await trees
+    await trees.leaves
     attach()
     await primed
     // Nothing is drawn yet: every building of the first tiles is made solid now, not a few a frame.
@@ -957,15 +972,20 @@ export class Game {
 
   private async connect() {
     if (this.disposed) return
-    // What the server sends is drawn with the vehicles' and animals' models, so they are all here first.
-    this.loading.behind('Loading the vehicles', this.models)
+    // The guns, animals and parachutes the server sends are drawn from the first frame they are in, so
+    // their models are here first. A vehicle is drawn once its own is.
+    this.loading.behind('Loading the vehicles', this.arriving)
     try {
       await this.models
     } catch (error) {
-      this.warning = `The vehicles could not be loaded (${error instanceof Error ? error.message : String(error)}). Reload the page.`
+      this.warning = `The models could not be loaded (${error instanceof Error ? error.message : String(error)}). Reload the page.`
       return
     }
     if (this.disposed) return
+    if (!this.joinable) {
+      this.joinable = true
+      this.loading.reached('joinable')
+    }
     try {
       const profile = loadProfile()
       this.voice.channel = profile.voice

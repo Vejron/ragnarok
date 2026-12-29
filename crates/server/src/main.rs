@@ -246,37 +246,23 @@ fn served_build() -> u32 {
     }
 }
 
-/// Whether a request names its content: Vite's hashed `assets/`, or a tile, map tile, model or sound
-/// asked for with its hash in the query (`?h=`). What it gets back never changes.
-fn names_its_content(path: &str, query: Option<&str>) -> bool {
-    path.starts_with("/assets/") || query.is_some_and(|query| query.split('&').any(|part| part.starts_with("h=")))
+/// How long browsers keep one of the client's files. A request that names its content is kept for good,
+/// since what it gets back never changes: Vite's hashed `assets/`, or a tile, map tile, model, sound or
+/// song asked for with its hash in the query (`?h=`). Anything else (the pages, the service worker, the
+/// world) is asked for again each time, a 304 when it is unchanged, so a new build or world is seen at once.
+fn cache_policy(path: &str, query: Option<&str>) -> &'static str {
+    if path.starts_with("/assets/") || query.is_some_and(|query| query.split('&').any(|part| part.starts_with("h="))) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
 }
 
-/// How long browsers keep the client's files: what names its content (`names_its_content`) for good,
-/// and whatever names the current build (the pages, the service worker, the app manifest) only after
-/// asking, so a new build reaches installed apps on their next check.
+/// Tells browsers how long to keep the client's files (`cache_policy`).
 #[handler]
 async fn cache_headers(req: &mut Request, depot: &mut Depot, res: &mut Response, ctrl: &mut FlowCtrl) {
     ctrl.call_next(req, depot, res).await;
-    let path = req.uri().path();
-    let policy = if names_its_content(path, req.uri().query()) {
-        "public, max-age=31536000, immutable"
-    } else if path == "/"
-        || path.ends_with(".html")
-        || path.ends_with(".webmanifest")
-        || path == "/sw.js"
-        || path.starts_with("/workbox-")
-        // The world must be the one the server runs: always asked for, and a 304 when it is unchanged.
-        || path.ends_with("/world.msgpack")
-        || path == "/minimap.webp"
-        // How the map tiles lie, with the hash they are asked for by (`?h=`), which a new render changes.
-        || path == "/maptiles/index.json"
-        || path.ends_with("/active.json")
-    {
-        "no-cache"
-    } else {
-        return;
-    };
+    let policy = cache_policy(req.uri().path(), req.uri().query());
     if res.status_code.is_none_or(|status| status.is_success()) {
         res.headers_mut().insert(salvo::http::header::CACHE_CONTROL, salvo::http::HeaderValue::from_static(policy));
     }
@@ -382,15 +368,16 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::names_its_content;
+    use super::cache_policy;
 
     #[test]
     fn a_file_asked_for_by_its_hash_is_kept_for_good_and_a_bare_one_is_not() {
-        assert!(names_its_content("/assets/main-abc123.js", None));
-        assert!(names_its_content("/tiles/3_4.msgpack", Some("h=1f2e3d4c")));
-        assert!(names_its_content("/models/player.glb", Some("h=0123456789ab")));
-        assert!(!names_its_content("/models/player.glb", None));
-        assert!(!names_its_content("/models/player.glb", Some("hash=1")));
-        assert!(!names_its_content("/world.msgpack", None));
+        let for_good = |path, query| cache_policy(path, query).contains("immutable");
+        assert!(for_good("/assets/main-abc123.js", None));
+        assert!(for_good("/tiles/3_4.msgpack", Some("h=1f2e3d4c")));
+        assert!(for_good("/models/player.glb", Some("h=0123456789ab")));
+        for (path, query) in [("/models/player.glb", None), ("/models/player.glb", Some("hash=1")), ("/world.msgpack", None), ("/", None), ("/build.txt", None)] {
+            assert_eq!(cache_policy(path, query), "no-cache", "{path}");
+        }
     }
 }
