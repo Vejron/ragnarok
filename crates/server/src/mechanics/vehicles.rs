@@ -395,10 +395,16 @@ fn alight_at(world: &mut World, id: u32, at: Option<[f32; 3]>) {
     let Some(pose) = world.physics.car_pose(seat.vehicle) else { return };
     let kind = world.entities.get::<Vehicle>(seat.vehicle).map_or(KIND_JEEP, |vehicle| vehicle.kind);
     let position = at.unwrap_or_else(|| exit_position(world, kind, &pose, seat.index));
+    // Out of an aircraft in the air they fly on with it, as far as anyone is ever thrown.
+    let aloft = !seat.remote && vehicle_def(kind).body.flies && !world.physics.car_grounded(seat.vehicle);
     if let Some(mut player) = world.entities.get_mut::<Player>(id) {
         // Stamina keeps what it was when they got in: a ride is no rest.
         let Character { spent, winded, skis, .. } = player.character;
         player.character = Character { position, yaw: pose.yaw(), spent, winded, skis, ..Default::default() };
+        if aloft {
+            sim::inherit(&mut player.character, pose.velocity);
+            player.character.vy = pose.velocity[1].clamp(-KNOCK_MAX_SPEED, KNOCK_MAX_SPEED);
+        }
     }
     tracing::debug!(id, vehicle = seat.vehicle, "alighted");
 }

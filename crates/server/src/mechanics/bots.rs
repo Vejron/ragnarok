@@ -21,6 +21,7 @@ mod grenade;
 mod lob;
 mod march;
 mod operator;
+mod parachute;
 mod pilot;
 mod nerve;
 mod rest;
@@ -779,6 +780,9 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
             Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, dt),
             _ => idle,
         };
+    }
+    if let Some(input) = parachute::descend(world, id, bot, dt, idle) {
+        return input;
     }
     let at = player.character.position;
     let eye = player.eye();

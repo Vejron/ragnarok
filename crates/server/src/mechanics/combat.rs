@@ -1282,8 +1282,9 @@ fn use_item(world: &mut World, id: u32) {
         player.interrupt();
         return;
     };
-    // Knocked down or swimming, they use nothing at all: the gun is put away in the water.
-    if player.character.down > 0 || (seat.is_none() && player.character.swimming) {
+    // Knocked down, swimming or under a canopy, they use nothing at all: the gun is put away in the water, and
+    // up there both hands are on the lines.
+    if player.character.down > 0 || (seat.is_none() && (player.character.swimming || player.character.chute)) {
         player.interrupt();
         return;
     }

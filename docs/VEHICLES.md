@@ -879,7 +879,8 @@ Ion wing's blasters still fire.
 A vehicle whose health is gone burns for `DOOM_TICKS` (3 s) before it goes up. `damage_vehicle_at` calls
 `doom`, which adds `Doomed`, and `Vehicles` counts it down (`doomed`). Its health is 0, so it is already a
 wreck: controls cut, nobody boards, no more harm, but anyone can get out (by a door in about 1 s, leaving 2 s
-to clear the 8 m blast). Bots get out too. A seated player sees GET OUT with a countdown (`doomedIn` in
+to clear the 8 m blast). Bots get out too, and whoever leaves an aircraft in the air flies on with its speed and
+can open a parachute ([SOLDIER.md](SOLDIER.md#falling-and-the-parachute)). A seated player sees GET OUT with a countdown (`doomedIn` in
 `client/src/game.ts`). Then `WEAPON_WRECK` goes off and whoever is aboard dies. Ammunition cooking off and a
 drone skip the grace.
 

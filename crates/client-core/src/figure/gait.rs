@@ -26,12 +26,13 @@
 //! browser still lays on the skis and poles laid on the snow (`fitSkis`, by `News::herring`,
 //! `News::ski_rise` and the poles' clips' weights).
 
+use super::canopy::{self, Canopy};
 use looks::figure::{
     pace_of, FOOTFALLS, GAIT, HARD, LIE_BACK, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, weapon_of,
 };
 use rig::{Layer, Rig};
 use shared::consts::{
-    CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, GETUP_TICKS, PRONE_RADIUS, RUN_SPEED, SKI_BOOST_TOP, STEP_OUT_S, TICK_RATE, WALK_SPEED,
+    CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, CHUTE_HARNESS, GETUP_TICKS, PRONE_RADIUS, RUN_SPEED, SKI_BOOST_TOP, STAND_CENTRE, STEP_OUT_S, SWIM_FLOAT, TICK_RATE, WALK_SPEED,
     ZOMBIE_RISE_TICKS,
 };
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_FLARE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemKind};
@@ -73,14 +74,14 @@ fn b(on: bool) -> f64 {
 pub type Turn = [f64; 4];
 
 /// `a` times `b`: `b` first, as the engine's `multiplyQuaternions`.
-fn times(a: Turn, b: Turn) -> Turn {
+pub(super) fn times(a: Turn, b: Turn) -> Turn {
     let [ax, ay, az, aw] = a;
     let [bx, by, bz, bw] = b;
     [ax * bw + aw * bx + ay * bz - az * by, ay * bw + aw * by + az * bx - ax * bz, az * bw + aw * bz + ax * by - ay * bx, aw * bw - ax * bx - ay * by - az * bz]
 }
 
 /// `v` turned by `q`, as the engine's `applyQuaternion`.
-fn rotate(v: [f64; 3], [qx, qy, qz, qw]: Turn) -> [f64; 3] {
+pub(super) fn rotate(v: [f64; 3], [qx, qy, qz, qw]: Turn) -> [f64; 3] {
     let [vx, vy, vz] = v;
     let tx = 2.0 * (qy * vz - qz * vy);
     let ty = 2.0 * (qz * vx - qx * vz);
@@ -89,7 +90,7 @@ fn rotate(v: [f64; 3], [qx, qy, qz, qw]: Turn) -> [f64; 3] {
 }
 
 /// The turn by `angle` radians about the unit `axis`, as the engine's `setFromAxisAngle`.
-fn about(axis: [f64; 3], angle: f64) -> Turn {
+pub(super) fn about(axis: [f64; 3], angle: f64) -> Turn {
     let half = angle / 2.0;
     let s = half.sin();
     [axis[0] * s, axis[1] * s, axis[2] * s, half.cos()]
@@ -266,6 +267,10 @@ const RAISED_CHEST: f64 = 0.7;
 const AIM_CHEST: f64 = 0.4;
 const AIM_SPINE: f64 = 0.2;
 const AIM_NECK: f64 = 0.3;
+/// How far the head turns aside, down and up to look about from under a canopy, radians.
+const HANG_ASIDE: f64 = 1.1;
+const HANG_DOWN: f64 = 0.6;
+const HANG_UP: f64 = 0.4;
 /// How long the body takes to follow the look, half the way, seconds.
 const AIM_LAG: f64 = 0.05;
 /// Of the waist's twist after the look, the share the spine takes; the chest takes the rest.
@@ -553,7 +558,7 @@ enum Timing {
 fn timing_of(base: &str) -> Timing {
     match base {
         "idle" | "crouch_idle" | "crawl_idle" | "slide" | "ski_glide" | "ski_tuck" | "ski_plow" | "armed_glide" | "armed_tuck" | "armed_plow" => Timing::Idle,
-        "ski_air" | "armed_air" | "freefall" | "chute" | "swim_tread" | "dive_idle" | "zombie_idle" | "jump_air" => Timing::Clock,
+        "ski_air" | "armed_air" | "freefall" | "chute" | "surrender" | "swim_tread" | "dive_idle" | "zombie_idle" | "jump_air" => Timing::Clock,
         "jump_start" => Timing::Takeoff,
         "jump_fall" => Timing::Reach,
         "jump_land" => Timing::Land,
@@ -639,6 +644,7 @@ struct Bare {
     disc_throw: Option<usize>,
     freefall: Option<usize>,
     chute: Option<usize>,
+    surrender: Option<usize>,
     ski_plow: Option<usize>,
     ski_glide: Option<usize>,
     ski_climb: Option<usize>,
@@ -856,6 +862,7 @@ impl Table {
             disc_throw: clip("disc_throw"),
             freefall: clip("freefall"),
             chute: clip("chute"),
+            surrender: clip("surrender"),
             ski_plow: clip("ski_plow"),
             ski_glide: clip("ski_glide"),
             ski_climb: clip("ski_climb"),
@@ -1174,6 +1181,8 @@ pub struct Figure {
     fall: f64,
     hang: f64,
     hands_up: bool,
+    /// Its parachute, moved on every frame it is seen, posed or not.
+    pub canopy: Canopy,
     air_time: f64,
     fall_speed: f64,
     was_grounded: bool,
@@ -1317,6 +1326,7 @@ impl Figure {
             fall: 0.0,
             hang: 0.0,
             hands_up: false,
+            canopy: Canopy::default(),
             air_time: 0.0,
             fall_speed: 0.0,
             was_grounded: true,
@@ -1728,6 +1738,7 @@ impl Figure {
         let mut s = *seen;
         self.position = s.position;
         self.seated = false;
+        self.fly(&s, dt);
         if self.limp {
             (s.vx, s.vz, s.vy, s.pitch) = (0.0, 0.0, 0.0, 0.0);
             (s.crouching, s.sliding, s.prone, s.chute) = (false, false, false, false);
@@ -1760,6 +1771,9 @@ impl Figure {
         self.ops.clear();
         self.land_on = None;
         self.news.ease = false;
+        // Under a canopy the body faces the way the wing does, and the head looks round from there.
+        let looks = [self.canopy.facing().map_or(0.0, |facing| wrap(s.yaw - facing)), s.pitch];
+        s.yaw = self.canopy.facing().unwrap_or(s.yaw);
         let Seen { yaw, vx, vz, vy, crouching, sliding, prone, chute, .. } = s;
         self.news.velocity = [vx, vz];
         let mut grounded = s.grounded;
@@ -1955,7 +1969,8 @@ impl Figure {
             self.ski_targets(table, ground * skiing * (1.0 - self.lie), aloft * skiing * (1.0 - self.fall) * (1.0 - self.hang), speed_now);
         }
         self.set(table.bare.freefall, aloft * self.fall * (1.0 - self.hang));
-        self.set(table.bare.chute, (if self.hands_up { 1.0 } else { aloft }) * self.hang);
+        self.set(table.bare.chute, if self.hands_up { 0.0 } else { aloft * self.hang });
+        self.set(table.bare.surrender, if self.hands_up { self.hang } else { 0.0 });
         self.swim_targets(table, speed_now, vy, dt);
         if self.undead {
             self.zombie_targets(table, standing, speed, dt);
@@ -2066,6 +2081,7 @@ impl Figure {
         self.turn(table.body.chest, twist * (1.0 - TWIST_SPINE), 1);
         self.live(table, dt, speed_now, standing * (1.0 - moving));
         self.react(table, dt);
+        self.look_about(table, looks);
         self.lean(dt, vx, vz, body, ground * (1.0 - self.lie));
         let turn = (heading - body).sin().atan2((heading - body).cos());
         let facing = body + ski_turn + turn * self.slide.max(self.ski);
@@ -2084,6 +2100,8 @@ impl Figure {
         self.position = seat.head;
         let sat = self.seated;
         self.seated = true;
+        // Whatever canopy it had is let go of.
+        self.canopy.update(&canopy::Under { at: seat.head, yaw: seat.yaw, velocity: [0.0; 3], hung: false, ground: None, afloat: false }, dt);
         self.pitch = seat.pitch;
         if !self.shown || self.gibbed {
             return false;
@@ -2598,6 +2616,32 @@ impl Figure {
         self.scale(body.stumps[4], [chest; 3]);
     }
 
+    /// Moves its canopy on: over it while it hangs from one, and off or on the ground behind once it does not.
+    fn fly(&mut self, seen: &Seen, dt: f64) {
+        let [x, y, z] = seen.position;
+        self.canopy.update(
+            &canopy::Under {
+                at: [x, y + canopy::HARNESS, z],
+                yaw: seen.yaw,
+                velocity: [seen.vx, seen.vy, seen.vz],
+                hung: seen.chute && !seen.grounded && !self.down && !self.limp && !self.gibbed && !seen.ragdolled,
+                ground: if self.swim > 0 { Some(y + f64::from(SWIM_FLOAT)) } else { seen.grounded.then_some(y - f64::from(STAND_CENTRE)) },
+                afloat: self.swim > 0,
+            },
+            dt,
+        );
+    }
+
+    /// Hanging from a canopy, the head turns to where it looks, `[aside, up]` radians from the body.
+    fn look_about(&mut self, table: &Table, [aside, up]: [f64; 2]) {
+        let share = if self.hands_up { 0.0 } else { self.hang };
+        let (aside, down) = (aside.clamp(-HANG_ASIDE, HANG_ASIDE) * share, -up.clamp(-HANG_DOWN, HANG_UP) * share);
+        for bone in [table.body.neck, table.body.head] {
+            self.turn(bone, aside * 0.5, 1);
+            self.turn(bone, down * 0.5, 0);
+        }
+    }
+
     /// Leans the torso with the camera's pitch, followed a moment late, and the last shot's kick.
     fn aim(&mut self, table: &Table, dt: f64) {
         if self.down {
@@ -2719,6 +2763,15 @@ impl Figure {
         let tip_z = self.lean_roll + self.springs.tilt_z.x * 0.5;
         if tip_x != 0.0 || tip_z != 0.0 {
             q = times(times(q, about([1.0, 0.0, 0.0], tip_x)), about([0.0, 0.0, 1.0], tip_z));
+        }
+        if self.canopy.facing().is_some() {
+            // Whoever hangs under a canopy swings about their harness, as the wing leads.
+            let harness = [0.0, f64::from(CHUTE_HARNESS), 0.0];
+            let [ahead, right] = self.canopy.swing();
+            let over = rotate(harness, q);
+            q = times(times(q, about([1.0, 0.0, 0.0], ahead)), about([0.0, 0.0, 1.0], right));
+            let swung = rotate(harness, q);
+            at = std::array::from_fn(|i| at[i] + over[i] - swung[i]);
         }
         if self.dive_tilt != 0.0 {
             // A diver tips about the middle of the body, where the diving clips hold it.

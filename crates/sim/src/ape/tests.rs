@@ -242,3 +242,19 @@ fn a_blasted_ape_is_knocked_down_flies_limp_without_holding_and_gets_back_on_its
     }
     assert!(held, "back on its hands: {character:?}");
 }
+
+#[test]
+fn an_ape_lands_hard_on_its_body_or_its_open_hands_and_a_grip_saves_it() {
+    let physics = Physics::new(&flat_world()).unwrap();
+    // What a drop from `height` onto hands held at `hands`, gripping or not, takes.
+    let drop = |height: f32, hands: [[f32; 3]; 2], buttons: u32| {
+        let mut character = reaching([0.0, height + APE_CENTRE, 0.0], hands);
+        let input = InputFrame { hands: Some(to_wire(hands)), buttons, ..Default::default() };
+        (0..4 * TICK_RATE).map(|_| physics.move_character_scaled(&mut character, &input, TICK_DT, 1.0, false)).sum::<f32>()
+    };
+    let under = [[-0.3, -1.1, -0.3], [0.3, -1.1, -0.3]];
+    assert_eq!(drop(5.0, SIDES, 0), 0.0);
+    assert!(drop(20.0, SIDES, 0) > 0.1, "on its body: {}", drop(20.0, SIDES, 0));
+    assert!(drop(20.0, under, 0) > 0.1, "on its hands: {}", drop(20.0, under, 0));
+    assert_eq!(drop(20.0, under, BUTTON_GRAB_LEFT | BUTTON_GRAB_RIGHT), 0.0, "it caught itself");
+}

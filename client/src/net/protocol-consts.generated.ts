@@ -134,7 +134,7 @@ export const FLAG_WRECKED = FLAG_CROUCHING
 
 /**
  * Weapons, as named in shot and kill events.
- * The AK5, and what an unarmed death (a fall) is credited to.
+ * The AK5, and what an unarmed death (out of the world) is credited to.
  */
 export const WEAPON_RIFLE = 0
 export const WEAPON_SHELL = 1
@@ -273,6 +273,9 @@ export const WEAPON_GMLRS = 43
  */
 export const WEAPON_SMASH = 44
 export const WEAPON_K98 = 45
+
+/** Hitting the ground too fast. Only ever the weapon of a kill or of a hurt, with no killer. */
+export const WEAPON_FALL = 46
 
 /**
  * `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes

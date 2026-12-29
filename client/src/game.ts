@@ -76,7 +76,7 @@ import { CropLid } from './render/croplid'
 import { FLOOR_FULL, FLOOR_LITE, ForestFloor } from './render/forestfloor'
 import { GARDENS_FULL, GARDENS_LITE, Gardens } from './render/gardens'
 import { Stones } from './render/stones'
-import { AIM_DISTANCE_SCALE, CAMERA_NEAR, DEFAULT_FOV, ON_FOOT_DISTANCE, ON_FOOT_HEIGHT, ON_FOOT_SHOULDER, SCOPE_SHAKE, Scene } from './render/scene'
+import { AIM_DISTANCE_SCALE, CAMERA_NEAR, CANOPY_DISTANCE, CANOPY_RISE, DEFAULT_FOV, ON_FOOT_DISTANCE, ON_FOOT_HEIGHT, ON_FOOT_SHOULDER, SCOPE_SHAKE, Scene } from './render/scene'
 import { ScopeLens, eyeRelief, sightOf } from './render/scopelens'
 import { BallCam } from './render/ballcam'
 import { discColor } from './render/disc'
@@ -126,6 +126,7 @@ import { Backpacks } from './entities/presenters/backpacks'
 import { BACKPACK_MODEL, LyingBackpacks } from './render/backpack'
 import { loadGunModels } from './render/items'
 import { PARCEL_MODEL, lyingParcels } from './render/parcel'
+import { CANOPY_MODEL } from './render/canopy'
 import { Parcels } from './entities/presenters/parcels'
 import { Soldiers } from './entities/presenters/people'
 import { Riders, doorStep, seatFrame } from './entities/presenters/riders'
@@ -276,6 +277,10 @@ const RUNNING = 0.8
 const ROOM_CAMERA_GAP = 0.25
 const ROOM_ARM_MIN = 0.35
 const ROOM_ARM_EASE = 4
+/** How quickly the camera goes back to take in a canopy that opens, and in again, 1/s. */
+const CANOPY_CAMERA_EASE = 2.5
+/** Whether a soldier's hands are taken, swimming or on the lines of a canopy: they hold and use nothing. */
+const handsFull = (state: CharacterState) => state.swimming || state.chute
 
 /** Seats that steer something along, which get a speedometer. */
 const MOVERS: ReadonlySet<SeatView['role']> = new Set(['driver', 'tankDriver', 'stunt', 'sled', 'pilot', 'airPilot', 'aviator', 'fighter', 'walker', 'titan', 'hen', 'tupp', 'strv', 'drone', 'loiter', 'captain', 'missile', 'coxswain'] as const)
@@ -512,6 +517,8 @@ export class Game {
   private aimBlend = 0
   /** How far behind the shoulder the on-foot camera is let out to (`roomArm`), metres. */
   private roomArmNow = ON_FOOT_DISTANCE
+  /** How far the camera has eased back to take in the canopy the player hangs from, 0 to 1. */
+  private canopyBlend = 0
   /** A tired player's gun wandering this frame, `[yaw, pitch]` radians: added to the look shown and sent. */
   private sway: [number, number] = [0, 0]
   private swaySize = 0
@@ -874,7 +881,7 @@ export class Game {
     // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
     // for their models, and on a slow line they do not take its share: they are asked for once what
     // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), CANOPY_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
     this.models.catch(() => {})
     await sim
     this.backoff = new Backoff(1000, 30_000, Math.random())
@@ -1728,8 +1735,8 @@ export class Game {
     // Flying a drone: the body kneels where it launched it, and the view is the drone's camera.
     const flying = view?.rig.name === 'fpv'
     // A car's passenger fires their own guns from their seat, as one on foot does.
-    // A swimmer's gun is put away.
-    const hands = (!seated && !local.swimming) || (seat !== null && crewGun(seat.kind, seat.index))
+    // A swimmer's gun is put away, and so is one hanging from a canopy, whose hands are on its lines.
+    const hands = (!seated && !handsFull(local)) || (seat !== null && crewGun(seat.kind, seat.index))
     const able = this.localId !== null && this.player.alive
     const handy = able && hands
     // Where the local player sits, when they show in their seat: their head, and the vehicle's turn.
@@ -1740,7 +1747,7 @@ export class Game {
     // The phone is used on foot or from a passenger's seat, alive (or alone, offline); anywhere else it is put away.
     const living = able || (this.localId === null && this.transport.status !== 'CONNECTED')
     if (this.input.phone && !(living && (!seated || view?.role === 'passenger' || view?.role === 'rider'))) this.input.dropPhone()
-    // Aim held with a scoped gun in hand, alive and free to use it: look down the scope. With any other gun: half zoom over the shoulder.
+    // Aim held with a scoped gun in hand, alive and free to use it: look down the scope. With any other gun: the camera comes in over the shoulder.
     const scoped = handy && this.input.aimHeld && item?.scope === true
     const aiming = !scoped && handy && this.input.aimHeld && item?.kind === 'gun'
     this.scoped = scoped
@@ -1785,7 +1792,7 @@ export class Game {
     // In first person the camera is in the head: the rest of the body, and what it holds, stay in view.
     // Behind a scope it is as well: the forearms and the gun are left round the lens.
     me.eyesInside = firstPerson || this.scopeIn > SCOPE_ARMS_FROM
-    me.held = (local.swimming && !seated) || view?.astern ? ITEM_NONE : this.player.slot(this.input.heldSlot).item
+    me.held = (handsFull(local) && !seated) || view?.astern ? ITEM_NONE : this.player.slot(this.input.heldSlot).item
     me.swim = !local.swimming || seated || !this.player.alive ? 0 : this.submerged(local) ? 2 : 1
     me.pack = this.player.carrying
     me.parcel = this.player.parcel
@@ -1884,7 +1891,9 @@ export class Game {
     const shake = chase ? undefined : this.chase.tremble(dt)
     const skiing = !seat && this.predictor?.state.skis ? Math.hypot(this.predictor.state.knock[0], this.predictor.state.knock[1]) : 0
     // On foot the scope magnifies in its lens alone: the view round it narrows as for any aimed gun.
-    this.scene.zoomTo(this.cameras.zoom(view, this.input.aimHeld, sighted, scoped && !lensed, aiming || lensed !== undefined), dt, chase?.fovBoost ?? Math.max(0, skiing - SKI_FOV_FROM) * SKI_FOV_PER_SPEED)
+    // The phone, a scope's lens and a ball's flight are laid out for the wider views, as first person is.
+    const onFoot = !seat && !firstPerson && !lensed && reading === 0 && !this.ballCam.active
+    this.scene.zoomTo(this.cameras.zoom(view, this.input.aimHeld, sighted, scoped && !lensed, aiming || lensed !== undefined, onFoot), dt, chase?.fovBoost ?? Math.max(0, skiing - SKI_FOV_FROM) * SKI_FOV_PER_SPEED)
     if (seat && ride && view) {
       this.aimScope(null, 0, 0, NO_RECOIL)
       this.cameras.seated({
@@ -1907,8 +1916,11 @@ export class Game {
       if (!scoped) this.scopeRecoil.reset()
       // Only the distance changes: the pivot is what the server's crosshair ray is built from.
       // Indoors both come in to keep the view in the room; the crosshair is then a little off the server's ray.
-      const { arm, shoulder } = this.roomArm(position, lookYaw, lookPitch, ON_FOOT_DISTANCE * (1 - (1 - AIM_DISTANCE_SCALE) * this.aimBlend), dt)
-      this.scene.overShoulder(position, lookYaw, lookPitch, arm, shoulder, ON_FOOT_HEIGHT, shake)
+      // Under a canopy it eases back to take in the wing, and in again once down.
+      this.canopyBlend += ((this.predictor?.state.chute === true && this.player.alive ? 1 : 0) - this.canopyBlend) * Math.min(1, dt * CANOPY_CAMERA_EASE)
+      const behind = ON_FOOT_DISTANCE * (1 - (1 - AIM_DISTANCE_SCALE) * this.aimBlend) + (CANOPY_DISTANCE - ON_FOOT_DISTANCE) * this.canopyBlend
+      const { arm, shoulder } = this.roomArm(position, lookYaw, lookPitch, behind, dt)
+      this.scene.overShoulder(position, lookYaw, lookPitch, arm, shoulder * (1 - this.canopyBlend), ON_FOOT_HEIGHT + CANOPY_RISE * this.canopyBlend, shake)
       if (reading > 0) this.toEyes(this.eyeAt(position), reading)
       else if (this.scopeBlend === 0) this.followBall(lookYaw, lookPitch, dt)
     }
@@ -2363,7 +2375,8 @@ export class Game {
     // Moving on, or starting another swing, brings the view back from a ball being followed.
     if (frame.forward !== 0 || frame.strafe !== 0 || fresh) this.ballCam.stop()
     // A disc is thrown on the same meter. Changing what is in hand lets go of a swing half made.
-    const swings = item?.kind === 'club' || item?.kind === 'disc'
+    const busy = !this.seat && this.predictor !== null && handsFull(this.predictor.state)
+    const swings = !busy && (item?.kind === 'club' || item?.kind === 'disc')
     if (slot.item !== this.golfItem) this.golf.reset()
     this.golfItem = slot.item
     if (!swings || !this.player.alive || this.seat) this.golf.reset()
@@ -2378,7 +2391,7 @@ export class Game {
       else me.clubPose = 0
     }
     if (!this.player.alive || (this.seat && !crewGun(this.seat.kind, this.seat.index))) return
-    if (!this.seat && this.predictor?.state.swimming) return
+    if (busy) return
     // A local mirror of the server's rules for a shot, so the flash does not wait for its reply.
     if (!item || item.kind !== 'gun' || !pressed || (!item.auto && !fresh)) return
     if (slot.ammo === 0 && fresh && this.player.progress === 0) this.sounds.handling(null, 'dry')

@@ -1093,6 +1093,62 @@ fn falling_into_deep_water_is_braked_before_the_bed_and_floats_up() {
     assert!(deepest < -1.5, "it went in deep: {deepest}");
 }
 
+/// What landing takes, all told, of someone who starts as `character` and is left to `seconds` of falling, and how they are then.
+fn fallen(physics: &Physics, mut character: Character, seconds: f32) -> (f32, Character) {
+    let mut hurt = 0.0;
+    let mut down = 0;
+    for _ in 0..(seconds * TICK_RATE as f32) as u32 {
+        hurt += physics.move_character_scaled(&mut character, &InputFrame::default(), TICK_DT, 1.0, false);
+        down = down.max(character.down);
+    }
+    (hurt, Character { down, ..character })
+}
+
+#[test]
+fn a_fall_hurts_and_knocks_down_by_its_height_whatever_tick_it_lands_on() {
+    let physics = Physics::new(&flat_world()).unwrap();
+    // Feet this high, in steps no two of which land at the same part of a tick.
+    for step in 0..60 {
+        let height = 0.5 + step as f32 * 0.37;
+        let (hurt, landed) = fallen(&physics, Character { position: [0.0, height + STANDING_Y, 0.0], ..Default::default() }, 4.0);
+        let share = ((height - FALL_SAFE_HEIGHT) / (FALL_FULL_HEIGHT - FALL_SAFE_HEIGHT)).clamp(0.0, 1.0);
+        assert!((hurt - share).abs() < 0.08, "{height} m took {hurt}, not {share}");
+        assert_eq!(landed.down > 0, hurt > 0.0, "from {height} m");
+        assert!(landed.grounded);
+    }
+}
+
+#[test]
+fn a_canopy_opened_in_time_lands_soft_and_one_opened_late_does_not() {
+    let physics = Physics::new(&flat_world()).unwrap();
+    let fall = |height: f32, chute: bool| fallen(&physics, Character { position: [0.0, height, 0.0], vy: -MAX_FALL_SPEED, chute, ..Default::default() }, 20.0);
+    let (hurt, landed) = fall(60.0, true);
+    assert_eq!((hurt, landed.down, landed.chute), (0.0, 0, false));
+    assert_eq!(fall(60.0, false).0, 1.0);
+    assert_eq!(fall(12.0, true).0, 1.0, "a dozen metres do not brake a fall that fast");
+}
+
+#[test]
+fn nobody_wedged_off_their_feet_gathers_speed_for_when_they_come_loose() {
+    // A ridge of two slopes too steep to stand on.
+    let world = terrain_world(|_, z| (30.0 - (z - 30.0).abs() * 6.0).max(0.0));
+    let physics = Physics::new(&world).unwrap();
+    let mut character = Character { position: [0.0, 32.0, 30.0], ..Default::default() };
+    let mut before = character.position[1];
+    for _ in 0..3 * TICK_RATE {
+        physics.move_character(&mut character, &InputFrame::default(), TICK_DT);
+        let sank = (before - character.position[1]) / TICK_DT;
+        before = character.position[1];
+        assert!(character.grounded || -character.vy < 2.0 * sank.max(0.0) + 2.0, "falling at {} and sinking at {sank}: {character:?}", character.vy);
+    }
+}
+
+#[test]
+fn a_plunge_into_deep_water_does_not_hurt() {
+    let (hurt, swimmer) = fallen(&calm_lake(), Character { position: [0.0, 40.0, -60.0], ..Default::default() }, 6.0);
+    assert!(hurt == 0.0 && swimmer.swimming && swimmer.down == 0, "{hurt} {swimmer:?}");
+}
+
 #[test]
 fn a_parachute_closes_on_landing_in_water() {
     let physics = calm_lake();

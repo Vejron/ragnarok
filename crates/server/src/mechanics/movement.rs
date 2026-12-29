@@ -1,8 +1,10 @@
 use super::Mechanic;
-use crate::entities::With;
+use super::life::{Harm, damage_entity};
+use crate::entities::{Health, With};
 use crate::game::{Bot, Player, Rest, World};
-use shared::consts::{BACKPACK_SPEED, BUTTON_LAMP, BUTTON_SKIS, SKI_CLIP_SPEED};
+use shared::consts::{BACKPACK_SPEED, BUTTON_LAMP, BUTTON_SKIS, KNOCK_MAX_SPEED, KNOCKDOWN_POWER, PLAYER_MAX_HP, SKI_CLIP_SPEED};
 use shared::items::{aim_speed_scale, fills_hands, hotbar_index, ITEM_NONE};
+use shared::protocol::WEAPON_FALL;
 use shared::world::THEME_WINTER;
 
 /// Walks every standing soldier by its input through the character controller, and keeps track of
@@ -11,11 +13,31 @@ use shared::world::THEME_WINTER;
 /// Riders are carried by `Vehicles` (before this runs), so here they only walk about on the roof.
 /// Leaving a car by jumping or stepping off keeps its speed as knockback, so a soldier does not
 /// drop away from a moving car as if it had stopped.
+///
+/// Whoever hits the ground too fast is hurt by it (`fallen`).
 pub struct Movement;
+
+/// Soldier `id` hit the ground hard enough to take `share` of a soldier's health, 0 to 1, and is knocked down by it
+/// already (`Physics::step_character`). A person is always left with a last bit of health, and anyone else lies there
+/// longer the harder it was, or dies of it (SOLDIER.md#falling-and-the-parachute).
+fn fallen(world: &mut World, id: u32, share: f32) {
+    let person = super::human(world, id);
+    let Some(hp) = world.entities.get::<Health>(id).map(|health| health.hp) else { return };
+    let amount = (share * f32::from(PLAYER_MAX_HP)).round() as u8;
+    let amount = if person { amount.min(hp.saturating_sub(1)) } else { amount };
+    let down = super::lies_for(world, id, KNOCKDOWN_POWER + share * (KNOCK_MAX_SPEED - KNOCKDOWN_POWER));
+    if let Some(mut player) = world.entities.get_mut::<Player>(id) {
+        world.physics.knock_down(&mut player.character, down);
+        player.interrupt();
+    }
+    tracing::debug!(id, share, amount, "hit the ground");
+    damage_entity(world, id, Harm::new(amount, None, WEAPON_FALL));
+}
 
 impl Mechanic for Movement {
     fn on_tick(&mut self, world: &mut World, dt: f32) {
         let winter = world.map.theme == THEME_WINTER;
+        let mut landed = Vec::new();
         for id in world.entities.ids::<With<Player>>() {
             let alive = world.entities.alive(id);
             let carrying = super::backpack::carries(world, id);
@@ -51,18 +73,25 @@ impl Mechanic for Movement {
             let velocity = world.physics.car_pose(character.ride).map(|pose| pose.velocity);
             let item = hotbar_index(player.input.slot()).map_or(ITEM_NONE, |slot| player.hands.hotbar[slot].item);
             let scale = aim_speed_scale(item, player.input.buttons()) * if carrying { BACKPACK_SPEED } else { 1.0 };
-            world.physics.step_character(character, &player.input, dt, scale, fills_hands(item), velocity);
+            let hurt = world.physics.step_character(character, &player.input, dt, scale, fills_hands(item), velocity);
             character.ride = if character.grounded { world.physics.car_under(character.position).map_or(0, |hit| hit.car) } else { 0 };
+            if hurt > 0.0 && alive {
+                landed.push((id, hurt));
+            }
+        }
+        for (id, share) in landed {
+            fallen(world, id, share);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::game::{Command, Game, Player};
+    use crate::entities::Health;
+    use crate::game::{Command, Died, Game, Player, TEAM_BOTS};
     use shared::consts::*;
     use shared::items::{ITEM_AK5, SLOT_NONE};
-    use shared::protocol::InputFrame;
+    use shared::protocol::{InputFrame, WEAPON_FALL};
     use shared::world::{THEME_WINTER, WORLD_VERSION, WorldFile};
     use tokio::sync::{mpsc, oneshot};
 
@@ -129,6 +158,50 @@ mod tests {
         assert_eq!(game.world.entities.of::<Player>(id).hands.hotbar[0].ammo, ammo);
         press(&mut game, id, &mut seq, 0, 0, 5);
         assert_eq!(game.world.entities.of::<Player>(id).held().item, ITEM_AK5, "the same gun comes back");
+    }
+
+    /// Lets soldier `id` fall from `height` metres, its canopy shut, until a moment after it has landed: its health, and
+    /// whether the ground knocked it down and what killed it, if it did.
+    fn drop_from(game: &mut Game, id: u32, height: f32) -> (u8, bool, Option<u8>) {
+        game.world.entities.of_mut::<Health>(id).hp = PLAYER_MAX_HP;
+        game.world.entities.of_mut::<Player>(id).character = sim::Character { position: [0.0, height + sim::STANDING_Y, 0.0], ..Default::default() };
+        let mut deaths = bevy_ecs::message::MessageCursor::<Died>::default();
+        let (mut downed, mut killed) = (false, None);
+        for _ in 0..4 * TICK_RATE {
+            game.step();
+            downed |= game.world.entities.of::<Player>(id).character.lying();
+            killed = killed.or(deaths.read(game.world.events::<Died>()).find(|died| died.victim == id).map(|died| died.weapon));
+        }
+        (game.world.entities.of::<Health>(id).hp, downed, killed)
+    }
+
+    #[test]
+    fn a_long_fall_leaves_a_person_a_last_bit_of_health_and_kills_a_bot() {
+        let (mut game, id, _inbox) = game(0);
+        assert_eq!(drop_from(&mut game, id, 5.0), (PLAYER_MAX_HP, false, None));
+        let (hp, downed, killed) = drop_from(&mut game, id, 10.5);
+        assert!(downed && killed.is_none() && (60..90).contains(&hp), "halfway up it took about half: {hp} left");
+        assert_eq!(drop_from(&mut game, id, 40.0), (1, true, None));
+
+        let bot = game.add_bot([30.0, 0.0], TEAM_BOTS, vec![]).unwrap();
+        // Too low to open a canopy in time, and high enough to die of.
+        let (hp, _, killed) = drop_from(&mut game, bot, 15.5);
+        assert_eq!((hp, killed), (0, Some(WEAPON_FALL)));
+    }
+
+    #[test]
+    fn under_a_canopy_the_hands_are_on_the_lines_and_the_gun_is_out_again_on_the_ground() {
+        let (mut game, id, _inbox) = game(0);
+        let mut seq = 0;
+        let ammo = |game: &Game| game.world.entities.of::<Player>(id).hands.hotbar[0].ammo;
+        let full = ammo(&game);
+        press(&mut game, id, &mut seq, BUTTON_FIRE, 0, 30);
+        assert!(game.world.entities.of::<Player>(id).character.chute, "still coming down");
+        assert_eq!((ammo(&game), shown(&game, id).flags.unwrap().held), (full, 0));
+        game.world.entities.of_mut::<Player>(id).character.position[1] = sim::STANDING_Y;
+        press(&mut game, id, &mut seq, BUTTON_FIRE, 0, 30);
+        assert!(ammo(&game) < full, "rounds left the gun");
+        assert_eq!(shown(&game, id).flags.unwrap().held, ITEM_AK5);
     }
 
     /// One tick of an ape's input: `buttons`, and its hands at `hands` from the middle of its capsule.

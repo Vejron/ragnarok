@@ -29,10 +29,10 @@ const SIGHTS = new Map<number, Sight>((PERSON.sights as Sight[]).map((sight) => 
 export const sightOf = (item: number): Sight | undefined => SIGHTS.get(item)
 
 /**
- * Half the angle the lens spans from the eye behind it, radians: about a third of the way up the view,
- * the share of a headset's view a scope held to the cheek takes.
+ * Half the angle the lens spans from the eye behind it, radians: 60% of the view's height, with the tube's
+ * rim round it still in view.
  */
-export const LENS_ANGLE = 0.14
+export const LENS_ANGLE = 0.27
 /** How far behind the back of the sight's tube the lens is drawn, metres, so it is not in its wall (the Quest's `PROUD`). */
 const PROUD = 0.002
 /** The lens is a disc of this many sides. */

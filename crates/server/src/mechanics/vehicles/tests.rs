@@ -1189,6 +1189,24 @@ fn a_tank_goes_through_a_house_wall_losing_little() {
 }
 
 #[test]
+fn whoever_jumps_out_of_an_aircraft_in_the_air_flies_on_with_it() {
+    let mut game = game();
+    let (id, _inbox) = join(&mut game);
+    let vid = add_vehicle(&mut game.world, KIND_HELI, [0.0, 80.0, 60.0], 0.0);
+    let jump = |game: &mut Game, velocity: [f32; 3]| {
+        assert!(seat(&mut game.world, id, vid, 0));
+        game.world.physics.set_car_velocity(vid, velocity);
+        alight(&mut game.world, id);
+        let character = game.world.entities.of::<Player>(id).character;
+        (character.knock, character.vy)
+    };
+    let (knock, vy) = jump(&mut game, [0.0, -6.0, -15.0]);
+    assert!((knock[1] + 15.0).abs() < 0.1 && knock[0].abs() < 0.1 && (vy + 6.0).abs() < 0.1, "{knock:?} {vy}");
+    let (knock, vy) = jump(&mut game, [0.0, -60.0, -90.0]);
+    assert!((knock[1] + KNOCK_MAX_SPEED).abs() < 0.1 && (vy + KNOCK_MAX_SPEED).abs() < 0.1, "no faster than anyone is thrown: {knock:?} {vy}");
+}
+
+#[test]
 fn a_doomed_car_cannot_be_driven_and_its_driver_who_gets_out_and_runs_lives() {
     let mut game = game();
     let (id, _inbox) = join(&mut game);

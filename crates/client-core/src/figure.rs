@@ -16,10 +16,14 @@
 //!   by both clients (the browser through `People`, the Quest through `quest/figures.rs`): the jumps in
 //!   it smoothed, the head's sway, the feet stood on the ground, the gun's kick on the right arm and the
 //!   left hand on what the right holds.
+//! - `canopy`: the parachute over a soldier or an ape ([SOLDIER.md#falling-and-the-parachute](../../../docs/SOLDIER.md#falling-and-the-parachute)):
+//!   which part of it is drawn and where as it opens, flies, is cut away or falls to the ground, and how
+//!   whoever hangs from it swings.
 //! - `ragdoll`: bodies knocked down or falling as they die ([SOLDIER.md#knockdown](../../../docs/SOLDIER.md#knockdown)):
 //!   who gets a ragdoll and when, the figure laid on its parts and posed by them, and eased out of it
 //!   as it gets up, for both clients, with the ragdolls' physics (`sim::Ragdolls`).
 
+pub mod canopy;
 pub mod far;
 pub mod gait;
 pub mod ik;

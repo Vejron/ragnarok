@@ -16,11 +16,15 @@ import { mistAt } from './marshmist'
 import { clearArm, lookDir } from '../aimline'
 import { GUNNER_BACK, GUNNER_UP, MOUNT_EYE_CLEARANCE, ON_FOOT_HEIGHT, ON_FOOT_SHOULDER } from '../sim/consts'
 
-// On foot the camera is over the right shoulder and a little above the head; the server shares these.
+// On foot the camera turns about a point over the right shoulder, beside the head; the server shares these.
 export { ON_FOOT_HEIGHT, ON_FOOT_SHOULDER }
 
 /** Third-person camera distance behind the player, metres. */
-export const ON_FOOT_DISTANCE = 3.2
+export const ON_FOOT_DISTANCE = 2.5
+/** Behind one hanging from a canopy, metres: far enough back to have the whole wing in the picture. */
+export const CANOPY_DISTANCE = 9
+/** How much higher the view then turns about, metres: halfway between the feet and the top of the wing. */
+export const CANOPY_RISE = 2.4
 export const DRIVING_DISTANCE = 9
 export const TANK_DISTANCE = 16
 /** Behind the gunship, metres: a small helicopter, about 7 m long under an 8 m rotor. */
@@ -93,6 +97,8 @@ export const SCOPE_SHAKE = 0.25
 export const CAMERA_NEAR = 0.25
 /** Vertical field of view, degrees: normal, aiming a gun, and looking down a scope. */
 export const DEFAULT_FOV = 65
+/** Behind the shoulder on foot, aiming or not: 80° across a 16:9 screen. Aiming only brings the camera in (`AIM_DISTANCE_SCALE`). */
+const ON_FOOT_FOV = 50.5
 /** An FPV camera's wide lens. */
 const FPV_FOV = 100
 /** A loitering drone's belly camera: narrower, to pick out targets from 100 m up. */
@@ -101,6 +107,9 @@ const AIM_FOV = 50
 const SCOPE_FOV = 18
 /** A gunner's sight: a tank gun's optic, wide enough to hold a range ladder out to 400 m. */
 const SIGHT_FOV = 20
+/** The lenses a frame is seen through: `none` is the plain view, `foot` the one behind the shoulder on foot. */
+export type Zoom = 'none' | 'foot' | 'aim' | 'scope' | 'sight' | 'fpv' | 'down'
+const ZOOM_FOV: Record<Zoom, number> = { none: DEFAULT_FOV, foot: ON_FOOT_FOV, aim: AIM_FOV, scope: SCOPE_FOV, sight: SIGHT_FOV, fpv: FPV_FOV, down: DOWN_FOV }
 /** How far above the ground a shoulder camera stays (m). */
 const CAMERA_CLEARANCE = 0.3
 /** The colour of the water around a camera under the surface, at noon (sRGB). */
@@ -577,9 +586,9 @@ export class Scene {
     sun.position.set(x + this.sunOffset[0]!, y + this.sunOffset[1]!, z + this.sunOffset[2]!)
   }
 
-  /** Eases the field of view towards the scope or aim zoom, or back, `dt` seconds on. `boost` widens the plain view, e.g. with speed. */
-  zoomTo(zoom: 'none' | 'aim' | 'scope' | 'sight' | 'fpv' | 'down', dt: number, boost = 0) {
-    const target = zoom === 'scope' ? SCOPE_FOV : zoom === 'sight' ? SIGHT_FOV : zoom === 'aim' ? AIM_FOV : zoom === 'fpv' ? FPV_FOV : zoom === 'down' ? DOWN_FOV : DEFAULT_FOV + boost
+  /** Eases the field of view towards the scope or aim zoom, or back, `dt` seconds on. `boost` widens the plain view and the one on foot, e.g. with speed. */
+  zoomTo(zoom: Zoom, dt: number, boost = 0) {
+    const target = ZOOM_FOV[zoom] + (zoom === 'none' || zoom === 'foot' ? boost : 0)
     const fov = this.camera.fov + (target - this.camera.fov) * Math.min(1, dt * ZOOM_RATE)
     if (Math.abs(fov - this.camera.fov) < 1e-3) return
     this.camera.fov = Math.abs(fov - target) < 0.05 ? target : fov

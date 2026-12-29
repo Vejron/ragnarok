@@ -46,6 +46,7 @@ use crate::menu::{Asked, Choices, Menu, SMOOTH_TURN, Sticks, Talk};
 use crate::voice;
 use std::sync::Arc;
 use crate::figures::{Sat, Seen};
+use client_core::figure::canopy::{APE_SHOULDERS, Under};
 use client_core::figure::ragdoll::Fallen;
 use crate::fire::{Fire, Heard};
 use crate::{cockpit, flying, gibs, hull, rams, recoil, scope, throw, wear, wrist};
@@ -55,7 +56,7 @@ use crate::harm::Harm;
 use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGTH, SKUA_ARM_PIVOT, SKUA_ARM_X, BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
-use shared::protocol::{is_drone, DAMAGE_FRONT, FLAG_LAMP, FLAG_RELOADING, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
+use shared::protocol::{is_drone, DAMAGE_FRONT, FLAG_LAMP, FLAG_RELOADING, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, FLAG_GROUNDED, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
 use looks::footfall::{SMASHED, STEP_FELT, STEP_SHAKE, step_dust};
 use worldmesh::ground::surface::SURFACE_GRASS;
 use shared::terrain::Bowl;
@@ -845,6 +846,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
     let mut sound = options.server.is_some().then(|| Sound::speaking(&options.dir.with_file_name("sfx")));
     engine.particles.wind = WIND;
     let mut bodies: Vec<Body> = Vec::new();
+    let mut chutes = crate::chutes::Chutes::default();
     // The lamps on this frame, and how far on each vehicle's are.
     let mut shining: Vec<vkengine::lamps::Lamp> = Vec::new();
     let mut headlights = crate::lamps::Headlights::default();
@@ -1834,6 +1836,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
             if let Some(apes) = &mut models.apes {
                 apes.begin(&mut dolls);
             }
+            chutes.begin();
             if link.client.clock.synced() {
                 let tick = link.client.clock.tick_at(now) - link.client.clock.interp_delay();
                 // Everyone else as the browser draws them at that moment, from the same store.
@@ -1910,6 +1913,22 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 // as the browser's `animationFocus` counts it.
                 let eyes: [f64; 3] = std::array::from_fn(|k| floor[k] + f64::from((pose(0).1[k] + pose(1).1[k]) * 0.5));
                 let zoom = scoped.as_ref().map_or(1.0, |scope| f64::from(scope.zoom));
+                // The player's own canopy, over their head.
+                let own_state = link.client.predictor.state;
+                chutes.own.update(
+                    &Under {
+                        at: [eyes[0], eyes[1] - crate::chutes::UNDER_EYES, eyes[2]],
+                        yaw: f64::from(intent.yaw),
+                        velocity: [own_state.knock[0], own_state.vy, own_state.knock[1]].map(f64::from),
+                        hung: own_state.chute && riding.is_none() && !link.client.dead(),
+                        ground: own_state.grounded.then(|| eyes[1] - f64::from(APE_CENTRE + APE_EYE_HEIGHT)),
+                        afloat: false,
+                    },
+                    f64::from(seconds),
+                );
+                if let (Some(shapes), Some(own)) = (&models.chutes, link.client.local_id) {
+                    shapes.draw(&mut chutes.own, wrist.colour_of(own), eyes, |x, z| link.client.world.ground_at(x, z), &mut bodies);
+                }
                 let near = |at: [f64; 3]| ((at[0] - eyes[0]).powi(2) + (at[1] - eyes[1]).powi(2) + (at[2] - eyes[2]).powi(2)).sqrt() / zoom < client_core::figure::ik::LAYER_RANGE;
                 let mut in_flight = others::in_flight(&link.client.entities.store);
                 // A shot from the vehicle one drives leaves its barrel as drawn, as the browser's `Projectiles` draws it.
@@ -2167,6 +2186,19 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             harm.ghost(shown.position, flags.stance == STANCE_FORM, seconds, &mut engine.particles);
                             continue;
                         }
+                        if let Some(shapes) = &models.chutes {
+                            let feet = y - f64::from(if shown.entity.reach.is_some() { APE_CENTRE } else { STAND_CENTRE });
+                            let vy = shown.entity.motion.as_ref().map_or(0.0, |motion| from_cm_i16(motion.vy));
+                            let under = Under {
+                                at: [x, feet + APE_SHOULDERS, z],
+                                yaw: shown.entity.heading.as_ref().map_or(0.0, |heading| f64::from(from_mrad(heading.yaw))),
+                                velocity: [shown.velocity[0], vy, shown.velocity[1]].map(f64::from),
+                                hung: flags.stance == STANCE_CHUTE && flags.flags & FLAG_DEAD == 0,
+                                ground: (flags.flags & FLAG_GROUNDED != 0).then_some(feet),
+                                afloat: false,
+                            };
+                            shapes.draw(chutes.ape(shown.id, &under, seconds), wrist.colour_of(shown.id), eyes, |x, z| link.client.world.ground_at(x, z), &mut bodies);
+                        }
                         // Each hand is heard as it comes down on something.
                         if let Some(told) = shown.entity.reach.as_ref().filter(|_| flags.flags & FLAG_DEAD == 0) {
                             let reach = [[told.lx, told.ly, told.lz], [told.rx, told.ry, told.rz]];
@@ -2252,6 +2284,9 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         // Their feet stand on the ground as the browser's `Terrain` has it.
                         let terrain = &link.client.world;
                         let stood = people.figures.pose(shown.id, &seen, seconds, near([x, y, z]), &mut |x, z| terrain.ground_at(x, z).unwrap_or(f64::NAN), &mut dolls, &mut joints);
+                        if let (Some(shapes), Some(canopy)) = (&models.chutes, people.figures.canopy(shown.id)) {
+                            shapes.draw(canopy, wrist.colour_of(shown.id), eyes, |x, z| terrain.ground_at(x, z), &mut bodies);
+                        }
                         heard_handling.extend(people.figures.handlings(shown.id).iter().map(|&sound| (Some(shown.position), sound.into())));
                         if !seen.dead && !seen.buried && !seen.limp {
                             let feet = [x, y - f64::from(STAND_CENTRE), z];

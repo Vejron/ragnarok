@@ -6,6 +6,7 @@ use crate::figure::far::mix_gait;
 use crate::figure::gait::{News, Seen, Table};
 use crate::figure::turns;
 use rig::{Joint, Mix};
+use shared::consts::{ON_FOOT_HEIGHT, ON_FOOT_SHOULDER};
 use shared::items::{ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use std::f64::consts::PI;
 
@@ -567,6 +568,29 @@ fn an_elbow_never_jumps_as_a_gun_is_raised_and_lowered() {
                 }
                 last = elbows;
             }
+        }
+    }
+}
+
+#[test]
+fn a_rifle_is_aimed_with_the_elbow_down_out_of_the_crosshair_and_the_wrist_unbroken() {
+    let mut flat = |_: f64, _: f64| 0.0;
+    let centre = [0.0, 0.85, 0.0];
+    for (item, mesh) in [(ITEM_AK5, "ak5"), (ITEM_SNIPER, "sniper"), (ITEM_K98, "k98"), (ITEM_SHOTGUN, "shotgun"), (ITEM_AT_RIFLE, "at_rifle")] {
+        for pitch in [-0.7_f64, 0.0, 0.7] {
+            let mut s = Near::new();
+            s.figure.set_held(&s.table, item);
+            s.figure.set_aiming(true);
+            s.stand(centre, 1.0, pitch, &mut flat);
+            // The crosshair's line runs through this point beside the head, along the look.
+            let beside = add(centre, [f64::from(ON_FOOT_SHOULDER), f64::from(ON_FOOT_HEIGHT), 0.0]);
+            let (elbow, wrist) = (s.at("forearm_R"), s.at("hand_R"));
+            let under = -dot(sub(elbow, beside), [0.0, pitch.cos(), pitch.sin()]);
+            assert!(under > 0.15, "{mesh}, looking {pitch}: the elbow is {:.0} cm under the crosshair", under * 100.0);
+            let hand = s.rig.joint("hand_R").unwrap();
+            let fingers = rotate([0.0, 1.0, 0.0], s.posing.world_rotation(hand));
+            let bend = dot(normalize(sub(wrist, elbow)), fingers).acos();
+            assert!(bend < WRIST_BEND + 0.05, "{mesh}, looking {pitch}: the wrist bends {bend:.2} rad");
         }
     }
 }

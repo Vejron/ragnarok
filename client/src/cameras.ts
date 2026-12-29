@@ -14,7 +14,7 @@ import type { Turret } from '@/entities/units'
 import type { VehicleModel } from '@/render/car'
 import type { ChaseView } from '@/render/chase'
 import { isLobGun } from '@/render/mortar'
-import { CAMERA_HEIGHT, PLANE_CAMERA_HEIGHT, PLANE_DISTANCE, AIM_DISTANCE_SCALE, TITAN_AIM_UP, TITAN_PIVOT_UP, type Scene } from '@/render/scene'
+import { CAMERA_HEIGHT, PLANE_CAMERA_HEIGHT, PLANE_DISTANCE, AIM_DISTANCE_SCALE, TITAN_AIM_UP, TITAN_PIVOT_UP, type Scene, type Zoom } from '@/render/scene'
 import { StrvModel } from '@/render/strvs'
 import { Cb90Model } from '@/render/cb90'
 import { SkuaModel } from '@/render/skua'
@@ -174,16 +174,17 @@ export class Cameras {
 
   /**
    * The lens for the frame: a drone's (its belly camera, on a loitering drone's pilot's fresh aim
-   * press), a gun's sight, a scope, or aiming over the shoulder.
+   * press), a gun's sight, a scope, or aiming over the shoulder. `onFoot` is the view behind the shoulder
+   * of somebody on foot, which has a lens of its own, aiming or not.
    */
-  zoom(seat: SeatView | null, aimHeld: boolean, sighted: boolean, scoped: boolean, aiming: boolean): 'none' | 'aim' | 'scope' | 'sight' | 'fpv' | 'down' {
+  zoom(seat: SeatView | null, aimHeld: boolean, sighted: boolean, scoped: boolean, aiming: boolean, onFoot = false): Zoom {
     const fpv = seat?.rig.name === 'fpv' ? seat.rig : null
     if (fpv?.belly && aimHeld && !this.wasAimHeld) this.loiterCam = this.loiterCam === 'forward' ? 'down' : 'forward'
     this.wasAimHeld = aimHeld
     if (fpv) return fpv.belly && this.loiterCam === 'down' ? 'down' : 'fpv'
     // A plane with a bomb rack looks down its bomb sight; an Ion has none.
     if (seat?.rig.name === 'aviator' && seat.arc === 'bombs' && aimHeld) return 'down'
-    return sighted ? 'sight' : scoped ? 'scope' : aiming ? 'aim' : 'none'
+    return sighted ? 'sight' : scoped ? 'scope' : onFoot ? 'foot' : aiming ? 'aim' : 'none'
   }
 
   /** Places the camera for the local player in seat `index` of vehicle `c.vehicle`. */

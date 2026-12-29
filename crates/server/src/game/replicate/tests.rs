@@ -238,6 +238,8 @@ fn others_see_a_soldier_aim_where_they_look_and_reload_until_the_magazine_is_ful
     let (reply, mut response) = oneshot::channel();
     game.handle(Command::Join { outbox, reply, profile: Default::default() });
     let id = response.try_recv().unwrap().unwrap();
+    // Down from under the canopy they joined with, where their hands are on the lines.
+    game.world.entities.of_mut::<Player>(id).character.position[1] = sim::STANDING_Y;
     let slot = game.world.entities.of::<Player>(id).hands.hotbar.iter().position(|s| s.item == ITEM_AK5).expect("the loadout has an AK5") as u8;
     let mut seq = 0;
     let mut hold = |game: &mut Game, buttons: u32, ticks: u32| {

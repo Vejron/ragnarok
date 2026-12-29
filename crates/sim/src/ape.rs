@@ -8,7 +8,7 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use shared::ape::{hands, velocity_after};
 use shared::consts::*;
-use shared::movement::decay_knock;
+use shared::movement::{decay_knock, fall_share};
 use shared::protocol::InputFrame;
 
 /// Where an ape's hands hang before the first input says where they are, metres from the middle of
@@ -53,12 +53,15 @@ impl Physics {
     /// Knocked down (`Character::down`), it is limp: its hands hang at its sides and hold nothing,
     /// it flies as it was thrown and slides to a stop as a soldier does, and the knockdown wears off
     /// on the ground (SOLDIER.md#knockdown).
-    pub(crate) fn swing(&self, character: &mut Character, input: &InputFrame, dt: f32) {
-        let Some(ape) = character.ape else { return };
+    ///
+    /// Returns what landing this tick takes of its health, 0 to 1 (`fall_share`), on its body or on an open hand
+    /// put down under it. A hand that grips saves it.
+    pub(crate) fn swing(&self, character: &mut Character, input: &InputFrame, dt: f32) -> f32 {
+        let Some(ape) = character.ape else { return 0.0 };
         if character.down > 0 {
-            self.tumble(character, dt);
-            return;
+            return self.tumble(character, dt);
         }
+        let aloft = !character.grounded && ape.touching == 0;
         // A hand goes no faster than `APE_HAND_SPEED` from where it was.
         let wanted = input.hands.map_or(ape.reach, hands);
         let asked: [Vector; 2] = std::array::from_fn(|hand| {
@@ -77,12 +80,14 @@ impl Physics {
         let mut at = [Vector::ZERO; 2];
         let mut held = [false; 2];
         let mut pushes = [Vector::ZERO; 2];
+        let mut landed = false;
         for hand in 0..2 {
             let last = start + Vector::from(ape.reach[hand]);
             let target = start + fall + asked[hand];
             let was = ape.touching & (1 << hand) != 0;
             (at[hand], held[hand]) = hold(&queries, &ball, last, target, was, grips[hand]);
             pushes[hand] = at[hand] - target;
+            landed |= aloft && held[hand] && !grips[hand] && surface_normal(&queries, at[hand]).is_some_and(|normal| normal.y > LANDS_ON);
         }
         // Two hands holding share the body between them.
         let push = if held[0] && held[1] { (pushes[0] + pushes[1]) * 0.5 } else { pushes[0] + pushes[1] };
@@ -132,11 +137,18 @@ impl Physics {
         character.chute = false;
         character.swimming = false;
         character.skis = false;
+        let gripping = (0..2).any(|hand| held[hand] && grips[hand]);
+        let hurt = if aloft && !gripping && (landed || grounded) { fall_share(-fall.y / dt, APE_GRAVITY) } else { 0.0 };
+        if hurt > 0.0 {
+            self.knock_down(character, KNOCKDOWN_SETTLE_TICKS);
+        }
+        hurt
     }
 
     /// One tick of an ape knocked down: thrown by its velocity and gravity, its hands limp at its
-    /// sides, sliding to a stop on the ground as a soldier knocked down does.
-    fn tumble(&self, character: &mut Character, dt: f32) {
+    /// sides, sliding to a stop on the ground as a soldier knocked down does. Returns what landing takes of its health.
+    fn tumble(&self, character: &mut Character, dt: f32) -> f32 {
+        let was_grounded = character.grounded;
         let fall = Vector::new(character.knock[0], character.vy - APE_GRAVITY * dt, character.knock[1]) * dt;
         let start = Vector::from(character.position);
         let queries = self.broad_phase.as_query_pipeline(&crate::sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
@@ -163,8 +175,16 @@ impl Physics {
                 character.down = 0;
             }
         }
+        let hurt = if grounded && !was_grounded { fall_share(-fall.y / dt, APE_GRAVITY) } else { 0.0 };
+        if hurt > 0.0 {
+            self.knock_down(character, KNOCKDOWN_SETTLE_TICKS);
+        }
+        hurt
     }
 }
+
+/// How much of a surface's way out must point up for a hand to have landed on it rather than met a wall.
+const LANDS_ON: f32 = 0.5;
 
 /// Where a hand that was at `last` and is asked to be at `target` ends up, and whether it is on
 /// something there. One that `was` on something stays where it is unless it is asked away from the

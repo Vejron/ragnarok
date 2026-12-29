@@ -1064,9 +1064,10 @@ impl Hold {
 }
 
 /// How far the right wrist bends from its forearm before the elbow is swung out to ease it, radians.
-const WRIST_BEND: f64 = 0.8;
-/// How far the elbow is swung out for that at most, radians.
-const ELBOW_SWING: f64 = 1.4;
+const WRIST_BEND: f64 = 1.1;
+/// How far the elbow is swung out for that at most, radians: it stays under the shoulder, out of the crosshair of
+/// the one looking over it.
+const ELBOW_SWING: f64 = 0.4;
 /// How far the forearm and the hand stand off the line from the shoulder to the wrist, the one's part of its length
 /// times the other's, for the swing to begin and for all of it. Where either lies along the line the swing eases little,
 /// and which way it would go turns over at a touch.
@@ -1075,7 +1076,7 @@ const SWING_FULL: f64 = 0.42;
 
 /// Swings the right elbow out about the line from the shoulder to the wrist, which stay where they are, until the
 /// hand, turned `want` in the world, bends no more than `WRIST_BEND` from the forearm, or as near that as the arm
-/// comes: a rifle's stock is gripped with the elbow out, where an elbow that hangs down would break the wrist. It
+/// comes in `ELBOW_SWING`. The weapons' holds suit an elbow that hangs by the ribs, so there is little to ease. It
 /// never swings in, against the ribs, and grows from nothing whichever way the hand turns, so a gun coming up to the
 /// eye takes the elbow with it.
 fn ease_wrist(posing: &mut Posing, [upper, fore, hand]: [usize; 3], want: Q) {

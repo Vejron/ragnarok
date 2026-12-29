@@ -34,6 +34,7 @@ A part moves up this list when it is touched: see [Moving a part](#moving-a-part
 | A Titan as drawn (limbs, head, the gun's line and barrels, the thrusters' nozzles, footfalls, searchlight), and its fists under mouse and keyboard | `client_core::titan` (`Animated`, `Guard`) | `TitanFrames` and `TitanGuard` (`crates/sim-wasm/src/titan.rs`); `render/titan.ts` only places the model's nodes | `world.rs`; the headset's hands through `fists_from_hands` |
 | What is heard of the vehicles and of what flies: which are heard, revs, the mix of layers, Doppler, stutter and crackle, told once a frame as records ([AUDIO.md](AUDIO.md)) | `client_core::audible` (the kinds' engines from `looks::engines`) | `Audible` (`crates/sim-wasm/src/audible.rs`); `vehicleaudio.ts` turns the records into Web Audio writes | `engines.rs` and `world.rs` report, its mixer plays |
 | The people's gait, and near the camera (`ik::LAYER_RANGE`) the layer on it: inertia, sway, feet on the ground, the kick, both hands' hold on the weapon ([PEOPLE.md](PEOPLE.md)) | `client_core::figure` (`gait`, `far`, `turns`, `ik`), mixed by `crates/rig` | `People` (`crates/sim-wasm/src/people.rs`), through `render/people.ts`; `character.ts` keeps only the skis and poles | `quest/figures.rs`, told what the server says of each soldier as the browser's `Soldiers` and `Riders` presenters do; feet on `World::ground_at` |
+| The parachute over a soldier or an ape: filling, banking, cut away, falling on the ground ([SOLDIER.md](SOLDIER.md#falling-and-the-parachute)) | `client_core::figure::canopy` | the news of `People` (`CANOPY…`; `apeCanopy` for an ape), drawn by `render/canopy.ts` | `chutes.rs`, the player's own included |
 | The ragdolls of soldiers and apes: who gets one (up to `looks::ragdolls::CAP`), the throw, freezing, getting up, the bodies laid instead (`Figure::lay`), and their physics (`sim::Ragdolls`) | `client_core::figure::ragdoll` (`Dolls`) | `People` (`fallen`, `kill`, `ragdolls`, `apeFallen`, `apePose`, `apeEase`); `Character.driveRagdoll` and `Ape.driveRagdoll` put the pose on the bones | `quest/figures.rs` (`Dolls::see`, `drive`, `ease`) and `quest/ape.rs` |
 
 ### Rust tables
@@ -156,7 +157,7 @@ What has moved has measured as fast or faster in the WASM than it was in TypeScr
 
 ### Not on the Quest yet
 
-- **On foot:** what the gait says is shown that the Quest does not draw (the magazine leaving the gun and a loose one in the left hand, skis and poles, a golf club and a disc, a pack and a parcel, a parachute's canopy); the looks' own colours.
+- **On foot:** what the gait says is shown that the Quest does not draw (the magazine leaving the gun and a loose one in the left hand, skis and poles, a golf club and a disc, a pack and a parcel); the looks' own colours.
 - **Vehicles:**
   - A car's paint is its file's, not the server's colour.
   - Military vehicles are drawn clean: the browser's weathering (chipped and rusted edges, streaks, dirt in creases; `looks::weathering`, `weathered.wgsl.ts`) is not drawn.

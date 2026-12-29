@@ -5,6 +5,8 @@ import { weaponOf, type CharacterAsset } from './character'
 import { turnWorld } from './ik'
 import { FIGURE, litMaterial } from './lit'
 import { bend } from './bend'
+import { Canopy } from './canopy'
+import { colorFor } from '@/profile'
 import { APE_KEY, DOLL_LYING, DOLL_MADE, DOLL_MOVING, LOCAL, NEWS_DOLL_AT, NEWS_DOLL_PELVIS, NEWS_DOLL_TURN, type People } from './people'
 
 const MODEL_URL = assetUrl('models/ape.glb')
@@ -48,6 +50,7 @@ const SIDES = [
   { name: 'R', sign: -1, bit: REACH_RIGHT },
 ] as const
 const AXIS_Y = new Vector3(0, 1, 0)
+const STILL = [0, 0, 0] as const
 const AXIS_Z = new Vector3(0, 0, 1)
 const AXIS_X = new Vector3(1, 0, 0)
 const ONE = new Vector3(1, 1, 1)
@@ -188,10 +191,13 @@ export class Ape {
   private readonly key: number
   private joints: Node[] | null = null
   private locals: Float32Array | null = null
+  /** Its parachute. */
+  private readonly canopy: Canopy
   /** What a ragdoll did with it last it was asked (`DOLL_*`). */
   private dollState = 0
 
-  constructor(private readonly troop: Troop) {
+  constructor(private readonly troop: Troop, id = 0) {
+    this.canopy = new Canopy(troop.root, colorFor(id))
     this.key = APE_KEY + troop.key()
     const asset = troop.asset
     if (!asset) throw new Error('Troop.load() must finish before apes are created')
@@ -316,11 +322,12 @@ export class Ape {
   /**
    * Draws the ape on foot at `place`, the middle of its capsule, facing `yaw` (0 faces -z) and looking
    * `pitch` up. On its hands `reach` says where they are and `place` is the middle of an ape's capsule;
-   * off them it is a soldier's. `hung` is under a canopy.
+   * off them it is a soldier's. `hung` is under a canopy, going at `velocity`, m/s.
    */
-  update(place: readonly [number, number, number], yaw: number, pitch: number, reach: Reach | undefined, grounded: boolean, hung: boolean, dt: number) {
+  update(place: readonly [number, number, number], yaw: number, pitch: number, reach: Reach | undefined, grounded: boolean, hung: boolean, dt: number, velocity: readonly number[] = STILL) {
     this.object.visible = true
     const rigged = this.rigged()
+    if (rigged) this.canopy.show(rigged.people.apeCanopy(this.key - APE_KEY, place, reach ? APE_CENTRE : STAND_CENTRE, yaw, velocity, hung && !this.dead, grounded, dt))
     if (rigged) this.dollState = rigged.people.held(this.key)
     // A ragdoll poses it (`driveRagdoll`), or it lies as its ragdoll left it; nothing here does.
     if (this.dollState !== 0) {
@@ -441,6 +448,7 @@ export class Ape {
   dispose() {
     this.object.removeFromParent()
     this.weapon?.removeFromParent()
+    this.canopy.dispose()
     this.troop.people()?.forgetApe(this.key - APE_KEY)
   }
 }

@@ -572,6 +572,37 @@ fn the_gait_hangs_in_the_harness_under_the_canopy_falls_flat_with_it_shut_and_ju
 }
 
 #[test]
+fn the_hands_stay_on_the_toggles_as_the_body_swings_under_the_canopy_and_hands_up_are_another_clip() {
+    let mut s = Soldier::new();
+    let hang = |yaw: f64, vx: f64, vz: f64| Seen { position: [3.0, 60.0, -7.0], grounded: false, chute: true, vy: -5.0, ..afoot(yaw, vx, vz) };
+    s.go(hang(0.0, 0.0, 0.0), 1.5);
+    let mut swung: f64 = 0.0;
+    for step in 0..90 {
+        // Speeding up ahead while turning left.
+        let (yaw, speed) = (f64::from(step) / 60.0, f64::from(step.min(60)) / 4.0);
+        s.go(hang(yaw, -speed * yaw.sin(), -speed * yaw.cos()), 1e-6);
+        swung = swung.max(s.figure.canopy.swing()[0].hypot(s.figure.canopy.swing()[1]));
+        let placed = s.rig.placed(&s.pose());
+        let shown = s.figure.canopy.shown().unwrap();
+        let [out, up, ahead] = shared::consts::CHUTE_GRIP.map(f64::from);
+        for (hand, side) in [("hand_L", -1.0), ("hand_R", 1.0)] {
+            let wrist = apply(&placed[s.rig.joint(hand).unwrap()], [0.0; 3]).map(f64::from);
+            let wrist = super::gait::rotate(wrist, s.figure.news.orientation);
+            let wrist: [f64; 3] = std::array::from_fn(|k| [3.0, 60.0, -7.0][k] + s.figure.news.offset[k] + wrist[k]);
+            let toggle = super::gait::rotate([side * out, up, -ahead].map(|c| c * shown.scale), shown.turn);
+            let off = (0..3).map(|k| (wrist[k] - shown.at[k] - toggle[k]).powi(2)).sum::<f64>().sqrt();
+            assert!(off < 0.12, "{hand} is {off} m from its toggle, {step} frames in");
+        }
+    }
+    assert!(swung > 0.2, "it swung by {swung}");
+
+    let mut caught = Soldier::new();
+    caught.figure.set_surrendering(&caught.table, true);
+    caught.go(afoot(0.0, 0.0, 0.0), 1.0);
+    assert!(caught.weight("surrender") > 0.9 && caught.weight("chute") == 0.0);
+}
+
+#[test]
 fn the_gait_springs_off_rises_and_falls_through_a_jump_by_its_vertical_speed() {
     let mut s = Soldier::new();
     s.figure.set_held(&s.table, ITEM_AK5);

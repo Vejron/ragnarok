@@ -89,14 +89,14 @@ class Retarget:
     def pose(self, arms=None, fixed=None):
         """Poses the target from the source as it is posed now, and returns the target's world
         matrices. `arms` is {side: (wrist from the shoulder, elbow pole, hand rotation or None for the
-        retargeted one[, side whose wrist, already solved, the wrist is measured from instead])} in
-        world axes, for arms solved onto a grip, or None. `fixed` is {target bone:
+        retargeted one[, side whose wrist, already solved, the wrist is measured from instead, or None
+        for the world's origin])} in world axes, for arms solved onto a grip, or None. `fixed` is {target bone:
         world rotation} for bones that turn as given whatever the source does (an upper body that
         holds a gun level over another clip's legs), or None."""
         pbs = self.target.pose.bones
         mats = {}
         world = self.tgt.world
-        self._wrists = {}
+        self._wrists = {None: Vector()}
         shares = {}
         for name in self.order:
             b = self.target.data.bones[name]

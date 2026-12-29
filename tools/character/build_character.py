@@ -48,12 +48,12 @@ clips in `FROM_LIBRARY` are the library's, the source's of that name giving only
   * Stances say how the arms hold things: `rifle` (both hands on the gun), `pistol` (both hands, out in front),
     `hold` (hands low, in front), `shoulder` (a launcher tube on the right shoulder) and `free` (empty
     hands, swinging). Clips are baked per stance: the rifle's are named plainly (`idle`, `walk_fwd`,
-    ...), the others carry a `pistol_` / `hold_` / `shoulder_` / `free_` prefix. `freefall`, `chute` and the get-ups are shared. There is no death clip: a body
+    ...), the others carry a `pistol_` / `hold_` / `shoulder_` / `free_` prefix. `freefall`, `chute`, `surrender` and the get-ups are shared. There is no death clip: a body
     killed is a ragdoll (SOLDIER.md#knockdown).
   * Clips: idle, walk_, run_ and crouch_ in eight ways (fwd, fwd_right, right, back_right, back,
     back_left, left, fwd_left; Mixamo's, retargeted), crouch_idle, the jump's jump_start, jump_air,
     jump_fall and jump_land, crawl_idle, crawl_fwd/back/left/right, slide, sit, freefall (a skydiver's box,
-    belly down about `FALL_PIVOT`), chute (hanging under the canopy), and getup_back and getup_front
+    belly down about `FALL_PIVOT`), chute (hanging in the harness, a fist on each of the canopy's toggles), surrender (the hands up), and getup_back and getup_front
     (up off the ground after a knockdown, through a squat). The crawl is an army
     crawl lying face down along -Y, resting on the ground at the origin's height. `sit` is a seat in a
     vehicle: hips dropped by `SIT_DROP`, knees up and shins slanting forward to feet flat on a car's floor
@@ -106,6 +106,9 @@ from parts import Builder, sharpen  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, ".."))
 import gltf_prune  # noqa: E402
 
+sys.path.append(os.path.join(HERE, "../vehicles"))
+from gameframe import consts  # noqa: E402
+
 argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 
 
@@ -127,6 +130,8 @@ ZOOM = "--zoom" in argv
 GUNS = arg("--gun", "ak5").split(",")
 
 FPS = 60
+# The game's constants, by name.
+CONSTS = consts()
 
 # --------------------------------------------------------------------------------------------------
 # Dimensions (metres, Blender axes: x = character's left, -y = forward, z = up)
@@ -744,15 +749,54 @@ def freefall(t):
         pose_rot(f"foot_{side}", 0.4, 0, 0)
 
 
+# Under a canopy each hand is closed on its toggle, the handle on the brake line that comes down along the
+# risers, beside the head: where the fists are, metres (`CHUTE_HARNESS` over the feet, `CHUTE_GRIP` from
+# there), as `build_parachute.py` hangs the toggles.
+RISER = Vector((CONSTS["CHUTE_GRIP"][0], -CONSTS["CHUTE_GRIP"][2], CONSTS["CHUTE_HARNESS"] + CONSTS["CHUTE_GRIP"][1]))
+# Which way the fingers run from the wrist there, which way the palm faces and which way the elbow points, for the left side.
+RISER_HAND = (unit(-0.15, -0.3, 0.95), unit(-0.3, -0.95, -0.35), Vector((1.0, -0.35, -0.7)))
+
+
+def riser_hand(side):
+    """`side`'s wrist, hand and elbow's pole with the fist closed on its toggle, in armature space."""
+    s = 1.0 if side == "L" else -1.0
+    at, way, palm, pole = (Vector((s * v.x, v.y, v.z)) for v in (RISER, *RISER_HAND))
+    return at - way * (PALM_REACH + 0.012) - palm * PALM_DEPTH, hand_turn(side, way, palm) @ REST3[f"hand_{side}"], pole
+
+
 def chute(t):
-    """Hanging in the harness: hands up on the toggles, legs dangling and swinging a little."""
+    """Hanging in the harness: the fists closed on the toggles beside the head, the elbows bent and out, the
+    back a little arched and the hips bent as the leg straps carry them, the knees soft and the feet
+    together. The body sways under hands that stay on the lines, the legs trailing it."""
+    phi = TAU * t
+    sway = 0.7 * math.sin(phi) + 0.3 * math.sin(2 * phi + 1.1)
+    pose_loc("hips", (0.012 * sway, 0, 0.004 * math.sin(2 * phi)))
+    pose_rot("hips", -0.1 + 0.02 * math.sin(phi + 0.5), 0.03 * sway, 0.03 * sway)
+    pose_rot("spine", 0.0, 0, -0.015 * sway)
+    pose_rot("chest", -0.06 + 0.02 * math.sin(2 * phi), 0, 0)
+    # Looking ahead and down to where it will land, glancing about.
+    pose_rot("neck", 0.12, 0, 0)
+    pose_rot("head", 0.2 + 0.03 * math.sin(phi), 0, 0.14 * math.sin(phi + 0.6))
+    for side, s, late in (("L", 1, 0.5), ("R", -1, 0.95)):
+        trail = math.sin(phi - late)
+        kick = math.sin(2 * phi - late)
+        thigh = -0.5 + 0.05 * trail - 0.04 * s
+        pose_rot(f"thigh_{side}", thigh, s * 0.04 + 0.03 * trail, 0)
+        pose_rot(f"shin_{side}", 0.72 - 0.07 * trail + 0.04 * kick + 0.05 * s, 0, 0)
+        pose_rot(f"foot_{side}", 0.42 + 0.05 * kick, 0, 0)
+        curl_hand(side, FIST, thumb=0.2)
+        reach(side, *riser_hand(side))
+
+
+def surrender(t):
+    """Giving up: both hands in the air, the knees giving a little."""
     phi = TAU * t
     sway = math.sin(phi)
     pose_loc("hips", (0, 0, -0.01))
     pose_rot("hips", 0.06, 0, 0.03 * sway)
     pose_rot("spine", 0.02, 0, -0.02 * sway)
     pose_rot("chest", 0.03 + 0.015 * math.sin(2 * phi), 0, 0)
-    # Looking down at where it will land, glancing about.
+    # The head bowed, glancing about.
     pose_rot("head", 0.25, 0, 0.12 * math.sin(phi + 0.6))
     for side, s in (("L", 1), ("R", -1)):
         pull = 0.12 * math.sin(phi + (0.0 if side == "L" else math.pi))
@@ -763,7 +807,6 @@ def chute(t):
         pose_rot(f"thigh_{side}", -0.15 + swing, -s * 0.06, 0)
         pose_rot(f"shin_{side}", 0.3 - swing * 0.5, 0, 0)
         pose_rot(f"foot_{side}", 0.5, 0, 0)
-
 
 
 def ease(x):
@@ -1969,10 +2012,10 @@ def trunk(twist=0.0, lean=0.0, nod=0.0, tilt=0.0, breath=0.0):
 
 
 # Where each stance holds the item up to the eye, its origin in armature space: the rifle's sight line
-# level with the right eye and its butt in the shoulder, the revolver out at arm's length at eye height,
+# level with the right eye, its butt in the shoulder and the right elbow hanging by the ribs, the revolver out at arm's length at eye height,
 # the launcher's sight brought to the eye. The trunk turns and the head tilts onto the stock.
 AIM = {
-    "rifle": dict(at=Vector((-0.10, -0.43, 1.50)), twist=-0.4, lean=0.06, nod=0.14, tilt=-0.26, pole_r=Vector((-1.0, 0.3, -0.6)), pole_l=Vector((0.3, 0.2, -1.0))),
+    "rifle": dict(at=Vector((-0.10, -0.43, 1.50)), twist=-0.4, lean=0.06, nod=0.14, tilt=-0.26, pole_r=Vector((-0.6, 0.3, -1.0)), pole_l=Vector((0.3, 0.2, -1.0))),
     "pistol": dict(at=Vector((-0.05, -0.62, 1.53)), twist=-0.08, lean=0.03, nod=0.06, tilt=0.0, pole_r=Vector((-0.6, 0.2, -1.0)), pole_l=Vector((0.6, 0.2, -1.0))),
     "shoulder": dict(at=STANCES["shoulder"]["R"] + Vector((0.03, 0.0, -0.02)), twist=-0.15, lean=0.05, nod=0.16, tilt=-0.22, pole_r=None, pole_l=None),
 }
@@ -2259,7 +2302,8 @@ def build_actions():
     bake("zombie_rise", 240, empty_handed(zombie_rise, 0.6), loop=False)
     # Falling lets go of the item's grip too: shared by every stance.
     bake("freefall", 90, empty_handed(freefall, 0.15))
-    bake("chute", 120, fists(chute))
+    bake("chute", 240, fists(chute))
+    bake("surrender", 120, fists(surrender))
     # Up again after being knocked flat: one off the back, one off the belly.
     bake("getup_back", 54, empty_handed(getup_back, 0.1), loop=False)
     bake("getup_front", 54, empty_handed(getup_front, 0.1), loop=False)
@@ -2390,8 +2434,14 @@ def grips():
     return out
 
 
+def on_risers():
+    """Where the wrists go for the fists to be on the toggles (`RISER`), which hang where they do in the
+    world however wide the target's shoulders are."""
+    return {side: (wrist, pole, None, None) for side in ("R", "L") for wrist, _, pole in (riser_hand(side),)}
+
+
 # Clips whose hands hold something keep them where the source has them.
-FREE_HANDS = {"zombie_idle", "zombie_walk", "zombie_claw", "zombie_rise", "freefall", "chute", "getup_back", "getup_front", "swim_tread", "swim_fwd", "dive_idle", "dive_fwd"}
+FREE_HANDS = {"zombie_idle", "zombie_walk", "zombie_claw", "zombie_rise", "freefall", "surrender", "getup_back", "getup_front", "swim_tread", "swim_fwd", "dive_idle", "dive_fwd"}
 source_actions = [a for a in bpy.data.actions if a.name in BAKED]
 for act in source_actions:
     arm_obj.animation_data.action = act
@@ -2400,7 +2450,7 @@ for act in source_actions:
     holding = act.name not in FREE_HANDS and not act.name.startswith("free_")
     for f in range(start, end + 1):
         scene.frame_set(f)
-        mover.pose(grips() if holding else None)
+        mover.pose(on_risers() if act.name == "chute" else grips() if holding else None)
         mover.key(f)
     # Read: the source's action is no longer needed.
 arm_obj.animation_data.action = None
@@ -3201,7 +3251,7 @@ def preview(directory):
     bpy.data.objects.remove(club)
     at("jump_air", 10)
     shoot("jump", "side")
-    for clip in ("freefall", "chute"):
+    for clip in ("freefall", "chute", "surrender"):
         for view in ("side", "front", "three"):
             at(clip, 10)
             shoot(f"{clip}_{view}", view)

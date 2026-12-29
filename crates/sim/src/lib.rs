@@ -13,7 +13,7 @@ use rapier3d::prelude::*;
 use shared::carve::{Shell, Tri};
 use shared::ghost::ghost_velocity;
 use shared::consts::*;
-use shared::movement::{begin_slide, decay_knock, desired_translation, settle_vertical, slope_scale, spend_stamina, steer_chute, stones_scale, toggle_chute, wish_velocity};
+use shared::movement::{begin_slide, caught, decay_knock, desired_translation, fall_share, settle_vertical, slope_scale, spend_stamina, steer_chute, stones_scale, toggle_chute, wish_velocity};
 use shared::protocol::InputFrame;
 use shared::quant::from_cm;
 use shared::ski::{SkiGround, SkiMap, bad_landing, over_crest, ski_flight, ski_step};
@@ -1116,18 +1116,20 @@ impl Physics {
 
     /// `move_character` with walking speed multiplied by `speed_scale` (aiming a gun slows you), and
     /// `armed` for a gun in hand, which on skis leaves only the legs to push (`ski_step`).
-    pub fn move_character_scaled(&self, character: &mut Character, input: &InputFrame, dt: f32, speed_scale: f32, armed: bool) {
+    ///
+    /// Returns what landing this tick takes of their health, 0 to 1 (`fall_share`): the damage is the server's to do,
+    /// but a landing that hurts knocks them down here, predicted.
+    pub fn move_character_scaled(&self, character: &mut Character, input: &InputFrame, dt: f32, speed_scale: f32, armed: bool) -> f32 {
         if character.ghost {
             self.fly_ghost(character, input, dt);
-            return;
+            return 0.0;
         }
         if character.ape.is_some() {
             // An ape cannot swim: in deep water it is a soldier again, whether or not there is room to stand.
             if swims(false, self.water_over_ape(character)) {
                 character.end_ape();
             } else {
-                self.swing(character, input, dt);
-                return;
+                return self.swing(character, input, dt);
             }
         }
         // Knocked down, the player's input is nothing at all, facing as they were.
@@ -1136,7 +1138,7 @@ impl Physics {
         character.swimming = swims(character.swimming, self.water_over_feet(character));
         if character.swimming {
             self.swim(character, input, dt, speed_scale);
-            return;
+            return 0.0;
         }
         // Skis cannot lie down or slide on their side.
         let input = &if character.skis { InputFrame { buttons: input.buttons & !(BUTTON_PRONE | BUTTON_SLIDE), ..*input } } else { *input };
@@ -1217,6 +1219,8 @@ impl Physics {
         character.position = end.into();
         // The tick a jump starts the capsule is still touching the floor; it is not grounded.
         let grounded = vertical.grounded && vy <= 0.0;
+        // How fast they hit what they landed on, or were caught by on the way down.
+        let mut landing = if (grounded && !was_grounded) || (!grounded && caught(desired[1], end.y - start.y)) { -vy } else { 0.0 };
         character.vy = settle_vertical(vy, desired[1], end.y - start.y, grounded);
         character.grounded = grounded;
         if grounded {
@@ -1230,8 +1234,9 @@ impl Physics {
                 // Left the ground over a crest: going up, it throws the skier; going down, they carry on.
                 character.vy = ground.climb(character.knock);
             } else if grounded && !was_grounded {
-                let landed = self.ski_ground(character.position);
-                fell |= bad_landing(landed.impact([character.knock[0], vy, character.knock[1]]), character.knock, input);
+                // Down a slope skis land on what of their speed goes into it.
+                landing = self.ski_ground(character.position).impact([character.knock[0], vy, character.knock[1]]);
+                fell |= bad_landing(landing, character.knock, input);
             }
             fell |= speed > SKI_CRASH_SPEED && moved < wanted * SKI_CRASH_MOVED;
             if fell {
@@ -1253,6 +1258,11 @@ impl Physics {
         if grounded {
             character.recover();
         }
+        let hurt = fall_share(landing, GRAVITY);
+        if hurt > 0.0 {
+            self.knock_down(character, KNOCKDOWN_SETTLE_TICKS);
+        }
+        hurt
     }
 
     /// One tick of a soldier in deep water (`Character::swimming`): no gravity, strokes where they look
@@ -1436,17 +1446,19 @@ impl Physics {
     /// One tick of a soldier on foot, as both the server and the client's prediction run it:
     /// `move_character_scaled`, plus what standing on a vehicle moving at `ride_velocity` does. Jumping
     /// off it adds its speed to the knockback before the move; stepping off its edge adds it after.
-    /// Which vehicle the character stands on next (`Character::ride`) is the caller's to say.
-    pub fn step_character(&self, character: &mut Character, input: &InputFrame, dt: f32, speed_scale: f32, armed: bool, ride_velocity: Option<[f32; 3]>) {
+    /// Which vehicle the character stands on next (`Character::ride`) is the caller's to say. Returns what a
+    /// landing takes of their health, 0 to 1.
+    pub fn step_character(&self, character: &mut Character, input: &InputFrame, dt: f32, speed_scale: f32, armed: bool, ride_velocity: Option<[f32; 3]>) -> f32 {
         let jumped = character.ride != 0 && character.grounded && input.buttons() & BUTTON_JUMP != 0;
         if let (true, Some(velocity)) = (jumped, ride_velocity) {
             inherit(character, velocity);
         }
-        self.move_character_scaled(character, input, dt, speed_scale, armed);
+        let hurt = self.move_character_scaled(character, input, dt, speed_scale, armed);
         if let (false, false, Some(velocity)) = (jumped, character.grounded, ride_velocity) {
             // Stepped off the edge of the roof.
             inherit(character, velocity);
         }
+        hurt
     }
 
     /// Lies down or gets up, keeping the feet where they are. Getting up is refused while the
@@ -1466,7 +1478,7 @@ impl Physics {
 }
 
 /// Adds a vehicle's horizontal velocity to a character's knockback, within the wire's limit.
-fn inherit(character: &mut Character, velocity: [f32; 3]) {
+pub fn inherit(character: &mut Character, velocity: [f32; 3]) {
     let mut knock = [character.knock[0] + velocity[0], character.knock[1] + velocity[2]];
     let speed = knock[0].hypot(knock[1]);
     if speed > KNOCK_MAX_SPEED {

@@ -59,11 +59,11 @@ describe('blockedAt', () => {
     // Along the soldier's right, between the eye and the pivot, which sits beyond it.
     const side = (origin: Vec3, direction: Vec3, max: number) => {
       if (direction[0] <= 0) return null
-      const t = (0.3 - origin[0]) / direction[0]
+      const t = (ON_FOOT_SHOULDER / 2 - origin[0]) / direction[0]
       return t >= 0 && t <= max ? { t } : null
     }
     const hit = blockedAt(side, position, eye, 0, 0, 200)
-    expect(hit?.[0]).toBeCloseTo(0.3)
+    expect(hit?.[0]).toBeCloseTo(ON_FOOT_SHOULDER / 2)
   })
 })
 

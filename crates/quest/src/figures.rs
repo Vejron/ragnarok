@@ -17,6 +17,7 @@
 
 use crate::ape::{self, Apes};
 use client_core::figure::far::mix_gait;
+use client_core::figure::canopy::Canopy;
 use client_core::figure::gait::{self, Door, Figure, Op, Seat, Table};
 use client_core::figure::ik::{Ik, Layer, Posing, Told};
 use client_core::figure::ragdoll::{Bodies, Body, Carriage, Dolls, HEAD_LENGTH, Held};
@@ -404,6 +405,11 @@ impl Figures {
     /// not posed yet.
     pub fn shows_weapon(&self, id: u32) -> bool {
         self.gaits.get(&id).is_none_or(|drawn| drawn.figure.news.weapon)
+    }
+
+    /// `id`'s parachute, as their last pose moved it on (`chutes.rs` draws it): none for someone not drawn.
+    pub fn canopy(&mut self, id: u32) -> Option<&mut Canopy> {
+        self.gaits.get_mut(&id).map(|drawn| &mut drawn.figure.canopy)
     }
 
     /// What was heard of `id` working their gun in their last pose (a reload's clicks and clacks).

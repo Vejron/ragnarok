@@ -54,13 +54,14 @@ def hold(at, way, palm, over=False, shifts=(-0.02, -0.01, 0.0, 0.01, 0.02), roll
 UNDER = (-0.02, -0.01, 0.0)
 #: Each weapon's hold: the right hand's, and the left's, or None for a hand that is not on it.
 HOLDS = {
-    # Round the raked pistol grip from behind, and under the handguard, its fingers up the far side.
-    "ak5": dict(R=hold((-0.02, 0.04, -0.045), (0.2, -0.9, -0.4), (1.0, 0.2, 0.0)), L=hold((0.02, -0.215, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
-    "at_rifle": dict(R=hold((-0.02, 0.035, -0.045), (0.2, -0.95, -0.3), (1.0, 0.2, 0.0)), L=hold((0.02, -0.245, 0.0), (-0.85, -0.5, 0.05), (-0.25, 0.0, 1.0), rolls=(-12, 0, 12))),
-    # Round the wrist of the stock from the right, the fingers under it and up its left side, the thumb over the top.
-    "sniper": dict(R=hold((-0.02, 0.075, 0.0), (0.3, -0.85, -0.45), (0.9, 0.1, 0.35)), L=hold((0.02, -0.225, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
-    "k98": dict(R=hold((-0.02, 0.04, 0.0), (0.4, -0.7, -0.6), (0.85, 0.0, 0.5)), L=hold((0.02, -0.23, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
-    "shotgun": dict(R=hold((-0.02, 0.075, -0.01), (0.3, -0.85, -0.45), (0.9, 0.1, 0.35)), L=hold((0.02, -0.22, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
+    # Round the raked pistol grip from behind, and under the handguard, its fingers up the far side. The right hand's
+    # fingers run on from a forearm that comes up from below, its elbow by the ribs, with the gun at the eye.
+    "ak5": dict(R=hold((-0.02, 0.042, -0.05), (0.48, -0.87, -0.05), (0.88, 0.45, 0.05)), L=hold((0.02, -0.215, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
+    "at_rifle": dict(R=hold((-0.02, 0.04, -0.045), (0.35, -0.93, -0.12), (0.95, 0.3, 0.0)), L=hold((0.02, -0.245, 0.0), (-0.85, -0.5, 0.05), (-0.25, 0.0, 1.0), rolls=(-12, 0, 12))),
+    # Under the wrist of the stock from the right, the fingers across it and up its left side, the thumb up its right.
+    "sniper": dict(R=hold((-0.004, 0.075, -0.05), (0.7, -0.7, 0.0), (0.2, 0.0, 0.98)), L=hold((0.02, -0.225, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
+    "k98": dict(R=hold((-0.006, 0.018, -0.045), (0.75, -0.65, -0.1), (0.3, 0.1, 0.95)), L=hold((0.02, -0.23, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
+    "shotgun": dict(R=hold((-0.004, 0.075, -0.05), (0.7, -0.7, 0.0), (0.2, 0.0, 0.98)), L=hold((0.02, -0.22, 0.0), (-0.75, -0.65, 0.05), (-0.25, 0.0, 1.0), shifts=UNDER)),
     "revolver": dict(R=hold((-0.01, 0.05, -0.035), (0.2, -0.95, -0.2), (1.0, 0.3, 0.0)), L=hold((0.02, 0.0, -0.05), (-0.45, -0.85, -0.2), (-1.0, 0.0, 0.2), over=True)),
     "carl_gustaf": dict(R=hold((-0.02, 0.0, 0.07), (0.2, -1.0, -0.1), (1.0, 0.2, 0.0)), L=hold((0.0, -0.18, 0.1), (-0.2, -1.0, 0.0), (-1.0, 0.2, 0.0))),
     # A fist round the grenade, and one round each end of the bandage.

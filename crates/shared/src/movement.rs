@@ -156,12 +156,33 @@ pub fn decay_knock(knock: [f32; 2], grounded: bool, crouching: bool) -> [f32; 2]
     if (next[0] * next[0] + next[1] * next[1]).sqrt() < KNOCK_MIN_SPEED { [0.0, 0.0] } else { next }
 }
 
+/// Whether something under a soldier held up more than half of a fall of `desired_y` metres this tick, of which they
+/// made `moved_y`: ground, a ridge or an eave, but not a slope too steep to stand on, which they slide down.
+pub fn caught(desired_y: f32, moved_y: f32) -> bool {
+    desired_y < 0.0 && moved_y > desired_y * 0.5
+}
+
 /// The second half: given what the controller allowed, settle the vertical velocity. Landing or
-/// bumping a ceiling cancels it, so a jump never "sticks" to a roof.
+/// bumping a ceiling cancels it, so a jump never "sticks" to a roof. Caught on something that is no ground to stand on,
+/// they fall no faster than they really do, so that nobody wedged there gathers speed for when they come loose.
 pub fn settle_vertical(vy: f32, desired_y: f32, moved_y: f32, grounded: bool) -> f32 {
     let landed = grounded && vy <= 0.0;
     let bumped_ceiling = desired_y > 0.0 && moved_y < desired_y * 0.5;
-    if landed || bumped_ceiling { 0.0 } else { vy }
+    if landed || bumped_ceiling {
+        0.0
+    } else if vy < 0.0 && caught(desired_y, moved_y) {
+        vy * (moved_y / desired_y).max(0.0)
+    } else {
+        vy
+    }
+}
+
+/// What hitting the ground at `speed` m/s, straight into it, takes of a soldier's health, 0 to 1: none
+/// as hard as a fall of `FALL_SAFE_HEIGHT` or less under `gravity` (m/s²), all from `FALL_FULL_HEIGHT`, and evenly by
+/// height between.
+pub fn fall_share(speed: f32, gravity: f32) -> f32 {
+    let height = speed.max(0.0).powi(2) / (2.0 * gravity);
+    ((height - FALL_SAFE_HEIGHT) / (FALL_FULL_HEIGHT - FALL_SAFE_HEIGHT)).clamp(0.0, 1.0)
 }
 
 /// Ticks a blast throwing a soldier at `power` m/s knocks them down for: none below `KNOCKDOWN_POWER`.
@@ -335,6 +356,16 @@ mod tests {
         assert!(knockdown_ticks(12.0) > knockdown_ticks(9.0));
     }
 
+    #[test]
+    fn a_fall_hurts_evenly_more_by_its_height_from_where_it_is_safe_to_where_it_is_the_end() {
+        let from = |height: f32| fall_share((2.0 * GRAVITY * height).sqrt(), GRAVITY);
+        assert_eq!(from(FALL_SAFE_HEIGHT - 0.1), 0.0);
+        assert!((from((FALL_SAFE_HEIGHT + FALL_FULL_HEIGHT) / 2.0) - 0.5).abs() < 1e-3);
+        assert_eq!(from(FALL_FULL_HEIGHT + 0.1), 1.0);
+        assert_eq!(fall_share(MAX_FALL_SPEED, GRAVITY), 1.0, "never more than all of it");
+        assert_eq!(fall_share(CHUTE_DESCENT, GRAVITY), 0.0, "a landing under a canopy");
+        assert_eq!(fall_share(-JUMP_SPEED, GRAVITY), 0.0, "going up");
+    }
 
     #[test]
     fn stony_ground_slows_by_its_grade() {

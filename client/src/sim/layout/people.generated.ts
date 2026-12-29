@@ -126,7 +126,16 @@ export const NEWS_BONES = NEWS_HELD + 1
 export const NEWS_DOLL_AT = NEWS_BONES + 1
 export const NEWS_DOLL_TURN = NEWS_DOLL_AT + 3
 export const NEWS_DOLL_PELVIS = NEWS_DOLL_TURN + 4
-export const NEWS_LEN = NEWS_DOLL_PELVIS + 3
+
+/**
+ * The parachute over it (`client_core::figure::canopy`), whether it was posed or not: which part of the model is
+ * drawn (a stage, or `HEAP`), or -1 for none; where, metres, x, y, z; how it is turned, x, y, z, w; and its size.
+ */
+export const NEWS_CANOPY = NEWS_DOLL_PELVIS + 3
+export const NEWS_CANOPY_AT = NEWS_CANOPY + 1
+export const NEWS_CANOPY_TURN = NEWS_CANOPY_AT + 3
+export const NEWS_CANOPY_SCALE = NEWS_CANOPY_TURN + 4
+export const NEWS_LEN = NEWS_CANOPY_SCALE + 1
 
 /** The most ops written for a soldier's bones a frame (`far::OP` numbers each). */
 export const MOST_OPS = 96

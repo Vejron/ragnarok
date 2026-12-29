@@ -64,7 +64,7 @@ Left out on purpose: the weather (rain, snow, lightning, rainbows, the overcast)
 | `flying.rs`, `cockpit.rs`, `wheel.rs` | What a pilot's controllers ask of what they fly; a cockpit's stick and levers; a car's steering wheel |
 | `rams.rs` | Walls the driven vehicle breaks before the server says so |
 | `models.rs` | Which model each kind is drawn as, its paints, how see-through its panes are |
-| `figures.rs`, `gibs.rs` | Everyone on foot or in a seat posed by the shared gait; bodies coming apart |
+| `figures.rs`, `gibs.rs`, `chutes.rs` | Everyone on foot or in a seat posed by the shared gait; bodies coming apart; the parachutes, the player's own over their head |
 | `fire.rs`, `guns.rs` | Rounds, shots in flight and blasts seen; a vehicle's guns' rounds counted and heard |
 | `harm.rs` | Being hit, bleeding, dying and the ghost, shown and felt |
 | `spin.rs`, `tyres.rs`, `wear.rs`, `hull.rs`, `lamps.rs` | Wheels and rotors, tyre marks, a car's wear, hull marks, vehicles' lamps |

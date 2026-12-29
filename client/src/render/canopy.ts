@@ -1,98 +1,88 @@
-import { Geometry, Group, Mesh, cylinderGeometry } from '@ragnarok/engine'
-import { litMaterial } from './lit'
+import { Color, Mesh, type Node } from '@ragnarok/engine'
+import { FIGURE, litMaterial } from './lit'
+import { ModelFile, parseModel, plainMaterial } from './models'
+import { NEWS_CANOPY, NEWS_CANOPY_AT, NEWS_CANOPY_SCALE, NEWS_CANOPY_TURN } from './people'
+import { animationFocus } from './character'
 
-/** The open canopy: a dome this wide and tall, held this far above the feet, metres. */
-const RADIUS = 1.7
-const HEIGHT = 0.95
-const LIFT = 3.3
-/** Where the lines meet the body: shoulder height above the feet, and how far out they spread. */
-const SHOULDER = 1.45
-const LINES = 6
-/** The canopy fills and empties at this rate, 1/s. */
-const OPEN_RATE = 4
+/** The parachute's model (`tools/vehicles/build_parachute.py`), a node for each stage it fills through, each stage's lines, and the heap on the ground. */
+export const CANOPY_MODEL = new ModelFile('parachute', (data) => parseModel(data, plainMaterial, { merge: true }))
 
-/** A half dome, outside facing out and inside facing in so it reads from below. */
-function domeGeometry(radius: number, height: number, around = 16, rings = 5): Geometry {
-  const positions: number[] = []
-  const normals: number[] = []
-  const uvs: number[] = []
-  const indices: number[] = []
-  for (const side of [1, -1]) {
-    const base = positions.length / 3
-    for (let ring = 0; ring <= rings; ring++) {
-      const phi = (ring / rings) * (Math.PI / 2)
-      for (let i = 0; i <= around; i++) {
-        const theta = (i / around) * Math.PI * 2
-        const nx = Math.cos(theta) * Math.sin(phi)
-        const ny = Math.cos(phi)
-        const nz = Math.sin(theta) * Math.sin(phi)
-        positions.push(nx * radius, ny * height, nz * radius)
-        normals.push(nx * side, ny * side, nz * side)
-        uvs.push(i / around, ring / rings)
-      }
-    }
-    const row = around + 1
-    for (let ring = 0; ring < rings; ring++) {
-      for (let i = 0; i < around; i++) {
-        const a = base + ring * row + i
-        const b = a + 1
-        const c = a + row
-        const d = c + 1
-        if (side === 1) indices.push(a, c, b, b, c, d)
-        else indices.push(a, b, c, b, d, c)
-      }
-    }
-  }
-  return new Geometry({ positions: new Float32Array(positions), normals: new Float32Array(normals), uvs: new Float32Array(uvs), indices: new Uint32Array(indices) })
-}
+/** The lines are a pixel or less beyond this, and not drawn, metres. */
+const LINES_RANGE = 120
+/** The cloth in its owner's colour, one material for them all: each mesh is tinted. */
+const PAINTED = litMaterial({ color: 0xffffff, name: 'paint', ...FIGURE })
 
-// Shared by every canopy: parts only ever move.
-const DOME = domeGeometry(RADIUS, HEIGHT)
-const LINE = cylinderGeometry(0.012, 0.012, 1, 4)
-
-/** A parachute above a soldier's head. Its root is placed at the feet; it grows open and folds away. */
+/**
+ * The parachute over a soldier or an ape (SOLDIER.md#falling-and-the-parachute), which the WASM moves
+ * (`client_core::figure::canopy`): the part of it that is drawn, where it says. It is a thing of the world and
+ * not of the body, since it is left behind when it is cut away or landed under.
+ */
 export class Canopy {
-  readonly root = new Group()
-  private readonly cloth: ReturnType<typeof litMaterial>
-  private readonly cord = litMaterial({ color: 0xdddddd })
-  private fill = 0
+  private root: Node | null = null
+  /** The stages in order, and after them the heap; and the lines of each stage. */
+  private readonly parts: Node[] = []
+  private readonly lines: Node[] = []
+  private readonly painted: Mesh[] = []
+  private readonly color = new Color()
 
-  constructor(color: number) {
-    this.cloth = litMaterial({ color })
-    const dome = new Mesh(DOME, this.cloth)
-    dome.position.set(0, LIFT, 0)
-    dome.castShadow = true
-    this.root.add(dome)
-    for (let i = 0; i < LINES; i++) {
-      const angle = (i / LINES) * Math.PI * 2
-      const top: [number, number, number] = [Math.cos(angle) * RADIUS * 0.96, LIFT + 0.05, Math.sin(angle) * RADIUS * 0.96]
-      const bottom: [number, number, number] = [Math.cos(angle) * 0.18, SHOULDER, Math.sin(angle) * 0.18]
-      const along: [number, number, number] = [top[0] - bottom[0], top[1] - bottom[1], top[2] - bottom[2]]
-      const length = Math.hypot(...along)
-      const line = new Mesh(LINE, this.cord)
-      line.scale.set(1, length, 1)
-      line.position.set((top[0] + bottom[0]) / 2, (top[1] + bottom[1]) / 2, (top[2] + bottom[2]) / 2)
-      line.quaternion.setFromUnitVectors({ x: 0, y: 1, z: 0 }, { x: along[0] / length, y: along[1] / length, z: along[2] / length })
-      this.root.add(line)
-    }
-    this.root.visible = false
+  /** Drawn under `parent`, which is not moved, in the owner's colour `hex`. */
+  constructor(private readonly parent: Node, hex: number) {
+    this.color.setHex(hex)
   }
 
   setColor(hex: number) {
-    this.cloth.color.setHex(hex)
+    this.color.setHex(hex)
+    this.dye()
   }
 
-  /** Opens or folds the canopy over `dt` seconds, keeping it where the body's feet are. */
-  update(open: boolean, dt: number) {
-    this.fill = open ? Math.min(1, this.fill + OPEN_RATE * dt) : Math.max(0, this.fill - OPEN_RATE * dt)
-    this.root.visible = this.fill > 0.01
-    // Shoots up from the pack and spreads.
-    this.root.scale.set(this.fill, 0.4 + 0.6 * this.fill, this.fill)
+  private dye() {
+    for (const { tint } of this.painted) tint.set([this.color.r, this.color.g, this.color.b])
+  }
+
+  /** The model, made the first time it is drawn. */
+  private made(): Node {
+    if (this.root) return this.root
+    const root = CANOPY_MODEL.clone()
+    const named = (name: string) => root.getObjectByName(name)!
+    for (let stage = 0; root.getObjectByName(`stage_${stage}`); stage++) {
+      this.parts.push(named(`stage_${stage}`))
+      this.lines.push(named(`lines_${stage}`))
+    }
+    this.parts.push(named('heap'))
+    root.traverse((node) => {
+      if (!(node instanceof Mesh)) return
+      if (node.material.name === 'paint') {
+        node.material = PAINTED
+        this.painted.push(node)
+      }
+    })
+    // A line's shadow is thinner than the shadows are drawn.
+    for (const lines of this.lines) lines.traverse((node) => { if (node instanceof Mesh) node.castShadow = false })
+    this.dye()
+    this.parent.add(root)
+    return (this.root = root)
+  }
+
+  /** Draws it as the WASM's `news` of its owner has it now. */
+  show(news: ArrayLike<number>) {
+    const part = news[NEWS_CANOPY]!
+    if (part < 0 || (!this.root && !CANOPY_MODEL.loaded)) {
+      if (this.root) this.root.visible = false
+      return
+    }
+    const root = this.made()
+    root.visible = true
+    root.position.set(news[NEWS_CANOPY_AT]!, news[NEWS_CANOPY_AT + 1]!, news[NEWS_CANOPY_AT + 2]!)
+    root.quaternion.set(news[NEWS_CANOPY_TURN]!, news[NEWS_CANOPY_TURN + 1]!, news[NEWS_CANOPY_TURN + 2]!, news[NEWS_CANOPY_TURN + 3]!)
+    root.scale.setScalar(news[NEWS_CANOPY_SCALE]!)
+    const p = root.position
+    const near = Math.hypot(p.x - animationFocus.x, p.y - animationFocus.y, p.z - animationFocus.z) / animationFocus.zoom < LINES_RANGE
+    this.parts.forEach((node, index) => { node.visible = index === part })
+    this.lines.forEach((node, index) => { node.visible = near && index === part })
   }
 
   dispose() {
-    this.cloth.dispose()
-    this.cord.dispose()
-    this.root.removeFromParent()
+    this.root?.removeFromParent()
+    this.root = null
   }
 }

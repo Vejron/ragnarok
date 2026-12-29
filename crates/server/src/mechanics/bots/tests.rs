@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::{Command, Game, MAX_BOTS, Profile, Role, TEAM_BOTS, TEAM_NONE, Temper};
+use crate::entities::Health;
 use crate::mechanics::life::{Harm, damage_entity};
 use shared::protocol::{ItemSlot, KIND_SOLDIER, PROJECTILE_GRENADE};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
@@ -62,6 +63,40 @@ fn a_bot_under_orders_whose_post_is_parked_on_takes_the_ground_beside_the_vehicl
         assert_eq!(game.world.entities.of::<Player>(id).hit_cooldown, 0, "still pushed about");
     }
     assert!(distance_2d(stood, feet(&game, id)) < 0.1 && distance_2d(stood, [20.0, 0.0, -10.0]) < 5.0, "it stands beside it, at {stood:?}");
+}
+
+#[test]
+fn the_crew_of_a_burning_helicopter_jump_and_come_down_under_their_canopies_near_where_they_were_going() {
+    let mut game = game(false);
+    let crew = [[60.0, 0.0], [62.0, 0.0]].map(|home| game.add_bot(home, TEAM_BOTS, vec![home]).unwrap());
+    let vid = crate::mechanics::for_tests::add_vehicle(&mut game.world, shared::protocol::KIND_HELI, [0.0, 90.0, 0.0], 0.0);
+    for (index, id) in crew.into_iter().enumerate() {
+        assert!(crate::mechanics::seat(&mut game.world, id, vid, index));
+    }
+    crate::mechanics::damage_vehicle(&mut game.world, vid, 255, None);
+    let mut opened = [false; 2];
+    let mut landed = [None; 2];
+    let mut fastest = 0.0f32;
+    for _ in 0..30 * TICK_RATE {
+        let hung = crew.map(|id| game.world.entities.of::<Player>(id).character.chute);
+        game.step();
+        for (n, &id) in crew.iter().enumerate() {
+            let player = game.world.entities.of::<Player>(id);
+            assert!(player.seat.is_none(), "out at once");
+            opened[n] |= player.character.chute;
+            fastest = fastest.max(-player.character.vy);
+            if player.character.grounded {
+                landed[n].get_or_insert(player.character.position);
+            }
+            assert!(!hung[n] || player.input.buttons() & (BUTTON_FIRE | BUTTON_CHUTE) == 0, "hanging, it neither fires nor cuts its lines");
+        }
+    }
+    assert_eq!(opened, [true; 2]);
+    for (id, at) in crew.into_iter().zip(landed) {
+        assert_eq!(game.world.entities.of::<Health>(id).hp, PLAYER_MAX_HP, "down and well");
+        assert!(at.is_some_and(|at| distance_2d(at, [60.0, 0.0, 0.0]) < 25.0), "near where it was going: {at:?}");
+    }
+    assert!(fastest < 25.0, "it fell for a second at most: {fastest} m/s");
 }
 
 #[test]

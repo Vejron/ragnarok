@@ -222,7 +222,7 @@ Quaternius' library (`FROM_LIBRARY`) has the rest that is not ours:
 | `swim_tread`, `swim_fwd` | `Swim_Idle_Loop`, `Swim_Fwd_Loop` | Fitted so the head rides where ours does (`fit`) |
 | `getup_back` | `LayToIdle` | Played once |
 
-Crawling, sliding, sitting, the skis, the zombie's claw and rise, the chute and diving stay
+Crawling, sliding, sitting, the skis, the zombie's claw and rise, the chute, the hands up and diving stay
 ours.
 
 ### Fitting clips to the world
@@ -244,7 +244,7 @@ ours.
 ### Stances
 
 The clips come in five stances: `rifle` (no prefix), `pistol_`, `hold_`, `shoulder_`, and `free_` for
-empty hands. With empty hands the arms hang and swing. Swimming, falling, the chute, the get-ups and the
+empty hands. With empty hands the arms hang and swing. Swimming, falling, the chute, the hands up, the get-ups and the
 zombie's clips are shared by every stance.
 
 ### Previews
@@ -283,7 +283,8 @@ The arms are posed in `build_character.py` and retargeted onto the people.
   the hand's turn from those, and `wrist_of` puts the wrist back from the palm (`PALM_REACH`,
   `PALM_DEPTH`), so the fist closes round the grip. Half the hand's twist about the forearm goes to the
   forearm, so the wrist does not wring. The fingers curl by one number a hand and stance (`GRIP_CURL`), and round a
-  ski pole, the club or a parachute's handles into a fist (`FIST`).
+  ski pole, the club or a parachute's toggles into a fist (`FIST`). The arms of `chute` are solved onto the toggles
+  (`on_risers`), which are where `CHUTE_GRIP` and the parachute's model have them.
 - **The rifle is held at the hip**: the right hand round the pistol grip, the left under the handguard.
   The pistol is held in two hands out in front, the grenade low in the palms, the launcher on the
   shoulder.
@@ -295,8 +296,9 @@ The arms are posed in `build_character.py` and retargeted onto the people.
 
 `tools/character/holds.py` closes both hands on each weapon until the skin touches it. `HOLDS` says roughly where a hand
 goes, in the gun's space: where the middle of the palm is, which way the fingers run and which way the palm faces.
-The right hand goes round the pistol grip of the AK5, the AT rifle, the Carl Gustaf and the revolver, and round the wrist
-of the stock on the sniper, the K98 and the shotgun; the left goes under the fore-end, onto the Carl Gustaf's front
+The right hand goes round the pistol grip of the AK5, the AT rifle, the Carl Gustaf and the revolver, and under the wrist
+of the stock on the sniper, the K98 and the shotgun, its fingers running on from a forearm that comes up from an elbow by
+the ribs; the left goes under the fore-end, onto the Carl Gustaf's front
 grip, and over the right hand on the revolver. `solve` does the rest on the soldier's own skin against the weapon's
 faces:
 
@@ -362,8 +364,9 @@ rest (`turns::square`, the gait's `Op::Square`), and the aimed gun points the sa
 ### Aiming
 
 While aim is held with a gun in hand, the gun comes up to the eye (`AIM` in the build): the rifle's
-butt into the right shoulder with the sight line at the right eye, the trunk bladed about 0.4 rad and
-the head down on the stock; the revolver out at arm's length; the launcher's sight to the eye.
+butt into the right shoulder with the sight line at the right eye, the right elbow hanging by the ribs,
+under the crosshair of the view over the shoulder, the trunk bladed about 0.4 rad and the head down on the
+stock; the revolver out at arm's length; the launcher's sight to the eye.
 
 It comes up at `RAISE_RATE` and goes down at `LOWER_RATE` (`gait.rs`). A shot from the hip stays low.
 Up at the eye the chest takes the whole of the look's pitch and the neck none (`RAISED_SPINE`,
@@ -388,8 +391,9 @@ round the gun stays near life-size and the lens (`render/scopelens.ts`, `ScopeLe
 second view ([RENDERING.md](RENDERING.md#the-scope)) taken from the eye along the look, the line the
 server fires on, so the crosshair's middle is where the round leaves for.
 
-- **The lens spans `LENS_ANGLE`** each way from the eye, and its picture that over the magnification
-  (`pictureFov`), so a thing in the lens is that many times the size it is beside it.
+- **The lens spans `LENS_ANGLE`** (0.27 rad) each way from the eye, 60% of the screen's height, and its
+  picture that over the magnification (`pictureFov`), so a thing in the lens is that many times the size it
+  is beside it.
 - **The crosshair stands upright** however the gun is canted in the hands: the lens is turned in its
   tube each frame.
 - **The gun lies along the look.** The body turns and leans after the look a little behind it, so the
@@ -563,8 +567,8 @@ club, a disc) keeps the hands its clip gives it.
 
 - **The weapon does not move.** It stays where the clip, the level and the kick have it, so sights, muzzles and scopes
   are the same whatever the hold, and the right hand goes to it (`take_hold`): the arm by the two-bone solver, then
-  the fingers and thumb. A wrist that would bend further than `WRIST_BEND` (0.8 rad) swings the elbow out instead
-  (`ease_wrist`).
+  the fingers and thumb. A wrist that would bend further than `WRIST_BEND` (1.1 rad) swings the elbow out instead
+  (`ease_wrist`), by `ELBOW_SWING` (0.4 rad) at most, so it never comes up into the crosshair.
 - **The left hand** goes to the weapon's `grip` joint by the same solver (`lay_left`), so it stays on the gun through a
   blend, a flinch's spring, the aim and the twist. An arm too short for a long fore-end brings its shoulder forward, up
   to `SHOULDER_REACH` (5 cm).

@@ -156,8 +156,8 @@ describe('the soldiers presenter', () => {
     presenters.run(store.sampleAll(10), frame(10))
     expect(soldiers).toEqual([])
     expect(ape).toMatchObject({ dead: false, held: 2 })
-    // Place, yaw, pitch, hands in metres, grounded, under a canopy, dt.
-    expect(told).toEqual([[[1, 0.65, 0], 0.5, 0.1, { lx: -0.3, ly: -0.55, lz: -0.45, rx: 0.3, ry: 0.2, rz: -0.4, flags: 1 }, true, false, 1 / 60]])
+    // Place, yaw, pitch, hands in metres, grounded, under a canopy, dt, velocity.
+    expect(told).toEqual([[[1, 0.65, 0], 0.5, 0.1, { lx: -0.3, ly: -0.55, lz: -0.45, rx: 0.3, ry: 0.2, rz: -0.4, flags: 1 }, true, false, 1 / 60, [0, 0, 0]]])
   })
 })
 

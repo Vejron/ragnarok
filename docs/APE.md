@@ -152,6 +152,9 @@ ground as a knocked-down soldier does (`decay_knock`). It is up as soon
 as it has come to rest, and the hands take hold again. Both clients draw it as a ragdoll meanwhile, as
 they draw a soldier: [In the browser](#in-the-browser) and [On the Quest](#on-the-quest).
 
+**Falling** hurts an ape and knocks it down as [it does a soldier](SOLDIER.md#hitting-the-ground), judged by
+`APE_GRAVITY`; a grip caught on the way down saves it.
+
 ### Being one
 
 A player who joins with `ape=1` in the join query is an ape for good (`Player::ape`), and a
@@ -163,7 +166,7 @@ one. There is no button.
 - **On its hands wherever it can be.** Each tick the server puts a living ape that is on foot onto
   its hands (`Physics::become_ape`, its feet where they were), which is refused under a canopy, in
   water deep enough to swim in, and as a ghost. There it moves as a soldier does: it drops in
-  under a parachute steered by the stick, swims by the stick, and flies as a ghost. Landing,
+  under a parachute steered by the stick (drawn over it, and over the player's own head), swims by the stick, and flies as a ghost. Landing,
   wading out and taking shape again put it back on its hands the tick after.
 - **It holds what its slot says** (`Player::held`), aimed from its own eyes (`Player::eye`,
   `APE_EYE_HEIGHT`), so it fires, reloads, throws and bandages as anyone does.

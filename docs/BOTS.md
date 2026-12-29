@@ -200,6 +200,14 @@ People, civilians, zombies and whoever is in a vehicle never pass out.
 
 At a waypoint it stops half the time, for 1 to 4 s, to look about. One time in five it cuts out the next waypoint, and it walks on at a new pace. Surprised on patrol, it can take up to 0.6 s longer to react at skill 0.
 
+### Bailing out
+
+The bots in an aircraft that burns get out of it as anyone does, with its speed ([VEHICLES.md](VEHICLES.md)), and come down under parachutes (`bots/parachute.rs`), as does a bot that falls off anything high enough.
+
+- **Opening.** It falls for 0.5 to 1 s, each bot its own time, and opens the canopy if there are 10 m or more under it. Lower than that there is no time, and it hits the ground as [anyone falling does](SOLDIER.md#falling-and-the-parachute): from about 15 m up it dies.
+- **Steering.** It glides for where it was going, or for dry land to either side if that way ends in water, and stops gliding on 8 m over the ground or once it is there.
+- **Nothing else.** Its hands are on the lines, so it neither fights nor listens until it is down. One that is knocked down in the air cannot open a canopy.
+
 ## Vehicles
 
 A bot sees whoever is in a vehicle as it sees anyone (`bots::sighting`), and does not take the vehicle round them for a wall. What they are to it depends on how the crew sit (`VehicleDef::crew`):

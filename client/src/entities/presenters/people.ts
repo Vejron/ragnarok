@@ -106,7 +106,7 @@ export class Soldiers implements Presenter<Frame> {
       if (!ape) return
       ape.dead = dead
       ape.held = swimming ? 0 : (entity.flags?.held ?? 0)
-      ape.update([x, y, z], entity.heading?.yaw ?? 0, entity.look?.pitch ?? 0, entity.reach, grounded, stance === STANCE_CHUTE, frame.dt)
+      ape.update([x, y, z], entity.heading?.yaw ?? 0, entity.look?.pitch ?? 0, entity.reach, grounded, stance === STANCE_CHUTE, frame.dt, [velocity[0], entity.motion?.vy ?? 0, velocity[1]])
       if (!dead && !swimming) this.world.blobFoot(x, y, z)
       if (!dead) this.world.wade(id, x, y, z, Math.hypot(velocity[0], velocity[1]), frame.dt)
       return

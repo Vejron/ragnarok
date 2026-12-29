@@ -19,6 +19,7 @@
 //! by it (`doll`), and one just up from a knockdown eased out of how it lay as its gait poses it.
 
 use crate::ClientSim;
+use client_core::figure::canopy::{self, Canopy};
 use client_core::figure::far::{self, LOCAL, PLACED};
 use client_core::figure::gait::{Door, Figure, Op, Seat, Seen, Table};
 use client_core::figure::ik::{self, Ik, Posing, Told};
@@ -192,7 +193,13 @@ pub mod news {
     pub const DOLL_AT: usize = BONES + 1;
     pub const DOLL_TURN: usize = DOLL_AT + 3;
     pub const DOLL_PELVIS: usize = DOLL_TURN + 4;
-    pub const LEN: usize = DOLL_PELVIS + 3;
+    /// The parachute over it (`client_core::figure::canopy`), whether it was posed or not: which part of the model is
+    /// drawn (a stage, or `HEAP`), or -1 for none; where, metres, x, y, z; how it is turned, x, y, z, w; and its size.
+    pub const CANOPY: usize = DOLL_PELVIS + 3;
+    pub const CANOPY_AT: usize = CANOPY + 1;
+    pub const CANOPY_TURN: usize = CANOPY_AT + 3;
+    pub const CANOPY_SCALE: usize = CANOPY_TURN + 4;
+    pub const LEN: usize = CANOPY_SCALE + 1;
 }
 
 /// The most ops written for a soldier's bones a frame (`far::OP` numbers each).
@@ -235,6 +242,8 @@ pub struct People {
     doll_pose: Vec<Local>,
     /// The apes' rig and what is kept of each, once the ape's model is read (`setApe`).
     apes: Option<Apes>,
+    /// The apes' parachutes, by their keys; a soldier's is its gait's.
+    canopies: HashMap<u32, Canopy>,
 }
 
 /// A soldier as last drawn: whether it was posed into the far crowd's skin (whose pose `FarPoses`
@@ -493,8 +502,8 @@ impl People {
                 let laid = &figure.ops[square..figure.ops.len().min(square + MOST_OPS)];
                 poses.mix_gait(&figure.clips, &figure.ops[..square], pose);
                 let told = Told { ops: laid, ..Told::of(figure, near, true) };
-                let ground = ground.as_mut().map(|ground| &mut **ground as &mut dyn FnMut(f64, f64) -> f64);
-                lowered = ik.lay(layer, posing, &told, ground, pose);
+                let below = ground.as_mut().map(|ground| &mut **ground as &mut dyn FnMut(f64, f64) -> f64);
+                lowered = ik.lay(layer, posing, &told, below, pose);
                 // Just up from a ragdoll, it eases out of how the ragdoll left it, where it stands now.
                 if let Some(time) = figure.rising().filter(|_| !seated)
                     && let Some(carriage) = carriage
@@ -539,6 +548,8 @@ impl People {
         if figure.rising().is_none() {
             dolls.up(id);
         }
+        lie_canopy(&mut figure.canopy, ground);
+        write_canopy(news, &figure.canopy);
         write_news(news, figure, poling, written, lowered);
         news[news::HELD] = held(dolls, id);
         news[news::BONES] = if posed && bones { 1.0 } else { 0.0 };
@@ -765,10 +776,25 @@ impl People {
         true
     }
 
+    /// Moves ape `key`'s parachute on by `dt` seconds, and writes what is drawn of it in the news (`CANOPY`): the ape's
+    /// middle at (`x`, `y`, `z`), `stood` metres over its feet, facing `yaw`, going at (`vx`, `vy`, `vz`) m/s, `hung` from
+    /// its canopy or not, and if not, `grounded` or in the air.
+    #[wasm_bindgen(js_name = apeCanopy)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn ape_canopy(&mut self, key: u32, x: f64, y: f64, z: f64, stood: f64, yaw: f64, vx: f64, vy: f64, vz: f64, hung: bool, grounded: bool, dt: f64) {
+        let Self { canopies, ground, news, .. } = self;
+        let canopy = canopies.entry(key).or_default();
+        let at = [x, y - stood + canopy::APE_SHOULDERS, z];
+        canopy.update(&canopy::Under { at, yaw, velocity: [vx, vy, vz], hung, ground: grounded.then_some(y - stood), afloat: false }, dt);
+        lie_canopy(canopy, ground);
+        write_canopy(news, canopy);
+    }
+
     /// Forgets ape `key`: its ragdoll, its body lying, and the pose it offered.
     #[wasm_bindgen(js_name = forgetApe)]
     pub fn forget_ape(&mut self, key: u32) {
         self.dolls.forget(key | APE);
+        self.canopies.remove(&key);
         if let Some(apes) = self.apes.as_mut() {
             apes.kept.remove(&key);
         }
@@ -833,6 +859,7 @@ impl People {
             kept: Vec::new(),
             doll_pose: Vec::new(),
             apes: None,
+            canopies: HashMap::new(),
         }
     }
 }
@@ -868,6 +895,27 @@ fn op_numbers(op: &Op) -> [f32; far::OP] {
         Op::Square { hips, pelvis, share } => [far::SQUARE, hips as f32, pelvis as f32, share as f32, 0.0],
         Op::Scale { joint, scale } => [far::SCALE, joint as f32, scale[0] as f32, scale[1] as f32, scale[2] as f32],
         Op::Place { joint, at } => [far::PLACE, joint as f32, at[0] as f32, at[1] as f32, at[2] as f32],
+    }
+}
+
+/// The ground a canopy is told it falls on, where the browser knows it.
+fn lie_canopy(canopy: &mut Canopy, ground: &mut Option<Box<dyn FnMut(f64, f64) -> f64>>) {
+    if let (Some([x, z]), Some(ground)) = (canopy.falls_to(), ground) {
+        let height = ground(x, z);
+        if !height.is_nan() {
+            canopy.lies_on(height);
+        }
+    }
+}
+
+/// Writes what is drawn of `canopy` into `out` (`news::CANOPY`).
+fn write_canopy(out: &mut [f64], canopy: &Canopy) {
+    let shown = canopy.shown();
+    out[news::CANOPY] = shown.map_or(-1.0, |shown| shown.part as f64);
+    if let Some(shown) = shown {
+        out[news::CANOPY_AT..news::CANOPY_AT + 3].copy_from_slice(&shown.at);
+        out[news::CANOPY_TURN..news::CANOPY_TURN + 4].copy_from_slice(&shown.turn);
+        out[news::CANOPY_SCALE] = shown.scale;
     }
 }
 

@@ -296,7 +296,7 @@ fn the_soldiers_rig_is_read_from_its_file_with_a_skeleton_from_the_hips_out_and_
     assert!(rig.joints.len() > 30 && rig.joint("head").is_some() && rig.joint("hand_R").is_some());
     assert_eq!(rig.joints[0].parent, None);
     assert!(rig.joints.iter().enumerate().all(|(at, joint)| joint.parent.is_none_or(|parent| parent < at)));
-    for name in ["idle", "walk_fwd", "run_fwd", "free_idle", "crouch_idle", "crawl_fwd", "chute", "freefall", "swim_fwd", "sit"] {
+    for name in ["idle", "walk_fwd", "run_fwd", "free_idle", "crouch_idle", "crawl_fwd", "chute", "surrender", "freefall", "swim_fwd", "sit"] {
         let clip = &rig.clips[rig.clip(name).unwrap_or_else(|| panic!("no clip {name}"))];
         assert!(clip.duration > 0.1 && clip.tracks.iter().any(|track| track.rotation.is_some()), "{name}");
     }

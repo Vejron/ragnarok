@@ -16,7 +16,7 @@ export class Apes {
     if (!this.troop.asset) return null
     let ape = this.all.get(id)
     if (!ape) {
-      ape = new Ape(this.troop)
+      ape = new Ape(this.troop, id)
       this.all.set(id, ape)
     }
     this.drawnIds.add(id)

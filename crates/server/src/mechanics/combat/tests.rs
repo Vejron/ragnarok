@@ -650,14 +650,17 @@ fn an_aimed_ak5_shot_leaves_the_eye_along_the_look_as_its_scope_shows() {
         press(&mut game, shooter, &mut seq, BUTTON_ALT, 0, 0.0);
     }
     assert!(hp_of(&game, target) < PLAYER_MAX_HP, "straight ahead of the eye");
-    // Where the over-the-shoulder crosshair would find one, off to the side: missed.
-    let (mut game, shooter, target, mut seq, _) = duel();
-    press(&mut game, shooter, &mut seq, BUTTON_ALT | BUTTON_FIRE, 0, AIM_20M);
-    for _ in 0..12 {
-        press(&mut game, shooter, &mut seq, BUTTON_ALT, 0, AIM_20M);
+    // Off to the side, where only the over-the-shoulder crosshair is on their arm: missed aimed, hit from the hip.
+    for (aim, hit) in [(BUTTON_ALT, false), (0, true)] {
+        let (mut game, shooter, target, mut seq, _) = duel();
+        game.world.entities.get_mut::<Player>(target).unwrap().character.position = [100.0 + 2.0 * ON_FOOT_SHOULDER, STANDING_Y, -20.0];
+        hold(&mut game, shooter, &mut seq, 0.0, 0, MAX_REWIND_TICKS + 1);
+        press(&mut game, shooter, &mut seq, aim | BUTTON_FIRE, 0, AIM_20M);
+        for _ in 0..12 {
+            press(&mut game, shooter, &mut seq, aim, 0, AIM_20M);
+        }
+        assert_eq!(hp_of(&game, target) < PLAYER_MAX_HP, hit, "on the shoulder's line, aim held: {}", !hit);
     }
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
-    assert_eq!(hp_of(&game, target), PLAYER_MAX_HP, "on the shoulder's line");
 }
 
 #[test]

@@ -86,7 +86,8 @@ scene:
 | Contact shadows | `contact.ts` | Blob shadows, [below](#contact-shadows-contact). |
 | Gunsight | `gunsight.ts` | A gunner's reticle, an overlay laid on the camera. |
 
-The camera is a 75° perspective camera, near 0.25 m, far 2000 m, with reversed depth (the near plane
+The camera is a perspective camera, 65° up and down (50.5° behind the shoulder on foot,
+[SOLDIER.md](SOLDIER.md#behind-the-shoulder)), near 0.25 m, far 2000 m, with reversed depth (the near plane
 maps to 1, so distant geometry keeps its precision). `Scene.follow` orbits it behind a target by
 yaw and pitch (over the right shoulder on foot, further back per vehicle); `aimFrom` is the gunner's
 view along a barrel. Both clamp it above the terrain via `groundAt`, and both move the sun so the
@@ -671,7 +672,7 @@ shadow map is too coarse to ground small objects; the blob darkens the spot righ
 `Renderer.scopeView` is a second view of the scene, drawn while it is set: what the lens of a gun's
 scope shows ([PEOPLE.md](PEOPLE.md#scopes)). It is modelled on the water's reflection.
 
-- **One view, 512 pixels square** (`SCOPE_SIZE`), multisampled and resolved in its pass into
+- **One view, 768 pixels square** (`SCOPE_SIZE`), multisampled and resolved in its pass into
   `Renderer.scopePicture`, which the lens's material samples. The pass runs between the reflection and
   the main pass, with its own frame block and scene group, and is left out whole while no view is set.
 - **Its own draw lists.** `consider` tests each `'world'` mesh against the scope's frustum too

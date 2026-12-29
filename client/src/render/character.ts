@@ -612,8 +612,7 @@ export class Character implements FarFigure {
     this.farSkin = new Float32Array(this.farBones.length * 16)
     this.farColours = [this.outfit.color, this.kit.color, this.skin.color]
 
-    this.canopy = new Canopy(colorFor(id))
-    this.object.add(this.canopy.root)
+    this.canopy = new Canopy(crowd.root, this.color)
 
     this.neck = this.object.getObjectByName('neck') ?? null
     this.lowerLimbs = ['forearm_L', 'forearm_R', 'shin_L', 'shin_R'].map((name) => this.object.getObjectByName(name) ?? null)
@@ -755,11 +754,11 @@ export class Character implements FarFigure {
     const news = gait.news()
     this.hear(news)
     this.sync(news)
+    this.canopy.show(news)
     if (!this.shown || this.gibbed) return this.unlayer()
     // A ragdoll poses it (`driveRagdoll`), or a body lies as its ragdoll left it; nothing here does.
     const held = news[NEWS_HELD]!
     if (held !== 0) {
-      this.canopy.update(false, dt)
       if (held === DOLL_MOVING || near) this.drawNear()
       else if (!this.far) this.settle(true)
       return this.unlayer()
@@ -776,7 +775,6 @@ export class Character implements FarFigure {
       return
     }
     dt = news[NEWS_DT]!
-    this.canopy.update(chute && !this.down && !this.limp, dt)
     this.showNews(news)
     this.layOn(gait, news, near, news[NEWS_BONES] === 1)
     this.showArmsOnly(news[NEWS_ARMS_ONLY] === 1)
@@ -803,6 +801,7 @@ export class Character implements FarFigure {
     const news = gait.news()
     this.hear(news)
     this.sync(news)
+    this.canopy.show(news)
     if (!this.shown || this.gibbed) return this.unlayer()
     if (posed) {
       this.showNews(news)
@@ -971,10 +970,10 @@ export class Character implements FarFigure {
 
   /**
    * Whether the far crowd can draw it: it only draws the model's own meshes, so not with skis, a
-   * backpack, a parcel, a club, a disc, a lit headlamp or an open canopy, made apart from the model.
+   * backpack, a parcel, a club, a disc or a lit headlamp, made apart from the model.
    */
   private get farDrawable() {
-    return !this.onSkis && !this.backpack?.visible && !this.bag?.visible && !this.club?.visible && !this.disc?.visible && !this.lampOn && !this.canopy.root.visible
+    return !this.onSkis && !this.backpack?.visible && !this.bag?.visible && !this.club?.visible && !this.disc?.visible && !this.lampOn
   }
 
   /** Adds itself to the far crowd for this frame (`FarFigure`), where it is now, in the pose it was last given. */

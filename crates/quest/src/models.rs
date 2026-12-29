@@ -751,6 +751,8 @@ pub struct Models {
     pub apes: Option<Apes>,
     /// The flags and emblems of a battle's sides; `None` if their file could not be read.
     pub colours: Option<crate::colours::Colours>,
+    /// The parachutes; `None` if their file could not be read.
+    pub chutes: Option<crate::chutes::Shapes>,
 }
 
 impl Models {
@@ -965,9 +967,16 @@ impl Models {
                 None
             }
         };
+        let chutes = match crate::chutes::Shapes::load(engine, dir) {
+            Ok(chutes) => Some(chutes),
+            Err(error) => {
+                log::warn!("no parachute is drawn: {error:#}");
+                None
+            }
+        };
         let read = shapes.len() + people.as_ref().map_or(0, |people| people.outfits.len());
         log::info!("{read} of {} models read", MODELS.len());
-        Self { shapes, people, apes, colours }
+        Self { shapes, people, apes, colours, chutes }
     }
 
     /// The soldier's file: its rig, the outfit of each kind that is a person, and every weapon.

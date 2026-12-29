@@ -68,7 +68,7 @@ export interface ScopeView {
   camera: PerspectiveCamera
 }
 /** A scope's picture is this many pixels a side, whatever the screen's size. */
-export const SCOPE_SIZE = 512
+export const SCOPE_SIZE = 768
 /**
  * Casters smaller than this, metres of bounding radius, are left out of the far shadows' height map: what
  * they shade is far off, and there they would cost draws and show as nothing.

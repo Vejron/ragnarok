@@ -381,6 +381,14 @@ pub const CHUTE_BACK: f32 = 3.0;
 pub const CHUTE_SIDE: f32 = 8.0;
 /// How much of the gap to the wanted glide velocity is closed each tick: a canopy turns lazily.
 pub const CHUTE_STEER: f32 = 0.03;
+/// Where the canopy's risers leave the shoulders, metres over the feet, and where the fists are closed on them from
+/// there, metres: out to each side, up and ahead. The model of the canopy and the pose under it are built to these.
+pub const CHUTE_HARNESS: f32 = 1.4;
+pub const CHUTE_GRIP: [f32; 3] = [0.26, 0.36, 0.1];
+/// Falling (SOLDIER.md#falling-and-the-parachute). A landing as hard as a fall from this high, metres, hurts and knocks
+/// down, evenly more the higher it was, up to all of a soldier's health from `FALL_FULL_HEIGHT`.
+pub const FALL_SAFE_HEIGHT: f32 = 6.0;
+pub const FALL_FULL_HEIGHT: f32 = 15.0;
 /// Respawns drop in from this far above the ground, metres, with the canopy open.
 pub const SPAWN_ALTITUDE: f32 = 100.0;
 
@@ -1043,9 +1051,9 @@ pub const PRONE_EYE_AHEAD: f32 = 0.75;
 pub const CROP_HEIGHT: f32 = 1.3;
 
 /// The on-foot camera sits behind a pivot this far to the right of the capsule centre and this far
-/// above it. The server rebuilds the camera ray from it, so a shot lands where the crosshair is.
-/// Mirrors `ON_FOOT_SHOULDER` and `ON_FOOT_HEIGHT` in the client.
-pub const ON_FOOT_SHOULDER: f32 = 0.6;
+/// above it, metres: beside the head. The server rebuilds the camera ray from it, so a shot lands where
+/// the crosshair is.
+pub const ON_FOOT_SHOULDER: f32 = 0.3;
 pub const ON_FOOT_HEIGHT: f32 = 0.6;
 
 /// Building with bricks (`ITEM_BRICKS`, `crate::construct`). Fire puts a cube where the crosshair ray

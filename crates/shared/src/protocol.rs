@@ -129,7 +129,7 @@ pub const FLAG_SIREN: u8 = FLAG_DEAD;
 pub const FLAG_WRECKED: u8 = FLAG_CROUCHING;
 
 /// Weapons, as named in shot and kill events.
-/// The AK5, and what an unarmed death (a fall) is credited to.
+/// The AK5, and what an unarmed death (out of the world) is credited to.
 pub const WEAPON_RIFLE: u8 = 0;
 pub const WEAPON_SHELL: u8 = 1;
 pub const WEAPON_ROCKET: u8 = 2;
@@ -217,6 +217,8 @@ pub const WEAPON_GMLRS: u8 = 43;
 /// a kill.
 pub const WEAPON_SMASH: u8 = 44;
 pub const WEAPON_K98: u8 = 45;
+/// Hitting the ground too fast. Only ever the weapon of a kill or of a hurt, with no killer.
+pub const WEAPON_FALL: u8 = 46;
 
 /// `ClientHands::flags` and `replicated::Titan::flags` bits: a hand is closed (it holds what it closes
 /// on), and a hand is being moved by its pilot (otherwise it hangs).

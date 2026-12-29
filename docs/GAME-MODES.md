@@ -786,7 +786,7 @@ On skis, all speed is in `Character::knock`, so ragdolls launch at the skier's s
 
 **Climbing.** Steeper than 12° along the skis a push turns into a herringbone (the Swedish *saxning*): each step gets the skier up at a steady pace, slower the steeper it is, up to 30° at a walk and 42° with run held, which costs stamina. Past that, or winded, nothing holds and they slip back. On screen the skis splay into a V and lie on the hill, while the body stays up over them.
 
-**Falls** are found inside the sim step, so they are predicted, and do no damage: skis too far across the direction of travel for 0.2 s at speed (speed × angle over `SKI_EDGE`), a landing harder than `SKI_LANDING`, a landing with the skis over 30° off the direction of travel (`bad_landing`), or being stopped short by something.
+**Falls** are found inside the sim step, so they are predicted, and do no damage unless the slope is met [as hard as a fall from over 6 m](SOLDIER.md#hitting-the-ground): skis too far across the direction of travel for 0.2 s at speed (speed × angle over `SKI_EDGE`), a landing harder than `SKI_LANDING`, a landing with the skis over 30° off the direction of travel (`bad_landing`), or being stopped short by something.
 
 **In the air.** A skier leaves the ground when it falls away faster than the legs can follow (`over_crest`): the climb rate at their speed drops by `SKI_CREST_DROP` over a look `SKI_CREST_LOOK` ahead, felt by a second ray from `SKI_CREST_SPEED` up. So a bump throws the fast and not the slow, with the climb it gave them, and a jump on the way up a crest adds to it. Gravity on a skier in the air is the lighter `SKI_AIR_GRAVITY`, and drag still acts, less in a tuck.
 

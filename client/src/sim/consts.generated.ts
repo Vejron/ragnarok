@@ -529,6 +529,20 @@ export const CHUTE_SIDE = 8.0
 /** How much of the gap to the wanted glide velocity is closed each tick: a canopy turns lazily. */
 export const CHUTE_STEER = 0.03
 
+/**
+ * Where the canopy's risers leave the shoulders, metres over the feet, and where the fists are closed on them from
+ * there, metres: out to each side, up and ahead. The model of the canopy and the pose under it are built to these.
+ */
+export const CHUTE_HARNESS = 1.4
+export const CHUTE_GRIP = [0.26, 0.36, 0.1] as const
+
+/**
+ * Falling (SOLDIER.md#falling-and-the-parachute). A landing as hard as a fall from this high, metres, hurts and knocks
+ * down, evenly more the higher it was, up to all of a soldier's health from `FALL_FULL_HEIGHT`.
+ */
+export const FALL_SAFE_HEIGHT = 6.0
+export const FALL_FULL_HEIGHT = 15.0
+
 /** Respawns drop in from this far above the ground, metres, with the canopy open. */
 export const SPAWN_ALTITUDE = 100.0
 
@@ -1543,10 +1557,10 @@ export const CROP_HEIGHT = 1.3
 
 /**
  * The on-foot camera sits behind a pivot this far to the right of the capsule centre and this far
- * above it. The server rebuilds the camera ray from it, so a shot lands where the crosshair is.
- * Mirrors `ON_FOOT_SHOULDER` and `ON_FOOT_HEIGHT` in the client.
+ * above it, metres: beside the head. The server rebuilds the camera ray from it, so a shot lands where
+ * the crosshair is.
  */
-export const ON_FOOT_SHOULDER = 0.6
+export const ON_FOOT_SHOULDER = 0.3
 export const ON_FOOT_HEIGHT = 0.6
 
 /**

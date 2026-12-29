@@ -7,13 +7,13 @@ import {
   NEWS_ORIENTATION, NEWS_RAISED, NEWS_READY, NEWS_SHOWN, NEWS_PACK_Y, NEWS_PARCEL_Z, NEWS_ARMS_ONLY, NEWS_HERRING,
   NEWS_SKI_RISE, NEWS_CROUCH, NEWS_PHASE, NEWS_POLES, NEWS_RELOAD, NEWS_RISING, NEWS_DT, NEWS_OPS, NEWS_STEPS,
   NEWS_HANDLINGS, NEWS_LOWERED, NEWS_STEP, NEWS_HANDLING, NEWS_HELD, NEWS_BONES, NEWS_DOLL_AT, NEWS_DOLL_TURN,
-  NEWS_DOLL_PELVIS, NEWS_LEN, APE as APE_KEY, MOST_OPS as BONE_OPS,
+  NEWS_DOLL_PELVIS, NEWS_CANOPY, NEWS_CANOPY_AT, NEWS_CANOPY_TURN, NEWS_CANOPY_SCALE, NEWS_LEN, APE as APE_KEY, MOST_OPS as BONE_OPS,
 } from '@/sim/layout/people.generated'
 export {
   NEWS_OFFSET, NEWS_ORIENTATION, NEWS_RAISED, NEWS_READY, NEWS_SHOWN, NEWS_PACK_Y, NEWS_PARCEL_Z, NEWS_ARMS_ONLY,
   NEWS_HERRING, NEWS_SKI_RISE, NEWS_CROUCH, NEWS_PHASE, NEWS_POLES, NEWS_RELOAD, NEWS_RISING, NEWS_DT, NEWS_OPS,
   NEWS_STEPS, NEWS_HANDLINGS, NEWS_LOWERED, NEWS_STEP, NEWS_HANDLING, NEWS_HELD, NEWS_BONES, NEWS_DOLL_AT,
-  NEWS_DOLL_TURN, NEWS_DOLL_PELVIS, APE as APE_KEY,
+  NEWS_DOLL_TURN, NEWS_DOLL_PELVIS, NEWS_CANOPY, NEWS_CANOPY_AT, NEWS_CANOPY_TURN, NEWS_CANOPY_SCALE, APE as APE_KEY,
 } from '@/sim/layout/people.generated'
 
 /** How many numbers an op laid on the bones is, as `client_core::figure::far` has them: what it is and four numbers of its own. */
@@ -253,6 +253,15 @@ export class People {
   /** Eases ape `key`'s pose `locals`, just up from a ragdoll, out of how the ragdoll left it. Whether it is easing. */
   apeEase(key: number, at: { x: number; y: number; z: number }, turn: { x: number; y: number; z: number; w: number }, locals: Float32Array): boolean {
     return this.wasm.apeEase(key, at.x, at.y, at.z, turn.x, turn.y, turn.z, turn.w, locals)
+  }
+
+  /**
+   * Moves ape `key`'s parachute on by `dt` seconds, and has the news say what is drawn of it: the ape's middle at `at`,
+   * `stood` metres over its feet, facing `yaw`, going at `velocity` m/s, `hung` from it or not, and `grounded`.
+   */
+  apeCanopy(key: number, at: readonly number[], stood: number, yaw: number, velocity: readonly number[], hung: boolean, grounded: boolean, dt: number): Float64Array {
+    this.wasm.apeCanopy(key, at[0]!, at[1]!, at[2]!, stood, yaw, velocity[0]!, velocity[1]!, velocity[2]!, hung, grounded, dt)
+    return this.news()
   }
 
   /** Ape `key` respawned, or (`forgetApe`) is gone. */

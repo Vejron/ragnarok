@@ -312,7 +312,7 @@ impl Game {
 }
 
 /// A standing player (or one flying a drone, kneeling over the controls), or a swimming one, with
-/// their eyes `under` the water or not. A swimmer's gun is put away.
+/// their eyes `under` the water or not. A swimmer's gun is put away, as is that of one under a canopy.
 fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
     let c = &player.character;
     let mut flags = 0;
@@ -325,8 +325,8 @@ fn soldier(player: &Player, alive: bool, under: bool) -> Replicated {
     if (player.input.buttons() & BUTTON_CROUCH != 0 && !c.swimming) || player.seat.is_some() || player.lift.is_some() {
         flags |= FLAG_CROUCHING;
     }
-    // A swimmer's hands are empty: what they hold is put away.
-    let held = if c.swimming { 0 } else { player.held().item };
+    // A swimmer's hands are empty, and so are they but for the lines under a canopy: what they hold is put away.
+    let held = if c.swimming || c.chute { 0 } else { player.held().item };
     if alive && player.input.buttons() & BUTTON_ALT != 0 && shared::items::fills_hands(held) {
         flags |= FLAG_AIMING;
     }

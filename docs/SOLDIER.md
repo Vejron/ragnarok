@@ -1,7 +1,7 @@
 # The soldier
 
 The rules of a soldier's body, as the server runs them and the client predicts them: what a hit does by
-where it lands, being knocked down, swimming and drowning, coming back as a ghost, and the first-person
+where it lands, being knocked down, falling and the parachute, swimming and drowning, coming back as a ghost, and the first-person
 view and gyro aim. How the soldier is modelled, animated and thrown as a ragdoll is
 [PEOPLE.md](PEOPLE.md). An ape is a soldier in another mode ([APE.md](APE.md)).
 
@@ -156,6 +156,7 @@ is knocked down as well ([APE.md](APE.md#the-movement)).
   health at 25 m/s (90 km/h): about 6 % at 30 km/h, 30 % at 54 km/h and 60 % at 72 km/h.
 - **Bailing out** of a four-wheeled car faster than `BAIL_SPEED` (6 m/s) throws the soldier out at its
   speed and knocks them down for as long as that speed would ([VEHICLES.md](VEHICLES.md)).
+- **Hitting the ground too fast** ([below](#falling-and-the-parachute)).
 - An open canopy is lost. A soldier lying prone is stood up to be thrown.
 
 | Blast (damage radius, knock at the centre) | Knocked down out to |
@@ -183,6 +184,54 @@ and bots alike:
 On the wire, `flags.stance` is `STANCE_DOWN` while they lie, and leaves it as they start to get up; the owner's
 `vitals.down` carries the ticks left for prediction; and `motion` carries the throw, which launches the
 ragdoll and draws it along.
+
+## Falling and the parachute
+
+### Hitting the ground
+
+A landing is judged by its speed, as the height it is a fall from (`shared::movement::fall_share`): a canopy
+opened late, or a jump off a moving lift, counts for how hard the ground is really met.
+
+| As hard as a fall from | A person | A bot, a zombie, a civilian |
+|---|---|---|
+| under 6 m (`FALL_SAFE_HEIGHT`) | Nothing | Nothing |
+| 6 to 15 m | Knocked down, and loses from nothing to all but one of 150 health, evenly by height | The same, up to all of it |
+| 15 m (`FALL_FULL_HEIGHT`) and up | Knocked down, left with 1 health | Dies |
+
+- **Where it is found:** in the sim step (`Physics::step_character`), which knocks them down, so both clients
+  predict it. The server takes the health (`fallen` in `mechanics/movement.rs`), as `WEAPON_FALL`. A fall never
+  kills a person, however hurt they were.
+- **On skis** only the speed into the slope counts, so a steep landing after a long jump is soft.
+- **Water** deep enough to swim in breaks any fall.
+- **An ape** is judged by its own lighter gravity, when its body or an open hand lands. A grip on a wall or a
+  trunk saves it. Its fall is capped at `APE_MAX_SPEED` (12 m/s), which costs it about 22 health at the most.
+
+### Under a canopy
+
+G opens the parachute in the air and cuts it away again; landing shuts it. It comes down at `CHUTE_DESCENT`
+(5 m/s) and glides at up to `CHUTE_FORWARD` (15 m/s): forward glides, back brakes. Everybody joins the game
+under one, from `SPAWN_ALTITUDE` (100 m).
+
+- **Both hands are on the lines,** so a soldier under a canopy can use nothing: the server refuses every item
+  (`use_item`), `flags` carries no held item, and the client predicts no shot, aim or swing. The hotbar
+  selection is kept, and the gun is back in hand on the ground.
+- **Out of an aircraft in the air** they keep its speed, up to `KNOCK_MAX_SPEED` along and as much up or down
+  (`alight_at` in `mechanics/vehicles.rs`). Bots jump too ([BOTS.md](BOTS.md#bailing-out)).
+
+### How it is drawn
+
+The parachute is a ram-air wing of nine cells, every other one in its owner's colour (`parachute.glb`, built by
+`tools/vehicles/build_parachute.py`). Both clients can only move, turn and scale a whole model, so the wing
+filling is a flip-book of four modelled stages, each with its lines, and a heap for the ground.
+
+`client_core::figure::canopy` moves it for both clients: it streams up and fills in under a second, breathes,
+leads into a turn with a bank and pitches as the glide changes. Cut away, it drifts off. Landed under, it falls behind,
+lies as a heap and sinks out of sight. The body hangs in the `chute` clip, its fists on the toggles
+(`CHUTE_GRIP`), swings under the wing from where the risers leave the shoulders (`CHUTE_HARNESS`), and follows
+the wing round rather than the look, which only the head does ([PEOPLE.md](PEOPLE.md)).
+
+The lines are left out past 120 m. In the browser's third person the view eases back to `CANOPY_DISTANCE`
+(9 m) and up by `CANOPY_RISE` to take in the whole wing.
 
 ## Swimming
 
@@ -355,6 +404,18 @@ The server side is `crates/server/src/mechanics/ghosts.rs` (the `Ghost` componen
 taking shape, the drop); `combat.rs` raises a due player as a ghost (`ghosts::haunts`) instead of placing
 them at a spawn.
 
+## Behind the shoulder
+
+In third person on foot the camera sits `ON_FOOT_DISTANCE` (2.5 m) behind a pivot beside the soldier's
+head, `ON_FOOT_SHOULDER` (0.3 m) to the right of the capsule's centre and `ON_FOOT_HEIGHT` (0.6 m) over it,
+and looks along the look (`Scene.overShoulder`). Its lens is `ON_FOOT_FOV`, 50.5° up and down, which is 80°
+across a 16:9 screen. Aiming a gun keeps the lens and brings the camera in to `AIM_DISTANCE_SCALE` (0.7) of
+the distance. Skiing fast widens it. The server builds the crosshair's ray from the same pivot.
+
+Every other view has the wider lens of `DEFAULT_FOV` (65°), and `AIM_FOV` (50°) with a gun aimed: the seats,
+a passenger's own guns with them, first person, and on foot while the phone is up or the camera follows a
+golf ball or a disc. The view round a scope on foot is `AIM_FOV` too. `Cameras.zoom` picks the lens.
+
 ## First person
 
 B switches the whole game between third and first person, on foot and in every seat. The choice is
@@ -440,7 +501,7 @@ seats shows its inside, its wheel and its instruments ([VEHICLES.md](VEHICLES.md
 ### The server's side
 
 On foot the server builds the crosshair's ray from the pivot behind the right shoulder (`Player::pivot`),
-which from the eye would put shots 0.6 m right of the crosshair up close. So the client holds
+which from the eye would put shots 0.3 m right of the crosshair up close. So the client holds
 `BUTTON_FIRST_PERSON` in its input while in first person, and the server acts on it:
 
 - `combat::aim` treats it as it does a scope: the shot leaves the eye (the head, in a seat) along the

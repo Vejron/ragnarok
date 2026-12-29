@@ -179,6 +179,13 @@ describe('camera rigs', () => {
     expect(cameras.zoom(loiter, true, false, false, false)).toBe('fpv')
   })
 
+  it('leave a passenger the lens they had when the one on foot is another, aiming or not', () => {
+    const { cameras } = rigged()
+    const riding = seatView(KIND_JEEP, 1)
+    expect([false, true].map((aiming) => cameras.zoom(null, aiming, false, false, aiming, true))).toEqual(['foot', 'foot'])
+    expect([false, true].map((aiming) => cameras.zoom(riding, aiming, false, false, aiming))).toEqual(['none', 'aim'])
+  })
+
   it('sit behind a gun whose model has none yet as behind the vehicle, and aim once it has', () => {
     const { views, input, cameras } = rigged()
     cameras.seated(seated(KIND_TANK, 1, { ride: placed(KIND_TANK, 0.3) }), 1)

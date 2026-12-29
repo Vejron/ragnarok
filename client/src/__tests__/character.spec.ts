@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { Color, Matrix4, Quaternion, SkinnedMesh, Vector3 } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { Character, Crowd, MAG_IN, parseCharacter } from '@/render/character'
-import { boxOf, posed } from './helpers'
+import { CANOPY_MODEL } from '@/render/canopy'
+import { boxOf, posed, readModels } from './helpers'
 import { colorFor } from '@/profile'
 import { ITEM_AK5, ITEM_BANDAGE, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER } from '@/sim/items'
 import { PERSON, pickPerson } from '@/render/looks'
@@ -354,6 +355,21 @@ describe('Character coming alive', () => {
     expect(person.blend.get('chute')).toBeGreaterThan(0.9)
     fly(person, -30, false)
     expect(person.blend.get('freefall')).toBeGreaterThan(0.9)
+    c.dispose()
+  })
+
+  it('is drawn under a whole wing, which is gone some seconds after landing', async () => {
+    readModels(CANOPY_MODEL)
+    const c = await crowd()
+    const person = new Character(c, 1)
+    const wing = () => {
+      const root = c.root.getObjectByName('heap')?.parent
+      return root?.visible ? root.children.filter((node) => node.visible).map((node) => node.name).sort() : []
+    }
+    fly(person, -5, true, 2)
+    expect(wing()).toEqual(['lines_3', 'stage_3'])
+    for (let t = 0; t < 8; t += 1 / 60) person.update([0, 100, 0], 0, 0, 0, true, 1 / 60)
+    expect(wing()).toEqual([])
     c.dispose()
   })
 

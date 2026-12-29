@@ -192,6 +192,11 @@ export class ModelFile {
     private readonly parse: (data: ArrayBuffer) => Node = (data) => parseModel(data, plainMaterial, { merge: true }),
   ) {}
 
+  /** Whether it can be cloned yet. */
+  get loaded() {
+    return this.node !== null
+  }
+
   readonly load = async () => {
     const url = assetUrl(`models/${this.file}.glb`)
     const response = await fetch(url)
