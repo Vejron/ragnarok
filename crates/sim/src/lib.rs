@@ -40,7 +40,7 @@ pub const RULES: u32 = include!(concat!(env!("OUT_DIR"), "/rules.rs"));
 /// A collider of the static world, as `tree_collider` and `fences::piece_collider` build them.
 pub use rapier3d::prelude::Collider;
 pub use ragdoll::{PARTS as RAGDOLL_PARTS, POSE_FLOATS as RAGDOLL_POSE_FLOATS, Ragdolls, SEGMENT_FLOATS as RAGDOLL_SEGMENT_FLOATS};
-pub use vehicle::{Breach, CarCondition, CarControls, CarImpact, CarMotion, CarPose, Contact, GiantPart, Hand, LIMB_GROUP, Limb, LimbsPose, Strike, breach, breach_velocity, half_extents, hull_mass};
+pub use vehicle::{Breach, CarCondition, CarControls, CarImpact, CarMotion, CarPose, Contact, GiantPart, Hand, LIMB_GROUP, Limb, LimbsPose, Strike, breach, breach_velocity, drop_drift, half_extents, hull_mass};
 
 /// A destructible piece of the static world: a building, a tree, a piece of a fence or wall
 /// (`shared::world::line_pieces`) or a tombstone, by tile and index.

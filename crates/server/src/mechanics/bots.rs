@@ -31,7 +31,7 @@ mod senses;
 mod tokens;
 mod wounded;
 
-pub use airfield::{Mission, Stage, Task};
+pub use airfield::{Mission, Run, Stage, Task};
 pub use crew::road_route;
 pub use grenade::Toss;
 pub use operator::Operator;
@@ -776,6 +776,8 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     if let Some(seat) = player.seat {
         // A crewman works its seat, an operator its drone; anyone else just rides.
         return match bot.crew {
+            // Until what they are in is down there is nothing to do.
+            _ if super::airdrop::in_the_air(world, seat.vehicle) => idle,
             _ if seat.remote && bot.operator.is_some() => operator::fly(world, id, bot, seat.vehicle, idle),
             Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, dt),
             _ => idle,

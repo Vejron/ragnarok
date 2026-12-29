@@ -6,7 +6,7 @@
 use super::*;
 use platoon::{State, in_line, out_from};
 use shared::airfield::STANDS;
-use shared::consts::KIND_PE2;
+use shared::consts::{KIND_CARGO_PLANE, KIND_PE2};
 
 /// The vehicles of every garrison.
 const VEHICLES: [u8; 2] = [KIND_PBV, KIND_RG32];
@@ -40,6 +40,8 @@ pub fn garrisoned(army: &Army, checkpoints: usize) -> usize {
     let pilots: usize = STANDS.iter().map(|stand| match stand.kind {
         KIND_PLANE => 1,
         KIND_PE2 => 2,
+        // Its pilot, and the squad it drops.
+        KIND_CARGO_PLANE => 1 + airdrop::SQUAD,
         _ => 0,
     }).sum();
     army.soldiers() + checkpoints * (riders + WALKERS[1]) + 2 * TANKS[1] + pilots + HEADQUARTERS

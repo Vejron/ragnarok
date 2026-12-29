@@ -208,11 +208,11 @@ fn boarding_point(kind: u8, pose: &CarPose) -> [f32; 3] {
 }
 
 /// The last seat of `seats` with a bot in it that gives it up for player `id`, one of its own side.
-fn yielding(world: &World, seats: &Seats, id: u32) -> Option<usize> {
+fn yielding(world: &World, vid: u32, seats: &Seats, id: u32) -> Option<usize> {
     if world.entities.has::<Bot>(id) {
         return None;
     }
-    (0..seats.len()).rev().find(|&index| seats[index].is_some_and(|rider| world.entities.has::<Bot>(rider) && super::combat::same_team(world, id, rider)))
+    (0..seats.len()).rev().filter(|&index| !super::airdrop::kept(world, vid, index)).find(|&index| seats[index].is_some_and(|rider| world.entities.has::<Bot>(rider) && super::combat::same_team(world, id, rider)))
 }
 
 pub fn board(world: &mut World, id: u32) {
@@ -233,7 +233,8 @@ pub fn board(world: &mut World, id: u32) {
         if world.battle.is_some() && world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| !super::combat::same_team(world, id, rider))) {
             continue;
         }
-        let Some(free) = world.entities.get::<Seats>(vid).and_then(|seats| seats.free().or_else(|| yielding(world, seats, id))) else { continue };
+        let free = |seats: &Seats| if super::airdrop::kept(world, vid, 0) { seats.free_from(1) } else { seats.free() };
+        let Some(free) = world.entities.get::<Seats>(vid).and_then(|seats| free(seats).or_else(|| yielding(world, vid, seats, id))) else { continue };
         let Some(pose) = world.physics.car_pose(vid) else { continue };
         // A car of the traffic has its driver in it, who is dragged out: not while it is driving.
         if world.entities.has::<super::traffic::TrafficCar>(vid) && pose.forward_speed.abs() > super::traffic::DRAG_SPEED {
@@ -366,7 +367,7 @@ fn switch_seat(world: &mut World, id: u32) {
     let count = seats.len();
     let person = !world.entities.has::<Bot>(id);
     let gives_up = |rider: u32| person && world.entities.has::<Bot>(rider) && !world.entities.has::<Stepping>(rider) && super::combat::same_team(world, id, rider);
-    let Some(free) = (1..count).map(|step| (seat.index + step) % count).find(|&index| seats[index].is_none_or(gives_up)) else { return };
+    let Some(free) = (1..count).map(|step| (seat.index + step) % count).find(|&index| seats[index].is_none_or(gives_up) && !(person && super::airdrop::kept(world, seat.vehicle, index))) else { return };
     let swapped = seats[free];
     {
         let mut seats = world.entities.of_mut::<Seats>(seat.vehicle);
@@ -394,9 +395,10 @@ fn alight_at(world: &mut World, id: u32, at: Option<[f32; 3]>) {
     let Some(seat) = vacate(world, id) else { return };
     let Some(pose) = world.physics.car_pose(seat.vehicle) else { return };
     let kind = world.entities.get::<Vehicle>(seat.vehicle).map_or(KIND_JEEP, |vehicle| vehicle.kind);
-    let position = at.unwrap_or_else(|| exit_position(world, kind, &pose, seat.index));
     // Out of an aircraft in the air they fly on with it, as far as anyone is ever thrown.
     let aloft = !seat.remote && vehicle_def(kind).body.flies && !world.physics.car_grounded(seat.vehicle);
+    let jumps = shared::vehicles::jumps_from(kind).filter(|_| aloft).map(|jump| pose.world_point(jump));
+    let position = at.or(jumps).unwrap_or_else(|| exit_position(world, kind, &pose, seat.index));
     if let Some(mut player) = world.entities.get_mut::<Player>(id) {
         // Stamina keeps what it was when they got in: a ride is no rest.
         let Character { spent, winded, skis, .. } = player.character;
@@ -639,7 +641,8 @@ fn crash(world: &mut World, before: &BTreeMap<u32, CarPose>) {
     }
     for (vid, (dv, impact)) in hardest {
         // A drone's own collisions are what set it off (see `Drones`).
-        if world.entities.dead(vid) {
+        // Nor does the ground hurt what is set down on it by parachute.
+        if world.entities.dead(vid) || world.entities.has::<super::airdrop::Canopy>(vid) {
             continue;
         }
         let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { continue };

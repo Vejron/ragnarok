@@ -1,13 +1,14 @@
 /**
  * The phone's map app (GAME-MODES.md#the-phone): the world's map tiles round the reader, with the marks every map
  * shows, a battle's places by name, a scale bar and north. It follows the reader until dragged; a drag pans, the
- * wheel or the buttons zoom, and the centre button follows the reader again.
+ * wheel or the buttons zoom, and the centre button follows the reader again. In a front it calls the side's air drop,
+ * by two taps on its button, since there is one a round (GAME-MODES.md#the-air-drop).
  */
 
 import { paintMap, scaleLength, type MapMarks } from '@/hud/map'
 import type { MapTiles } from '@/hud/maptiles'
-import type { FrontView } from '@/front'
-import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { dropWords, type FrontView } from '@/front'
+import { PHONE_AIRDROP, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
 import { APP_H, APP_TOP, INK, SCREEN_W, button, font, rounded, text, type Region } from './ui'
 
 /** Pixels a metre at first: about 800 m across the screen, the neighbourhood round the reader. */
@@ -21,6 +22,11 @@ const ZOOM_STEP = 1.5625
 const MARK_SCALE = 2.2
 /** A battle's places have their names on the map until it shows more than this across, metres. */
 const NAMED_WITHIN = 5000
+/** How long the air drop's button waits for its second tap, ms. */
+const CONFIRM = 4000
+/** The air drop's button, and as it asks for its second tap. */
+const DROP = '#4a5a2c'
+const DROP_SURE = '#d9480f'
 
 /** The zoom after `notches` (positive zooms out), within its limits. */
 export function zoomed(perMetre: number, notches: number): number {
@@ -54,6 +60,8 @@ export class MapApp {
   /** Following the reader, or held where a drag left it (`centre`). */
   follow = true
   centre: [number, number] = [0, 0]
+  /** When the air drop's button was last tapped the first time, `performance.now()`. */
+  private asked = -Infinity
 
   /** Where the map is centred now. */
   middle(marks: MapMarks): [number, number] {
@@ -71,7 +79,7 @@ export class MapApp {
     this.perMetre = zoomed(this.perMetre, notches)
   }
 
-  draw(g: CanvasRenderingContext2D, regions: Region[], tiles: MapTiles, marks: MapMarks, job: string | null) {
+  draw(g: CanvasRenderingContext2D, regions: Region[], tiles: MapTiles, marks: MapMarks, job: string | null, tap: (action: number, job: number) => void = () => {}) {
     const [cx, cz] = this.middle(marks)
     g.save()
     g.translate(0, APP_TOP)
@@ -107,6 +115,17 @@ export class MapApp {
     g.fillRect(bx, by - 30, 4, 15)
     g.fillRect(bx + bar - 4, by - 30, 4, 15)
     text(g, length >= 1000 ? `${length / 1000} km` : `${length} m`, bx + bar / 2, by - 44, 22, INK, { weight: 800, align: 'center' })
+
+    // The air drop, bottom right: the first tap asks, the second calls it.
+    const drop = marks.front && dropWords(marks.front)
+    if (drop) {
+      const sure = drop.ready && performance.now() - this.asked < CONFIRM
+      const press = () => {
+        this.asked = sure ? -Infinity : performance.now()
+        if (sure) tap(PHONE_AIRDROP, 0)
+      }
+      button(g, regions, SCREEN_W - 24 - 250, bottom - 72, 250, 72, sure ? 'Drop it here?' : drop.words, press, { fill: sure ? DROP_SURE : DROP, color: drop.ready ? '#fff' : INK, enabled: drop.ready, size: 27 })
+    }
 
     // North, top right, under the job's line.
     const [nx, ny] = [SCREEN_W - 52, APP_TOP + (job ? 130 : 56)]

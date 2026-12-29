@@ -74,14 +74,14 @@ fn b(on: bool) -> f64 {
 pub type Turn = [f64; 4];
 
 /// `a` times `b`: `b` first, as the engine's `multiplyQuaternions`.
-pub(super) fn times(a: Turn, b: Turn) -> Turn {
+pub(crate) fn times(a: Turn, b: Turn) -> Turn {
     let [ax, ay, az, aw] = a;
     let [bx, by, bz, bw] = b;
     [ax * bw + aw * bx + ay * bz - az * by, ay * bw + aw * by + az * bx - ax * bz, az * bw + aw * bz + ax * by - ay * bx, aw * bw - ax * bx - ay * by - az * bz]
 }
 
 /// `v` turned by `q`, as the engine's `applyQuaternion`.
-pub(super) fn rotate(v: [f64; 3], [qx, qy, qz, qw]: Turn) -> [f64; 3] {
+pub(crate) fn rotate(v: [f64; 3], [qx, qy, qz, qw]: Turn) -> [f64; 3] {
     let [vx, vy, vz] = v;
     let tx = 2.0 * (qy * vz - qz * vy);
     let ty = 2.0 * (qz * vx - qx * vz);
@@ -90,7 +90,7 @@ pub(super) fn rotate(v: [f64; 3], [qx, qy, qz, qw]: Turn) -> [f64; 3] {
 }
 
 /// The turn by `angle` radians about the unit `axis`, as the engine's `setFromAxisAngle`.
-pub(super) fn about(axis: [f64; 3], angle: f64) -> Turn {
+pub(crate) fn about(axis: [f64; 3], angle: f64) -> Turn {
     let half = angle / 2.0;
     let s = half.sin();
     [axis[0] * s, axis[1] * s, axis[2] * s, half.cos()]

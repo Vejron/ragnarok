@@ -47,5 +47,6 @@ export function readEntity(v: Float64Array, i: number, lo: number, hi: number, w
     side: hi & 0x2 ? (was?.side && was.side.team === v[i] ? ((i += 1), was.side) : { team: v[i++]! }) : undefined,
     bend: hi & 0x4 ? (was?.bend && was.bend.qx === v[i] && was.bend.qy === v[i + 1] && was.bend.qz === v[i + 2] && was.bend.qw === v[i + 3] ? ((i += 4), was.bend) : { qx: v[i++]!, qy: v[i++]!, qz: v[i++]!, qw: v[i++]! }) : undefined,
     swing: hi & 0x8 ? (was?.swing && was.swing.wx === v[i] && was.swing.wy === v[i + 1] && was.swing.wz === v[i + 2] ? ((i += 3), was.swing) : { wx: v[i++]!, wy: v[i++]!, wz: v[i++]! }) : undefined,
+    canopy: hi & 0x10 ? (was?.canopy && was.canopy.fill === v[i] ? ((i += 1), was.canopy) : { fill: v[i++]! }) : undefined,
   }
 }

@@ -4,7 +4,7 @@
 
 use super::*;
 use garrison::Garrison;
-use shared::airfield::{Field, HEART, House, STANDS, STANDS_AT, BUILDINGS};
+use shared::airfield::{Field, HEART, House, STANDS, BUILDINGS};
 use shared::ranks::{COLONEL, GENERAL, MAJOR, OFFICERS};
 use std::f32::consts::FRAC_PI_2;
 
@@ -113,7 +113,7 @@ impl Director {
             if stand.kind == KIND_HUEY && self.army.helicopters == 0 {
                 continue;
             }
-            let spot = field.world([stand.along, STANDS_AT]);
+            let spot = field.world(stand.at);
             let Some(vid) = park(&mut game.world, stand.kind, spot, field.yaw + FRAC_PI_2) else {
                 tracing::warn!(side, name = vehicle_def(stand.kind).name, "no room on its stand");
                 continue;

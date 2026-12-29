@@ -702,7 +702,7 @@ footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 
     <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>1</dd><dt>Crew</dt><dd>In the open</dd><dt>Hull</dt><dd>140 hp</dd></dl></details>
   </div>
 </article></div></section>
-<section id="aircraft"><h2>Aircraft <span class="count">10</span></h2><div class="grid"><article class="card" id="heli" data-name="helicopter heli aircraft rockets">
+<section id="aircraft"><h2>Aircraft <span class="count">11</span></h2><div class="grid"><article class="card" id="heli" data-name="helicopter heli aircraft rockets">
   <div class="pic"><img src="img/heli.webp" alt="Helicopter" loading="lazy" width="720" height="405"></div>
   <div class="body">
     <header><h3>Helicopter</h3><span class="tag">Rotor</span></header>
@@ -808,6 +808,24 @@ footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 
     <details><summary>Armour</summary><p class="note">Canvas and wood: machine-gun rounds tear through it.</p><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>180 hp</b></li><li>Engine <b>180 hp</b></li><li>Fuel <b>130 hp</b></li><li>Left wing <b>200 hp</b></li><li>Right wing <b>200 hp</b></li></ul></details>
     <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wing</dd><dt>Top speed</dt><dd>194 km/h <span class="dim">54 m/s</span></dd><dt>Flight</dt><dd>stalls under 72 km/h, cruises 151 km/h</dd><dt>Size</dt><dd>8 m × 1.2 m × 1.4 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>7.5 t</dd></dl></details>
     <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>2</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>250 hp</dd></dl></details>
+  </div>
+</article>
+<article class="card" id="cargo_plane" data-name="transport plane cargo_plane aircraft no mounted weapons">
+  <div class="pic"><img src="img/cargo_plane.webp" alt="Transport plane" loading="lazy" width="720" height="405"></div>
+  <div class="body">
+    <header><h3>Transport plane</h3><span class="tag">Wing</span></header>
+    <p class="arms">No mounted weapons</p>
+    <ul class="keys">
+      <li><b>250</b><span>HP</span></li>
+      <li><b>173</b><span>km/h</span></li>
+      <li><b>33.9 t</b><span>mass</span></li>
+      <li><b>7</b><span>seats</span></li>
+      <li><b>2</b><span>mm max</span></li>
+    </ul>
+    <details open><summary>Weapons</summary><p class="note">Unarmed.</p></details>
+    <details><summary>Armour</summary><p class="note">Canvas and wood: machine-gun rounds tear through it.</p><div class="scroll"><table><thead><tr><th>Plate</th><th>On</th><th>Face</th><th>Thickness</th><th></th></tr></thead><tbody><tr><th scope="row">glass</th><td>solid 0</td><td>all</td><td class="num">glass</td><td class="dim">ricochet &gt; 91°</td></tr><tr><th scope="row">body</th><td>any</td><td>all</td><td class="num">2 mm</td><td class="dim">ricochet &gt; 82°</td></tr></tbody></table></div><h4>Internal modules</h4><ul class="chips"><li>Engine <b>230 hp</b></li><li>Engine <b>230 hp</b></li><li>Fuel <b>200 hp</b></li><li>Left wing <b>250 hp</b></li><li>Right wing <b>250 hp</b></li></ul></details>
+    <details><summary>Mobility &amp; size</summary><dl><dt>Moves by</dt><dd>Wing</dd><dt>Top speed</dt><dd>173 km/h <span class="dim">48 m/s</span></dd><dt>Flight</dt><dd>stalls under 72 km/h, cruises 133 km/h</dd><dt>Size</dt><dd>10 m × 4.6 m × 4.1 m <span class="dim">L × W × hull H</span></dd><dt>Mass</dt><dd>33.9 t</dd></dl></details>
+    <details><summary>Health &amp; crew</summary><dl><dt>Seats</dt><dd>7</dd><dt>Crew</dt><dd>Behind glass</dd><dt>Hull</dt><dd>250 hp</dd></dl></details>
   </div>
 </article>
 <article class="card" id="seaplane" data-name="seaplane seaplane aircraft machine gun, autocannon, bombs">
@@ -1099,7 +1117,7 @@ footer { overflow-wrap: anywhere; max-width: 1400px; margin: 0 auto; padding: 0 
   </div>
 </article></div></section>
 </main>
-<footer>56 vehicles. Generated from <code>crates/shared</code> by <code>tools/vehicles/build_overview.mjs</code> at a30db6a3. Damage is in hit points.</footer>
+<footer>57 vehicles. Generated from <code>crates/shared</code> by <code>tools/vehicles/build_overview.mjs</code> at 14b0c328. Damage is in hit points.</footer>
 <script>
 const filter = document.getElementById('filter')
 function apply() {

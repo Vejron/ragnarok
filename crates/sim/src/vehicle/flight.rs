@@ -34,11 +34,13 @@ pub(crate) fn roll_plane(car: &mut Car, controls: CarControls, body: &RigidBody,
     let coasts = COAST_BRAKE_PER_KG * mass;
     let brake = if braking { 0.5 * BRAKE_PER_KG * mass * eased } else { coasts };
     let steer = car.steer;
+    let nose_wheels = car.spec.tail_up == 0.0 && car.spec.airframe.is_some_and(|airframe| airframe.floats.is_none());
     for (index, wheel) in car.controller.wheels_mut().iter_mut().enumerate() {
         wheel.steering = if index < 2 { -steer } else { 0.0 };
         wheel.engine_force = 0.0;
-        // The tail wheel has none: held, it would slide and let the tail swing round.
-        wheel.brake = if index < 2 { brake } else { coasts };
+        // Only the wheels it stands on have them: a tail wheel, held, would slide and let the tail swing round, and
+        // nose wheels carry next to nothing.
+        wheel.brake = if (index < 2) != nose_wheels { brake } else { coasts };
     }
 }
 

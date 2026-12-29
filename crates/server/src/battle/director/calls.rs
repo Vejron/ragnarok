@@ -130,7 +130,7 @@ impl Director {
                 let what = if operation.kind == Kind::Attack { "Attack" } else { "Counterattack" };
                 format!("{what} on {} sets out in {} s", battle.place(operation.place).name, operation.left())
             });
-            Told { orders: operations.iter().flat_map(|operation| self.orders(world, side, operation)).collect(), next: next.unwrap_or_default(), alarms }
+            Told { orders: operations.iter().flat_map(|operation| self.orders(world, side, operation)).collect(), next: next.unwrap_or_default(), alarms, drop: self.drop_told(world, side) }
         })
     }
 

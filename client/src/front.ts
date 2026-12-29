@@ -5,7 +5,7 @@
  */
 
 import type { ServerMessage } from '@/net/codec'
-import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { DROP_AWAY, DROP_COMING, DROP_NONE, DROP_READY, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
 
 export type Front = Extract<ServerMessage, { type: 'front' }>
 
@@ -29,6 +29,17 @@ export const FOUGHT = 0xf3a712
 /** Whether a ring that blinks shows at `now` ms. */
 export const blinks = (now: number) => now % 900 < 550
 
+
+/** How the air drop of the reader's side stands (GAME-MODES.md#the-air-drop), in the words of the button that calls it, and whether it can be; null in a battle without one. */
+export function dropWords({ drop, dropLeft }: Pick<Front, 'drop' | 'dropLeft'>): { words: string; ready: boolean } | null {
+  if (drop === DROP_NONE) return null
+  if (drop === DROP_READY) return { words: 'Air drop', ready: true }
+  if (drop === DROP_COMING) return { words: `Air drop ${clock(dropLeft)}`, ready: false }
+  return { words: drop === DROP_AWAY ? 'No plane yet' : 'Air drop used', ready: false }
+}
+
+/** `seconds` as minutes and seconds, 1:05. */
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
 /** What side `team` of the battle `front` is called; without one, by its colour. */
 export const sideName = (team: number, front?: Front | null) => (team === TEAM_BLUE ? (front?.blue ?? 'Blue') : team === TEAM_RED ? (front?.red ?? 'Red') : `Team ${team}`)

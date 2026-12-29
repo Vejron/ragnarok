@@ -2,6 +2,7 @@
 
 use crate::blasts::{AFTERGLOW, BLASTS, BURN, Blast, BlastLight, COOK_OFFS, FLASH, SIZE_BOUNDS, SIZE_RADIUS, STRUCK_HIGH, THROWN, VARY, WEAPON_BLASTS};
 use crate::figure::{FOOTFALLS, GAIT, HARD, LEVELS, PACES, PEOPLE, PICK_CASES, SALT_BODY, SALT_TONE, SALT_TOP, SIT_HEAD, SIT_HEAD_BACK, STAND_HEAD, STEP_AIR, STEP_FEET, SWIM, TONES, WEAPONS, WOMEN, ZOMBIE_DIRT, ZOMBIE_RAGS, ZOMBIE_SKIN, ZOMBIE_STEPS_FROM, ZOMBIE_WALK_SPEED, CIVILIAN_TOPS, COATS, COAT_YELLOW, LIE_BACK, pick};
+use crate::gear::Fold;
 use crate::footfall::{PAD_ROUND, PADS, SMASHED, STEP_DUST, STEP_FELT, STEP_HEARD, STEP_SHAKE};
 use crate::engines::{ChopFilter, Drive, KINDS as SOUNDS, SynthSpec};
 use crate::effects::{BARE, BLOOD, BOLT_GREEN, BLOOD_THIN, CROWD, CROWD_SHARES, DUST, GROUND_THROWN, HALO, HAZE_SHARE, MIST, SNOW_THROWN, SPLASH_DROPS, SPLASH_RANGE, SPRAY, STRUCK, Soil, THRUSTER_RATE, WATER_THROWN, WRECK_HAZE, WRECK_THROWN};
@@ -440,12 +441,11 @@ fn looks_json() -> String {
         };
         let weathering = look.weathering.map_or("null".into(), |w| format!("{{\"wear\": [{}, {}]}}", w.wear[0], w.wear[1]));
         let tracks = look.tracks.map_or("null".into(), |t| format!("{{\"pads\": {}, \"guides\": {}, \"steel\": {}, \"rubber\": {}, \"mud\": {}}}", t.pads, t.guides, t.steel, t.rubber, t.mud));
-        let gear = look.gear.map_or("null".into(), |g| {
-            let folds = g.folds.iter().map(|f| format!("{{\"node\": \"{}\", \"axis\": [{}], \"angle\": {}, \"from\": {}, \"to\": {}}}", f.node, list(f.axis, |c| c.to_string()), f.angle, f.from, f.to)).collect::<Vec<_>>().join(", ");
-            format!("{{\"folds\": [{folds}], \"over\": {}, \"seconds\": {}}}", g.over, g.seconds)
-        });
+        let folds = |folds: &[Fold]| folds.iter().map(|f| format!("{{\"node\": \"{}\", \"axis\": [{}], \"angle\": {}, \"from\": {}, \"to\": {}}}", f.node, list(f.axis, |c| c.to_string()), f.angle, f.from, f.to)).collect::<Vec<_>>().join(", ");
+        let gear = look.gear.map_or("null".into(), |g| format!("{{\"folds\": [{}], \"over\": {}, \"seconds\": {}}}", folds(g.folds), g.over, g.seconds));
+        let ramp = folds(look.ramp);
         format!(
-            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}, \"gear\": {gear}}}",
+            "\n    {{\"kind\": {}, \"paint\": {paint}, \"slide\": {slide}, \"lamps\": {}, \"gun\": {}, \"marks\": {}, \"rotor\": {rotor}, \"prop\": {prop}, \"searchlight\": {searchlight}, \"enclosed\": {}, \"weathering\": {weathering}, \"tracks\": {tracks}, \"gear\": {gear}, \"ramp\": [{ramp}]}}",
             look.kind,
             look.lamps,
             look.gun.map_or("null".into(), |gun| format!("\"{}\"", gun.name)),

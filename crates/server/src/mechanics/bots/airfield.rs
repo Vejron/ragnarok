@@ -4,6 +4,9 @@
 //! down on it, across the first and into their stand again from behind, where the aircraft is
 //! seen to (`mechanics::apron`) before the next.
 //!
+//! The pilot of a transport plane flies a straight and level run over where its load is to come down ([`Run`]); when
+//! it is let go of is `mechanics::airdrop`'s business.
+//!
 //! They keep out of each other's way by the layout, which has them go round one way, and by waiting: for whoever
 //! taxies ahead, for the strip to be free before they roll out onto it or across it, and over the
 //! countryside while someone else is coming in to land.
@@ -14,7 +17,7 @@ use super::pilot::{gives_way, pulls_up};
 use crate::entities::Health;
 use crate::game::{Mounts, Vehicle};
 use shared::quant::{from_mrad, wrap_angle};
-use shared::airfield::{Field, LANDING, LINKS, STANDS_AT, STRIP, TAKE_OFF, TOUCHDOWN, way_in, way_out};
+use shared::airfield::{Field, LANDING, LINKS, STRIP, TAKE_OFF, TOUCHDOWN, way_in, way_out};
 use shared::vehicles::Lift;
 use sim::CarPose;
 
@@ -84,6 +87,44 @@ const TURNS_OFF_AT: f32 = 8.0;
 const ROOM_TO_TURN: f32 = 14.0;
 /// On its way over the ground for this long without getting there, seconds, it is stuck.
 const STUCK: f32 = 240.0;
+/// A run to drop a load starts this far before where the load is let go of, metres, and is given up and flown again this far past it. It is
+/// flown this fast, m/s, and the pilot looks this far ahead along it, metres.
+const RUN_IN: f32 = 620.0;
+const RUN_OUT: f32 = 380.0;
+const RUN_SPEED: f32 = 33.0;
+const RUN_AHEAD: f32 = 110.0;
+
+/// The straight and level way a transport plane flies to drop its load: the point where that starts to run out of the hold, metres, the heading
+/// over it, radians, and how high, metres over the sea.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Run {
+    pub at: [f32; 2],
+    pub yaw: f32,
+    pub level: f32,
+}
+
+impl Run {
+    /// How fast it is flown, m/s.
+    pub const SPEED: f32 = RUN_SPEED;
+
+    /// How far `at` is from the point still, along the run, and how far to the right of it, metres.
+    pub fn left(&self, at: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = self.yaw.sin_cos();
+        let [x, z] = [at[0] - self.at[0], at[1] - self.at[1]];
+        [x * sin + z * cos, x * cos - z * sin]
+    }
+
+    /// The point `far` metres before it, or after it for less than 0.
+    pub fn before(&self, far: f32) -> [f32; 2] {
+        let (sin, cos) = self.yaw.sin_cos();
+        [self.at[0] + sin * far, self.at[1] + cos * far]
+    }
+
+    /// Where the pilot turns onto it.
+    pub fn start(&self) -> [f32; 2] {
+        self.before(RUN_IN)
+    }
+}
 
 /// What a pilot is to do.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -95,6 +136,8 @@ pub enum Task {
     Covers([f32; 2]),
     /// To bomb a place, whoever is in it, until they have no more bombs.
     Bombs([f32; 2]),
+    /// To drop what they carry, until they are told that it is out.
+    Drops(Run),
 }
 
 /// How far they have come with it.
@@ -119,9 +162,9 @@ pub enum Stage {
 /// A pilot's part in the work of an airfield.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Mission {
-    /// Their airfield, by its number in the world (`WorldFile::airfields`), and how far along it their stand is, metres.
+    /// Their airfield, by its number in the world (`WorldFile::airfields`), and their stand, a point of the field, metres.
     pub field: usize,
-    pub stand: f32,
+    pub stand: [f32; 2],
     pub task: Task,
     pub stage: Stage,
     /// How long they have been at that stage, ticks.
@@ -134,13 +177,18 @@ pub struct Mission {
 }
 
 impl Mission {
-    pub fn at(field: usize, stand: f32) -> Self {
+    pub fn at(field: usize, stand: [f32; 2]) -> Self {
         Self { field, stand, ..Self::default() }
     }
 
     /// The same with another task: none for one who is to come home, or not to set out.
     pub fn sent(self, task: Task) -> Self {
         Self { task, ..self }
+    }
+
+    /// Whether they have turned onto their run to drop a load, which stays where it is from then on.
+    pub fn on_run(&self) -> bool {
+        self.stage == Stage::Flies && matches!(self.task, Task::Drops(_)) && self.leg > 0
     }
 
     fn enter(&mut self, stage: Stage) {
@@ -276,10 +324,26 @@ pub(super) fn work(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPo
         }
         Stage::Flies => {
             let spent = matches!(mission.task, Task::Bombs(_)) && bombs == 0;
-            if spent || hurt || whole < BADLY_HIT || mission.ticks > seconds(LONG_ENOUGH) || mission.task == Task::None {
+            // One with a load goes on with it for as long as it flies.
+            let gives_up = hurt || whole < BADLY_HIT || mission.ticks > seconds(LONG_ENOUGH);
+            if spent || gives_up && !matches!(mission.task, Task::Drops(_)) || mission.task == Task::None {
                 mission.enter(Stage::ComesHome);
             }
             match mission.task {
+                Task::Drops(run) => {
+                    let here = [pose.position[0], pose.position[2]];
+                    let ([left, aside], start) = (run.left(here), run.start());
+                    if mission.leg == 0 {
+                        mission.leg = usize::from((here[0] - start[0]).hypot(here[1] - start[1]) < ROUNDS_AT);
+                    } else if left < -RUN_OUT {
+                        mission.leg = 0;
+                    }
+                    if mission.leg == 0 {
+                        fly_level(world, vid, pose, heading(pose.position, [start[0], 0.0, start[1]]), run.level, f32::MAX, idle)
+                    } else {
+                        fly_level(world, vid, pose, run.yaw + (aside / RUN_AHEAD).atan(), run.level, RUN_SPEED, idle)
+                    }
+                }
                 Task::Bombs(place) => super::pilot::raid(world, id, bot, vid, pose, place, idle),
                 Task::Covers(place) => {
                     if bot.route.last() != Some(&place) {
@@ -353,7 +417,13 @@ pub(super) fn work(world: &World, id: u32, bot: &mut Bot, vid: u32, pose: &CarPo
             let short = HOLDS_ACROSS - at[1];
             let holds = mission.leg == 1 && short > -STOPS && !free(world, &field, vid, TAKE_OFF, [-STRIP[0] / 2.0, STRIP[0] / 2.0]);
             let last = mission.leg == way.len() - 1;
-            let left = if last { at[1] - STANDS_AT } else { f32::MAX };
+            // How much is left of the last stretch, into the stand.
+            let left = if last {
+                let (from, to) = (way[way.len() - 2], mission.stand);
+                ((to[0] - at[0]) * (to[0] - from[0]) + (to[1] - at[1]) * (to[1] - from[1])) / (to[0] - from[0]).hypot(to[1] - from[1])
+            } else {
+                f32::MAX
+            };
             let waits = wait(world, &mut mission, vid, pose);
             let most = if waits { 0.0 } else if holds { slows(short) } else { TAXIES.min(slows(left)) };
             let input = taxi(&world_way(&way), &mut mission.leg, pose, most, idle);

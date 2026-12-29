@@ -282,10 +282,12 @@ impl Game {
             },
             health: Some(wire::Health { hp: entities.get::<Health>(id).map_or(0, |health| health.hp) }),
             damage: (vehicle.damage != [0; shared::protocol::DAMAGE_SLOTS]).then_some(wire::Damage { parts: vehicle.damage }),
-            doors: (vehicle.doors.open | vehicle.doors.gone != 0).then(|| {
+            canopy: entities.get::<crate::mechanics::airdrop::Canopy>(id).filter(|canopy| canopy.hangs()).map(|canopy| wire::Canopy { fill: (canopy.fill * 255.0).round() as u8 }),
+            // The ramp of a transport plane goes for its back door.
+            doors: entities.get::<crate::mechanics::airdrop::Load>(id).map(|load| wire::Doors { left: 0, right: 0, back: (load.ramp * 255.0).round() as u8, gone: 0 }).or_else(|| (vehicle.doors.open | vehicle.doors.gone != 0).then(|| {
                 let swing = |n: usize| shared::vehicles::vehicle_def(vehicle.kind).doors.get(n).map_or(0, |door| vehicle.doors.share(n, door.swing));
                 wire::Doors { left: swing(0), right: swing(1), back: swing(2), gone: vehicle.doors.gone }
-            }),
+            })),
             side: entities.get::<crate::battle::Enlisted>(id).map(|enlisted| wire::Side { team: enlisted.0 }),
             drive: driver.filter(|&driver| entities.has::<Player>(driver)).and_then(|_| self.drive(id)),
             swing: driver.filter(|&driver| entities.has::<Player>(driver)).and_then(|_| self.world.physics.car_swing(id)).map(|swing| {

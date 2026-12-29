@@ -4,9 +4,11 @@
 //! are seen to by an ambulance ([`aid`]).
 //!
 //! The armies of a front ([`front`]) wait at their airfields until their staff ([`staff`]) sends some of them out, which it calls
-//! out to its side ([`calls`]), man their checkpoints ([`garrison`]) and fly from their strips ([`wings`]).
+//! out to its side ([`calls`]), man their checkpoints ([`garrison`]) and fly from their strips ([`wings`]). Once in a battle a squad comes by
+//! parachute ([`airdrop`]).
 
 mod aid;
+mod airdrop;
 mod calls;
 mod country;
 mod front;
@@ -299,12 +301,14 @@ struct Unit {
     troops: bool,
     /// Its stand at the airfield of its side, by its number in `airfield::STANDS`, if it is an aircraft of a front.
     stand: Option<usize>,
+    /// Whether it came by parachute ([`airdrop`]): lost, it does not come back, and nobody takes it home.
+    dropped: bool,
 }
 
 impl Unit {
     fn new(vid: u32, kind: u8) -> Self {
         let lift = vehicle_def(kind).spec.rotor.is_some().then_some(lift::Lift::Boards);
-        Self { vid, kind, empty: 0, held: 0, waited: 0, out: false, left: false, spot: None, wheel: None, still: 0, was: [0.0; 2], nowhere: 0, got_to: [0.0; 2], boards: 0, unloads: 0, fetch: None, gave_up: None, lift, raids: None, set_down: None, troops: carries(kind), stand: None }
+        Self { vid, kind, empty: 0, held: 0, waited: 0, out: false, left: false, spot: None, wheel: None, still: 0, was: [0.0; 2], nowhere: 0, got_to: [0.0; 2], boards: 0, unloads: 0, fetch: None, gave_up: None, lift, raids: None, set_down: None, troops: carries(kind), stand: None, dropped: false }
     }
 
     fn flies(&self) -> bool {
@@ -361,11 +365,13 @@ struct Post {
     beat: Vec<[f32; 2]>,
     /// The officer who has it, by their number in `ranks::OFFICERS`: nobody takes their place once they have fallen.
     officer: Option<usize>,
+    /// Whether its man came by parachute ([`airdrop`]), or is to: nobody takes his place, once he has fallen or before.
+    dropped: bool,
 }
 
 impl Post {
     fn new(name: String, home: [f32; 2], unit: Option<(usize, usize)>) -> Self {
-        Self { name, home, unit, member: None, bot: None, sent: None, waited: 0, fell: false, rides: true, kit: Kit::Rifle, operator: false, medic: false, care: None, cared: 0, garrison: None, beat: Vec::new(), officer: None }
+        Self { name, home, unit, member: None, bot: None, sent: None, waited: 0, fell: false, rides: true, kit: Kit::Rifle, operator: false, medic: false, care: None, cared: 0, garrison: None, beat: Vec::new(), officer: None, dropped: false }
     }
 }
 
@@ -393,6 +399,9 @@ pub struct Director {
     parking: Vec<([f32; 2], Vec<[f32; 2]>)>,
     /// What only a front has.
     front: Option<Front>,
+    /// How far each side's air drop has come, and how long the battle has gone on, ticks.
+    drops: [airdrop::State; 2],
+    fought: u32,
 }
 
 pub(super) fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -549,7 +558,7 @@ impl Director {
             rally = [0, 1].map(|side| front.yard(battle, side));
             parking.extend([0, 1].map(|side| (rally[side].at, front.places(side))));
         }
-        let mut director = Self { army, roads: road_graph(&game.world), units: [Vec::new(), Vec::new()], platoons: [Vec::new(), Vec::new()], posts: [Vec::new(), Vec::new()], rally, offensive: None, at_bay: [false; 2], last: usize::from(game.world.rng.next_f64() < 0.5), turn: (FIRST_OFFENSIVE * TICK_RATE as f32) as u32, wave: [(SETS_OUT * TICK_RATE as f32) as u32; 2], gate: [0; 2], first_wing: [platoon::Wing::Left; 2], parking, front };
+        let mut director = Self { army, roads: road_graph(&game.world), units: [Vec::new(), Vec::new()], platoons: [Vec::new(), Vec::new()], posts: [Vec::new(), Vec::new()], rally, offensive: None, at_bay: [false; 2], last: usize::from(game.world.rng.next_f64() < 0.5), turn: (FIRST_OFFENSIVE * TICK_RATE as f32) as u32, wave: [(SETS_OUT * TICK_RATE as f32) as u32; 2], gate: [0; 2], first_wing: [platoon::Wing::Left; 2], parking, front, drops: Default::default(), fought: 0 };
         director.draw_wings(&mut game.world);
         for side in [0, 1] {
             if director.front.is_some() { director.enlist_front(game, battle, side) } else { director.enlist(game, battle, side) }
@@ -682,41 +691,48 @@ impl Director {
     fn fill(&mut self, game: &mut Game) {
         for side in [0, 1] {
             let people = game.world.entities.ids::<With<Player>>().into_iter().filter(|&id| human(&game.world, id) && game.world.entities.get::<Player>(id).is_some_and(|player| player.team == SIDES[side])).count();
-            let bots = self.posts[side].len().saturating_sub(people);
-            let (delay, skill) = (self.posture(side).soldier_back() * TICK_RATE, self.posture(side).skill());
-            for (n, post) in self.posts[side].iter_mut().enumerate() {
+            // Those who came by parachute stand last, and are nobody's to replace.
+            let bots = self.posts[side].iter().filter(|post| !post.dropped).count().saturating_sub(people);
+            let mut posts = std::mem::take(&mut self.posts[side]);
+            for (n, post) in posts.iter_mut().enumerate() {
                 if post.bot.is_some_and(|id| !game.world.entities.has::<Bot>(id)) {
                     post.bot = None;
                 }
                 match post.bot {
-                    Some(id) if n >= bots => {
+                    Some(id) if n >= bots && !post.dropped => {
                         game.remove_bot(id);
                         post.bot = None;
                     }
-                    None if n < bots => {
-                        let Some(id) = game.add_bot_as(post.name.clone(), post.home, SIDES[side], vec![post.home]) else { continue };
-                        if let Some(mut respawn) = game.world.entities.get_mut::<Respawn>(id) {
-                            respawn.delay = delay;
-                        }
-                        if let Some(mut bot) = game.world.entities.get_mut::<Bot>(id) {
-                            // One with rounds to walk takes their time over them.
-                            (bot.march, bot.aim.skill, bot.operator, bot.medic) = (post.beat.len() < 2, skill, post.operator.then(Default::default), post.medic);
-                        }
-                        if let Some(grade) = post.officer {
-                            // Nobody takes their place.
-                            game.world.entities.remove::<Respawn>(id);
-                            game.world.entities.insert(id, Commander(grade));
-                        }
-                        if let Some(mut player) = game.world.entities.get_mut::<Player>(id) {
-                            let hotbar = post.kit.hotbar();
-                            (player.hands.hotbar, player.hands.loadout) = (hotbar, hotbar);
-                        }
-                        (post.bot, post.sent) = (Some(id), None);
-                    }
+                    None if n < bots => self.come_on(game, side, post),
                     _ => {}
                 }
             }
+            self.posts[side] = posts;
         }
+    }
+
+    /// Brings on a bot for `post` of `side`.
+    fn come_on(&self, game: &mut Game, side: usize, post: &mut Post) {
+        let Some(id) = game.add_bot_as(post.name.clone(), post.home, SIDES[side], vec![post.home]) else { return };
+        if let Some(mut respawn) = game.world.entities.get_mut::<Respawn>(id) {
+            respawn.delay = self.posture(side).soldier_back() * TICK_RATE;
+        }
+        if let Some(mut bot) = game.world.entities.get_mut::<Bot>(id) {
+            // One with rounds to walk takes their time over them.
+            (bot.march, bot.aim.skill, bot.operator, bot.medic) = (post.beat.len() < 2, self.posture(side).skill(), post.operator.then(Default::default), post.medic);
+        }
+        if post.officer.is_some() || post.dropped {
+            // Nobody takes their place.
+            game.world.entities.remove::<Respawn>(id);
+        }
+        if let Some(grade) = post.officer {
+            game.world.entities.insert(id, Commander(grade));
+        }
+        if let Some(mut player) = game.world.entities.get_mut::<Player>(id) {
+            let hotbar = post.kit.hotbar();
+            (player.hands.hotbar, player.hands.loadout) = (hotbar, hotbar);
+        }
+        (post.bot, post.sent) = (Some(id), None);
     }
 
     /// One tick: the dead are counted, the front moves, and now and then everyone is told where to go.
@@ -770,10 +786,13 @@ impl Director {
             }
         }
         for side in [0, 1] {
+            if front {
+                self.airdrop(game, &battle, side);
+            }
             self.order(&mut game.world, &battle, side);
             // Each platoon on a tick of its own, since finding a way by road for all of them at once would be felt.
             for p in 0..self.platoons[side].len() {
-                if game.world.tick % EVERY == ((2 * p + side) as u32 * 2 + 1) % EVERY {
+                if game.world.tick % EVERY == ((2 * p + side) as u32 * 2 + 1) % EVERY && !self.in_the_air(&game.world, side, p) {
                     self.lead(&mut game.world, &battle, side, p);
                 }
             }
@@ -935,6 +954,12 @@ impl Director {
         let middles: Vec<[f32; 2]> = (0..self.units[side].len()).map(|u| self.platoon_of(side, u).map_or(rally.at, |p| self.assembly(side, p))).collect();
         for (unit, middle) in self.units[side].iter_mut().zip(middles) {
             unit.held = unit.held.saturating_sub(EVERY);
+            if unit.dropped {
+                if world.entities.dead(unit.vid) || !world.entities.has::<Vehicle>(unit.vid) {
+                    (unit.out, unit.left, unit.spot) = (false, true, None);
+                }
+                continue;
+            }
             let Some(at) = flat(world, unit.vid) else { continue };
             if world.entities.dead(unit.vid) {
                 // It is put back where it started once it has burnt out (`Vehicles`), and waits out the rest there.
@@ -967,7 +992,7 @@ impl Director {
         }
         for n in 0..self.posts[side].len() {
             let post = &self.posts[side][n];
-            let Some(id) = post.bot.filter(|&id| !world.entities.alive(id)) else { continue };
+            let Some(id) = post.bot.filter(|&id| !post.dropped && !world.entities.alive(id)) else { continue };
             let fell = posture == Posture::Defensive;
             // The squad of a helicopter that is up goes on fighting on foot; the next one takes them along again.
             let up = post.unit.map(|(unit, _)| &self.units[side][unit]).filter(|unit| unit.hovers());
@@ -1066,6 +1091,10 @@ impl Director {
             let Some(player) = world.entities.get::<Player>(id) else { continue };
             let (seated, Some(position)) = (player.seat.filter(|seat| !seat.remote), position_of(world, id)) else { continue };
             let here = [position[0], position[2]];
+            // Still in the aeroplane they are to jump from.
+            if post.dropped && post.unit.is_none() && seated.is_some() {
+                continue;
+            }
             if post.operator {
                 // Not in the middle of flying one.
                 if player.seat.is_none() {

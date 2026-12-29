@@ -33,7 +33,7 @@ export interface PhoneView {
 
 /** What a tap asks of the game. */
 export interface PhoneActions {
-  /** A tap on the delivery board or the dealer's list (`PHONE_*`). */
+  /** A tap on the delivery board, the dealer's list or the air drop's button (`PHONE_*`). */
   phone(action: number, job: number): void
   /** Switch to `app`. */
   open(app: PhoneApp): void
@@ -60,7 +60,7 @@ export class PhoneScreen {
     g.fillRect(0, 0, SCREEN_W, SCREEN_H)
     if (view.app === 'map') {
       const line = view.delivery && deliveryLine(view.delivery, view.marks.x, view.marks.z)
-      this.map.draw(g, regions, view.tiles, view.marks, line ?? null)
+      this.map.draw(g, regions, view.tiles, view.marks, line ?? null, (action, job) => this.actions.phone(action, job))
     } else if (view.app === 'dealer') {
       this.dealer.draw(g, regions, view.dealer, (action, kind) => this.actions.phone(action, kind))
     } else {

@@ -194,7 +194,7 @@ And so much for what they do for their side:
 
 ### People in it
 
-The bots are many and shoot well, so a battle gives the people in it more of a chance (`crates/server/src/battle/favour.rs`, where the numbers are). It goes for a person, and for a vehicle with a person in it, against bots only: bots fight each other, and people each other, as anywhere.
+The bots are many and shoot well, so a battle gives the people in it more of a chance (`crates/server/src/battle/favour.rs`, where the numbers are). It goes for a person, and for a vehicle with a person in it, against bots only: bots fight each other, and people each other, as anywhere. [An air drop](#the-air-drop) on its way is a vehicle with a person in it to them too.
 
 - **Noticed late.** A gunner takes 1 s to notice a person's vehicle within 60 m and up to 4 s at 250 m, half as long again if it is well off where the gun points, and a third of that if it has just fired. Until then the gunner fires at others.
 - **Aimed at with patience.** The first two shells, bursts or rockets go past the vehicle and the next close in, with longer between them than at a bot's. No more than two gunners and anti-tank soldiers further off than 30 m fire at it at once, one plane at a time bombs it, and the mortars would rather have someone else. So would the drone operators, and once one of them has sent a drone at a person, no other comes for that person for a minute.
@@ -320,9 +320,9 @@ It is a battle with other rules and orders. Picking a side, seats, ghosts, peopl
 
 ### What each side has
 
-About 120 fighters and 39 vehicles.
+About 130 fighters and 40 vehicles, and the squad that waits for [the air drop](#the-air-drop).
 
-- **At the airfield** the main force: two platoons of two tanks and a troop carrier (a Strf 90 or a PBV 302), one of a Strf 90, a PBV 302 and an RG-32, one of a tank and a Strf 90, a battery of two AMV mortar carriers and two [ambulances](#the-ambulance). On the apron stand four Camels, two Pe-2s and a Huey with a team of four, two of them with drones. Four guards stand about, one with a sniper rifle and one with a K98. A Spitfire, a HIMARS and an army jeep are there for people, and no bot takes them.
+- **At the airfield** the main force: two platoons of two tanks and a troop carrier (a Strf 90 or a PBV 302), one of a Strf 90, a PBV 302 and an RG-32, one of a tank and a Strf 90, a battery of two AMV mortar carriers and two [ambulances](#the-ambulance). On the apron stand four Camels, two Pe-2s and a Huey with a team of four, two of them with drones, and in the car park by the start of the strips a [transport plane](VEHICLE-KINDS.md#transport-plane). Four guards stand about, one with a sniper rifle and one with a K98. A Spitfire, a HIMARS and an army jeep are there for people, and no bot takes them.
 - **At each checkpoint** a PBV 302, an RG-32 and four to six soldiers, with a Carl Gustaf, marksman's rifles, rifles (a K98 among them where there are five) and a shotgun between them. One or two of a side's checkpoints have a tank too.
 - **Officers**, in their side's coat with a peaked cap in place of the helmet. They are worth a good deal to whoever kills them, and do not come back:
 
@@ -341,6 +341,18 @@ Two strips of 380 m lie side by side, one to take off from and one to land on, w
 - **Bombs come from here.** An aircraft that stands on the apron is mended and has its bombs hung again, all of it within 25 s, whoever flies it. In a world with airfields bombs come from nowhere else, so a bomber has to get home to drop more.
 - **The bots fly from here too.** They taxi out, take off, do what they were sent to and come home to land when their bombs are gone, when they are badly hit or after 4½ minutes ([BOTS.md](BOTS.md#pilots-of-an-airfield)). One that is shot down stands on its stand again after a minute.
 - **Blasts leave no holes** where aircraft roll.
+
+### The air drop
+
+Once in a battle each side can have a squad dropped by parachute near whoever calls for it: a Strf 90 and a PBV 302, each with its driver and gunner inside, and four riflemen. The side's transport plane stands loaded at the airfield until then, with a bot for its pilot.
+
+- **Calling it.** **Air drop** on the phone's [Map app](#the-map), and a second tap to confirm; on the Quest it is in the menu. The first of a side to call has it. It takes about a minute and a half from the call until both vehicles stand on the ground, by how far it is from the airfield.
+- **Where it comes down.** On the nearest open, level and dry ground within 250 m of whoever called, at least 20 m from anyone of their side on foot. If they move on it is looked for again, until the plane is on its last run. When there is no such ground the call is turned down and can be made again from somewhere else, and so it is while the plane is not on its stand or not whole.
+- **What is seen of it.** The side is told, the place is marked on the maps with a ring and a parachute, and the time until it is down counts under the bar. The plane comes in 85 m over the ground, opens its ramp, and lets the Strf 90, the PBV 302 and then the riflemen go ([how they come down](VEHICLES.md#dropped-by-parachute)). It flies home and lands afterwards.
+- **After it** the squad holds the ground where it came down for 3 minutes. It goes with whoever pushes on from there, as [any platoon does](#people-in-it), and after that the staff sends it about with the others. What falls of it does not come back.
+- **Shooting it down.** A transport that is lost after the call takes what is still in it along, and the drop is used up. One that is lost before anyone called stands on its stand again after a minute, as other aircraft do. The bots of the other side go as easy on it, and on the vehicles until they stand, as on [a person's vehicle](#people-in-it), so it mostly takes a person to stop a drop: what hangs under the canopies can be shot at for some 13 s.
+- **Going along.** There are two seats for people in it, and those of the riflemen once they have jumped. Nobody but a bot flies it.
+- **A side with no people on it** drops its squad by itself once 8 minutes have gone, 130 m behind the first checkpoint it attacks from then on.
 
 ### What the staffs do
 
@@ -373,6 +385,7 @@ Only your own side hears it, one thing at a time and at least 10 s apart, the en
 As in [a battle](#on-screen), and besides:
 
 - **The bar** at the top has all the places, with a gap at the border. A ring blinks round one the enemy is on its way to. The attack that is about to set out counts down under the bar.
+- **An air drop** that is on its way counts down there too, and its place is marked on the maps ([The air drop](#the-air-drop)).
 - **The maps** have an arrow from wherever those with an order are to the place they are for: heavy for platoons, and dashed until they set out, thin for what is flown or fired there. The same rings blink on them.
 - **On the Quest** both are on the wrist, with the bar in two rows, a side in each, and an arrow is faint rather than dashed until its platoon sets out. What is called out is read before your eyes.
 
@@ -410,8 +423,9 @@ The world needs two airfields, in its `area.json` ([WORLD.md](WORLD.md#airfields
 - **Rules.** `Battle` holds both: a front has a `Sector` for each place, and `Battle::step_front` takes them. The places are numbered from blue's airfield over blue's checkpoints and red's to red's airfield.
 - **The staff** (`director/staff.rs`) is what a front has instead of a battle's orders. Each thing it has going is an `Operation`, with who is on it and how far it has come, and its `Desk` says when the next is due. The platoons, squads, helicopter and ambulance do what they are told by the same code as in a battle.
 - **What a side has** is `director/front.rs`, the garrisons `director/garrison.rs` and the aircraft `director/wings.rs`, whose pilots are `bots/airfield.rs`. An officer is a soldier with a `Commander`, sent to the clients as `KIND_COMMANDER`.
+- **The air drop** is `director/airdrop.rs`: how far each side's has come (`State`), the ground it goes to (`Zone`) and the squad, a platoon like the others that is out of the game until it is dropped. The pilot flies `Task::Drops` (`bots/airfield.rs`), and `mechanics/airdrop.rs` opens the ramp and lets the load go. A client's `phone` calls it (`PHONE_AIRDROP`), and `front` tells how far it has come (`DROP_*`), where to and the seconds left.
 - **The country** (`director/country.rs`) is a grid of 8 m over the whole of it, made at the start, with how hard each cell is to drive over: by how steep it is, its trees, houses and water, and whether a road crosses it. A way is searched for over that and looked over on the grid of [the vehicles](BOTS.md#finding-the-way), both a little each tick, and searched for again round what that finds in the way.
-- **Resting.** Many of the 240 bots stand guard or wait where nobody is, so they rest until something comes near ([BOTS.md](BOTS.md#resting)). That is what lets a front have so many.
+- **Resting.** Many of the 270 bots stand guard or wait where nobody is, so they rest until something comes near ([BOTS.md](BOTS.md#resting)). That is what lets a front have so many.
 - **What is told** is `director/calls.rs`: `notice` for what is called out, and in `front` the side's own `orders`, each place's `alarm` and `next`, the attack about to set out ([NETWORKING.md](NETWORKING.md)).
 - **The airfield** is one table, `shared::airfield`, in a frame of its own (`Field`). The importer lays the ground and the buildings by it, the pilots taxi by it, the staff parks by it, and both clients draw its paint, lamps and windsock from `fittings` (`render/airfields.ts`, `quest/airfields.rs`). `mechanics/apron.rs` sees to the aircraft.
 - **The day** is `shared::day::Day`, which `welcome` tells the clients.
@@ -517,7 +531,7 @@ The soldier carries a phone, held in both hands in front of the eyes when raised
 
 - The Map app and the minimap draw the importer's map tiles (`maptiles/`, [WORLD.md](WORLD.md#map-tiles)): each fetches the few squares it shows, at the level its zoom needs (`client/src/hud/maptiles.ts`).
 - The map opens on about 800 m across. Its zoom runs from about 8 km to 130 m across, in ten steps of about 1.6 times.
-- It shows what the minimap does: your arrow, the blips, the backpack's circle, the delivery pin (with a pip on the edge when off the screen), the dealers and your golf ball or disc, and in [a battle](#on-screen) its places by name with your side's orders. It also has a scale bar, north, and along the top the line of the delivery in hand.
+- It shows what the minimap does: your arrow, the blips, the backpack's circle, the delivery pin (with a pip on the edge when off the screen), the dealers and your golf ball or disc, and in [a battle](#on-screen) its places by name with your side's orders. It also has a scale bar, north, and along the top the line of the delivery in hand. At [the front](#the-air-drop) the button that calls the air drop is at the bottom right.
 
 ### How it works
 

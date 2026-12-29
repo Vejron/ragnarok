@@ -5,6 +5,7 @@ import { FOUGHT, enemyOf, sideColor, type FrontView } from '@/front'
 import { AMBULANCE_COLOR, type Blip } from '@/blips'
 import { cssColor } from '@/profile'
 import { KIND_BV206, ORDER_ATTACK, ORDER_COUNTER, ORDER_HELP } from '@/net/codec'
+import { DROP_COMING } from '@/sim/consts'
 
 /** The paper colour of the map picture, the importer's `LAND`. */
 export const PAPER = '#e9e5d9'
@@ -19,6 +20,9 @@ export const miniBottom = (width: number, height: number) => 12 + miniSize(width
 const FUEL_MARK = '#d8342b'
 /** The colour of a vehicle dealer's mark: its sign's (`render/dealers.ts`). */
 const DEALER_MARK = '#1f5fbf'
+
+/** How far round the middle of an air drop's zone its two vehicles and the riflemen come down, metres. */
+const DROP_ACROSS = 30
 
 const MODEM = (alpha: number) => `rgba(255, 140, 0, ${alpha})`
 
@@ -142,6 +146,8 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
       const place = marks.front.places[order.place]
       if (place) orderArrow(g, at(order.x, order.z), at(place.x, place.z), place.radius * perMetre, order.kind, order.left > 0, cssColor(sideColor(marks.front.side)), scale)
     }
+    // Where the side's air drop comes down (GAME-MODES.md#the-air-drop).
+    if (marks.front.drop === DROP_COMING) dropMark(g, at(marks.front.dropX, marks.front.dropZ), Math.max(9 * scale, DROP_ACROSS * perMetre), cssColor(sideColor(marks.front.side)), scale)
     // The side's own vehicles, and over them the enemy's that it has in sight, each in its own side's colour.
     for (const [vehicles, side] of [[marks.front.vehicles, marks.front.side], [marks.front.seen, enemyOf(marks.front.side)]] as const) {
       for (const vehicle of vehicles) {
@@ -200,6 +206,33 @@ export function paintMap(g: CanvasRenderingContext2D, tiles: MapTiles, cx: numbe
 
   const [ax, ay] = at(marks.x, marks.z)
   arrow(g, ax, ay, -marks.yaw, scale, marks.front?.side ? cssColor(sideColor(marks.front.side)) : ARROW)
+}
+
+/** Where the air drop comes down at (`x`, `y`): a dashed ring of `radius` px round a canopy over what hangs from it, edged in white. */
+function dropMark(g: CanvasRenderingContext2D, [x, y]: [number, number], radius: number, color: string, scale: number) {
+  g.save()
+  g.lineJoin = 'round'
+  for (const [wide, style] of [[4.5 * scale, '#fff'], [2.2 * scale, color]] as const) {
+    g.lineWidth = wide
+    g.strokeStyle = style
+    g.setLineDash([5 * scale, 3.5 * scale])
+    g.beginPath()
+    g.arc(x, y, radius, 0, Math.PI * 2)
+    g.stroke()
+    g.setLineDash([])
+    g.beginPath()
+    g.arc(x, y - scale, 5.5 * scale, Math.PI, 0)
+    g.closePath()
+    g.moveTo(x - 5.5 * scale, y - scale)
+    g.lineTo(x, y + 5.5 * scale)
+    g.lineTo(x + 5.5 * scale, y - scale)
+    g.stroke()
+  }
+  g.fillStyle = color
+  g.beginPath()
+  g.arc(x, y - scale, 5.5 * scale, Math.PI, 0)
+  g.fill()
+  g.restore()
 }
 
 /**

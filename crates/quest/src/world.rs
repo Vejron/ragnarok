@@ -42,7 +42,7 @@ use openxr as oxr;
 use client_core::world::{DirSource, World};
 use client_core::{Barrel, Intent, Link, Server, Standing};
 use crate::{ape, loading};
-use crate::menu::{Asked, Choices, Menu, SMOOTH_TURN, Sticks, Talk};
+use crate::menu::{Asked, Choices, Menu, SMOOTH_TURN, Sticks, Talk, drop_words};
 use crate::voice;
 use std::sync::Arc;
 use crate::figures::{Sat, Seen};
@@ -53,7 +53,7 @@ use crate::{cockpit, flying, gibs, hull, rams, recoil, scope, throw, wear, wrist
 use crate::sound::{Ear, Muffle, Sound};
 use crate::hands::Held;
 use crate::harm::Harm;
-use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGTH, SKUA_ARM_PIVOT, SKUA_ARM_X, BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
+use shared::consts::{BUTTON_FOLD, KIND_SKUA_ROBOT, SKUA_ARM_DROP, SKUA_ARM_LENGTH, SKUA_ARM_PIVOT, SKUA_ARM_X, BUTTON_GRAB_LEFT, BUTTON_GRAB_RIGHT, APE_CENTRE, APE_EYE_HEIGHT, GRAVITY, KIND_APE, KIND_SUBMARINE, KIND_TITAN, TITAN_GUN_HAND, TITAN_RIDE_HEIGHT, TITAN_GUN_LENGTH, TITAN_ROUND_SPEED, BUTTON_CROUCH, SIGHT_EYE_UP, BUTTON_ALT, BUTTON_AMMO, BUTTON_CHUTE, BUTTON_FIRE, BUTTON_FIRST_PERSON, BUTTON_LAMP, BUTTON_JUMP, BUTTON_RANGE_DOWN, BUTTON_RANGE_UP, BUTTON_RELOAD, BUTTON_RUN, BUTTON_USE, KIND_ZOMBIE, PHONE_AIRDROP, STANCE_CHUTE, STANCE_DOWN, STANCE_FORM, STANCE_GHOST, STAND_CENTRE, TICK_DT, TICK_RATE};
 use shared::items::{HOTBAR_SLOTS, ITEM_NONE, ItemKind, SLOT_NONE, def};
 use client_core::messages::ServerMessage;
 use shared::protocol::{is_drone, DAMAGE_FRONT, FLAG_LAMP, FLAG_RELOADING, THRUST_LIFT, THRUST_LOW_ROTOR, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_WHEELS, FLAG_WRECKED, WHEEL_GONE, DAMAGE_TURRET, FLAG_DEAD, FLAG_GROUNDED, OBJ_BUILDING, OBJ_LINE, OBJ_TREE, TURRET_GONE};
@@ -1114,6 +1114,11 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                     log::warn!("the choices could not be kept in {}: {error}", path.display());
                 }
             }
+            if asked == Asked::Drop
+                && let Some(session) = link.as_mut().and_then(|link| link.client.session())
+            {
+                session.send_reliable(client_core::messages::encode_phone(PHONE_AIRDROP, 0));
+            }
             if asked == Asked::Join {
                 let (query, now) = (menu.choices.query(options.at), started.elapsed().as_secs_f64());
                 match &mut link {
@@ -1667,6 +1672,7 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                 }
                 if let ServerMessage::Front(front) = &event {
                     menu.sides = [front.blue.clone(), front.red.clone()];
+                    menu.drop = drop_words(front);
                     flying_flags.told(front, now);
                 }
                 match event {
@@ -2505,6 +2511,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                         if shown.entity.orientation.is_some() && nearest.is_none_or(further) {
                             nearest = Some([x, z]);
                         }
+                        // One dropped from an aeroplane hangs from its canopies.
+                        if let Some(canopy) = &shown.entity.canopy {
+                            chutes.cargo.hang(shown.id, position, orientation.map(f64::from), f64::from(canopy.fill) / 255.0);
+                        }
                         // A folding machine's hull rides its legs, as its parts do below.
                         let riding = folders.get(&shown.id).filter(|_| parts.fold.is_some()).map_or(0.0, |(folder, _)| f64::from(folder.lift()));
                         bodies.push(Body { shape: parts.solid, position: [position[0], position[1] + riding, position[2]], orientation, scale: 1.0, glow: 0.0, finish });
@@ -2611,6 +2621,12 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                                     let (position, orientation) = cockpit::turned(leg.leg.pivot, leg.fold.turn(folded)).on(position, orientation);
                                     bodies.push(Body { shape: leg.leg.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                                 }
+                            }
+                            // A transport's ramp is as far open as the server says.
+                            let open = shown.entity.doors.as_ref().map_or(0.0, |doors| f32::from(doors.back) / 255.0);
+                            for part in &parts.ramp {
+                                let (position, orientation) = cockpit::turned(part.leg.pivot, part.fold.turn(open)).on(position, orientation);
+                                bodies.push(Body { shape: part.leg.shape, position, orientation, scale: 1.0, glow: 0.0, finish: plain });
                             }
                             turned.push(shown.id);
                             let car = vehicle_def(shown.kind).car_wheels;
@@ -3041,6 +3057,10 @@ pub fn run<P: oxr::PlatformInfo>(platform: &P, options: Options, mut fetch: Opti
                             }
                         }
                     }
+                }
+                // The canopies over the vehicles dropped from an aeroplane, where they were just drawn, and round those just down.
+                if let Some(shapes) = &models.cargo_chutes {
+                    shapes.draw_cargo(&mut chutes.cargo, seconds, eyes, |x, z| link.client.world.ground_at(x, z), &mut bodies);
                 }
                 turnings.retain(|id, _| turned.contains(id));
                 trailing.retain(|id, _| turned.contains(id));

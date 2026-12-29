@@ -38,7 +38,7 @@ extern "C" {
     /// (x, z), metres, NaN where its tile is not loaded.
     pub type Ground;
     #[wasm_bindgen(method)]
-    fn at(this: &Ground, x: f64, z: f64) -> f64;
+    pub(crate) fn at(this: &Ground, x: f64, z: f64) -> f64;
 }
 
 /// What a soldier is told between frames (`People::tell`), with its numbers `a` to `d`; a number that

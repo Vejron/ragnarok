@@ -25,6 +25,7 @@ use shared::protocol::{DAMAGE_PARTS, DAMAGE_SLOTS, DAMAGE_WHEELS, THRUST_AIR, TH
 
 
 mod boat;
+mod canopy;
 mod dive;
 mod flight;
 mod floats;
@@ -35,6 +36,7 @@ mod water;
 
 use flight::{assist, boost, feet, flap, fly, fly_drone, fly_fighter, glide, hover_hold, Hold, jet, pull, on_runners, roll_plane, thrust, walk, wing};
 use boat::boat;
+pub use canopy::drop_drift;
 use dive::dive;
 use floats::float;
 use water::{wade, water_under};
@@ -447,6 +449,9 @@ pub(super) struct Car {
     last_speed: f32,
     /// On rails (`set_car_rails`): put where it is told every step, with no wheels or engine of its own.
     rails: bool,
+    /// Whose hold it is in and where, and the canopies it comes down under (`canopy`).
+    carried: Option<canopy::Carried>,
+    canopy: Option<canopy::Canopy>,
     /// A giant's fists and feet: kinematic bodies of their own (`limbs`).
     limbs: Option<limbs::Limbs>,
     /// The rear car of a vehicle built of two (`rear`).
@@ -582,10 +587,10 @@ fn road_wheels(spec: &Spec) -> usize {
 
 /// The side grip a wheel `z` along the hull is hung with. Rapier's wheels each push back a fifth of their
 /// sideways slip as if the whole mass were over them, so far out on a light, short hull a pair pushes back
-/// several times what it slips and throws the tail from side to side. A plane's tail wheel gets only the
-/// grip that stops its slip in one tick.
+/// several times what it slips and throws the tail from side to side. The wheels of an aeroplane that rolls get only the
+/// grip that stops their slip in one tick.
 fn side_grip(spec: &Spec, z: f32) -> f32 {
-    if spec.tail_up == 0.0 {
+    if spec.airframe.is_none_or(|airframe| airframe.floats.is_some()) {
         return SIDE_GRIP;
     }
     let [hx, _, hz] = spec.half_extents;
@@ -946,7 +951,7 @@ impl Physics {
             .collect();
         let shots = shot_solids(spec);
         let controller = running_gear(spec, heavy(kind), body);
-        self.cars.insert(id, Car { spec, heavy: heavy(kind), body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, limbs: None, hits, shots, rear: None });
+        self.cars.insert(id, Car { spec, heavy: heavy(kind), body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, carried: None, canopy: None, limbs: None, hits, shots, rear: None });
         self.add_limbs(id);
         self.add_rear(id, kind);
     }
@@ -1079,6 +1084,7 @@ impl Physics {
         car.slip = 0.0;
         car.blocked = 0.0;
         car.last_speed = 0.0;
+        car.canopy = None;
         // A turret shot off comes back with the tank.
         for &handle in &car.extra {
             if let Some(collider) = self.colliders.get_mut(handle) {
@@ -1697,7 +1703,9 @@ impl Physics {
             body.set_angvel(spin, true);
         }
         self.step_limbs(dt);
+        self.canopies(dt);
         self.step_pipeline();
+        self.carry();
     }
 
     /// Every `(car, tree)` and `(car, piece of wall)` pair in contact after the last step: what a car

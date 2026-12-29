@@ -76,6 +76,7 @@ At [the front](GAME-MODES.md#the-airfield) a pilot sits in their aircraft on its
 
 - **Out.** Along the taxiway to the end of the strips and onto the one to take off from, once that is free, and up. They leave only with an aircraft that is nearly whole.
 - **A raid** goes in level, 75 m up, over whichever of the enemy within 110 m of the place has the most of them close by, a vehicle counting for four on foot, and lays a stick of four bombs across them. It spares whoever has one of its own side within 22 m. Then it goes on for 430 m and comes round for the next.
+- **An air drop** ([The air drop](GAME-MODES.md#the-air-drop)) goes in level and slowly along a line of its own (`Run`), clear of the hills on the way, with some 600 m to settle on it, and is let go only from a transport that is on that line. One that has missed it goes round again.
 - **Home** when the bombs are gone, after 270 s, with less than 0.45 of its health left, or with a wing, an engine or its tank hurt.
 - **Down.** Round to the start of the other strip, in along a slope of 8 %, and down on it, with the throttle shut for the last 5 m. One that comes in off its line or its height, or finds somebody on the strip, goes round again, and with someone else on the way in it waits its turn over the countryside.
 - **In.** Off the strip by the next link, across the first strip once that is free, and round behind the stands into its own from the back.
@@ -202,7 +203,7 @@ At a waypoint it stops half the time, for 1 to 4 s, to look about. One time in f
 
 ### Bailing out
 
-The bots in an aircraft that burns get out of it as anyone does, with its speed ([VEHICLES.md](VEHICLES.md)), and come down under parachutes (`bots/parachute.rs`), as does a bot that falls off anything high enough.
+The bots in an aircraft that burns get out of it as anyone does, with its speed ([VEHICLES.md](VEHICLES.md)), and come down under parachutes (`bots/parachute.rs`), as does a bot that falls off anything high enough and the riflemen of [an air drop](GAME-MODES.md#the-air-drop).
 
 - **Opening.** It falls for 0.5 to 1 s, each bot its own time, and opens the canopy if there are 10 m or more under it. Lower than that there is no time, and it hits the ground as [anyone falling does](SOLDIER.md#falling-and-the-parachute): from about 15 m up it dies.
 - **Steering.** It glides for where it was going, or for dry land to either side if that way ends in water, and stops gliding on 8 m over the ground or once it is there.
@@ -271,7 +272,7 @@ It does not give bots their own spots round a target, so a squad that all stop a
 **A bot is a `Player` with no connection.** Each tick, the game loop gives every player an `InputFrame` (the movement axes, yaw, pitch, buttons and slot), and every mechanic reads only that. `Bots` (`crates/server/src/mechanics/bots.rs`) runs first and writes the bot's `InputFrame` itself. Everything after it handles the bot exactly as it would a person: walking and physics, items, seats, damage, kills, scores, respawning, replication and how it is drawn. Clients see a bot as an ordinary soldier.
 
 - `Game::add_bot(home, team, route)` makes the player with no outbox. Snapshots and reliable messages go only to outboxes, so nothing is sent to a bot. It gets the starting hotbar, an outfit colour per team, and `spawns = [home]`, so respawning puts it back at home. Every connected client is sent its `Profiles` entry.
-- **Caps.** Up to `MAX_BOTS` (256) bots, on top of `MAX_PLAYERS` (64) people; the police's officers take no place among them. A join counts only the players with a connection, so bots never keep a person out. A squad's bots past the cap are skipped, with a warning.
+- **Caps.** Up to `MAX_BOTS` (288) bots, on top of `MAX_PLAYERS` (64) people; the police's officers take no place among them. A join counts only the players with a connection, so bots never keep a person out. A squad's bots past the cap are skipped, with a warning.
 - `World::bots` holds each bot's mind (`Bot`), keyed by player id: its route and next waypoint, its mode, its target and where it last saw them (or heard something), where its last hit came from, its smoothed yaw and pitch, its aim and trigger state, the corners of its way, and a progress counter for noticing when it is stuck.
 - `RAGNAROK_BOTS` adds made-up bots, at the world's spawn points just past the first six that players start at. A made-up route uses `life::open_ground` and checks for a clear straight line between waypoints, so a made-up loop never runs through a wall.
 - **Tank crews** (`mechanics/bots/crew.rs`). `Game::add_crew` parks a tank with `vehicles::add_tank`, adds two bots with `Bot::crew` set to it and their seat, and seats them with `vehicles::seat`, which takes a given seat where `BUTTON_USE` takes the first free one. `think` hands a seated crewman to `crew::work`, and sends one on foot to its tank with `crew::board`. `combat::damage_vehicle` sets `Bot::hit_from` for the bots inside. `vehicles::remove_vehicle` takes a scenario's tank away.

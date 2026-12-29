@@ -9,9 +9,11 @@
 //!
 //! Aircraft go round it one way, so that they never meet: off the stand to the taxiway, along it to
 //! the end of the strips and onto the strip to take off from; and off the other strip half way along
-//! it, across the first to the taxiway, and round behind the stands into their own from the back.
+//! it, across the first to the taxiway, and round behind the stands into their own from the back. The
+//! transport plane, too wide for that, stands by itself in line with the first link: out it rolls straight
+//! across the taxiway to the strip, and home it comes nose first.
 
-use crate::consts::{KIND_HUEY, KIND_PE2, KIND_PLANE, KIND_SPITFIRE};
+use crate::consts::{KIND_CARGO_PLANE, KIND_HUEY, KIND_PE2, KIND_PLANE, KIND_SPITFIRE};
 use crate::world::Airfield;
 
 /// Half the site, along the strips and across them, metres: the ground in it is level and cleared.
@@ -46,23 +48,29 @@ pub const TOUCHDOWN: f32 = 60.0;
 /// headquarters and the barracks.
 pub const HEART: [f32; 2] = [10.0, 40.0];
 
-/// Where an aircraft stands: its `KIND_*`, and metres along.
+/// Where the transport plane stands, in the first of the car parks, metres along and across: far enough back for a wing on the
+/// taxiway to pass its nose. How much room it needs round its middle there, metres along and across.
+pub const TRANSPORT_AT: [f32; 2] = [LINKS[0], 29.0];
+pub const TRANSPORT_ROOM: [f32; 2] = [15.0, 16.0];
+
+/// Where an aircraft stands: its `KIND_*`, and metres along and across.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stand {
     pub kind: u8,
-    pub along: f32,
+    pub at: [f32; 2],
 }
 
-/// The stands on the apron: four Camels, two Pe-2s, a Spitfire, and the helicopter's pad.
-pub const STANDS: [Stand; 8] = [
-    Stand { kind: KIND_PLANE, along: -82.0 },
-    Stand { kind: KIND_PLANE, along: -66.0 },
-    Stand { kind: KIND_PLANE, along: -50.0 },
-    Stand { kind: KIND_PLANE, along: -34.0 },
-    Stand { kind: KIND_PE2, along: -6.0 },
-    Stand { kind: KIND_PE2, along: 16.0 },
-    Stand { kind: KIND_SPITFIRE, along: 42.0 },
-    Stand { kind: KIND_HUEY, along: 72.0 },
+/// The stands on the apron: four Camels, two Pe-2s, a Spitfire, and the helicopter's pad; and that of the transport plane.
+pub const STANDS: [Stand; 9] = [
+    Stand { kind: KIND_PLANE, at: [-82.0, STANDS_AT] },
+    Stand { kind: KIND_PLANE, at: [-66.0, STANDS_AT] },
+    Stand { kind: KIND_PLANE, at: [-50.0, STANDS_AT] },
+    Stand { kind: KIND_PLANE, at: [-34.0, STANDS_AT] },
+    Stand { kind: KIND_PE2, at: [-6.0, STANDS_AT] },
+    Stand { kind: KIND_PE2, at: [16.0, STANDS_AT] },
+    Stand { kind: KIND_SPITFIRE, at: [42.0, STANDS_AT] },
+    Stand { kind: KIND_HUEY, at: [72.0, STANDS_AT] },
+    Stand { kind: KIND_CARGO_PLANE, at: TRANSPORT_AT },
 ];
 
 /// What a building of an airfield is.
@@ -112,15 +120,27 @@ pub fn asphalt() -> Vec<Vec<[f32; 2]>> {
     rings
 }
 
-/// The way an aircraft taxies from the stand `along` metres along to where it takes off from, its nose down
-/// the strip: points of the field, metres.
-pub fn way_out(along: f32) -> [[f32; 2]; 5] {
-    [[along, STANDS_AT], [along, TAXIWAY], [LINKS[0], TAXIWAY], [LINKS[0], TAKE_OFF], [LINKS[0] + 30.0, TAKE_OFF]]
+/// The way an aircraft taxies from its `stand` to where it takes off from, its nose down the strip: points of the
+/// field, metres.
+pub fn way_out(stand: [f32; 2]) -> Vec<[f32; 2]> {
+    let mut way = vec![stand];
+    if stand != TRANSPORT_AT {
+        way.extend([[stand[0], TAXIWAY], [LINKS[0], TAXIWAY]]);
+    }
+    way.extend([[LINKS[0], TAKE_OFF], [LINKS[0] + 30.0, TAKE_OFF]]);
+    way
 }
 
 /// The way it taxies to that stand from the strip it has landed on, which it leaves by the link `link` metres along.
-pub fn way_in(link: f32, along: f32) -> [[f32; 2]; 6] {
-    [[link, LANDING], [link, TAXIWAY], [WAY_IN_FROM, TAXIWAY], [WAY_IN_FROM, WAY_IN], [along, WAY_IN], [along, STANDS_AT]]
+pub fn way_in(link: f32, stand: [f32; 2]) -> Vec<[f32; 2]> {
+    let mut way = vec![[link, LANDING], [link, TAXIWAY]];
+    if stand == TRANSPORT_AT {
+        way.push([stand[0], TAXIWAY]);
+    } else {
+        way.extend([[WAY_IN_FROM, TAXIWAY], [WAY_IN_FROM, WAY_IN], [stand[0], WAY_IN]]);
+    }
+    way.push(stand);
+    way
 }
 
 /// How far apart the places in the car parks are, metres along and across: room for a tank and its turn out.
@@ -129,7 +149,7 @@ const PLACE: [f32; 2] = [13.5, 21.0];
 const PLACE_CLEAR: f32 = 5.0;
 
 /// The places in the car parks, metres along and across, those nearest the apron first: each for one
-/// vehicle, its nose to the service road.
+/// vehicle, its nose to the service road, clear of the transport plane.
 pub fn places() -> Vec<[f32; 2]> {
     let mut places: Vec<[f32; 2]> = CAR_PARKS
         .iter()
@@ -139,6 +159,7 @@ pub fn places() -> Vec<[f32; 2]> {
             let along = ((to - from) / PLACE[0]) as usize;
             (0..along).flat_map(move |i| (0..across).map(move |j| [from + PLACE[0] * (i as f32 + 0.5), far - PLACE[1] * (j as f32 + 0.5)]))
         })
+        .filter(|at: &[f32; 2]| (0..2).any(|i| (at[i] - TRANSPORT_AT[i]).abs() > TRANSPORT_ROOM[i]))
         .collect();
     places.sort_by(|a, b| a[0].abs().total_cmp(&b[0].abs()));
     places
@@ -189,11 +210,11 @@ impl Field {
         u.abs() <= SITE[0] + margin && (LANDING - STRIP[1] / 2.0 - margin..=SERVICE_ROAD + margin).contains(&v)
     }
 
-    /// Whether the world's point `(x, z)` is on the apron, where aircraft are seen to.
+    /// Whether the world's point `(x, z)` is on the apron or where the transport plane stands, where aircraft are seen to.
     pub fn on_apron(&self, at: [f32; 2]) -> bool {
-        let [u, v] = self.local(at);
-        let [[from, to], [near, far]] = APRON;
-        (from..=to).contains(&u) && (near..=far).contains(&v)
+        let at = self.local(at);
+        let ([[from, to], [near, far]], [u, v]) = (APRON, at);
+        (from..=to).contains(&u) && (near..=far).contains(&v) || (0..2).all(|i| (at[i] - TRANSPORT_AT[i]).abs() < TRANSPORT_ROOM[i])
     }
 }
 
@@ -293,21 +314,25 @@ pub fn fittings() -> Vec<Fitting> {
         all.push(taxi_line([link, TAKE_OFF + edge], [link, TAXIWAY]));
         all.push(taxi_line([link, LANDING + edge], [link, TAKE_OFF - edge]));
     }
-    let planes: Vec<Stand> = STANDS.into_iter().filter(|stand| stand.kind != KIND_HUEY).collect();
-    let last = planes.iter().map(|stand| stand.along).fold(WAY_IN_FROM, f32::max);
+    let planes: Vec<f32> = STANDS.into_iter().filter(|stand| !matches!(stand.kind, KIND_HUEY | KIND_CARGO_PLANE)).map(|stand| stand.at[0]).collect();
+    let last = planes.iter().copied().fold(WAY_IN_FROM, f32::max);
     all.push(taxi_line([WAY_IN_FROM, TAXIWAY], [WAY_IN_FROM, WAY_IN]));
     all.push(taxi_line([WAY_IN_FROM, WAY_IN], [last, WAY_IN]));
-    for stand in planes {
-        all.push(taxi_line([stand.along, TAXIWAY], [stand.along, WAY_IN]));
+    for along in planes {
+        all.push(taxi_line([along, TAXIWAY], [along, WAY_IN]));
         // Where its nose stops.
-        all.push(paint([stand.along, STANDS_AT - 6.0], [1.5, 0.2], LOOK_WHITE));
+        all.push(paint([along, STANDS_AT - 6.0], [1.5, 0.2], LOOK_WHITE));
     }
+    // The transport's own, from where the car park begins: before it is grass.
+    let [along, across] = TRANSPORT_AT;
+    all.push(taxi_line([along, CAR_PARKS[0][1][0] + 0.5], [along, across + 14.0]));
+    all.push(paint([along, across - 14.0], [2.5, 0.2], LOOK_WHITE));
     // Where an aircraft waits for the strip it takes off from to be free, across the links to it.
     for [u, v] in [[LINKS[0], TAKE_OFF + edge + 6.0], [LINKS[1], TAKE_OFF - edge - 3.0], [LINKS[2], TAKE_OFF - edge - 3.0]] {
         all.push(paint([u, v], [TAXIWAY_WIDTH / 2.0 - 0.5, 0.2], LOOK_YELLOW));
     }
     // The helicopter's pad: an H in a square.
-    for pad in STANDS.iter().filter(|stand| stand.kind == KIND_HUEY).map(|stand| stand.along) {
+    for pad in STANDS.iter().filter(|stand| stand.kind == KIND_HUEY).map(|stand| stand.at[0]) {
         for side in [-1.0, 1.0] {
             all.push(paint([pad + side * 1.6, STANDS_AT], [0.3, 2.2], LOOK_WHITE));
             all.push(paint([pad + side * 6.0, STANDS_AT], [0.15, 6.15], LOOK_WHITE));
@@ -357,20 +382,25 @@ mod tests {
 
     #[test]
     fn aircraft_on_their_way_round_clear_those_on_their_stands_and_the_buildings() {
-        use crate::consts::{HUEY_ROTOR_RADIUS, PE2_WING_HALF_EXTENTS, PLANE_WING_HALF_EXTENTS, SPITFIRE_WING_HALF_EXTENTS};
+        use crate::consts::{CARGO_PLANE_NOSE_CENTRE, CARGO_PLANE_NOSE_HALF_EXTENTS, CARGO_PLANE_WING_HALF_EXTENTS, HUEY_ROTOR_RADIUS, PE2_WING_HALF_EXTENTS, PLANE_WING_HALF_EXTENTS, SPITFIRE_WING_HALF_EXTENTS};
         let wings = |kind: u8| match kind {
             KIND_PLANE => PLANE_WING_HALF_EXTENTS[0],
             KIND_PE2 => PE2_WING_HALF_EXTENTS[0],
             KIND_SPITFIRE => SPITFIRE_WING_HALF_EXTENTS[0],
+            KIND_CARGO_PLANE => CARGO_PLANE_WING_HALF_EXTENTS[0],
             _ => HUEY_ROTOR_RADIUS,
         };
         let widest = wings(KIND_PE2);
-        for pair in STANDS.windows(2) {
-            assert!(pair[1].along - pair[0].along > wings(pair[0].kind) + wings(pair[1].kind) + 2.0, "{pair:?}");
+        let (transport, apron) = STANDS.split_last().unwrap();
+        for pair in apron.windows(2) {
+            assert!(pair[1].at[0] - pair[0].at[0] > wings(pair[0].kind) + wings(pair[1].kind) + 2.0, "{pair:?}");
         }
-        assert!(STANDS_AT - 6.0 - TAXIWAY > widest, "a nose on its mark is out of the way of a wing on the taxiway");
+        assert!(STANDS_AT - 6.0 - TAXIWAY > wings(KIND_CARGO_PLANE), "a nose on its mark is out of the way of a wing on the taxiway");
         assert!(SERVICE_ROAD - 2.75 - WAY_IN > widest, "a wing on the way in is off the service road");
-        assert!(STANDS[0].along - wings(STANDS[0].kind) - WAY_IN_FROM > widest);
+        assert!(STANDS[0].at[0] - wings(STANDS[0].kind) - WAY_IN_FROM > widest);
+        // The transport stands clear of those who turn onto the link before it, of its neighbours in the car park and of the edge of the site.
+        assert!(transport.at[1] + CARGO_PLANE_NOSE_CENTRE[2] - CARGO_PLANE_NOSE_HALF_EXTENTS[2] - TAXIWAY > widest + 3.0);
+        assert!(transport.at[0] - wings(transport.kind) > -SITE[0] && places().iter().all(|at| (at[0] - transport.at[0]).abs() > wings(transport.kind) + 2.5 || at[1] - transport.at[1] > 15.0));
         for building in BUILDINGS {
             assert!(building.at[1] - building.size[1] / 2.0 > SERVICE_ROAD + 3.0 && building.at[1] + building.size[1] / 2.0 < SITE[1], "{building:?}");
         }

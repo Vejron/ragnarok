@@ -237,6 +237,10 @@ export interface Swing {
   wz: number
 }
 
+export interface Canopy {
+  fill: number
+}
+
 /** An entity as it is replicated: the components it has. */
 export interface Components {
   place?: Place
@@ -274,6 +278,7 @@ export interface Components {
   side?: Side
   bend?: Bend
   swing?: Swing
+  canopy?: Canopy
 }
 
 export type ComponentName = keyof Components
@@ -322,4 +327,5 @@ export const SCHEMA: readonly { id: number; name: ComponentName; diff: boolean; 
   { id: 33, name: 'side', diff: false, owner: false, fields: [{ name: 'team' }] },
   { id: 34, name: 'bend', diff: true, owner: false, fields: [{ name: 'qx', unit: 'quat' }, { name: 'qy', unit: 'quat' }, { name: 'qz', unit: 'quat' }] },
   { id: 35, name: 'swing', diff: false, owner: true, fields: [{ name: 'wx', unit: 'mrad' }, { name: 'wy', unit: 'mrad' }, { name: 'wz', unit: 'mrad' }] },
+  { id: 36, name: 'canopy', diff: false, owner: false, fields: [{ name: 'fill', unit: 'byte' }] },
 ]

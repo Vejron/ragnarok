@@ -81,7 +81,7 @@ pub const OBJ_LINE: u8 = 2;
 /// A tombstone (`shared::world::Grave`).
 pub const OBJ_GRAVE: u8 = 3;
 
-pub use crate::consts::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_BV206, KIND_CB90, KIND_COMMANDER, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PE2, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPITFIRE, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
+pub use crate::consts::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_MEDIC, KIND_OFFICER, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_BV206, KIND_CARGO_PLANE, KIND_CB90, KIND_COMMANDER, KIND_DEER, KIND_DRONE, KIND_EPA, KIND_SAAB_900, KIND_SAAB_9000, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GTI, KIND_TRANSPORTER, KIND_KADETT, KIND_OMEGA, KIND_SIERRA, KIND_ESCORT, KIND_SKUA, KIND_SKUA_ROBOT, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_ANVIL, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PBV, KIND_PE2, KIND_PLANE, KIND_RAFT, KIND_ROADSTER, KIND_SCANNER, KIND_ROOSTER, KIND_SEAPLANE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SOLDIER, KIND_SPITFIRE, KIND_SPORTS, KIND_STAG, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_SUBMARINE, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_TUPP, KIND_WALKER, KIND_ZOMBIE};
 
 /// Whether `kind` is a drone: flown from a remote seat by whoever launched it (see the `Drones` mechanic).
 pub fn is_drone(kind: u8) -> bool {
@@ -698,9 +698,10 @@ messages! {
     /// battle ends. `blue` and `red` are what the sides are called. `places` run from blue's base to red's, `left` is the seconds left to fight, and
     /// `outcome` the side that won, `BATTLE_DRAW` for neither, or 0 while it goes on. `vehicles` are
     /// the side's own, `seen` the enemy's that someone of the side has in sight, or had a moment ago, `orders`
-    /// what the side has going, in a front, and `next` which of its attacks is about to set out and when, in words, empty for none.
+    /// what the side has going, in a front, and `next` which of its attacks is about to set out and when, in words, empty for none. `drop` says how the side's
+    /// air drop stands (`DROP_*`), and while it is on its way it comes down at `(drop_x, drop_z)` in `drop_left` seconds.
     #[derive(Eq)]
-    [S_FRONT] Front { blue: String, red: String, places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle>, orders: Vec<FrontOrder>, next: String }
+    [S_FRONT] Front { blue: String, red: String, places: Vec<FrontPlace>, left: u16, blue_kills: u16, red_kills: u16, outcome: u8, vehicles: Vec<FrontVehicle>, seen: Vec<FrontVehicle>, orders: Vec<FrontOrder>, next: String, drop: u8, drop_x: i32 as cm, drop_z: i32 as cm, drop_left: u16 }
 
     /// Sent on a reliable stream to everyone in a battle when player `id` rises to `rank`, an index in
     /// `ranks::RANKS`.

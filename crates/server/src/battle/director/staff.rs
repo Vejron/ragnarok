@@ -157,7 +157,7 @@ pub(super) struct Desk {
     pub rounds: Vec<Option<(usize, u32)>>,
 }
 
-const ATTACK: usize = 0;
+pub(super) const ATTACK: usize = 0;
 const SHELLING: usize = 1;
 const TEAM: usize = 2;
 const RAID: usize = 3;
@@ -729,4 +729,4 @@ impl Director {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

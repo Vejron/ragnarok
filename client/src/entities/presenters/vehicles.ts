@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from '@ragnarok/engine'
 import type { Node, PointLights } from '@ragnarok/engine'
-import { ARMS_CUT, DAMAGE_WHEELS, KIND_PE2, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
+import { ARMS_CUT, DAMAGE_WHEELS, KIND_CARGO_PLANE, KIND_PE2, KIND_PLANE, KIND_SEAPLANE, KIND_SPITFIRE, KIND_TITAN, THRUST_LIFT } from '@/net/codec'
 import type { Debris } from '@/render/debris'
 import type { Effects } from '@/render/effects'
 import type { Rounds } from '@/render/rounds'
@@ -362,8 +362,11 @@ export class Vehicles implements Presenter<Frame> {
     if (model instanceof TitanModel) model.setLimbs(this.world.others?.() ?? null)
     // A Skua is drawn folding to the kind it now is, its legs reaching the ground or the roof under it.
     if (model instanceof SkuaModel) model.setForm(kind, this.world.dropBelow?.(x, y, z) ?? y - this.world.fx().groundAt(x, z), jets)
-    // An aeroplane whose wheels fold draws them up well clear of the ground.
-    if (model instanceof PlaneModel) model.setHeight(this.over(position))
+    // An aeroplane whose wheels fold draws them up well clear of the ground, and a transport's ramp is as far open as the server says.
+    if (model instanceof PlaneModel) {
+      model.setHeight(this.over(position))
+      model.setRamp(entity.doors?.back ?? 0)
+    }
     // Rocked by the rounds striking it, about the ground under it; a Titan's legs bend to keep its feet
     // where they stand. Not the Titan its own pilot looks out of: the visor would swing through the view.
     const drawnAt: [number, number, number] = [x, y, z]
@@ -395,7 +398,7 @@ export class Vehicles implements Presenter<Frame> {
       const pilot = this.world.piloting?.() === id
       const helicopter = model instanceof RotorModel
       // An aeroplane's lever stands in the notch its pilot holds: back cut, upright cruising, ahead full.
-      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE || kind === KIND_SPITFIRE || kind === KIND_PE2 ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
+      const lever = kind === KIND_PLANE || kind === KIND_SEAPLANE || kind === KIND_SPITFIRE || kind === KIND_PE2 || kind === KIND_CARGO_PLANE ? ((mine?.lift ?? 0) + 1) / 2 : (entity.steer?.throttle ?? 0)
       // The lift lever: a helicopter's collective where its pilot left it, the Ion's held up to climb or down to sink.
       const lift = helicopter ? (mine?.lift ?? 0) : ((mine?.lift ?? 0) + 1) / 2
       const view = pilot ? this.cockpitView(id, kind, drawnAt, lever, lift) : null

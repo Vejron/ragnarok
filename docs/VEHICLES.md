@@ -20,6 +20,7 @@ client also predicts it with the same physics. Its definition is `const` data in
 | `crates/server/src/mechanics/vehicles.rs`, `vehicles/doors.rs` | Placing, boarding, leaving, controls, riders, knockback, crashes, rams, wrecks; doors |
 | `crates/server/src/mechanics/gunnery.rs`, `armor.rs`, `combat.rs`, `projectiles.rs` | Guns on vehicles, armour, damage, shells in flight |
 | `crates/server/src/mechanics/drones.rs`, `carwash.rs` | Drones, the car wash |
+| `crates/server/src/mechanics/airdrop.rs`, `crates/sim/src/vehicle/canopy.rs` | Vehicles [dropped by parachute](#dropped-by-parachute) |
 | `crates/client-core/src/drive.rs` | `Driver`, the prediction of the driven vehicle for both clients (`client/src/sim/driver.ts` wraps it) |
 | `client/src/kinds/`, `client/src/entities/presenters/vehicles.ts` | Each kind's presentation in the browser; the `Vehicles` presenter |
 | `client/src/render/car.ts`, `carwear.ts`, `tyres.ts`, `chase.ts`, `hullmarks.ts`, `cockpit.ts` | The car model, wear, tyre effects, chase camera, scars, cockpit |
@@ -426,6 +427,23 @@ it; a heavy machine gun close in, 14.5 mm and 20 mm get through. The crew are `E
 behind the glass, reached only through it. The tail rotor has no plate. Its only weapons are the pilot's
 rocket pods.
 
+## Dropped by parachute
+
+A vehicle of any kind can come down from the air under a cluster of three canopies. The one thing that drops them is
+[the air drop](GAME-MODES.md#the-air-drop) of a front (`mechanics/airdrop.rs`).
+
+- **In the hold** a vehicle rides on the aeroplane with its colliders off, and is left out of the snapshots and the maps
+  (`Stowed`) until the ramp opens. Then it is pulled out along the floor, one after the other, and falls clear of the tail.
+- **Under the canopies** (`crates/sim/src/vehicle/canopy.rs`). They begin to open after `CARGO_CHUTE_OPENS` and are full
+  after `CARGO_CHUTE_FILLS` more. Full, they let it sink at no more than `CARGO_CHUTE_SINK`, keep its hull level, and
+  steer it towards its place at up to `CARGO_CHUTE_GLIDE`. They let go as it touches down, which does it no harm, on a
+  slope either. When to let go is worked out by stepping the same fall beforehand (`comes_down`).
+- **Until it stands** nobody gets in or out, and its crew neither drives nor fires. It can be shot at all the way down.
+- **On the wire** the component `canopy` says how far they have filled, and is gone once it is down.
+- **As drawn.** `client_core::cluster` fills them, leans them apart, lets them trail behind the fall and lays them down
+  beside the vehicle for some seconds after it. Both clients put `cargo_chute.glb` (`tools/vehicles/build_cargo_chute.py`)
+  where it says, three times over with one sling: the browser in `render/cargochutes.ts`, the Quest in `chutes.rs`.
+
 ## Drones
 
 A drone is a hotbar item that launches a short-lived vehicle held through a **remote** seat: its pilot flies it
@@ -514,6 +532,12 @@ until out, then is set down by `alight_at`; a traffic driver goes on to `Traffic
 `HungDoors` (`client/src/render/hungdoors.ts`) and the Quest's `wear.rs` draw them, and `Character.seat` the climb.
 
 **Not done:** a car's rear doors; mirrors left on the body; a swinging door striking people; turning swinging it.
+
+### A ramp
+
+The [transport plane](VEHICLE-KINDS.md#transport-plane) opens its tail to drop its load. How far the ramp is open is sent as
+the opening of a back door (`doors.back`), though `VehicleDef::doors` has none: nobody gets in or out by it. The model's
+`ramp` and `ramp_upper` turn by `looks::gear`'s `Fold`s, as an aeroplane's wheels do, in both clients.
 
 ### Bailing out
 

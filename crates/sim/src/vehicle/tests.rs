@@ -1,7 +1,7 @@
 use shared::vec3;
 use super::*;
 use shared::consts::TICK_DT;
-use shared::protocol::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_BV206, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PE2, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_WALKER};
+use shared::protocol::{KIND_HIMARS, KIND_GMLRS, KIND_AIR_AMBULANCE, KIND_AMBULANCE, KIND_POLICE_CAR, KIND_HUEY, KIND_POLICE_VAN, KIND_AMV, KIND_ARMY_JEEP, KIND_BUS, KIND_BV206, KIND_CARGO_PLANE, KIND_DRONE, KIND_EPA, KIND_ESCORT, KIND_GTI, KIND_KADETT, KIND_OMEGA, KIND_SAAB_900, KIND_SAAB_9000, KIND_SIERRA, KIND_SKUA, KIND_SKUA_ROBOT, KIND_TRANSPORTER, KIND_VOLVO_240, KIND_VOLVO_740, KIND_GOLF_CART, KIND_HELI, KIND_HEN, KIND_ION, KIND_JEEP, KIND_LOITER, KIND_MISSILE, KIND_MORTAR, KIND_PAK, KIND_PE2, KIND_PLANE, KIND_ROADSTER, KIND_SCANNER, KIND_SEAPLANE, KIND_SPITFIRE, KIND_SNOWMOBILE, KIND_SNOWRACER, KIND_SPORTS, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK, KIND_RG32, KIND_TITAN, KIND_WALKER};
 use shared::world::{CollisionMesh, WORLD_VERSION, WorldFile};
 
 fn flat() -> WorldFile {
@@ -1770,6 +1770,28 @@ fn a_pe2_brakes_to_a_stand_on_its_wheels() {
 }
 
 #[test]
+fn a_transport_plane_stands_level_on_its_wheels_and_is_off_a_strip_with_half_of_it_to_spare() {
+    let mut physics = Physics::new(&airfield()).unwrap();
+    physics.add_car(1, KIND_CARGO_PLANE, [0.0, 2.87, 600.0], 0.0);
+    let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 240);
+    let [x, y, z, w] = rest.rotation;
+    for (foot, along) in [(CARGO_PLANE_NOSE_FOOT, CARGO_PLANE_AXLES_Z[0]), (CARGO_PLANE_MAIN_FOOT, CARGO_PLANE_AXLES_Z[1])] {
+        let over = rest.position[1] + (Rotation::from_xyzw(x, y, z, w) * Vector::new(0.0, -foot, along)).y;
+        assert!(over.abs() < 0.03, "a wheel {over} m over the ground: {rest:?}");
+    }
+    assert!(nose_pitch(&rest).abs() < 0.02 && rest.velocity.iter().all(|v| v.abs() < 0.1), "{rest:?}");
+    let off = (0..60 * 20)
+        .map(|_| run(&mut physics, pilot(1.0, 0.25, 0.0), 1))
+        .find(|pose| pose.position[1] > rest.position[1] + 1.0)
+        .expect("it never left the ground");
+    let run_length = rest.position[2] - off.position[2];
+    assert!(run_length < shared::airfield::STRIP[0] / 2.0 && off.position[0].abs() < 0.5, "off the ground after {run_length} m: {off:?}");
+    airborne(&mut physics, 60.0);
+    let level = run(&mut physics, pilot(0.0, 0.0, 0.0), 60 * 15);
+    assert!(level.up_y > 0.99 && (level.forward_speed - CARGO_PLANE_CRUISE_SPEED).abs() < 3.0, "{level:?}");
+}
+
+#[test]
 fn holding_aim_in_a_plane_takes_the_bomb_sight_and_the_mouse_no_longer_flies_it() {
     let plane = CarControls::driven(KIND_PLANE, &frame(BUTTON_ALT));
     assert!(plane.bombsight && plane.aim.is_none(), "{plane:?}");
@@ -2520,7 +2542,7 @@ fn a_seaplane_lands_on_a_road_and_rolls_to_a_stop() {
 }
 
 /// Flat ground for z > 0, then a `deg` slope rising towards -Z, on 2 m cells.
-fn hill(deg: f32) -> WorldFile {
+pub(super) fn hill(deg: f32) -> WorldFile {
     let cell = 200;
     let side = (20_000 / cell + 1) as u32;
     let tan = deg.to_radians().tan();
@@ -4514,11 +4536,11 @@ fn a_car_does_not_shift_where_the_other_form_does_not_fit() {
 }
 
 #[test]
-fn a_camel_a_spitfire_and_a_pe2_glide_in_and_stop_on_a_runway() {
+fn every_aeroplane_with_wheels_glides_in_and_stops_on_a_runway() {
     /// Where the wheels are to meet the ground, and how steeply they come down to it, metres and metres per metre.
     const TOUCH: f32 = 170.0;
     const GLIDE: f32 = 0.08;
-    for (kind, approach) in [(KIND_PLANE, 24.0), (KIND_SPITFIRE, 26.0), (KIND_PE2, 27.0)] {
+    for (kind, approach) in [(KIND_PLANE, 24.0), (KIND_SPITFIRE, 26.0), (KIND_PE2, 27.0), (KIND_CARGO_PLANE, 27.0)] {
         let mut physics = Physics::new(&airfield()).unwrap();
         physics.add_car(1, kind, [0.0, 2.5, 900.0], 0.0);
         let rest = run(&mut physics, CarControls { handbrake: true, ..CarControls::IDLE }, 120).position[1];
@@ -4542,9 +4564,10 @@ fn a_camel_a_spitfire_and_a_pe2_glide_in_and_stop_on_a_runway() {
         let (Some(touched), Some(stopped)) = (touched, stopped) else { panic!("kind {kind} never stood on the ground: {touched:?}") };
         let rolled = touched - stopped.position[2];
         assert!((touched - TOUCH).abs() < 80.0 && rolled < 190.0, "kind {kind} touched down at {touched} and rolled {rolled} m");
-        // On the strip, and back on its tail wheel rather than over on its nose.
+        // On the strip, and back on its tail wheel rather than over on its nose, but for the transport, which has none.
         let stopped = run(&mut physics, CarControls { lift: -1.0, powered: true, aim: Some([0.0, 0.0]), ..CarControls::IDLE }, 120);
         let nose = stopped.world_dir([0.0, 0.0, -1.0]);
-        assert!(stopped.position[0].abs() < 6.0 && stopped.up_y > 0.95 && nose[1] > 0.15, "kind {kind}: {stopped:?}");
+        let sits = if kind == KIND_CARGO_PLANE { nose[1].abs() < 0.03 } else { nose[1] > 0.15 };
+        assert!(stopped.position[0].abs() < 6.0 && stopped.up_y > 0.95 && sits, "kind {kind}: {stopped:?}");
     }
 }

@@ -2,7 +2,7 @@
 // change the Rust and run `npm run gen:consts`.
 
 /** Wire schema version. Bumped on any incompatible protocol or world-format change. */
-export const PROTOCOL_VERSION = 146
+export const PROTOCOL_VERSION = 147
 
 /** Why a page closes its session (`Bye`): the tab is closing or reloading. */
 export const BYE_LEAVING = 0
@@ -317,6 +317,9 @@ export const KIND_ARMY_JEEP = 69
  */
 export const KIND_COMMANDER = 70
 
+/** The transport plane: two engines, a ramp in its tail, and a hold for two vehicles that go down by parachute. */
+export const KIND_CARGO_PLANE = 71
+
 /** An ape (APE.md): a player in a headset who has become one, and swings along on their hands. */
 export const KIND_APE = 61
 
@@ -535,6 +538,15 @@ export const CHUTE_STEER = 0.03
  */
 export const CHUTE_HARNESS = 1.4
 export const CHUTE_GRIP = [0.26, 0.36, 0.1] as const
+
+/**
+ * The three canopies a vehicle dropped from an aeroplane hangs from (VEHICLES.md#dropped-by-parachute): the seconds after it is let go of until they begin
+ * to fill and that they take to, how fast it comes down under them, m/s, and how fast they glide towards where it is to stand, m/s.
+ */
+export const CARGO_CHUTE_OPENS = 0.6
+export const CARGO_CHUTE_FILLS = 1.8
+export const CARGO_CHUTE_SINK = 6.5
+export const CARGO_CHUTE_GLIDE = 4.0
 
 /**
  * Falling (SOLDIER.md#falling-and-the-parachute). A landing as hard as a fall from this high, metres, hurts and knocks
@@ -1215,6 +1227,19 @@ export const PHONE_CANCEL = 1
  * `job` is then the kind (`DEALER_KINDS`).
  */
 export const PHONE_ORDER = 2
+
+/** A `Phone` message's action to call the air drop of the player's side of a front (GAME-MODES.md#the-air-drop); its `job` is 0. */
+export const PHONE_AIRDROP = 3
+
+/**
+ * `Front::drop`: what the air drop of the reader's side of a front is about. There is none in this battle; it can be called; its transport
+ * plane is not ready; it is on its way; or it has been used, or lost.
+ */
+export const DROP_NONE = 0
+export const DROP_READY = 1
+export const DROP_AWAY = 2
+export const DROP_COMING = 3
+export const DROP_SPENT = 4
 
 /**
  * `JobState::stage`: on the way to the shop, carrying the parcel to the house, or your job's parcel
@@ -2789,6 +2814,100 @@ export const BV206_DOOR_EXIT = [0.0, -0.3, 6.2] as const
 
 /** The driver on the left, the medic beside them, and the ward's two rows, straight (`HEADS` in build_bv206.py). */
 export const BV206_SEAT_HEADS = [[-0.42, 0.58, -0.45], [0.42, 0.58, -0.45], [-0.5, 0.54, 3.3], [0.5, 0.54, 3.3], [-0.5, 0.54, 4.3], [0.5, 0.54, 4.3]] as const
+
+/**
+ * A light transport with two turboprops and a ramp in its tail, 27 m long and 24 m across, that carries a Strf 90
+ * and a PBV 302 and drops them by parachute (GAME-MODES.md#the-air-drop). Its pilot (seat 0) flies it as the
+ * Pe-2 is flown (see `wing` in `crates/sim`), more slowly and more heavily, and it has no guns. Beside and behind
+ * them sit two who only ride along (seats 1 and 2) and four riflemen in a row (seats 3 to 6). Same body axes as
+ * the car, with the hull's middle where it balances, under its wings; the numbers are measured off its model
+ * (`tools/vehicles/build_cargo_plane.py`).
+ */
+export const CARGO_PLANE_SEATS = 7
+
+/**
+ * The middle of the fuselage, round the hold. The nose, the tail, the fin, the tailplane, the engines, the wheels'
+ * fairings and the wings are weightless boxes beside it, in the hull frame.
+ */
+export const CARGO_PLANE_HALF_EXTENTS = [2.3, 2.05, 5.0] as const
+export const CARGO_PLANE_NOSE_CENTRE = [0.0, -0.2, -8.35] as const
+export const CARGO_PLANE_NOSE_HALF_EXTENTS = [1.9, 1.7, 3.35] as const
+export const CARGO_PLANE_TAIL_CENTRE = [0.0, 1.05, 9.7] as const
+export const CARGO_PLANE_TAIL_HALF_EXTENTS = [1.4, 0.95, 4.7] as const
+export const CARGO_PLANE_FIN_CENTRE = [0.0, 4.75, 12.6] as const
+export const CARGO_PLANE_FIN_HALF_EXTENTS = [0.25, 2.9, 1.6] as const
+export const CARGO_PLANE_TAILPLANE_CENTRE = [0.0, 1.78, 12.5] as const
+export const CARGO_PLANE_TAILPLANE_HALF_EXTENTS = [5.43, 0.17, 1.3] as const
+
+/** The right-hand engine, with its propeller, and the fairing over the right-hand wheels; the left ones are their mirrors. */
+export const CARGO_PLANE_NACELLE_CENTRE = [5.25, 1.28, -1.5] as const
+export const CARGO_PLANE_NACELLE_HALF_EXTENTS = [0.68, 0.85, 2.3] as const
+export const CARGO_PLANE_FAIRING_CENTRE = [2.4, -1.1, 0.2] as const
+export const CARGO_PLANE_FAIRING_HALF_EXTENTS = [0.4, 0.95, 3.6] as const
+
+/** How far a blade reaches from the middle of its propeller, metres. */
+export const CARGO_PLANE_PROP_RADIUS = 2.39
+
+/**
+ * As the Camel's (`PLANE_WING_*`): the wings' box, and the middle of it, which stays whatever happens. The
+ * engines hang on the middle, so a wing shot off takes neither with it. Either side takes thirteen 20 mm rounds.
+ */
+export const CARGO_PLANE_WING_CENTRE = [0.0, 1.95, 0.85] as const
+export const CARGO_PLANE_WING_HALF_EXTENTS = [12.07, 0.4, 1.7] as const
+export const CARGO_PLANE_WING_ROOT = 6.0
+export const CARGO_PLANE_WING_HP = 250
+
+/**
+ * The wheels in its nose, which steer, and the two pairs in their fairings just behind its balance, which brake. It
+ * stands all but level on them, its hold's floor a metre over the ground.
+ */
+export const CARGO_PLANE_WHEEL_RADIUS = 0.65
+export const CARGO_PLANE_TRACK_HALF = 2.43
+export const CARGO_PLANE_AXLES_Z = [-8.64, 0.62] as const
+export const CARGO_PLANE_HARD_POINT_Y = -2.01
+export const CARGO_PLANE_SUSPENSION_REST = 0.3
+export const CARGO_PLANE_MAX_STEER = 0.7
+
+/** How far below the hull's middle the undersides of its nose wheels and its main wheels are as it stands, metres. */
+export const CARGO_PLANE_NOSE_FOOT = 2.95
+export const CARGO_PLANE_MAIN_FOOT = 2.81
+
+/** Acceleration the two engines give at full throttle, m/s². */
+export const CARGO_PLANE_THRUST = 5.0
+
+/** Air drag per (m/s)², which tops a level flight out at about 48 m/s on full throttle and 37 at cruise. */
+export const CARGO_PLANE_DRAG = CARGO_PLANE_THRUST / (48.0 * 48.0)
+
+/** Its wings stall below this airspeed, carry it level above the next, and its controls are tuned for the last, m/s. */
+export const CARGO_PLANE_STALL_SPEED = 20.0
+export const CARGO_PLANE_LEVEL_SPEED = 32.0
+export const CARGO_PLANE_CRUISE_SPEED = 37.0
+
+/** Turn rates at full deflection, rad/s: under the Pe-2's all round, and half its roll. */
+export const CARGO_PLANE_PITCH_RATE = 0.9
+export const CARGO_PLANE_ROLL_RATE = 0.9
+export const CARGO_PLANE_YAW_RATE = 0.4
+
+/** The most the wings can pull, m/s² (about 2.5 g). */
+export const CARGO_PLANE_MAX_LIFT = 25.0
+
+/**
+ * The hold's floor in the hull frame, from its front wall back to the hinge of the ramp, metres along the hull, how high it is, and half its
+ * width between its walls.
+ */
+export const CARGO_PLANE_HOLD = [-7.5, 5.0] as const
+export const CARGO_PLANE_HOLD_FLOOR = -1.75
+export const CARGO_PLANE_HOLD_HALF_WIDTH = 1.79
+
+/** How long the ramp is from its hinge, metres, and how long it takes to open or shut, seconds. */
+export const CARGO_PLANE_RAMP_LENGTH = 3.6
+export const CARGO_PLANE_RAMP_SECONDS = 2.5
+
+/** Whoever gets out on the ground stands beside the crew's door, forward on its left. */
+export const CARGO_PLANE_EXIT = [-2.95, -1.85, -7.2] as const
+
+/** Whoever jumps goes off the end of the ramp, clear of the tail over it. */
+export const CARGO_PLANE_JUMP = [0.0, -2.6, 9.4] as const
 
 /**
  * The Stridsbåt 90 (`KIND_CB90`): the Swedish fast assault craft, true to size, 15.9 m long and 3.8 m

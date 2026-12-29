@@ -450,3 +450,12 @@ fn a_front_is_read_with_its_day_and_refused_when_it_cannot_be_fought() {
         assert!(read(&wrong, &map).is_err_and(|error| format!("{error:#}").contains(says)), "{says}");
     }
 }
+
+#[test]
+fn the_front_of_grubbe_has_room_for_all_its_armies_field() {
+    let airfields = [-70_000, 70_000].map(|x| shared::world::Airfield { at: [x, 0], yaw: 0, base: 0 }).to_vec();
+    let frame = shared::world::Frame::Equirect { origin: (63.838, 20.175) };
+    let map = WorldFile { version: shared::world::WORLD_VERSION, half_extent: 400_000, airfields, frame, ..Default::default() };
+    let mut scenario = read(include_str!("../../../../worlds/grubbe-front/scenario.json"), &map).unwrap();
+    assert!(scenario.take_battle().expect("a front").0.is_front());
+}

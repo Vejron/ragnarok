@@ -1,10 +1,12 @@
 //! What a battle does for the people in it (GAME-MODES.md#people-in-it): the bots are many and shoot well, so
 //! whoever is not one takes less harm from them, and is noticed, aimed at and fired at with more patience.
 //! Only bots' fire is softened, and only for people and the vehicles they are in: bots fight each other, and
-//! people each other, as anywhere.
+//! people each other, as anywhere. The transport plane that brings an air drop is spared as if a person were in it, and so are
+//! the vehicles it drops until they stand, on either side: they come in low and slowly over the front, and people are to be the ones who
+//! shoot them down.
 
 use crate::game::{Bot, Player, Seats, Vehicle, World};
-use crate::mechanics::human;
+use crate::mechanics::{Task, airdrop, human};
 use shared::vehicles::vehicle_def;
 
 /// How much of a bot's harm to a person's vehicle, its turret and its parts is done, to anyone shut in there with them, and to
@@ -36,9 +38,10 @@ pub fn person(world: &World, id: u32) -> bool {
     world.battle.is_some() && human(world, id)
 }
 
-/// Whether vehicle `vid` has a person in it, in a battle.
+/// Whether vehicle `vid` has a person in it, in a battle, or is out with an air drop or still in the air as part of one.
 pub fn favoured(world: &World, vid: u32) -> bool {
-    world.battle.is_some() && world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| human(world, rider)))
+    let drops = |rider: u32| world.entities.get::<Bot>(rider).and_then(|bot| bot.mission).is_some_and(|mission| matches!(mission.task, Task::Drops(_)));
+    world.battle.is_some() && (airdrop::in_the_air(world, vid) || world.entities.get::<Seats>(vid).is_some_and(|seats| seats.riders().any(|rider| human(world, rider) || drops(rider))))
 }
 
 fn by_bot(world: &World, attacker: Option<u32>) -> bool {

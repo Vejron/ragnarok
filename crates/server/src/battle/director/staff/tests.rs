@@ -20,12 +20,17 @@ fn front(platoons: &[&[u8]]) -> Game {
 }
 
 /// The same with this `army` a side.
-fn front_with(army: Army) -> Game {
+pub fn front_with(army: Army) -> Game {
+    front_among(army, Vec::new())
+}
+
+/// The same with these `trees` in the country.
+pub fn front_among(army: Army, trees: Vec<shared::world::Tree>) -> Game {
     let airfields = vec![Airfield { at: [-70_000, 0], yaw: 0, base: 0 }, Airfield { at: [70_000, 0], yaw: 3_142, base: 0 }];
     let base = |name: &str, n: usize| Place { name: name.into(), at: Field::of(&airfields[n]).world(HEART), radius: 88.0 };
     let post = |name: &str, x: f32| vec![Place { name: name.into(), at: [x, 0.0], radius: 45.0 }];
     let battle = Battle::front_between([base("blue field", 0), base("red field", 1)], [post("blue post", -250.0), post("red post", 250.0)], 40.0);
-    let mut game = Game::new(WorldFile { version: WORLD_VERSION, half_extent: 150_000, spawns: vec![[0, 20_000]], airfields, ..Default::default() }, 0).unwrap();
+    let mut game = Game::new(WorldFile { version: WORLD_VERSION, half_extent: 150_000, spawns: vec![[0, 20_000]], airfields, trees, ..Default::default() }, 0).unwrap();
     game.start_battle(battle, army);
     for side in [0, 1] {
         desk(&mut game, side).due = [u32::MAX; 4];
@@ -38,7 +43,7 @@ fn desk(game: &mut Game, side: usize) -> &mut Desk {
 }
 
 /// It is time for `side`'s next attack, shelling, drone team or raid.
-fn now(game: &mut Game, side: usize, what: usize) {
+pub fn now(game: &mut Game, side: usize, what: usize) {
     desk(game, side).due[what] = 0;
 }
 
@@ -52,7 +57,7 @@ fn battle(game: &Game) -> &Battle {
 }
 
 /// Steps `game` until `done`, for at most `seconds`; whether it came to that.
-fn within(game: &mut Game, seconds: u32, done: impl Fn(&Game) -> bool) -> bool {
+pub fn within(game: &mut Game, seconds: u32, done: impl Fn(&Game) -> bool) -> bool {
     (0..seconds * 4).any(|_| {
         steps(game, 0.25);
         done(game)

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { encode } from '@msgpack/msgpack'
 import { decodeServer, tagOf, ALARM_ATTACK, NOTICE_OBJECTIVE, ORDER_RAID, encodeBye, encodeInput, encodeHands, encodePhone, encodePing, HANDS_GRIP_RIGHT, HANDS_REACH_RIGHT, encodeRtc, RTC_ICE, toMrad, DEATH_ROADKILL, PART_LUNGS, WEAPON_ROADKILL, WEAPON_SNIPER } from '@/net/codec'
 import { S_SNAPSHOT } from '@/net/messages.generated'
-import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, TEAM_BLUE, TEAM_RED, WHY_SNAPPED } from '@/sim/consts'
+import { BUTTON_FIRE, BUTTON_JUMP, BUTTON_RUN, BYE_REJOINING, DROP_COMING, JOB_CARRY, PHONE_CANCEL, PROTOCOL_VERSION, TEAM_BLUE, TEAM_RED, WHY_SNAPPED } from '@/sim/consts'
 import fixture from './messages.fixture.json'
 
 // `messages.fixture.json` holds every message as the Rust tests encode it (`crates/shared/src/protocol/tests.rs`).
@@ -59,6 +59,7 @@ describe('codec', () => {
       seen: [{ id: 70_001, kind: 3, x: -3, z: 0.05 }],
       orders: [{ kind: ORDER_RAID, place: 13, x: -2010, z: 104, left: 45 }],
       next: 'Attack on Åkern',
+      drop: DROP_COMING, dropX: -44, dropZ: 710, dropLeft: 95,
     })
     expect(decodeServer(encode([12, 1]))).toBeNull()
     expect(decodeServer(encode([12, 1, 5]))).toBeNull()

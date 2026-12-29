@@ -3,7 +3,7 @@
 //! plate of the model, on both sides of it, or once on its middle line (the jeep's bonnet). Every kind an army
 //! can have has a row.
 
-use shared::consts::{KIND_AMV, KIND_ARMY_JEEP, KIND_BV206, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PE2, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
+use shared::consts::{KIND_AMV, KIND_ARMY_JEEP, KIND_BV206, KIND_CARGO_PLANE, KIND_HIMARS, KIND_HUEY, KIND_PBV, KIND_PE2, KIND_PLANE, KIND_SPITFIRE, KIND_STRF, KIND_TANK, KIND_RG32};
 
 /// What of a vehicle an emblem is on, and moves and comes off with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +46,7 @@ const BACK: [f32; 3] = [0.0, 0.0, 1.0];
 const RIGHT: [f32; 3] = [1.0, 0.0, 0.0];
 
 /// The emblems of each kind an army can have.
-pub const EMBLEMS: [(u8, &[Emblem]); 12] = [
+pub const EMBLEMS: [(u8, &[Emblem]); 13] = [
     // On the front plate of its skirts.
     (KIND_TANK, &[Emblem { on: On::Hull, at: [1.704, 0.07, -1.62], out: RIGHT, up: UP, size: 0.56 }]),
     (KIND_STRF, &[Emblem { on: On::Hull, at: [1.714, 0.25, 1.05], out: RIGHT, up: UP, size: 0.6 }]),
@@ -76,6 +76,12 @@ pub const EMBLEMS: [(u8, &[Emblem]); 12] = [
         Emblem { on: On::Hull, at: [0.519, 0.079, 3.1], out: [0.9973, -0.0509, 0.0528], up: UP, size: 0.38 },
         Emblem { on: On::Wing, at: [5.5, 0.134, 0.4], out: [-0.112, 0.9917, 0.063], up: AHEAD, size: 0.8 },
         Emblem { on: On::Wing, at: [5.5, -0.126, 0.4], out: [0.158, -0.9874, 0.01], up: AHEAD, size: 0.8 },
+    ]),
+    // Where the sheet it was drawn from has its stars: behind the wheels' fairings, on the flat of its tail, and on its wings.
+    (KIND_CARGO_PLANE, &[
+        Emblem { on: On::Hull, at: [2.093, 0.0, 7.0], out: [0.991, -0.0255, 0.1314], up: UP, size: 0.95 },
+        Emblem { on: On::Wing, at: [8.0, 2.249, 1.2], out: [-0.0015, 0.9849, 0.1731], up: AHEAD, size: 1.2 },
+        Emblem { on: On::Wing, at: [8.0, 1.827, 1.2], out: [0.0549, -0.9935, 0.0997], up: AHEAD, size: 1.2 },
     ]),
     // On the cockpit door, under its window: its boom has the crowns and ARMÉN.
     (KIND_HUEY, &[Emblem { on: On::Hull, at: [1.167, 0.14, -1.45], out: [0.9924, 0.023, -0.121], up: UP, size: 0.42 }]),

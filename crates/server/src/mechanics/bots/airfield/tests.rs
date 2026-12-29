@@ -14,12 +14,12 @@ fn airfield() -> Game {
 fn based(game: &mut Game, n: usize) -> (u32, u32) {
     let field = Field::of(&game.world.map.airfields[0]);
     let stand = STANDS[n];
-    let spot = field.world([stand.along, STANDS_AT]);
+    let spot = field.world(stand.at);
     let vid = park(&mut game.world, stand.kind, spot, field.yaw + PI / 2.0).unwrap();
     let id = game.add_bot([spot[0] + 5.0, spot[1]], 1, vec![spot]).unwrap();
     seat(&mut game.world, id, vid, DRIVER);
     let mut bot = game.world.entities.get_mut::<Bot>(id).unwrap();
-    (bot.march, bot.crew, bot.mission) = (true, Some(Crew { vehicle: vid, seat: DRIVER }), Some(Mission::at(0, stand.along)));
+    (bot.march, bot.crew, bot.mission) = (true, Some(Crew { vehicle: vid, seat: DRIVER }), Some(Mission::at(0, stand.at)));
     (vid, id)
 }
 
@@ -58,29 +58,40 @@ fn a_bomber_drops_all_its_bombs_lands_is_armed_again_and_flies_on_the_next_raid(
     until(&mut game, id, Stage::Stands, 300);
     let pose = game.world.physics.car_pose(vid).unwrap();
     let [u, v] = Field::of(&game.world.map.airfields[0]).local([pose.position[0], pose.position[2]]);
-    assert!((u - STANDS[4].along).abs() < 6.0 && (v - STANDS_AT).abs() < 3.0, "parked at {u}, {v}");
+    assert!((u - STANDS[4].at[0]).abs() < 6.0 && (v - STANDS[4].at[1]).abs() < 3.0, "parked at {u}, {v}");
     give(&mut game, id, Task::Bombs(place));
     until(&mut game, id, Stage::Flies, 120);
     assert_eq!(bombs(&game, vid), full);
 }
 
 #[test]
-fn six_aircraft_sent_out_together_come_back_to_their_stands_without_a_scratch() {
+fn an_airfields_aircraft_sent_out_together_come_back_to_their_stands_without_a_scratch() {
     let mut game = airfield();
-    let all: Vec<(u32, u32)> = (0..6).map(|n| based(&mut game, n)).collect();
-    for (n, &(_, id)) in all.iter().enumerate() {
+    let transport = STANDS.iter().position(|stand| stand.kind == shared::consts::KIND_CARGO_PLANE).unwrap();
+    let all: Vec<(u32, u32)> = (0..6).chain([transport]).map(|n| based(&mut game, n)).collect();
+    let (_, drops) = all[6];
+    give(&mut game, drops, Task::Drops(Run { at: [900.0, 100.0], yaw: 0.0, level: 80.0 }));
+    for (n, &(_, id)) in all.iter().enumerate().take(6) {
         give(&mut game, id, if n < 4 { Task::Covers([700.0, -500.0]) } else { Task::Bombs([700.0, -500.0]) });
     }
     game.step();
+    let mut ran = false;
     for _ in 0..720 * TICK_RATE {
         game.step();
+        // The pilot of the transport flies its run until they are told that the load is out.
+        let on_run = game.world.entities.get::<Bot>(drops).unwrap().mission.unwrap().on_run();
+        let past = game.world.entities.get::<Player>(drops).unwrap().character.position[2] < 0.0;
+        if on_run && past && !ran {
+            ran = true;
+            give(&mut game, drops, Task::None);
+        }
         if all.iter().all(|&(_, id)| stage(&game, id) == Stage::Stands) {
             break;
         }
     }
     for &(vid, id) in &all {
         let health = *game.world.entities.of::<Health>(vid);
-        assert_eq!((stage(&game, id), health.hp), (Stage::Stands, health.max));
+        assert_eq!((stage(&game, id), health.hp), (Stage::Stands, health.max), "{:?}", game.world.physics.car_pose(vid));
     }
 }
 
@@ -112,7 +123,7 @@ fn a_persons_plane_gets_its_bombs_back_only_on_the_apron() {
     let mut game = airfield();
     let field = Field::of(&game.world.map.airfields[0]);
     let kind = STANDS[0].kind;
-    let home = park(&mut game.world, kind, field.world([STANDS[0].along, STANDS_AT]), field.yaw).unwrap();
+    let home = park(&mut game.world, kind, field.world(STANDS[0].at), field.yaw).unwrap();
     let away = park(&mut game.world, kind, [600.0, 600.0], 0.0).unwrap();
     for vid in [home, away] {
         for mount in &mut game.world.entities.of_mut::<Mounts>(vid).state {

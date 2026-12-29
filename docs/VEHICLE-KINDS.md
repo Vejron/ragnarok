@@ -572,6 +572,26 @@ Model: `tools/vehicles/build_pe2.py`, built to numbers measured off pictures, wi
 Camel's names, but `prop_L`/`prop_R` and `rudder_L`/`rudder_R` for its pairs, `bomb_1..12`, and `gear_L`,
 `gear_R`, `gear_tail` and their doors under the hull. `Pe2Model` extends `PlaneModel`.
 
+### Transport plane
+
+`cargo_plane.rs`, `KIND_CARGO_PLANE` (`KIND_TRANSPORTER` is the VW van). A high-winged transport with two turboprops at its
+real size, 24 m across and 27 m long, in plain olive with a dark nose. It has no weapons. It exists to
+[drop a squad by parachute](GAME-MODES.md#the-air-drop): its hold takes a Strf 90 and a PBV 302 one behind the other, and its
+tail opens as a ramp ([VEHICLES.md](VEHICLES.md#a-ramp)).
+
+- **Flying.** As the other planes do, but slow to turn and to roll. It stands level on a nose wheel, which steers it, and
+  takes off with its load well within an airfield's strip.
+- **Seats.** Seven: the pilot, two for whoever rides along, and the four riflemen's behind them. In an army's only a bot
+  flies it; one placed in the map editor anyone can fly.
+- **Being shot down.** Its engines, tanks and wings are hurt as the Pe-2's are, and it takes more. What is in the hold goes
+  down with it.
+- **Its wheels fold away**, the main legs into the fairings on its sides (`CARGO_PLANE_GEAR` in `looks::gear`).
+- **Sound.** Two turboprops, a steady whine under eight broad blades each.
+
+Model: `tools/vehicles/build_cargo_plane.py`, built to a three-view, with a [baked surface](VEHICLES.md#baked-surfaces). The hold
+is modelled inside, with its floor and walls. Its nodes have the Pe-2's names, and `ramp` and `ramp_upper`. `CargoPlaneModel`
+extends `PlaneModel`.
+
 ### Seaplane
 
 `seaplane.rs`. A two-seat biplane of the 1920s on twin pontoons, flown exactly as the Camel and with its

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::mechanics::{Mission, Stage, Task};
-use shared::airfield::{STANDS, STANDS_AT};
+use shared::airfield::STANDS;
 
 /// An aircraft is on its stand within this of it, metres.
 const ON_IT: f32 = 12.0;
@@ -16,9 +16,9 @@ impl Director {
         for u in 0..self.units[side].len() {
             let unit = &self.units[side][u];
             let Some(stand) = unit.stand.filter(|_| !unit.hovers()) else { continue };
-            let (vid, along) = (unit.vid, STANDS[stand].along);
+            let (vid, stand) = (unit.vid, STANDS[stand].at);
             let Some(at) = flat(world, vid).filter(|_| !world.entities.dead(vid)) else { continue };
-            let waits = far(at, field.world([along, STANDS_AT])) < ON_IT && self.units[side][u].held == 0 && world.physics.car_pose(vid).is_some_and(|pose| vec3::length(pose.velocity) < DISMOUNT);
+            let waits = far(at, field.world(stand)) < ON_IT && self.units[side][u].held == 0 && world.physics.car_pose(vid).is_some_and(|pose| vec3::length(pose.velocity) < DISMOUNT);
             let crew: Vec<(u32, usize)> = self.posts[side].iter().filter_map(|post| post.unit.filter(|&(unit, _)| unit == u).zip(post.bot)).map(|((_, index), id)| (id, index)).filter(|&(id, _)| world.entities.alive(id)).collect();
             let mut lost = false;
             for (id, index) in crew {
@@ -32,7 +32,7 @@ impl Director {
                 if !aboard && !climbs_in {
                     bot.mission = None;
                 } else if index == DRIVER && bot.mission.is_none() {
-                    bot.mission = Some(Mission::at(number, along));
+                    bot.mission = Some(Mission::at(number, stand));
                 }
                 lost |= bot.mission.is_some_and(|mission| mission.stage == Stage::Lost);
                 let idle = bot.mission.is_none_or(|mission| mission.stage == Stage::Stands && mission.task == Task::None);

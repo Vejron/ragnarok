@@ -56,15 +56,25 @@ export interface KindLook {
   tracks: Tracks | null
   /** How its wheels fold away in flight, or `null` for a kind whose legs do not fold. */
   gear: Gear | null
+  /** How its ramp opens (`doors.back`), a turn for each part of it; none for a kind without one. */
+  ramp: Fold[]
+}
+
+/** A part that turns about its node (`looks::gear::Fold`): by `angle` radians about the unit vector `axis`, in its share of the whole from `from` to `to`. */
+export interface Fold {
+  node: string
+  axis: Point
+  angle: number
+  from: number
+  to: number
 }
 
 /**
- * How an aeroplane's wheels fold away (`looks::gear`): each of `folds`, a leg or a door over one, by `angle` radians
- * about the unit vector `axis` through its node, in its share of the whole from `from` to `to`, over `seconds`, while
+ * How an aeroplane's wheels fold away (`looks::gear`): each of `folds`, a leg or a door over one, over `seconds`, while
  * the hull's middle is more than `over` metres over what is under it.
  */
 export interface Gear {
-  folds: { node: string; axis: Point; angle: number; from: number; to: number }[]
+  folds: Fold[]
   over: number
   seconds: number
 }

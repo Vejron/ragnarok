@@ -55,9 +55,10 @@ pub use crate::vehicles::himars::*;
 pub use crate::vehicles::gmlrs::*;
 pub use crate::vehicles::pe2::*;
 pub use crate::vehicles::army_jeep::*;
+pub use crate::vehicles::cargo_plane::*;
 
 /// Wire schema version. Bumped on any incompatible protocol or world-format change.
-pub const PROTOCOL_VERSION: u8 = 146;
+pub const PROTOCOL_VERSION: u8 = 147;
 
 /// Why a page closes its session (`Bye`): the tab is closing or reloading.
 pub const BYE_LEAVING: u8 = 0;
@@ -239,6 +240,8 @@ pub const KIND_ARMY_JEEP: u8 = 69;
 /// A soldier who is an army's officer (GAME-MODES.md#the-front): replicated as a soldier is, and drawn in
 /// a peaked cap and a dark tunic, so they can be told from the rest.
 pub const KIND_COMMANDER: u8 = 70;
+/// The transport plane: two engines, a ramp in its tail, and a hold for two vehicles that go down by parachute.
+pub const KIND_CARGO_PLANE: u8 = 71;
 /// An ape (APE.md): a player in a headset who has become one, and swings along on their hands.
 pub const KIND_APE: u8 = 61;
 
@@ -385,6 +388,12 @@ pub const CHUTE_STEER: f32 = 0.03;
 /// there, metres: out to each side, up and ahead. The model of the canopy and the pose under it are built to these.
 pub const CHUTE_HARNESS: f32 = 1.4;
 pub const CHUTE_GRIP: [f32; 3] = [0.26, 0.36, 0.1];
+/// The three canopies a vehicle dropped from an aeroplane hangs from (VEHICLES.md#dropped-by-parachute): the seconds after it is let go of until they begin
+/// to fill and that they take to, how fast it comes down under them, m/s, and how fast they glide towards where it is to stand, m/s.
+pub const CARGO_CHUTE_OPENS: f32 = 0.6;
+pub const CARGO_CHUTE_FILLS: f32 = 1.8;
+pub const CARGO_CHUTE_SINK: f32 = 6.5;
+pub const CARGO_CHUTE_GLIDE: f32 = 4.0;
 /// Falling (SOLDIER.md#falling-and-the-parachute). A landing as hard as a fall from this high, metres, hurts and knocks
 /// down, evenly more the higher it was, up to all of a soldier's health from `FALL_FULL_HEIGHT`.
 pub const FALL_SAFE_HEIGHT: f32 = 6.0;
@@ -832,6 +841,15 @@ pub const PHONE_CANCEL: u8 = 1;
 /// A `Phone` message's action to buy a vehicle at the dealer the player stands by (GAME-MODES.md#vehicle-dealers): its
 /// `job` is then the kind (`DEALER_KINDS`).
 pub const PHONE_ORDER: u8 = 2;
+/// A `Phone` message's action to call the air drop of the player's side of a front (GAME-MODES.md#the-air-drop); its `job` is 0.
+pub const PHONE_AIRDROP: u8 = 3;
+/// `Front::drop`: what the air drop of the reader's side of a front is about. There is none in this battle; it can be called; its transport
+/// plane is not ready; it is on its way; or it has been used, or lost.
+pub const DROP_NONE: u8 = 0;
+pub const DROP_READY: u8 = 1;
+pub const DROP_AWAY: u8 = 2;
+pub const DROP_COMING: u8 = 3;
+pub const DROP_SPENT: u8 = 4;
 /// `JobState::stage`: on the way to the shop, carrying the parcel to the house, or your job's parcel
 /// lost (dropped where you died, or in someone else's hands).
 pub const JOB_FETCH: u8 = 0;

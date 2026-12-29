@@ -127,6 +127,7 @@ import { BACKPACK_MODEL, LyingBackpacks } from './render/backpack'
 import { loadGunModels } from './render/items'
 import { PARCEL_MODEL, lyingParcels } from './render/parcel'
 import { CANOPY_MODEL } from './render/canopy'
+import { CARGO_CHUTE_MODEL, CargoChutes } from './render/cargochutes'
 import { Parcels } from './entities/presenters/parcels'
 import { Soldiers } from './entities/presenters/people'
 import { Riders, doorStep, seatFrame } from './entities/presenters/riders'
@@ -145,6 +146,7 @@ import { Seating } from './entities/presenters/seating'
 import { poseOf, Vehicles, type Placed, type VehicleWorld } from './entities/presenters/vehicles'
 import { PlaneGuns, RoofGuns, Turrets } from './entities/presenters/guns'
 import { Wear } from './entities/presenters/wear'
+import { Canopies } from './entities/presenters/canopies'
 import { Emblems } from './entities/presenters/emblems'
 import { Smoke } from './entities/presenters/smoke'
 import { Slits } from './entities/presenters/slits'
@@ -730,6 +732,7 @@ export class Game {
     this.vehicles = this.machines.add(new Vehicles(world, this.machines.add(new Seating())))
     this.wear = this.machines.add(new Wear(world, this.vehicles))
     this.machines.add(new Emblems(world, this.vehicles))
+    this.machines.add(new Canopies(world, this.vehicles, new CargoChutes(this.scene.scene, { at: (x, z) => this.terrain?.sample(x, z) ?? Number.NaN })))
     this.events = new Events({
       scene: this.scene, effects: this.effects, scorches: this.scorches, sounds: this.sounds, debris: this.debris, damageNumbers: this.damageNumbers, rockets: this.rocketModels, trails: this.trails, rounds: this.rounds,
       hullMarks: this.hullMarks,
@@ -881,7 +884,7 @@ export class Game {
     // Vehicles and animals are only seen once the server sends them, so the first frame does not wait
     // for their models, and on a slow line they do not take its share: they are asked for once what
     // the first frame needs has arrived.
-    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), CANOPY_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
+    this.models = Promise.allSettled([sim, soldier, primed]).then(() => load.time('models', () => Promise.all([loadVehicleModels(), loadRoosterModel(), loadAnimalModels(), BACKPACK_MODEL.load(), PARCEL_MODEL.load(), CANOPY_MODEL.load(), CARGO_CHUTE_MODEL.load(), loadBattleModel(), loadGunModels(), this.troop.load()])))
     this.models.catch(() => {})
     await sim
     this.backoff = new Backoff(1000, 30_000, Math.random())
@@ -2240,7 +2243,7 @@ export class Game {
     return { cash: this.board.cashOf(this.localId), distance: Number.isFinite(distance) ? distance : null, near: !seated && distance <= DEALER_REACH }
   }
 
-  /** A tap on the delivery phone (`PHONE_*`, GAME-MODES.md#deliveries): sent reliably, as it must not be lost. */
+  /** A tap on the phone (`PHONE_*`, GAME-MODES.md#the-phone): sent reliably, as it must not be lost. */
   phone(action: number, job: number) {
     this.transport.sendReliable(encodePhone(action, job))
   }

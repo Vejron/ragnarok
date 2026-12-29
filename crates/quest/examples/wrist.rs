@@ -16,7 +16,7 @@ use anyhow::{Result, bail};
 use client_core::messages::ServerMessage;
 use quest::wrist::{Gun, Life, Rotor, Seen, Voice, Wrist};
 use quest::wrist::Around;
-use shared::consts::{GHOST_BLOCK_ENEMY, KIND_BV206, KIND_POLICE_CAR, KIND_SOLDIER, KIND_TANK, TEAM_BLUE, TEAM_RED};
+use shared::consts::{DROP_COMING, DROP_NONE, GHOST_BLOCK_ENEMY, KIND_BV206, KIND_POLICE_CAR, KIND_SOLDIER, KIND_TANK, TEAM_BLUE, TEAM_RED};
 use shared::ranks::{LOSSES, RANKS};
 use shared::items::{ITEM_AK5, ITEM_BANDAGE, ITEM_CARL_GUSTAF, ITEM_GRENADE, ITEM_NONE, ITEM_REVOLVER};
 use shared::protocol::{ALARM_ATTACK, Front, FrontOrder, FrontPlace, FrontVehicle, ORDER_ATTACK, ORDER_RAID, ItemSlot, Kill, Loss, S_FRONT, S_TOLL, Toll, ProfileEntry, Profiles, S_KILL, S_PROFILES};
@@ -70,7 +70,7 @@ fn main() -> Result<()> {
             let order = |kind: u8, place: u8, [x, z]: [i32; 2], left: u8| FrontOrder { kind, place, x, z, left };
             let orders = if front { vec![order(ORDER_ATTACK, 8, cm(-60, 60), 0), order(ORDER_ATTACK, 10, cm(-900, 0), 32), order(ORDER_RAID, 13, cm(-100, 150), 0)] } else { Vec::new() };
             let next = if front { "Attack on The barley field sets out in 32 s" } else { "" }.into();
-            wrist.heard(&ServerMessage::Front(Front { tag: S_FRONT, blue: "Blue".into(), red: "Red".into(), places, left: 754, blue_kills: 57, red_kills: 41, outcome: 0, vehicles: vec![vehicle(11, KIND_TANK, 60, 40), vehicle(12, KIND_BV206, 25, 75)], seen: vec![vehicle(21, KIND_BV206, -60, -70)], orders, next }), me, 2.5);
+            wrist.heard(&ServerMessage::Front(Front { tag: S_FRONT, blue: "Blue".into(), red: "Red".into(), places, left: 754, blue_kills: 57, red_kills: 41, outcome: 0, vehicles: vec![vehicle(11, KIND_TANK, 60, 40), vehicle(12, KIND_BV206, 25, 75)], seen: vec![vehicle(21, KIND_BV206, -60, -70)], orders, next, drop: if front { DROP_COMING } else { DROP_NONE }, drop_x: 4_500, drop_z: -5_500, drop_left: 72 }), me, 2.5);
             let losses = LOSSES.iter().enumerate().map(|(n, &(kind, _))| Loss { kind, blue: 3 + n as u16 * 5, red: (LOSSES.len() - n) as u16 * 5, yours: n as u16 % 4 }).collect();
             wrist.heard(&ServerMessage::Toll(Toll { tag: S_TOLL, losses, merit: RANKS[10].merit }), me, 2.5);
             whole

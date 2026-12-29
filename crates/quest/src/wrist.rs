@@ -11,7 +11,7 @@
 //!
 //! It is all shapes, letters, icons and the map of `vkengine::hud`, laid out here afresh each frame.
 
-use shared::consts::{BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, KIND_AMBULANCE, KIND_APE, KIND_BV206, KIND_COMMANDER, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
+use shared::consts::{BATTLE_DRAW, DROP_COMING, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_NONE, GHOST_BLOCK_SOON, KIND_AMBULANCE, KIND_APE, KIND_BV206, KIND_COMMANDER, KIND_POLICE_CAR, KIND_POLICE_VAN, KIND_SOLDIER, PLAYER_MAX_HP, TEAM_BLUE, TEAM_RED};
 use shared::items::{self, ITEM_AK5, ITEM_AT_RIFLE, ITEM_BANDAGE, ITEM_BRICKS, ITEM_CARL_GUSTAF, ITEM_DISC_DRIVER, ITEM_DISC_PUTTER, ITEM_DRIVER, ITEM_DRONE, ITEM_FLARE, ITEM_GOLDEN_EGG, ITEM_GRENADE, ITEM_K98, ITEM_LOITER, ITEM_NONE, ITEM_PUTTER, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER};
 use client_core::messages::ServerMessage;
 use shared::consts::TICK_DT;
@@ -624,6 +624,20 @@ impl Wrist {
                     sheet.line(end, [end[0] - head * (along[0] * turn.cos() - along[1] * turn.sin()), end[1] - head * (along[0] * turn.sin() + along[1] * turn.cos())], breadth, colour);
                 }
             }
+            // Where the side's air drop comes down: a canopy over what hangs from it, in a ring, which off the map is a dot on its edge.
+            if front.drop == DROP_COMING {
+                let (p, colour) = (placed(front.drop_x, front.drop_z), rgb(side_colour(mine), 1.0));
+                if inside(p, 0.004) {
+                    sheet.ring(p, 0.008, 0.0009, colour);
+                    sheet.plate([p[0], p[1] + 0.0009], [0.0042, 0.0016], 0.0008, 0.0, colour);
+                    for side in [-0.0019, 0.0019] {
+                        sheet.line([p[0] + side, p[1] + 0.0004], [p[0], p[1] - 0.0022], 0.0005, colour);
+                    }
+                } else {
+                    let away = (p[0] - centre[0]).hypot(p[1] - centre[1]).max(1e-6);
+                    sheet.dot([0, 1].map(|k| centre[k] + (p[k] - centre[k]) * (radius - 0.0025) / away), 0.004, colour);
+                }
+            }
             for (vehicles, side) in [(&front.vehicles, mine), (&front.seen, enemy_of(mine))] {
                 for vehicle in vehicles {
                     let p = on_map(f64::from(from_cm(vehicle.x)) - around.at[0], f64::from(from_cm(vehicle.z)) - around.at[1]);
@@ -747,16 +761,19 @@ fn front_rows(places: &[FrontPlace]) -> Vec<Vec<usize>> {
 impl Wrist {
     /// Under the panel, in a battle: its places ([`front_rows`]) in the colours of who holds
     /// them, those being fought over ringed, and those the enemy is on its way to now and then, with each side's kills at its end;
-    /// under them the clock and what is being fought over, or who won; and which attack is about to set out. Gives where it ends, downwards.
+    /// under them the clock and what is being fought over, or who won; and which attack is about to set out, and how long it is until the
+    /// side's air drop. Gives where it ends, downwards.
     fn draw_front(&mut self, now: f64) -> f32 {
         let top = -SIZE[1] * 0.5 - 0.00375;
         let Some((front, _)) = &self.front else { return top };
         let sheet = &mut self.sheet;
         let rows = front_rows(&front.places);
         let half = rows.iter().map(Vec::len).max().unwrap_or(1).saturating_sub(1) as f32 * FRONT_STEP * 0.5;
-        let next = if front.outcome == 0 { front.next.as_str() } else { "" };
-        let height = 0.0175 + (rows.len() - 1) as f32 * FRONT_STEP + if next.is_empty() { 0.0 } else { 0.0048 };
-        let width = (half * 2.0 + 0.036).max(vkengine::hud::width_of(next, 0.0036) + 0.008);
+        let drop = if front.drop == DROP_COMING { format!("Air drop in {}:{:02}", front.drop_left / 60, front.drop_left % 60) } else { String::new() };
+        let soon: Vec<&str> = [front.next.as_str(), &drop].into_iter().filter(|words| front.outcome == 0 && !words.is_empty()).collect();
+        let height = 0.0175 + (rows.len() - 1) as f32 * FRONT_STEP + soon.len() as f32 * 0.0048;
+        let widest = soon.iter().map(|words| vkengine::hud::width_of(words, 0.0036)).fold(0.0, f32::max);
+        let width = (half * 2.0 + 0.036).max(widest + 0.008);
         sheet.plate([0.0, top - height * 0.5], [width, height], 0.004, 0.0, rgb(PLATE, 0.78));
         let mut foot = top - 0.00525;
         for (row, places) in rows.iter().enumerate() {
@@ -790,7 +807,9 @@ impl Wrist {
         };
         let shown: String = line.chars().take(LINK_LONGEST).collect();
         sheet.text([0.0, foot - 0.0095], 0.0036, rgb(TEXT, 1.0), &shown, Align::Centre);
-        sheet.text([0.0, foot - 0.0143], 0.0036, rgb(AMBER, 1.0), next, Align::Centre);
+        for (line, words) in soon.iter().enumerate() {
+            sheet.text([0.0, foot - 0.0143 - line as f32 * 0.0048], 0.0036, rgb(AMBER, 1.0), words, Align::Centre);
+        }
         top - height
     }
 }
@@ -1151,6 +1170,10 @@ mod tests {
             vehicles: vec![shared::protocol::FrontVehicle { id: 5, kind: 2, x: 5_000, z: 0 }],
             seen: vec![shared::protocol::FrontVehicle { id: 6, kind: 2, x: -5_000, z: 0 }],
             orders: Vec::new(),
+            drop: DROP_COMING,
+            drop_x: 0,
+            drop_z: 5_000,
+            drop_left: 72,
             next: String::new(),
         };
         wrist.heard(&ServerMessage::Front(front), Some(1), 10.0);
@@ -1175,6 +1198,7 @@ mod tests {
             assert_eq!(told, vehicles, "on team {team}");
         }
         let (_, _, said) = marked(&mut wrist, 10.5);
+        assert!(said.contains("Air drop in 1:12"), "{said}");
         assert!(said.contains("12:34  Bridge") && said.contains("VICTORY: Blue has taken East"), "{said}");
         assert!(said.contains("Tank\n4\n6\n2\n") && said.contains("Men\n41\n57\n9\n") && said.contains(RANKS[5].name), "{said}");
         let (_, vehicles, said) = marked(&mut wrist, 16.0);

@@ -580,6 +580,11 @@ replicated! {
     /// How fast that rear car turns about the world's axes, mrad/s, for its driver's prediction, as `drive`
     /// says it of the front one.
     Swing { wx: i16 as mrad, wy: i16 as mrad, wz: i16 as mrad }
+
+    set 36 canopy
+    /// The canopies a vehicle dropped from an aeroplane hangs from (VEHICLES.md#dropped-by-parachute), and how far they have filled. Only
+    /// while it hangs from them.
+    Canopy { fill: u8 as byte }
 }
 
 /// The structs a component field can hold a list of, with their fields in wire order and each one's

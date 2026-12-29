@@ -285,6 +285,7 @@ fn every_component() -> Replicated {
         carry: Some(Carry { what: 1 }),
         bend: Some(Bend { qx: -900, qy: 9876, qz: 300 }),
         swing: Some(Swing { wx: -20, wy: 450, wz: 5 }),
+        canopy: Some(Canopy { fill: 180 }),
     }
 }
 

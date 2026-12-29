@@ -237,6 +237,12 @@ impl Game {
                     player.barrel_age = 0;
                 }
             }
+            Command::Phone(id, phone) if phone.action == PHONE_AIRDROP => {
+                if let Some(mut director) = self.director.take() {
+                    director.call_airdrop(self, id);
+                    self.director = Some(director);
+                }
+            }
             Command::Phone(id, phone) => crate::mechanics::phone(&mut self.world, id, phone),
             Command::Input(id, baseline, frames) => {
                 if let Some(mut player) = self.world.entities.get_mut::<Player>(id) {
@@ -459,6 +465,10 @@ impl Game {
                 seen: seen.filter_map(|(id, _)| where_is(id)).collect(),
                 orders: told[side].orders.clone(),
                 next: told[side].next.clone(),
+                drop: told[side].drop.0,
+                drop_x: to_cm(told[side].drop.1[0]),
+                drop_z: to_cm(told[side].drop.1[1]),
+                drop_left: told[side].drop.2,
             };
             Bytes::from(encode(&front))
         });

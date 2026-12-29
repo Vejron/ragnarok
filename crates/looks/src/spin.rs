@@ -42,6 +42,9 @@ pub const ROTOR_ACCEL: f32 = 14.0;
 /// A plane's propeller: turning while someone flies it, windmilling while they have its engine cut. A
 /// real rotary turns twenty times a second; drawn at that it strobes (the browser's `plane.ts`).
 pub const PLANE_PROP: Prop = Prop { speed: 45.0, per_speed: 0.0, fastest: 0.0, cut: Some(14.0), up: 30.0, down: 30.0 };
+/// Either of the transport plane's, whose eight broad blades strobe at less than the Camel's two: running up and winding
+/// down slowly, as a turbine does. Its engines have no switch that cuts them.
+pub const TURBOPROP: Prop = Prop { speed: 26.0, per_speed: 0.0, fastest: 0.0, cut: None, up: 7.0, down: 5.0 };
 /// A submarine's screw: turning slowly and steadily while a captain is at the helm, standing at once
 /// when they leave it (the browser's `submarine.ts`).
 pub const SUBMARINE_SCREW: Prop = Prop { speed: 9.0, per_speed: 0.0, fastest: 0.0, cut: None, up: AT_ONCE, down: AT_ONCE };

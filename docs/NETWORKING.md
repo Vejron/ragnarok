@@ -37,7 +37,7 @@ Every message is a MessagePack array whose first element is a tag. The client→
 | 2 | `rtc` | `[2, peer u32, kind u8, json string]` | Voice signalling for player `peer` ([AUDIO.md](AUDIO.md)). **Not a datagram:** sent on one unidirectional stream the client opens, each message behind a 4-byte big-endian length. The server drops more than 64 a second and payloads over 8 KiB |
 | 3 | `hands` | `[3, lx, ly, lz, rx, ry, rz i16, flags u8]` | Where a Titan's pilot wants its fists, in its hull frame, every tick while piloting; none for half a second lets the arms hang. Throttled to one per 8 ms ([TITAN.md](TITAN.md)) |
 | 4 | `bye` | `[4, reason u8, why u8]` | The page is closing its session: `BYE_LEAVING` or `BYE_REJOINING` (it heals the session, with `why`, a `WHY_*` the server logs). Sent 3 times. The server cannot see a WebTransport session close while the QUIC connection under it stays open, so without it the player would stand on until the idle timeout |
-| 5 | `phone` | `[5, action u8, job u32]` | A tap on the delivery phone: take or give back a job, or buy a vehicle at the dealer the player stands by ([GAME-MODES.md](GAME-MODES.md)). Sent down the signalling stream, framed like `rtc`, so it is never lost |
+| 5 | `phone` | `[5, action u8, job u32]` | A tap on the delivery phone: take or give back a job, buy a vehicle at the dealer the player stands by, or call the air drop of the player's side (`PHONE_AIRDROP`, `job` 0) ([GAME-MODES.md](GAME-MODES.md)). Sent down the signalling stream, framed like `rtc`, so it is never lost |
 | 6 | `aim` | `[6, x, y, z i16, yaw i16, pitch i16, speed u16]` | Where a player on foot holds their gun in their own hands, as the Quest does ([QUEST.md](QUEST.md#the-hands-and-the-gun)): the muzzle and the barrel's direction, fine enough that a scope's crosshair and the shot are one line. A shot then leaves that muzzle along that barrel, unscattered. The muzzle is taken as no further than 2 m from the eye, and as the eye itself when something solid stands between. With a grenade in hand it is the hand, and `speed` how fast it moves. Throttled to one per 8 ms; ignored in a seat. The browser sends none |
 
 `frame` is `[seq u32, strafe i8, forward i8, yaw i16, buttons u32, pitch i16, view u16, slot u8, collective u8, hands]`:
@@ -93,7 +93,7 @@ The server writes the stream from a task of its own, fed by a queue of up to 102
 | 24 | `washed` | reliable | These vehicles came out of a car wash mended, so every client takes the marks off them |
 | 25 | `ordered` | reliable | Someone bought a vehicle at a dealer |
 | 26 | `sold` | reliable | Someone sold a vehicle at a dealer |
-| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). Of [a front](GAME-MODES.md#the-front) also which half each place is in (`home`) and what threatens it (`alarm`, `ALARM_*` bits), what the player's side has going, each with who it is for, where they are and the seconds until they set out (`orders`, `ORDER_*`), and the attack about to set out in words (`next`). To each player twice a second, and when a point changes hands or the battle ends |
+| 27 | `front` | reliable | A battle ([GAME-MODES.md](GAME-MODES.md#the-battle)): what the sides are called, each place from blue's base to red's with where its flagpole stands, its owner and how far it is taken, the seconds left, the kills, the outcome, the vehicles of the player's own side with where they are, and the same of the enemy's that side has in sight (`seen`). Of [a front](GAME-MODES.md#the-front) also which half each place is in (`home`) and what threatens it (`alarm`, `ALARM_*` bits), what the player's side has going, each with who it is for, where they are and the seconds until they set out (`orders`, `ORDER_*`), the attack about to set out in words (`next`), and [the air drop](GAME-MODES.md#the-air-drop) of the player's side: how far it has come (`drop`, `DROP_*`), where it comes down and the seconds until it has. To each player twice a second, and when a point changes hands or the battle ends |
 | 28 | `promoted` | reliable | A player has risen to a rank ([GAME-MODES.md](GAME-MODES.md#ranks)), an index into `shared::ranks::RANKS`. To everyone |
 | 29 | `toll` | reliable | What a battle has cost: for each kind an army has, soldiers among them, how many blue and red have lost and how many of them were the player's own doing, and the player's merit. To each player with `front` |
 | 30 | `earned` | reliable | The player has earned so much merit in a battle, and what for in words, as "Junction taken" ([GAME-MODES.md](GAME-MODES.md#ranks)). To that player alone |
@@ -195,6 +195,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 33 | `side` | set | The army a vehicle belongs to in a battle, whose emblem it wears; absent on any other |
 | 34 | `bend` | diff | How the rear car of a vehicle built of two (the Bv 206) is turned against its front one, packed as `orientation` is ([VEHICLES.md](VEHICLES.md#built-of-two)) |
 | 35 | `swing` | set, owner | How fast that rear car turns about the world's axes, mrad/s, for the driver's prediction |
+| 36 | `canopy` | set | How far the parachutes a vehicle comes down under have filled; absent on any other ([VEHICLES.md](VEHICLES.md#dropped-by-parachute)) |
 
 What each carries:
 
@@ -203,7 +204,7 @@ What each carries:
 | Soldier | `kind`, `place`, `heading`, `look`, `motion`, `flags`; `vitals` and `hotbar` for themself; `seated` too for a drone's pilot, who kneels where they stood; `limbs`, `struck`, `carry`, `lifted`, `held`, `gripped` or `reach` while they apply |
 | Creature (rooster, deer and the rest) | `kind`, `place`, `heading`, `flags`; `struck` once hit; `fell` while a dead wild animal lies |
 | Rider | `kind`, `seated` and no `place`, drawn at the kind's seat head point; where the crew show, also `heading`, `look` and `flags`; `vitals`, `hotbar` and `struck` as on foot |
-| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `damage`, `doors`, `sub`, `titan`, `side`, `bend`, `flags` it has; `drive` for its driver, and `swing` with a `bend` |
+| Vehicle | `kind`, `place`, `orientation`, `steer`, `health`, and whichever of `turret`, `pintle`, `thrust`, `arms`, `damage`, `doors`, `sub`, `titan`, `side`, `bend`, `canopy`, `flags` it has; `drive` for its driver, and `swing` with a `bend` |
 | Projectile | `projectile`, `place`, `velocity` |
 | Item on the ground | `pickup`, `place` |
 

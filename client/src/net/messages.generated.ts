@@ -412,6 +412,10 @@ export interface Front {
   seen: FrontVehicle[]
   orders: FrontOrder[]
   next: string
+  drop: number
+  dropX: number
+  dropZ: number
+  dropLeft: number
 }
 
 export interface Promoted {
@@ -892,7 +896,7 @@ function decodeJobs(r: readonly unknown[]): Jobs | undefined {
 }
 
 function decodeFront(r: readonly unknown[]): Front | undefined {
-  if (r.length !== 12) return undefined
+  if (r.length !== 16) return undefined
   const blue = w.text(r[1])
   const red = w.text(r[2])
   const places = w.list(r[3], decodeFrontPlace)
@@ -904,8 +908,12 @@ function decodeFront(r: readonly unknown[]): Front | undefined {
   const seen = w.list(r[9], decodeFrontVehicle)
   const orders = w.list(r[10], decodeFrontOrder)
   const next = w.text(r[11])
-  if (blue === undefined || red === undefined || places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined || orders === undefined || next === undefined) return undefined
-  return { type: 'front', blue, red, places, left, blueKills, redKills, outcome, vehicles, seen, orders, next }
+  const drop = w.int(r[12])
+  const dropX = w.int(r[13])
+  const dropZ = w.int(r[14])
+  const dropLeft = w.int(r[15])
+  if (blue === undefined || red === undefined || places === undefined || left === undefined || blueKills === undefined || redKills === undefined || outcome === undefined || vehicles === undefined || seen === undefined || orders === undefined || next === undefined || drop === undefined || dropX === undefined || dropZ === undefined || dropLeft === undefined) return undefined
+  return { type: 'front', blue, red, places, left, blueKills, redKills, outcome, vehicles, seen, orders, next, drop, dropX: dropX / 100, dropZ: dropZ / 100, dropLeft }
 }
 
 function decodePromoted(r: readonly unknown[]): Promoted | undefined {

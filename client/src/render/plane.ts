@@ -8,7 +8,7 @@ import type { Arms, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
 import { Cockpit, type CockpitView } from './cockpit'
-import { coatsOf, followSpeed, lookOf, pick, propSpeed, slideBack, slideOf, type Gear, type Prop, type Slide } from './looks'
+import { coatsOf, followSpeed, lookOf, pick, propSpeed, slideBack, type Fold, type Gear, type Prop, type Slide } from './looks'
 
 export const PLANE_MODEL_URL = assetUrl('models/plane.glb')
 
@@ -122,6 +122,10 @@ export class PlaneModel implements VehicleModel {
   private readonly folds: Node[]
   /** How far its wheels are folded away, 0 down and 1 up. */
   private folded = 0
+  /** How its ramp opens (`looks::gear`), for a model that has one, its parts that do so, in that order, and how far it is open. */
+  private readonly ramp: Fold[]
+  private readonly rampParts: Node[]
+  private lowered = 0
   /** How high its middle is over the ground or the water, metres (`setHeight`). */
   private height = 0
   /** Smoothed turn rates in the plane's own frame, rad/s: + pitches up, + yaws left, + rolls right wing up. */
@@ -137,8 +141,8 @@ export class PlaneModel implements VehicleModel {
   private readonly ringRest: number
   /** Its guns, forward and ring, fire blaster bolts. */
   readonly blasters: boolean
-  /** How its guns run back when they fire. */
-  private readonly slide: Slide
+  /** How its guns run back when they fire; null for one without any. */
+  private readonly slide: Slide | null
   /** The pilot's cockpit, for a model that has one (the Ion's and the Anvil's). */
   readonly cockpit: Cockpit | null
   private readonly pivot = new Vector3()
@@ -154,7 +158,7 @@ export class PlaneModel implements VehicleModel {
     this.ringLength = look.ringLength ?? PLANE_REAR_LENGTH
     this.ringRest = look.ringRest ?? 0
     this.blasters = look.blasters ?? false
-    this.slide = slideOf(look.kind)
+    this.slide = lookOf(look.kind).slide
     this.propLook = lookOf(look.kind).prop
     const paint = lookOf(look.kind).paint ? litMaterial({ color: pick(coatsOf(look.kind), id), ...PAINTED }) : null
     this.paint = paint
@@ -168,8 +172,8 @@ export class PlaneModel implements VehicleModel {
     // One propeller in the nose, or one on each side; and a rudder on its fin, or one on each of two.
     const found = (...names: string[]) => names.map(part).filter((node) => node !== undefined)
     this.props = found('prop', 'prop_L', 'prop_R')
-    // Two forward guns at least; an Ion has two more (`gun_L2`, `gun_R2`), and they fire in that order.
-    this.guns = [needed('gun_L'), needed('gun_R'), ...found('gun_L2', 'gun_R2')]
+    // Two forward guns; an Ion has two more (`gun_L2`, `gun_R2`), and they fire in that order. A transport has none.
+    this.guns = found('gun_L', 'gun_R', 'gun_L2', 'gun_R2')
     this.firedAt = this.guns.map(() => -Infinity)
     this.gunRests = this.guns.map((gun) => gun.position.z)
     this.ring = part('turret')
@@ -182,11 +186,18 @@ export class PlaneModel implements VehicleModel {
     this.cockpit = Cockpit.of(model)
     this.gear = lookOf(look.kind).gear
     this.folds = this.gear?.folds.map((fold) => needed(fold.node)) ?? []
+    this.ramp = lookOf(look.kind).ramp
+    this.rampParts = this.ramp.map((fold) => needed(fold.node))
   }
 
   /** How high its middle is over the ground or the water under it, metres: its wheels fold away well clear of it. */
   setHeight(height: number) {
     this.height = height
+  }
+
+  /** How far its ramp is open, 0 shut and 1 open. */
+  setRamp(open: number) {
+    this.lowered = open
   }
 
   /**
@@ -230,12 +241,13 @@ export class PlaneModel implements VehicleModel {
     for (const aileron of right) aileron.rotation.x += (roll - aileron.rotation.x) * ease
 
     if (this.gear) this.fold(this.gear, dt)
+    this.turn(this.ramp, this.rampParts, this.lowered)
 
     const bombs = arms?.bombs ?? this.bombs.length
     this.bombs.forEach((bomb, k) => (bomb.visible = k < bombs))
 
     if (this.ring) this.ring.rotation.y = turret?.yaw ?? this.ringRest
-    const kick = (since: number) => slideBack(this.slide, since)
+    const kick = (since: number) => (this.slide ? slideBack(this.slide, since) : 0)
     if (this.ringGun) {
       this.ringGun.rotation.x = turret?.pitch ?? 0
       this.ringGun.position.z = this.ringGunRest + kick((now - this.ringFiredAt) / 1000)
@@ -257,9 +269,14 @@ export class PlaneModel implements VehicleModel {
   /** Folds its wheels away well clear of the ground, and lets them down again for a landing. */
   private fold({ folds, over, seconds }: Gear, dt: number) {
     this.folded = followSpeed(this.folded, this.height > over ? 1 : 0, 1 / seconds, 1 / seconds, dt)
+    this.turn(folds, this.folds, this.folded)
+  }
+
+  /** Turns `parts` as `folds` has them `share` of the way. */
+  private turn(folds: readonly Fold[], parts: readonly Node[], share: number) {
     folds.forEach(({ axis, angle, from, to }, k) => {
-      const share = Math.max(0, Math.min(1, (this.folded - from) / (to - from)))
-      this.folds[k]!.quaternion.setFromAxisAngle(this.aim.set(...axis).normalize(), angle * share)
+      const turned = Math.max(0, Math.min(1, (share - from) / (to - from)))
+      parts[k]!.quaternion.setFromAxisAngle(this.aim.set(...axis).normalize(), angle * turned)
     })
   }
 
@@ -295,7 +312,8 @@ export class PlaneModel implements VehicleModel {
    */
   forwardGun(round: number) {
     this.root.updateMatrixWorld(true)
-    const gun = this.guns[round % this.guns.length]!
+    // One without any points along its nose.
+    const gun = this.guns[round % this.guns.length] ?? this.root
     gun.getWorldPosition(this.pivot)
     if (this.converge === null) {
       this.aim.set(0, 0, -1).transformDirection(this.matrix.fromArray(this.root.matrixWorld))

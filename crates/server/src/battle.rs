@@ -65,6 +65,8 @@ pub struct Told {
     pub orders: Vec<shared::protocol::FrontOrder>,
     pub next: String,
     pub alarms: Vec<u8>,
+    /// How its air drop stands (`DROP_*`), where it comes down, metres, and in how many seconds.
+    pub drop: (u8, [f32; 2], u16),
 }
 
 /// How it ended.

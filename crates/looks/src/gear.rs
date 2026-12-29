@@ -2,6 +2,8 @@
 //! model that folds, a leg or a door over one, turns about its hinge, up while the plane is well clear of the
 //! ground and down again for a landing. It is only drawn: the physics has its wheels out all the time. The
 //! browser's `render/plane.ts` and the Quest's `spin.rs` draw from this.
+//!
+//! The transport plane's ramp opens the same way (`KindLook::ramp`), as far as the server says it is open.
 
 /// How a kind's wheels fold.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +69,29 @@ pub const PE2_GEAR: Gear = Gear {
     seconds: 3.0,
 };
 
+/// The transport plane's: the wheels in its nose forward into it, and either side's two pairs straight up into the
+/// fairing over them, the front one on an arm hinged ahead of it and the rear one on an arm hinged behind. Then the
+/// doors under them close. The hinges and the turns are `tools/vehicles/build_cargo_plane.py`'s, which prints them.
+pub const CARGO_PLANE_GEAR: Gear = Gear {
+    folds: &[
+        first("gear_nose", [1.0, 0.0, 0.0], 1.5986),
+        door("gear_nose_L", 1.7104),
+        door("gear_nose_R", -1.7104),
+        first("gear_L", [1.0, 0.0, 0.0], -1.3457),
+        first("gear_L2", [1.0, 0.0, 0.0], 1.3457),
+        door("gear_L_door", -0.8029),
+        first("gear_R", [1.0, 0.0, 0.0], -1.3457),
+        first("gear_R2", [1.0, 0.0, 0.0], 1.3457),
+        door("gear_R_door", 0.8029),
+    ],
+    over: 12.0,
+    seconds: 4.0,
+};
+
+/// The transport plane's ramp: the lower half down on its hinge at the hold's floor until it lies a little below
+/// level behind it, and the upper half up inside the tail. The builder prints these too.
+pub const CARGO_PLANE_RAMP: &[Fold] = &[leg("ramp", [1.0, 0.0, 0.0], 0.485), leg("ramp_upper", [1.0, 0.0, 0.0], 0.505)];
+
 impl Gear {
     /// How far its wheels are drawn towards, 0 down and 1 folded, `height` metres over what is under it.
     pub fn told(&self, height: f32) -> f32 {
@@ -80,7 +105,7 @@ impl Gear {
 }
 
 impl Fold {
-    /// Its turn about its hinge while the wheels are `folded` of the way up: x, y, z, w.
+    /// Its turn about its hinge while the wheels are `folded` of the way up, or the ramp of the way open: x, y, z, w.
     pub fn turn(&self, folded: f32) -> [f32; 4] {
         let share = ((folded - self.from) / (self.to - self.from)).clamp(0.0, 1.0);
         let length = self.axis.iter().map(|c| c * c).sum::<f32>().sqrt();

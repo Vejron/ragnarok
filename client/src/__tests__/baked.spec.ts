@@ -6,6 +6,7 @@ import { openBasis } from '@/render/basis'
 import { AmvModel } from '@/render/amv'
 import { BV206_SURFACE, Bv206Model, parseBv206Model } from '@/render/bv206'
 import { AMV_SURFACE, ARMY_JEEP_SURFACE, CarModel, HIMARS_SURFACE, parseCarModel, RG32_SURFACE } from '@/render/car'
+import { CARGO_PLANE_SURFACE, CargoPlaneModel, parseCargoPlaneModel } from '@/render/cargoplane'
 import { HimarsModel } from '@/render/himars'
 import { HUEY_SURFACE, HueyModel, parseHueyModel } from '@/render/huey'
 import { PBV_SURFACE, PbvModel, parsePbvModel } from '@/render/pbv'
@@ -52,6 +53,7 @@ const BAKED = [
   { file: 'huey', surface: HUEY_SURFACE, model: () => new HueyModel(), hull: 'hull', wheel: 'rotor' },
   { file: 'pe2', surface: PE2_SURFACE, model: () => new Pe2Model(1), hull: 'hull', wheel: 'gear_L' },
   { file: 'plane', surface: PLANE_SURFACE, model: () => new PlaneModel(1), hull: 'hull', wheel: 'prop' },
+  { file: 'cargo_plane', surface: CARGO_PLANE_SURFACE, model: () => new CargoPlaneModel(1), hull: 'hull', wheel: 'gear_L' },
 ]
 
 beforeAll(async () => {
@@ -69,6 +71,7 @@ beforeAll(async () => {
   await parseHueyModel(read('public/models/huey.glb').buffer)
   await parsePe2Model(read('public/models/pe2.glb').buffer)
   await parsePlaneModel(read('public/models/plane.glb').buffer)
+  await parseCargoPlaneModel(read('public/models/cargo_plane.glb').buffer)
 })
 
 /** A geometry's triangles, by their corners' numbers. */

@@ -91,14 +91,14 @@ pub(super) fn room(world: &World, vid: u32, spot: [f32; 2]) -> bool {
 }
 
 /// The trees of a stretch of country, by the squares of it that they stand in: which are near a spot is asked of very many spots.
-struct Wood {
+pub(super) struct Wood {
     squares: HashMap<[i32; 2], Vec<Tree>>,
     /// How far the widest crown among them reaches, metres.
     widest: f32,
 }
 
 impl Wood {
-    fn of(trees: Vec<Tree>) -> Self {
+    pub fn of(trees: Vec<Tree>) -> Self {
         let widest = trees.iter().map(|&(_, crown, _)| crown).fold(0.0, f32::max);
         let mut squares: HashMap<_, Vec<_>> = HashMap::new();
         for tree in trees {
@@ -112,7 +112,7 @@ impl Wood {
     }
 
     /// Those whose crowns come nearer to `at` than `reach` metres.
-    fn near(&self, at: [f32; 2], reach: f32) -> impl Iterator<Item = Tree> + '_ {
+    pub fn near(&self, at: [f32; 2], reach: f32) -> impl Iterator<Item = Tree> + '_ {
         let [x, z] = at.map(|v| Self::square(v - reach - self.widest)..=Self::square(v + reach + self.widest));
         x.flat_map(move |x| z.clone().map(move |z| [x, z])).filter_map(|square| self.squares.get(&square)).flatten().copied().filter(move |&(tree, crown, _)| far(tree, at) < reach + crown)
     }

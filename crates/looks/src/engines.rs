@@ -223,6 +223,9 @@ pub const RADIAL_SEVEN: SynthSpec = SynthSpec { cylinders: 7.0, imbalance: 0.2, 
 /// A helicopter's turboshaft: a high whine over the roar of its exhaust.
 pub const TURBOSHAFT: SynthSpec = SynthSpec { whine: 0.5, whine_ratio: 4.0, roar: 0.55, roar_hz: 1500.0, gain: 2.4, ..NONE };
 
+/// The transport plane's two turboprops: more roar than whine, with their propellers beating under it.
+pub const TURBOPROP: SynthSpec = SynthSpec { whine: 0.3, whine_ratio: 3.0, roar: 0.8, roar_hz: 1100.0, gain: 2.4, ..NONE };
+
 /// A drone's four motors and their props: a thin whine with a breath of wash.
 pub const DRONE_MOTORS: SynthSpec = SynthSpec { whine: 0.7, whine_ratio: 2.0, roar: 0.25, roar_hz: 4000.0, gain: 3.0, ..NONE };
 
@@ -556,5 +559,11 @@ pub const KINDS: &[KindSound] = &[
         kind: KIND_ARMY_JEEP,
         chop: PLAIN_CHOP,
         engine: Some(Motor { name: Drive::Gears, synth: SynthSpec { crackle: 0.2, ..PETROL_SIX }, idle: 650.0, redline: 4800.0, spin: 0.6, shifts: &[0.0, 0.2, 0.42, 0.7], top: army_jeep::ARMY_JEEP_MAX_SPEED, level: 0.4, tracks: false }),
+    },
+    // Two turbines at nearly the same speed whatever is asked of them, and sixteen blades beating low.
+    KindSound {
+        kind: KIND_CARGO_PLANE,
+        chop: Chop { kind: ChopFilter::Bandpass, hz: 110.0 },
+        engine: Some(Motor { name: Drive::Rotary, synth: TURBOPROP, idle: 16000.0, redline: 30000.0, spin: 2.8, shifts: &[0.0], top: 44.0, level: 0.75, tracks: false }),
     },
 ];

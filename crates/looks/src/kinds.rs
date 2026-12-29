@@ -1,9 +1,9 @@
 //! What each vehicle kind looks like beyond its model: the paint it wears, how its gun runs back when
 //! it fires and how its shot looks at the muzzle, and whether it has lamps. Every kind in `shared::vehicles::VEHICLES` has a row in [`KINDS`].
 
-use crate::gear::{Gear, PE2_GEAR, SPITFIRE_GEAR};
+use crate::gear::{CARGO_PLANE_GEAR, CARGO_PLANE_RAMP, Fold, Gear, PE2_GEAR, SPITFIRE_GEAR};
 use crate::muzzles::{self, Muzzle};
-use crate::spin::{LOITER_PROP, PLANE_PROP, Prop, RAFT_PROP, Rotor, SUBMARINE_SCREW};
+use crate::spin::{LOITER_PROP, PLANE_PROP, Prop, RAFT_PROP, Rotor, SUBMARINE_SCREW, TURBOPROP};
 use crate::tracks::{self, Tracks};
 use crate::weathering::{self, Weathering};
 use shared::consts::*;
@@ -112,6 +112,8 @@ pub struct KindLook {
     pub tracks: Option<&'static Tracks>,
     /// How its wheels fold away in flight (`looks::gear`), or `None` for a kind whose legs do not fold.
     pub gear: Option<Gear>,
+    /// The parts of the ramp in its tail, which open as far as its `doors.back` says; none for a kind without.
+    pub ramp: &'static [Fold],
 }
 
 /// None of a kind's seats is closed in.
@@ -172,6 +174,11 @@ impl KindLook {
         Self { gear: Some(gear), ..self }
     }
 
+    /// As it is, with a ramp in its tail whose parts open as `ramp` says.
+    const fn ramped(self, ramp: &'static [Fold]) -> Self {
+        Self { ramp, ..self }
+    }
+
     /// Whether seat `seat` of it is closed in.
     pub fn enclosed(&self, seat: u8) -> bool {
         seat < 32 && self.enclosed & (1 << seat) != 0
@@ -202,7 +209,7 @@ const CAR_MARKS: f32 = 0.2;
 
 /// A kind with no gun that slides, lamps, and a car's tyres.
 const fn plain(kind: u8, paint: Paint) -> KindLook {
-    KindLook { kind, paint, slide: None, lamps: true, gun: None, marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: None, tracks: None, gear: None }
+    KindLook { kind, paint, slide: None, lamps: true, gun: None, marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: None, tracks: None, gear: None, ramp: &[] }
 }
 
 /// A kind with lamps and a gun that slides.
@@ -217,7 +224,7 @@ const fn unlit(kind: u8, paint: Paint) -> KindLook {
 
 /// A tank: camouflaged and weathered, with its cannon on a slide.
 const fn tank(kind: u8, camo: &'static [[u32; 4]], stroke: f32) -> KindLook {
-    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: Some(weathering::IN_SERVICE), tracks: None, gear: None }
+    KindLook { kind, paint: Paint::Camo(camo), slide: Slide::cannon(stroke), lamps: true, gun: Some(&muzzles::CANNON), marks: CAR_MARKS, rotor: None, prop: None, searchlight: None, enclosed: OPEN, weathering: Some(weathering::IN_SERVICE), tracks: None, gear: None, ramp: &[] }
 }
 
 /// Every vehicle kind, in `VEHICLES`'s order.
@@ -323,6 +330,8 @@ pub const KINDS: &[KindLook] = &[
     gunned(KIND_PE2, Paint::Modelled, Slide::gun(0.04, 0.05)).firing(&muzzles::MACHINE_GUN).marking(0.24).closed(EVERY).propelled(PLANE_PROP).folding(PE2_GEAR),
     // White over its model's own picture, which has its olive drab, its lettering and its wear.
     plain(KIND_ARMY_JEEP, Paint::Coats(&[0xffffff])).marking(0.26),
+    // Painted by its model's own picture, one plain olive grey. Its two propellers turn slower than a fighter's one.
+    plain(KIND_CARGO_PLANE, Paint::Modelled).marking(0.36).closed(EVERY).propelled(TURBOPROP).folding(CARGO_PLANE_GEAR).ramped(CARGO_PLANE_RAMP),
 ];
 
 /// Where each kind id's row is in `KINDS`, or `u8::MAX` for an id that is not a vehicle.

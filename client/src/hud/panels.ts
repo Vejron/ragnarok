@@ -2,10 +2,10 @@ import type { HudStats } from '@/hud'
 import { BACKPACK_NAME, type BackpackView } from '@/backpack'
 import { clockOf, houseName, money, shopName, type DeliveryView } from '@/deliveries'
 import { NOTICE_ALARM, NOTICE_ORDER, WEAPON_AP, WEAPON_AUTOCANNON, WEAPON_ROTARY, WEAPON_BOMB, WEAPON_DROWN, WEAPON_EGG, WEAPON_FALL, WEAPON_GRENADE, WEAPON_REVOLVER, WEAPON_ROCKET, WEAPON_SHELL, WEAPON_WRECK } from '@/net/codec'
-import { FOUGHT, NOBODY, blinks, enemyOf, sideColor, sideName, type FrontView, type Toll } from '@/front'
+import { FOUGHT, NOBODY, blinks, clock, enemyOf, sideColor, sideName, type FrontView, type Toll } from '@/front'
 import { colorFor, isBot, isZombie, nameFor } from '@/profile'
 import { seatHint } from '@/seathints'
-import { BATTLE_DRAW, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, KIND_SOLDIER, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
+import { BATTLE_DRAW, DROP_COMING, GHOST_BLOCK_ENEMY, GHOST_BLOCK_FRONT, GHOST_BLOCK_GROUND, GHOST_BLOCK_SOON, GHOST_KEEPOUT, JOB_CARRY, JOB_FETCH, KIND_SOLDIER, TEAM_BLUE, TEAM_RED } from '@/sim/consts'
 import { RANKS, rankOf, towardsNext } from '@/sim/ranks'
 import { vehicleDef } from '@/sim/vehicles'
 import { miniBottom, miniSize } from './map'
@@ -27,8 +27,6 @@ const CORNER_WIDTH = 176
 const TOUCH_KEYS: Record<string, string> = { E: 'USE', G: 'CHUTE' }
 
 const who = (id: number) => (id === 0 ? 'the fall' : nameFor(id))
-/** Seconds as m:ss, for the time held on the scoreboard. */
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 /** The line under the objective in a world with the backpack: who has it. */
 export const backpackLine = (b: BackpackView) =>
   b.yours ? `You carry the ${BACKPACK_NAME}: you heal, and run twice as fast on foot` : b.carrier === null ? `The ${BACKPACK_NAME} is up for grabs: find it in the orange circle` : `${nameFor(b.carrier)} has the ${BACKPACK_NAME}`
@@ -261,7 +259,7 @@ export function alongBar(places: readonly { home: number }[], room: number): { a
  * The front along the top: the bases as squares and the points between them as discs in the colours of who
  * holds them, with a bar under each being taken and a ring blinking round each the enemy is on its way to, each
  * side's kills at its end, the clock, and the name of what is being fought over; and under it the attack that
- * is about to set out. Returns where it ends, downwards.
+ * is about to set out, and how long it is until the side's air drop. Returns where it ends, downwards.
  */
 function frontBar(p: Painter, front: FrontView, now: number, top: number): number {
   // Clear of the minimap on a wide screen, which has the bar beside it.
@@ -298,12 +296,17 @@ function frontBar(p: Painter, front: FrontView, now: number, top: number): numbe
   let line = [clock(front.left), ...fought].join(' · ')
   for (let named = fought.length - 1; named >= 0 && p.measure(line, small) > w - 24; named--) line = [clock(front.left), ...fought.slice(0, named), `${fought.length - named} more`].join(' · ')
   p.label(over ?? line, p.width / 2, top + h - 10, small, 'center')
-  if (over || !front.next) return top + h
+  if (over) return top + h
   const style: TextStyle = { size: TEXT.sm, weight: 700, color: '#fff' }
-  const wide = p.measure(front.next, style) + 24
-  p.pill(p.width / 2 - wide / 2, top + h + 5, wide, 24, sideColor(front.side), 0.95)
-  p.label(front.next, p.width / 2, top + h + 17, style, 'center')
-  return top + h + 29
+  let foot = top + h
+  for (const words of [front.next, front.drop === DROP_COMING ? `Air drop in ${clock(front.dropLeft)}` : '']) {
+    if (!words) continue
+    const wide = p.measure(words, style) + 24
+    p.pill(p.width / 2 - wide / 2, foot + 5, wide, 24, sideColor(front.side), 0.95)
+    p.label(words, p.width / 2, foot + 17, style, 'center')
+    foot += 29
+  }
+  return foot
 }
 
 /**

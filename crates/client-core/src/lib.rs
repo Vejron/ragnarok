@@ -6,6 +6,7 @@
 //! - `frames`: the reliable stream's length-prefixed framing.
 //! - `replica`: snapshots rebuilt on the baselines they name.
 //! - `clock`: the server's tick as it arrives, the interpolation delay, and the round trip.
+//! - `cluster`: the canopies of a vehicle dropped from an aeroplane, as both clients draw them.
 //! - `health`: whether the session is dead or out of step, and what to do about it.
 //! - `backoff`: delays between reconnects.
 //! - `link`: a client kept in a game, connecting again when its session dies or falls out of step.
@@ -41,6 +42,7 @@ pub mod backoff;
 #[cfg(feature = "native")]
 pub mod client;
 pub mod clock;
+pub mod cluster;
 pub mod drive;
 pub mod entities;
 pub mod feedback;

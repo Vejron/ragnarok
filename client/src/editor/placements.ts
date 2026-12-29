@@ -52,6 +52,8 @@ export const VEHICLE_KINDS: { kind: number; name: string; icon: string }[] = [
   { kind: 64, name: 'Spitfire', icon: '◉' },
   // Its wings are seventeen metres across: it wants twenty clear, and a long straight run ahead of it.
   { kind: 68, name: 'Pe-2', icon: '▼' },
+  // Its wings are twenty-four metres across: it wants thirty clear, and a longer run still.
+  { kind: 71, name: 'Transport plane', icon: '▲' },
   // Afloat where it is placed on open water, on its wheels anywhere else.
   { kind: 27, name: 'Seaplane', icon: 'F' },
   // It stands on its panels' lower edges: give it room either side.

@@ -6,8 +6,9 @@
 //! [`Choices::written`]).
 
 use crate::loading::Board;
-use shared::consts::{MAX_NAME_CHARS, PLAYER_COLOR_COUNT, TEAM_BLUE, TEAM_RED};
+use shared::consts::{DROP_AWAY, DROP_COMING, DROP_READY, DROP_SPENT, MAX_NAME_CHARS, PLAYER_COLOR_COUNT, TEAM_BLUE, TEAM_RED};
 use shared::items::{HOTBAR_SLOTS, ITEM_COUNT, ITEM_NONE, STANDARD_LOADOUT, can_start_with};
+use shared::protocol::Front;
 use vkengine::hud::{Align, Line, Sheet, rgb};
 use vkengine::maths::rotate;
 
@@ -279,6 +280,8 @@ pub enum Asked {
     Join,
     /// To go back to the game as it was. The menu has closed.
     Resume,
+    /// To call the air drop of the player's side of a front, near where they stand (GAME-MODES.md#the-air-drop). The menu has closed.
+    Drop,
 }
 
 /// What a spot on the panel does when the trigger is pulled on it.
@@ -296,6 +299,7 @@ enum Act {
     Silent,
     Join,
     Resume,
+    Drop,
     Key(char),
     Space,
     Delete,
@@ -363,6 +367,9 @@ pub struct Menu {
     joined: Option<Choices>,
     /// What blue and red are called in the battle last heard of.
     pub sides: [String; 2],
+    /// How the air drop of the player's side stands in the front last heard of ([`drop_words`]), and whether its button has been pressed once.
+    pub drop: Option<(String, bool)>,
+    sure: bool,
     /// Why the game was left, if the link to it stopped.
     trouble: Option<String>,
     board: Board,
@@ -380,7 +387,7 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(choices: Choices, open: bool) -> Self {
-        Self { open, page: Page::Main, choices, joined: None, sides: ["Blue", "Red"].map(String::from), trouble: None, board: Board::default(), hung: None, spots: Vec::new(), code: String::new(), hover: None, pointer: None, sheet: Sheet::default() }
+        Self { open, page: Page::Main, choices, joined: None, sides: ["Blue", "Red"].map(String::from), drop: None, sure: false, trouble: None, board: Board::default(), hung: None, spots: Vec::new(), code: String::new(), hover: None, pointer: None, sheet: Sheet::default() }
     }
 
     /// The game has been joined as the player now chosen.
@@ -406,6 +413,7 @@ impl Menu {
         self.page = Page::Main;
         self.board = Board::default();
         self.hover = None;
+        self.sure = false;
     }
 
     /// Where the panel's middle hangs and how it is turned (a unit quaternion x, y, z, w), for eyes at
@@ -437,8 +445,15 @@ impl Menu {
         if self.page == Page::Voice {
             return self.act_on_code(act);
         }
+        // There is one air drop a round: the first press asks, and only the next one calls it.
+        let sure = std::mem::take(&mut self.sure);
         let name = &mut self.choices.name;
         match act {
+            Act::Drop if sure => {
+                self.open = false;
+                return Asked::Drop;
+            }
+            Act::Drop => self.sure = true,
             Act::Name => self.page = Page::Name,
             Act::Voice => {
                 self.code = self.choices.voice.clone().unwrap_or_default();
@@ -601,7 +616,17 @@ impl Menu {
                 self.go(Act::Join, [-0.13, bottom], "Join again as this");
                 self.button(Act::Resume, [0.2, bottom], [0.2, 0.07], "Back", false);
             }
-            Some(true) => self.go(Act::Resume, [0.0, bottom], "Back to the game"),
+            Some(true) => match self.drop.clone() {
+                None => self.go(Act::Resume, [0.0, bottom], "Back to the game"),
+                Some((words, ready)) => {
+                    self.go(Act::Resume, [-0.18, bottom], "Back to the game");
+                    if ready {
+                        self.button(Act::Drop, [0.2, bottom], [0.3, 0.07], if self.sure { "Drop it here?" } else { &words }, self.sure);
+                    } else {
+                        self.sheet.text([0.2, bottom - LETTER * 0.5], LETTER, rgb(DIM, 1.0), &words, Align::Centre);
+                    }
+                }
+            },
         }
     }
 
@@ -669,6 +694,19 @@ impl Menu {
         self.sheet.plate(middle, size, 0.014, 0.0, rgb(GO, alpha));
         self.sheet.text([middle[0], middle[1] - LETTER * 0.5], LETTER, rgb(0xFF_FF_FF, 1.0), text, Align::Centre);
     }
+}
+
+/// How the air drop of the player's side stands, in the words of the button that calls it, and whether it can be, as the browser's
+/// `dropWords` (`front.ts`); `None` in a battle without one.
+pub fn drop_words(front: &Front) -> Option<(String, bool)> {
+    let words = match front.drop {
+        DROP_READY => return Some(("Air drop".into(), true)),
+        DROP_AWAY => "No plane yet".into(),
+        DROP_COMING => format!("Air drop {}:{:02}", front.drop_left / 60, front.drop_left % 60),
+        DROP_SPENT => "Air drop used".into(),
+        _ => return None,
+    };
+    Some((words, false))
 }
 
 /// Where the ray `from` along `along` meets the face of a panel whose middle is `middle`, turned
@@ -805,6 +843,24 @@ mod tests {
     }
 
     #[test]
+    fn the_air_drop_is_called_by_a_second_press_and_not_while_there_is_none_to_call() {
+        let mut menu = Menu::new(Choices::default(), true);
+        menu.joined();
+        menu.drop = Some(("Air drop 1:20".into(), false));
+        menu.lines();
+        assert!(menu.sheet.said().contains("Air drop 1:20") && menu.spots.iter().all(|spot| spot.act != Act::Drop));
+        menu.drop = Some(("Air drop".into(), true));
+        assert_eq!(press(&mut menu, Act::Drop), Asked::Nothing);
+        // Something else pressed in between, it asks again.
+        press(&mut menu, Act::Turning(Turning::Snap45));
+        assert_eq!(press(&mut menu, Act::Drop), Asked::Nothing);
+        menu.lines();
+        assert!(menu.sheet.said().contains("Drop it here?"));
+        assert_eq!(press(&mut menu, Act::Drop), Asked::Drop);
+        assert!(!menu.open);
+    }
+
+    #[test]
     fn a_stopped_link_opens_the_menu_saying_why_and_play_joins_again() {
         let mut menu = Menu::new(Choices::default(), false);
         menu.joined();
@@ -867,8 +923,10 @@ mod tests {
                 assert!(spot.middle[0].abs() + spot.size[0] * 0.5 <= WIDTH * 0.5 && spot.middle[1].abs() + spot.size[1] * 0.5 <= HEIGHT * 0.5, "{spot:?} on {page:?}");
             }
         }
-        // The spots of a page do not overlap.
+        // The spots of a page do not overlap, with the air drop's button among them.
         menu.page = Page::Main;
+        menu.joined();
+        menu.drop = Some(("Air drop".into(), true));
         menu.lines();
         for (i, a) in menu.spots.iter().enumerate() {
             for b in &menu.spots[i + 1..] {

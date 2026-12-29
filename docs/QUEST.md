@@ -345,8 +345,9 @@ controller and its trigger. It chooses a name on its own keyboard, one of the tw
 sticks, the [voice channel](#voice-chat) and how the microphone sends. They go as the join's query
 (`Choices::query`, with `ape=1`) and are kept in `choices` beside `settings`. It opens at the first
 start and with the left menu button; a changed name, colour, loadout or channel offers *Join again as
-this* (`Link::rejoin`). The game is held still while it is open, and off the head it is sent nothing
-pressed and the speakers pause.
+this* (`Link::rejoin`). At the front a button calls [the air drop](GAME-MODES.md#the-air-drop), at a
+second press. The game is held still while it is open, and off the head it is sent nothing pressed
+and the speakers pause.
 
 ### The hands and the gun
 

@@ -4908,6 +4908,98 @@
     },
     {
       "airframe": {
+        "cruise": 37.0,
+        "floats": false,
+        "stall": 20.0,
+        "top": 48.0
+      },
+      "archetype": "Aircraft",
+      "armor": {
+        "canvas": true,
+        "modules": [
+          {
+            "hp": 230,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 230,
+            "part": "Engine",
+            "turret": false
+          },
+          {
+            "hp": 200,
+            "part": "Fuel",
+            "turret": false
+          },
+          {
+            "hp": 250,
+            "part": "Left wing",
+            "turret": false
+          },
+          {
+            "hp": 250,
+            "part": "Right wing",
+            "turret": false
+          }
+        ],
+        "plates": [
+          {
+            "face": null,
+            "glass": true,
+            "mm": 0.0,
+            "name": "glass",
+            "on": "solid 0",
+            "ricochet": 91.0,
+            "slit": true,
+            "slope": 0.0,
+            "weak": 1.0
+          },
+          {
+            "face": null,
+            "glass": false,
+            "mm": 1.5,
+            "name": "body",
+            "on": "any",
+            "ricochet": 82.0,
+            "slit": false,
+            "slope": 0.0,
+            "weak": 1.0
+          }
+        ]
+      },
+      "boostSpeed": null,
+      "carWheels": false,
+      "crew": "Behind glass",
+      "crewGuns": false,
+      "density": 180.0,
+      "doors": [],
+      "drive": "All",
+      "drone": null,
+      "engineForce": 0.0,
+      "gait": null,
+      "height": 4.099999904632568,
+      "hp": 250,
+      "kind": 71,
+      "length": 10.0,
+      "lift": "Wing",
+      "mass": 33948.0,
+      "maxSpeed": 0.0,
+      "model": "cargo_plane",
+      "mountSeat": null,
+      "mounts": [],
+      "name": "Transport plane",
+      "rotor": null,
+      "seats": 7,
+      "slug": "cargo_plane",
+      "swim": null,
+      "topSpeed": 48.0,
+      "turnRateDeg": 0.0,
+      "turretHp": null,
+      "width": 4.599999904632568
+    },
+    {
+      "airframe": {
         "cruise": 35.0,
         "floats": true,
         "stall": 18.0,

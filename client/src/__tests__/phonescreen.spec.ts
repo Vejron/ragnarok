@@ -4,8 +4,9 @@ import { onScreen } from '@/phone/pointer'
 import { PhoneScreen, type PhoneView } from '@/phone/screen'
 import { APP_H, APP_TOP, SCREEN_H, SCREEN_W } from '@/phone/ui'
 import { MapTiles } from '@/hud/maptiles'
-import { PHONE_ACCEPT, PHONE_CANCEL, PHONE_ORDER, JOB_FETCH, DEALER_KINDS, DEALER_PRICES } from '@/sim/consts'
+import { DROP_COMING, DROP_READY, PHONE_ACCEPT, PHONE_AIRDROP, PHONE_CANCEL, PHONE_ORDER, JOB_FETCH, DEALER_KINDS, DEALER_PRICES } from '@/sim/consts'
 import type { DeliveryView } from '@/deliveries'
+import type { FrontView } from '@/front'
 
 /** A 2D context that draws nothing and measures every character 10 px wide. */
 function fakeContext(): CanvasRenderingContext2D {
@@ -118,6 +119,24 @@ describe('PhoneScreen', () => {
     expect(actions.phone).toHaveBeenCalledWith(PHONE_CANCEL, 3)
     // The order below can't be taken while one is to be fetched.
     tap(screen, SCREEN_W - 110, APP_TOP + 104 + 16 + 150 + 12 + 52 + 75)
+    expect(actions.phone).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls the air drop by a second tap on its button, and never while one is on its way', () => {
+    const { screen, actions } = make()
+    const at = (drop: number): PhoneView => ({ ...view('map'), marks: { ...marks, front: { places: [{ name: 'Åkern', x: 0, z: 0, radius: 45, home: 1, owner: 1, taker: 0, alarm: 0 }], orders: [], vehicles: [], seen: [], side: 1, drop, dropX: 0, dropZ: 0, dropLeft: 80 } as unknown as FrontView } })
+    // The bottom right of the map.
+    const press = (drop: number) => {
+      screen.draw(fakeContext(), at(drop))
+      tap(screen, SCREEN_W - 24 - 125, APP_TOP + APP_H - 16 - 36)
+    }
+    press(DROP_COMING)
+    press(DROP_COMING)
+    press(DROP_READY)
+    expect(actions.phone).not.toHaveBeenCalled()
+    press(DROP_READY)
+    expect(actions.phone).toHaveBeenCalledExactlyOnceWith(PHONE_AIRDROP, 0)
+    press(DROP_READY)
     expect(actions.phone).toHaveBeenCalledTimes(1)
   })
 
