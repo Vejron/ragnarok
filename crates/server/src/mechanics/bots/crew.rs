@@ -12,6 +12,7 @@
 use shared::vec3;
 use super::*;
 use crate::battle::favour;
+use crate::entities::NetId;
 use crate::game::{Crew, Mounts, Player, Seats, Vehicle};
 use crate::mechanics::combat::{armoured, position_of};
 use crate::mechanics::gunnery::{lay, pivot};
@@ -362,7 +363,8 @@ pub(super) fn board(world: &mut World, id: u32, crew: Crew, at: [f32; 3]) -> Boa
 }
 
 /// One tick of crewman `id`'s work in seat `index` of vehicle `vid`: driving or gunnery.
-pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: usize, noises: &[Noise], dt: f32) -> InputFrame {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: usize, noises: &[Noise], people: &People, dt: f32) -> InputFrame {
     let idle = InputFrame { view: world.tick as u16, slot: bot.slot, ..Default::default() };
     let Some(pose) = world.physics.car_pose(vid) else { return idle };
     let Some(kind) = world.entities.get::<Vehicle>(vid).map(|vehicle| vehicle.kind) else { return idle };
@@ -385,7 +387,7 @@ pub(super) fn work(world: &mut World, id: u32, bot: &mut Bot, vid: u32, index: u
         };
     }
     match Gun::of(kind) {
-        Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, dt, idle),
+        Some(weapon) if weapon.def.seat == index => gun(world, id, bot, vid, &weapon, &pose, noises, people, dt, idle),
         // Who only rides along looks ahead, and keeps their own gun inside.
         _ => InputFrame { yaw: to_mrad(pose.yaw()), ..idle },
     }
@@ -511,20 +513,21 @@ fn shows(player: &Player) -> f32 {
 
 /// How many gunners other than `id` have player `other` in their sights.
 fn guns_on(world: &World, id: u32, other: u32) -> usize {
-    world.entities.all::<Bot>().filter(|&(gunner, bot)| gunner != id && bot.sight.sees && bot.sight.target == Some(other) && world.entities.get::<Player>(gunner).is_some_and(|player| player.seat.is_some())).count()
+    let on = |&(&NetId(gunner), bot): &(&NetId, &Bot)| gunner != id && bot.sight.sees && bot.sight.target == Some(other) && world.entities.get::<Player>(gunner).is_some_and(|player| player.seat.is_some());
+    world.entities.scan::<(&NetId, &Bot), (), _>(|bots| bots.filter(on).count()).unwrap_or(0)
 }
 
 /// Whether as many as may already fire at vehicle `target` with a person in it, but for `id`: gunners, and soldiers
 /// with something for armour in hand.
 pub(super) fn enough_on(world: &World, id: u32, target: u32) -> bool {
-    let on_it = world.entities.all::<Bot>().filter(|&(other, bot)| {
+    let on_it = |&(&NetId(other), bot): &(&NetId, &Bot)| {
         other != id
             && bot.sight.sees
             && bot.sight.vehicle == Some(target)
             && world.entities.alive(other)
             && world.entities.get::<Player>(other).is_some_and(|player| player.seat.is_some() || anti_tank(&player.hands.hotbar[(bot.slot as usize).min(HOTBAR_SLOTS - 1)]))
-    });
-    on_it.count() >= favour::GUNS_ON_ONE
+    };
+    world.entities.scan::<(&NetId, &Bot), (), _>(|bots| bots.filter(on_it).count()).unwrap_or(0) >= favour::GUNS_ON_ONE
 }
 
 /// Someone, or a vehicle, a gunner has found, and where to lay the gun on them.
@@ -534,13 +537,13 @@ type Found = (u32, [f32; 3]);
 /// foot, or in a vehicle (but not its own). With where to lay the gun on them. In a battle vehicles come
 /// first, unless they are shut and the gunner is in a helicopter, whose gun does nothing to those, and `current`, whom it is firing at, before others about as near. A person's vehicle that is not
 /// `noticed` is not taken: the nearest of those comes second, for the gunner to take in.
-fn spot_from_turret(world: &World, id: u32, vid: u32, from: &Lookout, current: Option<u32>, noticed: Option<u32>) -> (Option<Found>, Option<Found>) {
+fn spot_from_turret(world: &World, people: &People, id: u32, vid: u32, from: &Lookout, current: Option<u32>, noticed: Option<u32>) -> (Option<Found>, Option<Found>) {
     let &Lookout { eye, sight, slow, aloft, .. } = from;
     let battle = world.battle.is_some();
     let mut best: Option<(u32, [f32; 3], f32)> = None;
     let mut unnoticed: Option<(u32, [f32; 3], f32)> = None;
-    for (other, player) in world.entities.all::<Player>() {
-        if !enemy_of(world, id, other, player) {
+    for (other, player) in people.about(world, id, eye, sight) {
+        if left_alone(world, other, player) {
             continue;
         }
         let riding = player.seat.filter(|seat| !seat.remote).map(|seat| seat.vehicle);
@@ -657,7 +660,7 @@ pub(crate) fn in_the_open(world: &World, eye: [f32; 3], own: u32, target: u32, a
 /// The gunner's tick: hearing, looking, then laying the gun and firing, or turning it to where it
 /// is going to look, or sweeping it round.
 #[allow(clippy::too_many_arguments)]
-fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: &CarPose, noises: &[Noise], dt: f32, idle: InputFrame) -> InputFrame {
+fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: &CarPose, noises: &[Noise], people: &People, dt: f32, idle: InputFrame) -> InputFrame {
     let at = pose.position;
     let chase = (CHASE * TICK_RATE as f32) as u32;
     let Some(vehicle) = world.entities.get::<Vehicle>(vid) else { return idle };
@@ -685,7 +688,7 @@ fn gun(world: &mut World, id: u32, bot: &mut Bot, vid: u32, weapon: &Gun, pose: 
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
         let helicopters = if world.battle.is_some() && matches!(weapon.def.fire, Fire::Shell { .. }) { HELICOPTERS_FROM } else { sight };
         let from = Lookout { eye, pose, sight, slow, arc: weapon.arc, aloft, helicopters };
-        let (seen, unnoticed) = spot_from_turret(world, id, vid, &from, bot.sight.target.filter(|_| bot.sight.sees), noticed(bot));
+        let (seen, unnoticed) = spot_from_turret(world, people, id, vid, &from, bot.sight.target.filter(|_| bot.sight.sees), noticed(bot));
         if battle {
             let ridden = seen.and_then(|(other, _)| world.entities.get::<Player>(other)?.seat).filter(|seat| !seat.remote).map(|seat| seat.vehicle);
             take_notice(world, bot, ridden.filter(|&ridden| favour::favoured(world, ridden)), unnoticed, eye, pose.yaw() + turret.yaw);

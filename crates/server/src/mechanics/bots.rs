@@ -22,6 +22,7 @@ mod lob;
 mod march;
 mod operator;
 mod parachute;
+mod people;
 mod pilot;
 mod nerve;
 mod rest;
@@ -52,6 +53,7 @@ use super::combat::same_team;
 use super::life::open_ground;
 use super::npcs::turn_towards;
 use crate::game::{Bot, BotMode, Damaged, Noise, Player, Rest, Role, Squad, Threat, Walk, World};
+use people::People;
 use shared::consts::*;
 use shared::items::{HOTBAR_SLOTS, ITEM_AK5, ITEM_AT_RIFLE, ITEM_CARL_GUSTAF, ITEM_K98, ITEM_REVOLVER, ITEM_SHOTGUN, ITEM_SNIPER, ItemDef, ItemKind, def};
 use shared::vehicles::vehicle_def;
@@ -406,11 +408,11 @@ pub(crate) fn sighting(world: &World, eye: [f32; 3], id: u32) -> Option<Seen> {
 /// The nearest living player not on `id`'s team that it can see from `eye` looking along `yaw`, on
 /// foot or in a vehicle, and how. A calm bot only sees what is in front of it, and none sees someone
 /// hidden in a crop (`senses::crop_cover`) or by smoke (`senses::smoke_hides`).
-fn spot(world: &World, id: u32, eye: [f32; 3], yaw: f32, alert: bool) -> Option<(u32, Seen)> {
+fn spot(world: &World, people: &People, id: u32, eye: [f32; 3], yaw: f32, alert: bool) -> Option<(u32, Seen)> {
     let facing = [-yaw.sin(), -yaw.cos()];
     let mut best: Option<(u32, Seen, f32)> = None;
-    for (other, player) in world.entities.all::<Player>() {
-        if other == id || !world.entities.alive(other) || same_team(world, id, other) || left_alone(world, other, player) {
+    for (other, player) in people.about(world, id, eye, SIGHT_RANGE) {
+        if left_alone(world, other, player) {
             continue;
         }
         if !player.embodied() && player.seat.is_none_or(|seat| seat.remote) {
@@ -722,16 +724,18 @@ fn reload(world: &World, id: u32, bot: &Bot, mut input: InputFrame) -> InputFram
     input
 }
 
-/// What there is to get out of the way of as the tick begins: vehicles on the move, and live grenades.
+/// What all the bots need to know of the world as the tick begins, found out once for them all: whom there is to see, and what there
+/// is to get out of the way of, vehicles on the move and live grenades.
 #[derive(Default)]
-struct Dangers {
+struct Scene {
+    people: People,
     movers: Vec<evade::Mover>,
     grenades: Vec<grenade::Live>,
 }
 
 /// One tick of bot `id`'s thinking: what it does now, as the input a player would send.
 #[allow(clippy::too_many_arguments)]
-fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], crowd: &[(u32, [f32; 2])], dangers: &Dangers, budget: &mut usize, rays: &mut usize, throws: &mut usize) -> InputFrame {
+fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], crowd: &[(u32, [f32; 2])], scene: &Scene, budget: &mut usize, rays: &mut usize, throws: &mut usize) -> InputFrame {
     let idle = InputFrame { yaw: to_mrad(bot.yaw), pitch: to_mrad(bot.pitch), view: world.tick as u16, slot: bot.slot, ..Default::default() };
     let Some(player) = world.entities.get::<Player>(id) else { return idle };
     if !world.entities.alive(id) {
@@ -779,7 +783,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
             // Until what they are in is down there is nothing to do.
             _ if super::airdrop::in_the_air(world, seat.vehicle) => idle,
             _ if seat.remote && bot.operator.is_some() => operator::fly(world, id, bot, seat.vehicle, idle),
-            Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, dt),
+            Some(crew) if crew.vehicle == seat.vehicle && !seat.remote => crew::work(world, id, bot, seat.vehicle, seat.index, noises, &scene.people, dt),
             _ => idle,
         };
     }
@@ -795,7 +799,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
         && !bot.waits
         && !matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead)
         && (world.tick + id).is_multiple_of(LOOK_EVERY)
-        && let Some(yaw) = evade::dodge(at, &dangers.movers)
+        && let Some(yaw) = evade::dodge(at, &scene.movers)
     {
         evade::start_dodge(bot, yaw);
     }
@@ -803,7 +807,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     if bot.dodge == 0
         && !bot.waits
         && !matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead)
-        && let Some(input) = grenade::escape(world, bot, at, &dangers.grenades, idle)
+        && let Some(input) = grenade::escape(world, bot, at, &scene.grenades, idle)
     {
         return input;
     }
@@ -849,7 +853,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
     if (world.tick + id).is_multiple_of(LOOK_EVERY) {
         // An officer knows whom they are looking for, and looks all round.
         let alert = bot.mode != BotMode::Patrol || world.entities.has::<super::Officer>(id);
-        let in_view = if bot.medic { None } else { spot(world, id, eye, bot.yaw, alert) };
+        let in_view = if bot.medic { None } else { spot(world, &scene.people, id, eye, bot.yaw, alert) };
         if in_view.is_none() {
             senses::fade(bot);
         }
@@ -1217,7 +1221,7 @@ impl Mechanic for Bots {
         let mut budget = SEARCH_PER_TICK;
         let mut rays = cover::RAYS_PER_TICK;
         let ids = world.entities.ids::<With<Bot>>();
-        let dangers = if ids.is_empty() { Dangers::default() } else { Dangers { movers: evade::movers(world), grenades: grenade::live(world) } };
+        let scene = if ids.is_empty() { Scene::default() } else { Scene { people: People::of(world), movers: evade::movers(world), grenades: grenade::live(world) } };
         let mut throws = grenade::PER_TICK;
         if world.tick.is_multiple_of(tokens::ASSIGN_EVERY) {
             tokens::assign(world, &ids);
@@ -1227,7 +1231,7 @@ impl Mechanic for Bots {
             .iter()
             .filter_map(|id| world.entities.get::<Player>(*id).filter(|p| world.entities.alive(*id) && p.seat.is_none()).map(|p| (*id, [p.character.position[0], p.character.position[2]])))
             .collect();
-        rest::settle(world, &ids, &noises, &dangers.movers);
+        rest::settle(world, &ids, &noises, &scene.movers);
         for id in ids {
             // Taken out to think with the world in hand, an empty mind in its place: what a bot thinks
             // reads only other bots' minds (a driver its gunner's).
@@ -1241,7 +1245,7 @@ impl Mechanic for Bots {
                 continue;
             }
             let mut bot = std::mem::replace(&mut *mind, Bot::new([0.0; 2], Vec::new()));
-            let input = think(world, id, &mut bot, dt, &noises, &crowd, &dangers, &mut budget, &mut rays, &mut throws);
+            let input = think(world, id, &mut bot, dt, &noises, &crowd, &scene, &mut budget, &mut rays, &mut throws);
             let input = if matches!(bot.mode, BotMode::Surrender | BotMode::PlayDead) { input } else { reload(world, id, &bot, input) };
             *world.entities.of_mut::<Bot>(id) = bot;
             if let Some(mut player) = world.entities.get_mut::<Player>(id) {

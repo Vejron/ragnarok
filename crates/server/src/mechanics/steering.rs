@@ -16,7 +16,6 @@
 
 use super::{DRIVER, disabled};
 use super::combat::same_team;
-use crate::entities::With;
 use crate::game::{Bot, Seats, Vehicle, World};
 use crate::navigation;
 use shared::consts::TICK_RATE;
@@ -387,10 +386,10 @@ impl<'a> Hull<'a> {
         let (world, def, at) = (feeler.world, vehicle_def(kind), [pose.position[0], pose.position[2]]);
         let [wide, high, long] = def.spec.half_extents;
         let near = |other: &u32| *other != feeler.own && !(feeler.keeps)(*other);
-        let others = world.entities.ids::<With<Vehicle>>().into_iter().filter(near).filter_map(|other| {
+        let others = world.physics.cars_within(at, HULL_REACH + 2.0 * long).filter(near).filter_map(|other| {
             let there = world.physics.car_pose(other)?;
             let [x, y, z] = there.position;
-            let close = (x - at[0]).hypot(z - at[1]) < HULL_REACH + 2.0 * long && (y - pose.position[1]).abs() < 4.0;
+            let close = (y - pose.position[1]).abs() < 4.0;
             let half = vehicle_def(world.entities.get::<Vehicle>(other)?.kind).spec.half_extents;
             close.then(|| ([x, z], there.yaw(), [half[0], half[2]]))
         });
@@ -554,13 +553,13 @@ fn lets_by(world: &World, vid: u32, kind: u8, pose: &CarPose, want: f32) -> Opti
     let half = |kind: u8| vehicle_def(kind).spec.half_extents;
     let ([wide, _, long], speed) = (half(kind), pose.forward_speed.max(SETS_OFF));
     let goes = [-want.sin() * speed, -want.cos() * speed];
-    let ids = world.entities.ids::<With<Vehicle>>();
-    let first = ids.into_iter().filter(|&other| other != vid).filter_map(|other| {
+    let near = world.physics.cars_within([pose.position[0], pose.position[2]], CROSSES);
+    let first = near.filter(|&other| other != vid).filter_map(|other| {
         let there = world.physics.car_pose(other)?;
         let off = [there.position[0] - pose.position[0], there.position[2] - pose.position[2]];
         let theirs = [there.velocity[0], there.velocity[2]];
         let pace = theirs[0].hypot(theirs[1]);
-        if off[0].hypot(off[1]) > CROSSES || pace < ROLLS || !same_team(world, own, rider(other)?) {
+        if pace < ROLLS || !same_team(world, own, rider(other)?) {
             return None;
         }
         let turn = cross(goes, theirs);

@@ -14,7 +14,7 @@
 use super::*;
 use super::crew::controls;
 use super::pilot::{gives_way, pulls_up};
-use crate::entities::Health;
+use crate::entities::{Health, NetId};
 use crate::game::{Mounts, Vehicle};
 use shared::quant::{from_mrad, wrap_angle};
 use shared::airfield::{Field, LANDING, LINKS, STRIP, TAKE_OFF, TOUCHDOWN, way_in, way_out};
@@ -206,12 +206,15 @@ fn free(world: &World, field: &Field, vid: u32, line: f32, [from, to]: [f32; 2])
 
 /// The missions of the other pilots of airfield `field` who are up with their aircraft.
 fn others(world: &World, id: u32, field: usize) -> impl Iterator<Item = (u32, Mission)> {
-    world.entities.all::<Bot>().filter(move |&(other, _)| other != id).filter_map(move |(other, bot)| bot.mission.filter(|mission| mission.field == field).map(|mission| (other, mission)))
+    let theirs = |(&NetId(other), bot): (&NetId, &Bot)| bot.mission.filter(|mission| mission.field == field && other != id).map(|mission| (other, mission));
+    let mut others: Vec<(u32, Mission)> = world.entities.scan::<(&NetId, &Bot), (), _>(|bots| bots.filter_map(theirs).collect()).unwrap_or_default();
+    others.sort_unstable_by_key(|&(other, _)| other);
+    others.into_iter()
 }
 
 /// Whether something stands or taxies just ahead of `vid`, which it is to wait for.
 fn blocked(world: &World, vid: u32, pose: &CarPose) -> bool {
-    world.entities.ids::<With<Vehicle>>().into_iter().filter(|&other| other != vid).any(|other| {
+    world.physics.cars_within([pose.position[0], pose.position[2]], KEEPS_BEHIND).filter(|&other| other != vid).any(|other| {
         let Some(theirs) = world.physics.car_pose(other) else { return false };
         let far = distance_2d(pose.position, theirs.position);
         let ahead = wrap_angle(heading(pose.position, theirs.position) - pose.yaw()).abs() < AHEAD;

@@ -7,7 +7,8 @@
 //! reconciliation rather than assumed away.
 
 use anyhow::{Context, Result};
-use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
+use rapier3d::parry::bounding_volume::BoundingVolume;
+use rapier3d::parry::partitioning::Bvh;
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
 use shared::carve::{Shell, Tri};
@@ -21,6 +22,7 @@ use shared::swim::{swim_velocity, swims};
 use shared::terrain::Ground;
 use shared::world::{ObjId, SkiTrail, WorldFile};
 use std::collections::HashMap;
+use walker::{Around, Walker};
 
 mod ape;
 pub mod cells;
@@ -32,6 +34,7 @@ mod ragdoll;
 mod stream;
 mod sweep;
 mod vehicle;
+mod walker;
 pub use stream::Ram;
 
 /// The hash of the rules of the game as this build has them (`build.rs`): the source of `shared` and
@@ -133,16 +136,12 @@ pub struct Physics {
     parameters: IntegrationParameters,
     /// Vehicles by id.
     cars: std::collections::BTreeMap<u32, vehicle::Car>,
-    controller: KinematicCharacterController,
-    /// The same controller with snap-to-ground on, for the horizontal pass of a character that was
-    /// standing: it keeps them on a slope they walk down instead of stepping off it.
-    snapping: KinematicCharacterController,
-    /// On skis: snaps less far, so that crests throw a skier in the air at speed.
-    ski_snapping: KinematicCharacterController,
-    /// Swimming: climbs higher steps and steeper banks (`SWIM_CLIMB`), so a swimmer can get out.
-    swimmer: KinematicCharacterController,
-    /// Standing in water: the swimmer's climb with snap-to-ground, to clamber the rest of the way out.
-    wading: KinematicCharacterController,
+    /// The bodies of those of them that rounds are shot at the hit shapes of (`Car::shot_at_hits`).
+    shot_at_hits: std::collections::BTreeMap<u32, RigidBodyHandle>,
+    /// Which piece of the terrain each flier was over last, where the ground under it is looked for first.
+    fliers_over: HashMap<u32, ColliderHandle>,
+    /// What is near the wheels of the vehicle being stepped, and empty between steps.
+    wheels_near: Bvh,
     /// Where the groomed ski tracks are.
     ski: SkiMap,
     /// The fuel stations' wash lanes (`shared::station::Bay`): a car in one is driven through by the wash.
@@ -708,37 +707,17 @@ fn boundary_walls(world: &WorldFile) -> Vec<(f32, f32, f32, f32)> {
     walls
 }
 
-/// The soldier's character controller, without snap-to-ground.
-fn controller() -> KinematicCharacterController {
-    KinematicCharacterController {
-        offset: CharacterLength::Absolute(CONTROLLER_OFFSET),
-        slide: true,
-        autostep: Some(CharacterAutostep {
-            max_height: CharacterLength::Absolute(AUTOSTEP_HEIGHT),
-            min_width: CharacterLength::Absolute(AUTOSTEP_MIN_WIDTH),
-            include_dynamic_bodies: false,
-        }),
-        max_slope_climb_angle: MAX_SLOPE_CLIMB_DEG.to_radians(),
-        min_slope_slide_angle: MAX_SLOPE_CLIMB_DEG.to_radians(),
-        snap_to_ground: None,
-        ..Default::default()
-    }
-}
-
-/// The soldier's character controller in water: it climbs higher steps and steeper banks
-/// (`SWIM_CLIMB`), so a swimmer can get out.
-fn swimmer() -> KinematicCharacterController {
-    KinematicCharacterController {
-        autostep: Some(CharacterAutostep {
-            max_height: CharacterLength::Absolute(SWIM_CLIMB),
-            min_width: CharacterLength::Absolute(AUTOSTEP_MIN_WIDTH),
-            include_dynamic_bodies: false,
-        }),
-        max_slope_climb_angle: SWIM_CLIMB_DEG.to_radians(),
-        min_slope_slide_angle: SWIM_CLIMB_DEG.to_radians(),
-        ..controller()
-    }
-}
+/// How a soldier goes, not kept to the ground.
+const WALKER: Walker = Walker { step: AUTOSTEP_HEIGHT, room: AUTOSTEP_MIN_WIDTH, climbs: MAX_SLOPE_CLIMB_DEG.to_radians(), snap: None };
+/// The same kept to the ground, for the horizontal pass of a character that was
+/// standing: they stay on a slope they walk down instead of stepping off it.
+const SNAPPING: Walker = Walker { snap: Some(SNAP_DISTANCE), ..WALKER };
+/// On skis: kept to it less far, so that crests throw a skier in the air at speed.
+const SKI_SNAPPING: Walker = Walker { snap: Some(SKI_SNAP_DISTANCE), ..WALKER };
+/// Swimming: climbs higher steps and steeper banks (`SWIM_CLIMB`), so a swimmer can get out.
+const SWIMMER: Walker = Walker { step: SWIM_CLIMB, climbs: SWIM_CLIMB_DEG.to_radians(), ..WALKER };
+/// Standing in water: the swimmer's climb kept to the ground, to clamber the rest of the way out.
+const WADING: Walker = Walker { snap: Some(SNAP_DISTANCE), ..SWIMMER };
 
 impl Physics {
     pub fn new(world: &WorldFile) -> Result<Self> {
@@ -794,13 +773,11 @@ impl Physics {
             ccd: CCDSolver::new(),
             parameters: IntegrationParameters { dt: TICK_DT, ..Default::default() },
             cars: Default::default(),
-            snapping: KinematicCharacterController { snap_to_ground: Some(CharacterLength::Absolute(SNAP_DISTANCE)), ..controller() },
-            ski_snapping: KinematicCharacterController { snap_to_ground: Some(CharacterLength::Absolute(SKI_SNAP_DISTANCE)), ..controller() },
+            shot_at_hits: Default::default(),
+            fliers_over: HashMap::new(),
+            wheels_near: Bvh::new(),
             ski: SkiMap::default(),
             washes: Vec::new(),
-            swimmer: swimmer(),
-            wading: KinematicCharacterController { snap_to_ground: Some(CharacterLength::Absolute(SNAP_DISTANCE)), ..swimmer() },
-            controller: controller(),
             character_shape: ColliderBuilder::capsule_y(CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS).build(),
             prone_shape: ColliderBuilder::ball(PRONE_RADIUS).build(),
             ape_shape: ColliderBuilder::capsule_y(APE_HALF_HEIGHT, APE_RADIUS).build(),
@@ -981,16 +958,32 @@ impl Physics {
     /// Whether a building's collider (its standing cells) reaches within `radius` of `point`: for a cube
     /// centred there and a radius a little over half a cube, whether a building cell shares one of its faces.
     pub fn building_near(&self, point: [f32; 3], radius: f32) -> bool {
-        self.objects_near(point, radius).iter().any(|object| matches!(object, Obj::Building(_)))
+        !self.objects_like(&[point], radius, |object| matches!(object, Obj::Building(_))).is_empty()
     }
 
     /// Every building, tree, piece of a fence or wall and tombstone whose collider reaches within `radius` of `point`.
     pub fn objects_near(&self, point: [f32; 3], radius: f32) -> Vec<Obj> {
-        let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, QueryFilter::exclude_dynamic());
+        self.objects_like(&[point], radius, |_| true)
+    }
+
+    /// Every such object within `radius` of any of `points`, which are close together, that `like` takes. What it does not take is not
+    /// tried for how near it is, and against the triangles of a building that is most of the work.
+    pub fn objects_like(&self, points: &[[f32; 3]], radius: f32, like: impl Fn(&Obj) -> bool) -> Vec<Obj> {
+        let Some(&first) = points.first() else { return Vec::new() };
+        let dispatcher = self.narrow_phase.query_dispatcher();
+        let queries = self.broad_phase.as_query_pipeline(dispatcher, &self.bodies, &self.colliders, QueryFilter::exclude_dynamic());
         let ball = Ball::new(radius);
+        let (low, high) = points.iter().fold((Vector::from(first), Vector::from(first)), |(low, high), &point| (low.min(point.into()), high.max(point.into())));
+        let region = Aabb::new(low, high).loosened(radius);
         let mut found: Vec<Obj> = queries
-            .intersect_shape(Pose::from_translation(Vector::from(point)), &ball)
-            .filter_map(|(handle, _)| self.objects.get(&handle).copied())
+            .bvh
+            .leaves(|node| node.aabb().intersects(&region))
+            .filter_map(|leaf| {
+                let (collider, handle) = queries.colliders.get_unknown_gen(leaf)?;
+                let object = self.objects.get(&handle).filter(|object| like(object))?;
+                let meets = |&point: &[f32; 3]| dispatcher.intersection_test(&Pose::from_translation(point.into()).inv_mul(collider.position()), &ball, collider.shape()).is_ok_and(|hit| hit.intersecting);
+                (queries.filter.test(queries.bodies, handle, collider) && points.iter().any(meets)).then_some(*object)
+            })
             .collect();
         found.sort();
         found.dedup();
@@ -1103,6 +1096,17 @@ impl Physics {
         !self.touches(self.shape(prone).shape(), Pose::from_translation(Vector::from(position)), QueryFilter::default())
     }
 
+    /// Where a body of `shape` at `start` comes that is to go `way` this tick, along the ground as `walker` says, and whether it stands
+    /// on something there, if `lands`. Along the ground and up or down are separate passes: in one, a body walking on flat ground
+    /// would stall for a tick now and then, and every stall would be a misprediction.
+    fn walk(&self, walker: &Walker, shape: &Collider, start: Vector, way: Vector, dt: f32, lands: bool) -> (Vector, bool) {
+        let queries = self.broad_phase.as_query_pipeline(&sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
+        let around = Around::new(&queries, shape.shape(), start, walker.reach(way, 2.0 * STAND_CENTRE), CONTROLLER_OFFSET);
+        let middle = start + walker.go(&around, start, Vector::new(way.x, 0.0, way.z), dt);
+        let end = middle + WALKER.go(&around, middle, Vector::new(0.0, way.y, 0.0), dt);
+        (end, lands && around.stands(end))
+    }
+
     fn shape(&self, prone: bool) -> &Collider {
         if prone { &self.prone_shape } else { &self.character_shape }
     }
@@ -1192,33 +1196,20 @@ impl Physics {
         let walk = if character.skis { InputFrame { strafe: 0, forward: 0, ..*input } } else { *input };
         let speed_scale = speed_scale * self.walk_slope(character, &walk) * self.walk_stones(character);
         let (vy, desired) = desired_translation(character.vy, character.grounded, character.knock, &walk, dt, speed_scale, character.chute, jump_speed);
-        let queries = self.broad_phase.as_query_pipeline(
-            &sweep::Sweep,
-            &self.bodies,
-            &self.colliders,
-            // Vehicles are solid. The client mirrors them as colliders at their last snapshot pose.
-            QueryFilter::default(),
-        );
-        // Horizontal and vertical movement are separate passes. A single combined pass makes the
-        // controller stall for a tick every few seconds while walking on flat ground (both native
-        // and WASM Rapier), and every stall would be a misprediction.
-        let shape = self.shape(character.prone).shape();
+        // Vehicles are solid. The client mirrors them as colliders at their last snapshot pose.
         let start = Vector::from(character.position);
-        let snapping = if skiing { &self.ski_snapping } else { &self.snapping };
+        let snapping = if skiing { &SKI_SNAPPING } else { &SNAPPING };
         let wading = !skiing && self.wading(character);
         let walker = match (character.grounded && vy <= 0.0 && !thrown, wading) {
-            (true, true) => &self.wading,
+            (true, true) => &WADING,
             (true, false) => snapping,
-            (false, true) => &self.swimmer,
-            (false, false) => &self.controller,
+            (false, true) => &SWIMMER,
+            (false, false) => &WALKER,
         };
-        let horizontal = walker.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(desired[0], 0.0, desired[2]), |_| {});
-        let middle = start + horizontal.translation;
-        let vertical = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(middle), Vector::new(0.0, desired[1], 0.0), |_| {});
-        let end = middle + vertical.translation;
-        character.position = end.into();
         // The tick a jump starts the capsule is still touching the floor; it is not grounded.
-        let grounded = vertical.grounded && vy <= 0.0;
+        let (end, stands) = self.walk(walker, self.shape(character.prone), start, Vector::from(desired), dt, vy <= 0.0);
+        character.position = end.into();
+        let grounded = stands && vy <= 0.0;
         // How fast they hit what they landed on, or were caught by on the way down.
         let mut landing = if (grounded && !was_grounded) || (!grounded && caught(desired[1], end.y - start.y)) { -vy } else { 0.0 };
         character.vy = settle_vertical(vy, desired[1], end.y - start.y, grounded);
@@ -1229,7 +1220,7 @@ impl Physics {
         if skiing {
             let wanted = desired[0].hypot(desired[2]);
             let speed = character.knock[0].hypot(character.knock[1]);
-            let moved = horizontal.translation.x.hypot(horizontal.translation.z);
+            let moved = (end.x - start.x).hypot(end.z - start.z);
             if !grounded && was_grounded && vy <= 0.0 && !thrown {
                 // Left the ground over a crest: going up, it throws the skier; going down, they carry on.
                 character.vy = ground.climb(character.knock);
@@ -1289,15 +1280,10 @@ impl Physics {
         character.knock = if knock[0].hypot(knock[1]) < KNOCK_MIN_SPEED { [0.0, 0.0] } else { knock };
         // The current carries them on top of their strokes: across a rapid, not up it.
         let desired = [(vx + character.knock[0] + flow[0]) * dt, vy * dt, (vz + character.knock[1] + flow[1]) * dt];
-        let queries = self.broad_phase.as_query_pipeline(&sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
-        let shape = self.shape(character.prone).shape();
         let start = Vector::from(character.position);
-        let horizontal = self.swimmer.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(desired[0], 0.0, desired[2]), |_| {});
-        let middle = start + horizontal.translation;
-        let vertical = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(middle), Vector::new(0.0, desired[1], 0.0), |_| {});
-        let end = middle + vertical.translation;
+        let (end, stands) = self.walk(&SWIMMER, self.shape(character.prone), start, Vector::from(desired), dt, vy <= 0.0);
         character.position = end.into();
-        character.grounded = vertical.grounded && vy <= 0.0;
+        character.grounded = stands && vy <= 0.0;
         character.vy = settle_vertical(vy, desired[1], end.y - start.y, character.grounded);
         character.yaw = shared::quant::from_mrad(input.yaw);
     }

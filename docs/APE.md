@@ -128,7 +128,7 @@ world in `shared::ape`:
    it, so the body goes the other way by the difference: push down on the ground and the ape rises,
    pull a hand back along the ground and it goes forward, hook a hand over a branch and it hangs.
    Two hands holding share the body between them. The body is a capsule (`APE_HALF_HEIGHT`,
-   `APE_RADIUS`: 1.3 m tall, against the soldier's 1.7) moved by the soldier's character controller,
+   `APE_RADIUS`: 1.3 m tall, against the soldier's 1.7) moved as the soldier's is (`sim::walker`),
    so walls and vehicles stop it.
 4. **The velocity** follows the body while a hand holds, eased (`APE_VELOCITY_BLEND`), and the tick
    the last hand lets go the ape is thrown with it (`APE_FLING`), up to `APE_MAX_SPEED`. A hand

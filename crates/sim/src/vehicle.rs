@@ -18,6 +18,8 @@ use shared::vec3;
 use super::stream::Obstacle;
 use super::{Obj, Physics, RAY_FLOOR, TERRAIN_TOP};
 use rapier3d::control::{DynamicRayCastVehicleController, WheelTuning};
+use rapier3d::parry::bounding_volume::BoundingVolume;
+use rapier3d::pipeline::QueryPipelineMut;
 use rapier3d::prelude::*;
 use shared::consts::*;
 use shared::armor::{Part, State, unpack};
@@ -527,6 +529,16 @@ impl Car {
     }
 }
 
+/// The box the rays of `controller`'s wheels stay in, its chassis at `chassis`.
+fn wheels_reach(controller: &DynamicRayCastVehicleController, chassis: &Pose) -> Aabb {
+    let ends = controller.wheels().iter().flat_map(|wheel| {
+        let from = chassis * wheel.chassis_connection_point_cs;
+        [from, from + chassis.rotation * wheel.direction_cs * (wheel.suspension_rest_length + wheel.radius)]
+    });
+    let (low, high) = ends.fold((Vector::splat(f32::MAX), Vector::splat(f32::MIN)), |(low, high), end| (low.min(end), high.max(end)));
+    Aabb::new(low, high).loosened(0.05)
+}
+
 /// How far from a hull's centre anything of a vehicle shot at its hit shapes reaches, metres: a ray that
 /// passes further off is not tested against them. The Titan's feet are about 35 m below its middle.
 const HIT_REACH: f32 = 60.0;
@@ -535,7 +547,7 @@ fn pose_of(position: [f32; 3], yaw: f32) -> Pose {
     Pose::from_parts(Vector::from(position), Rotation::from_rotation_y(yaw))
 }
 
-/// How far below its feet a standing character probes for a car to ride. The character controller
+/// How far below its feet a standing character probes for a car to ride. A walker
 /// rests 2 cm above whatever it stands on, so this reaches into the roof.
 const RIDE_PROBE: f32 = 0.06;
 
@@ -952,6 +964,9 @@ impl Physics {
         let shots = shot_solids(spec);
         let controller = running_gear(spec, heavy(kind), body);
         self.cars.insert(id, Car { spec, heavy: heavy(kind), body, collider, extra, controller, steer: 0.0, turn: 0.0, spin: 0.0, flight: CarControls::IDLE, hold: None, air: (0.0, 0.0), condition: CarCondition::NEW, towed_by: None, tank: spec.tank, firing: 0, wheelspin: 0.0, slip: 0.0, blocked: 0.0, last_speed: 0.0, rails: false, carried: None, canopy: None, limbs: None, hits, shots, rear: None });
+        if self.cars[&id].shot_at_hits() {
+            self.shot_at_hits.insert(id, body);
+        }
         self.add_limbs(id);
         self.add_rear(id, kind);
     }
@@ -963,6 +978,7 @@ impl Physics {
         self.release_car(id, 0);
         self.release_car(id, 1);
         let Some(mut car) = self.cars.remove(&id) else { return };
+        self.shot_at_hits.remove(&id);
         if let Some(limbs) = car.limbs.take() {
             self.remove_limbs(limbs);
         }
@@ -1514,12 +1530,19 @@ impl Physics {
             return;
         }
         // The ground under each flier and plane, which their ceilings are measured from.
-        let floors: std::collections::HashMap<u32, f32> = self
-            .cars
-            .iter()
-            .filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_) | Lift::Wing) || car.tank.is_some())
-            .filter_map(|(&id, car)| Some((id, self.terrain_below(self.bodies.get(car.body)?.translation()))))
-            .collect();
+        let mut floors: std::collections::HashMap<u32, f32> = Default::default();
+        let mut over = std::mem::take(&mut self.fliers_over);
+        over.retain(|id, _| self.cars.contains_key(id));
+        for (&id, car) in self.cars.iter().filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_) | Lift::Wing) || car.tank.is_some()) {
+            let Some(at) = self.bodies.get(car.body).map(|body| body.translation()) else { continue };
+            let below = over.get(&id).and_then(|&ground| Some((ground, self.height_on(ground, at)?))).or_else(|| self.terrain_at(at));
+            floors.insert(id, below.map_or(0.0, |(_, height)| height));
+            match below {
+                Some((ground, _)) => over.insert(id, ground),
+                None => over.remove(&id),
+            };
+        }
+        self.fliers_over = over;
         let floor = |id: &u32| floors.get(id).copied().unwrap_or(0.0);
         for (id, car) in self.cars.iter_mut().filter(|(_, car)| matches!(car.spec.lift, Lift::Rotor | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_))) {
             if let Some(body) = self.bodies.get_mut(car.body) {
@@ -1618,8 +1641,22 @@ impl Physics {
             let filter = QueryFilter::default().predicate(&others).groups(super::vehicle_groups(car.heavy));
             let controllers = std::iter::once(&mut car.controller).chain(car.rear.as_mut().map(|rear| &mut rear.controller));
             for controller in controllers {
-                let queries = self.broad_phase.as_query_pipeline_mut(self.narrow_phase.query_dispatcher(), &mut self.bodies, &mut self.colliders, filter);
-                controller.update_vehicle(dt, queries);
+                // What its wheels may meet is looked up once for all of them: a tank has fourteen, and the whole world is a big
+                // place to look in for each.
+                let near: Vec<(u32, Aabb)> = {
+                    let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
+                    let Some(region) = self.bodies.get(controller.chassis).map(|chassis| wheels_reach(controller, chassis.position())) else { continue };
+                    let meets = |leaf: &u32| queries.colliders.get_unknown_gen(*leaf).is_some_and(|(collider, handle)| queries.filter.test(queries.bodies, handle, collider));
+                    queries.bvh.leaves(|node| node.aabb().intersects(&region)).filter(meets).filter_map(|leaf| Some((leaf, queries.bvh.leaf_node(leaf)?.aabb()))).collect()
+                };
+                for &(leaf, aabb) in &near {
+                    self.wheels_near.insert(aabb, leaf);
+                }
+                let queries = self.broad_phase.as_query_pipeline_mut(self.narrow_phase.query_dispatcher(), &mut self.bodies, &mut self.colliders, QueryFilter::default());
+                controller.update_vehicle(dt, QueryPipelineMut { bvh: &self.wheels_near, ..queries });
+                for (leaf, _) in near {
+                    self.wheels_near.remove(leaf);
+                }
             }
             if car.spec.roll > 0.0 {
                 restore_roll(car, &mut self.bodies);
@@ -1825,12 +1862,24 @@ impl Physics {
     /// and bridges do not count, so a helicopter holds its height over the rooftops. 0 on a flat
     /// world, and where the tile under `at` has not streamed in.
     fn terrain_below(&self, at: Vector) -> f32 {
+        self.terrain_at(at).map_or(0.0, |(_, height)| height)
+    }
+
+    /// The same, and which piece of the terrain it is on.
+    fn terrain_at(&self, at: Vector) -> Option<(ColliderHandle, f32)> {
         let terrain = |_: ColliderHandle, collider: &Collider| collider.shape().as_heightfield().is_some();
         let filter = QueryFilter::only_fixed().predicate(&terrain);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         // From above the highest ground any world may have, so a flier sunk into a hill still finds it.
         let ray = Ray::new(Vector::new(at.x, TERRAIN_TOP, at.z), Vector::new(0.0, -1.0, 0.0));
-        queries.cast_ray(&ray, TERRAIN_TOP + RAY_FLOOR, true).map_or(0.0, |(_, distance)| TERRAIN_TOP - distance)
+        queries.cast_ray(&ray, TERRAIN_TOP + RAY_FLOOR, true).map(|(ground, distance)| (ground, TERRAIN_TOP - distance))
+    }
+
+    /// The height of the piece `ground` of the terrain under `at`, if it is still there and goes under it.
+    fn height_on(&self, ground: ColliderHandle, at: Vector) -> Option<f32> {
+        let ground = self.colliders.get(ground)?;
+        let ray = Ray::new(Vector::new(at.x, TERRAIN_TOP, at.z), Vector::new(0.0, -1.0, 0.0));
+        ground.shape().cast_ray(ground.position(), &ray, TERRAIN_TOP + RAY_FLOOR, true).map(|distance| TERRAIN_TOP - distance)
     }
 
     /// How far a ray from `origin` along the unit vector `dir` travels before it hits the world or a
@@ -1845,8 +1894,7 @@ impl Physics {
     /// drawn, and not at its hull or its other solids.
     pub fn cast_ray_hit(&self, origin: [f32; 3], dir: [f32; 3], max: f32, ignore: u32) -> Option<(f32, Option<u32>)> {
         let mut filter = QueryFilter::default().groups(super::past_fences());
-        // The hulls whose own colliders rays pass through, for their hit shapes to be met instead.
-        let shot_at_hits: Vec<RigidBodyHandle> = self.cars.values().filter(|car| car.shot_at_hits()).map(|car| car.body).collect();
+        // Rays pass through the colliders of the hulls that are shot at their hit shapes, for those to be met instead.
         // A vehicle's own fists and feet are bodies of their own: a round from the gun beside its fist
         // may leave through them.
         let limbs = self.cars.get(&ignore).and_then(|car| car.limbs.as_ref());
@@ -1854,20 +1902,20 @@ impl Physics {
         let rear = self.cars.get(&ignore).map(|car| car.rear.as_ref().map(|rear| rear.body)).unwrap_or_else(|| self.obstacles.get(&ignore)?.rear.map(|(_, body)| body));
         let passable = |handle: ColliderHandle, collider: &Collider| {
             let parent = collider.parent();
-            parent.is_none_or(|parent| !shot_at_hits.contains(&parent) && rear != Some(parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
+            parent.is_none_or(|parent| !self.shot_at_hits.values().any(|&body| body == parent) && rear != Some(parent)) && limbs.is_none_or(|limbs| !limbs.owns(handle))
         };
         // The vehicle left out is the one simulated here, or one this client only holds where the
         // server has it, as an obstacle: the one its player rides and does not drive.
         if let Some(body) = self.cars.get(&ignore).map(|car| car.body).or_else(|| self.obstacles.get(&ignore).map(|obstacle| obstacle.body)) {
             filter = filter.exclude_rigid_body(body);
         }
-        if !shot_at_hits.is_empty() || limbs.is_some() || rear.is_some() {
+        if !self.shot_at_hits.is_empty() || limbs.is_some() || rear.is_some() {
             filter = filter.predicate(&passable);
         }
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         let ray = Ray::new(Vector::from(origin), Vector::from(dir));
         let mut nearest = queries.cast_ray(&ray, max, true).map(|(collider, distance)| (distance, self.cars.iter().find(|(_, car)| car.owns(collider)).map(|(&id, _)| id)));
-        for (&id, car) in self.cars.iter().filter(|&(&id, car)| id != ignore && car.shot_at_hits()) {
+        for (&id, car) in self.shot_at_hits.keys().filter(|&&id| id != ignore).filter_map(|id| self.cars.get_key_value(id)) {
             let reach = nearest.map_or(max, |(distance, _)| distance);
             if let Some((hit, _)) = self.cast_hits(car, &ray, reach, false) {
                 nearest = Some((hit.time_of_impact, Some(id)));
@@ -2184,6 +2232,19 @@ impl Physics {
             let length = queries.cast_ray(&Ray::new(hard, down), rest + spec.wheel_radius, true).map_or(rest, |(_, hit)| (hit - spec.wheel_radius).clamp(rest - spec.springs.travel, rest));
             *height = spec.hard_point(z) - length;
         }
+    }
+
+    /// The vehicles whose middle is within `reach` metres of `at`, `[x, z]`, in id order.
+    pub fn cars_within(&self, at: [f32; 2], reach: f32) -> impl Iterator<Item = u32> {
+        let near = move |car: &Car| self.bodies.get(car.body).is_some_and(|body| (body.translation().x - at[0]).hypot(body.translation().z - at[1]) <= reach);
+        self.cars.iter().filter(move |(_, car)| near(car)).map(|(&id, _)| id)
+    }
+
+    /// How near a ray from `origin` along the unit `dir`, `max` metres long, passes the middle of vehicle `id`, metres.
+    pub fn car_off_ray(&self, id: u32, origin: [f32; 3], dir: [f32; 3], max: f32) -> Option<f32> {
+        let to = self.bodies.get(self.cars.get(&id)?.body)?.translation() - Vector::from(origin);
+        let dir = Vector::from(dir);
+        Some((dir * to.dot(dir).clamp(0.0, max) - to).length())
     }
 
     pub fn car_pose(&self, id: u32) -> Option<CarPose> {

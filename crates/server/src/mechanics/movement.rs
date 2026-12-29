@@ -7,7 +7,7 @@ use shared::items::{aim_speed_scale, fills_hands, hotbar_index, ITEM_NONE};
 use shared::protocol::WEAPON_FALL;
 use shared::world::THEME_WINTER;
 
-/// Walks every standing soldier by its input through the character controller, and keeps track of
+/// Walks every standing soldier by its input through the world, and keeps track of
 /// the car it stands on, if any.
 ///
 /// Riders are carried by `Vehicles` (before this runs), so here they only walk about on the roof.

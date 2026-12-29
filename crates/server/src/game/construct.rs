@@ -23,7 +23,7 @@ impl World {
         if bottom <= self.map.ground.height_at(middle[0], middle[2]) + 0.05 {
             return true;
         }
-        let near: Vec<ObjId> = self.physics.objects_near(middle, HALF_CUBE + 0.15).into_iter().filter_map(|object| if let Obj::Building(id) = object { Some(id) } else { None }).collect();
+        let near: Vec<ObjId> = self.physics.objects_like(&[middle], HALF_CUBE + 0.15, |object| matches!(object, Obj::Building(_))).into_iter().filter_map(|object| if let Obj::Building(id) = object { Some(id) } else { None }).collect();
         near.into_iter().any(|id| NEIGHBOURS.iter().any(|&s| self.building_cell_standing(id, step(pos, s))))
     }
 

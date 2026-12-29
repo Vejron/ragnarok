@@ -526,7 +526,7 @@ fn build_chunk(goer: &Goer, physics: &Physics, map: &WorldFile, (ci, cj): Cell) 
             // A fence or wall is thin enough to pass between two cells' boxes, corner to corner: a cell it
             // runs near is shut. (The floor's ray goes through a fence, and a wall's top is no floor
             // since the box below it meets the wall.)
-            let fenced = || physics.objects_near([x, floor + FENCE_REACH, z], FENCE_REACH).iter().any(|object| matches!(object, sim::Obj::Line(_)));
+            let fenced = || !physics.objects_like(&[[x, floor + FENCE_REACH, z]], FENCE_REACH, |object| matches!(object, sim::Obj::Line(_))).is_empty();
             if !physics.box_touches_static(middle, half) && !fenced() {
                 ground.floor = floor;
             }

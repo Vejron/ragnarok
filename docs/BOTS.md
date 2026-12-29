@@ -286,7 +286,7 @@ It does not give bots their own spots round a target, so a squad that all stop a
 BOTS=64 cargo test --release -p server -- --ignored --nocapture full_room
 ```
 
-Thinking, shooting and finding the way are cheap: `Bots` itself stays well under a millisecond a tick with 64 bots. Most of what bots cost is moving their bodies (`Movement`) and the bigger snapshots a crowd of soldiers makes ([SERVER-PERFORMANCE.md](SERVER-PERFORMANCE.md)). A tank crew costs little: the gunner casts one ray per enemy in range at each look, and the driver none. A room is paused while no one is connected, so bots cost nothing on an idle server.
+Thinking, shooting and finding the way are cheap: `Bots` itself stays well under a millisecond a tick with 64 bots. Most of what their minds cost is rays, whether someone is in sight and what is in a driver's way, and most of the rest the bigger snapshots a crowd of soldiers makes ([SERVER-PERFORMANCE.md](SERVER-PERFORMANCE.md)). A tank crew costs little: the gunner casts one ray per enemy in range at each look, and the driver none. A room is paused while no one is connected, so bots cost nothing on an idle server.
 
 `mechanics/bots/tests.rs` steps the real game on a flat world, sometimes with a 10 m wall; `tanks_drive_the_fixture_city`, ignored, lets six crews loose on the committed fixture city for two minutes and prints how far each drove.
 

@@ -3,7 +3,7 @@
 //! pushing down on the ground lifts the ape and pulling a hand back along it sends the ape forward.
 //! When the last hand lets go the ape flies on with the speed its arms gave it.
 
-use crate::{Ape, Character, Physics};
+use crate::{Ape, Character, Physics, WALKER};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use shared::ape::{hands, velocity_after};
@@ -94,12 +94,7 @@ impl Physics {
         let desired = fall + push;
 
         // Along the ground and up or down are separate passes, as the soldier's are.
-        let shape = self.ape_shape.shape();
-        let horizontal = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(desired.x, 0.0, desired.z), |_| {});
-        let middle = start + horizontal.translation;
-        let vertical = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(middle), Vector::new(0.0, desired.y, 0.0), |_| {});
-        let end = middle + vertical.translation;
-        let grounded = vertical.grounded && desired.y <= 0.0;
+        let (end, grounded) = self.walk(&WALKER, &self.ape_shape, start, desired, dt, desired.y <= 0.0);
 
         // The hands again, now that the body is where it got to: a hand that holds stays put unless
         // the body could not follow it, and then it slides towards where it is asked to be, or lets
@@ -151,13 +146,7 @@ impl Physics {
         let was_grounded = character.grounded;
         let fall = Vector::new(character.knock[0], character.vy - APE_GRAVITY * dt, character.knock[1]) * dt;
         let start = Vector::from(character.position);
-        let queries = self.broad_phase.as_query_pipeline(&crate::sweep::Sweep, &self.bodies, &self.colliders, QueryFilter::default());
-        let shape = self.ape_shape.shape();
-        let horizontal = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(start), Vector::new(fall.x, 0.0, fall.z), |_| {});
-        let middle = start + horizontal.translation;
-        let vertical = self.controller.move_shape(dt, &queries, shape, &Pose::from_translation(middle), Vector::new(0.0, fall.y, 0.0), |_| {});
-        let end = middle + vertical.translation;
-        let grounded = vertical.grounded && fall.y <= 0.0;
+        let (end, grounded) = self.walk(&WALKER, &self.ape_shape, start, fall, dt, fall.y <= 0.0);
         let moved = (end - start) / dt;
         character.position = end.into();
         character.knock = decay_knock([moved.x, moved.z], grounded, false);

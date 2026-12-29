@@ -486,9 +486,8 @@ fn plow_trees(world: &mut World, before: &BTreeMap<u32, CarPose>) {
         let [hx, _, hz] = sim::half_extents(kind);
         let (reach, spread) = if heavy { ((hz + TANK_PLOW_PAST_END - hx - TANK_PLOW_PAST_SIDE).max(0.0), hx + TANK_PLOW_PAST_SIDE) } else { ((hz - hx).max(0.0), hx + 0.1) };
         let along = |car: CarPose| [-reach, 0.0, reach].map(|along| [car.position[0] - car.yaw().sin() * along, car.position[1], car.position[2] - car.yaw().cos() * along]);
-        let mut found: Vec<Obj> = std::iter::once(now).chain(now.rear()).flat_map(along).flat_map(|at| world.physics.objects_near(at, spread)).collect();
-        found.sort();
-        found.dedup();
+        let spots: Vec<[f32; 3]> = std::iter::once(now).chain(now.rear()).flat_map(along).collect();
+        let found = world.physics.objects_like(&spots, spread, |object| !matches!(object, Obj::Building(_)));
         let amount = (speed * TREE_RAM_DAMAGE_PER_SPEED * TANK_TREE_FACTOR) as u16;
         let driver = world.entities.get::<Seats>(vid).and_then(|seats| seats.rider(0));
         let mut slowed = false;

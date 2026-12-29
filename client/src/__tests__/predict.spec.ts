@@ -160,10 +160,10 @@ describe('cross-language physics', () => {
     // tick, but tiny differences accumulate. Reconciliation only ever replays about an RTT of
     // ticks on top of fresh server state, so the short-horizon checkpoints are what matter.
     const checkpoints = new Map<number, { position: Vec3; tolerance: number }>([
-      [30, { position: [1.8138, 1.0009, 0.748], tolerance: 0.01 }],
-      [60, { position: [3.7758, 2.3609, 0.7701], tolerance: 0.01 }],
-      [90, { position: [4.6295, 0.8641, 0.0622], tolerance: 0.03 }],
-      [300, { position: [21.982, 1.0029, 0.5909], tolerance: 0.15 }],
+      [30, { position: [1.8149, 1.0013, 0.7483], tolerance: 0.01 }],
+      [60, { position: [3.7769, 2.3613, 0.7704], tolerance: 0.01 }],
+      [90, { position: [4.6299, 0.8701, 0.0622], tolerance: 0.03 }],
+      [300, { position: [21.9227, 1.0015, 0.5921], tolerance: 0.15 }],
     ])
     for (let seq = 1; seq <= 300; seq++) {
       state = motor.step(state, scripted(seq))

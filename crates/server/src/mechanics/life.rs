@@ -160,6 +160,9 @@ fn body_of(world: &World, id: u32, hurtbox: &Hurtbox, transform: Option<&Transfo
     })
 }
 
+/// How far from the middle of a vehicle any of its crew may be, metres.
+const CREW_REACH: f32 = 40.0;
+
 /// The nearest living body the ray meets within `max`, and how far along it is: a soldier or a
 /// creature, as it was `back` ticks ago, which is where a shooter with that much lag saw it. `ignore`
 /// (the shooter) is passed through. A round that struck a glazed vehicle (`through`: the vehicle, and
@@ -170,6 +173,11 @@ pub fn first_hurtbox_hit(world: &World, origin: [f32; 3], dir: [f32; 3], max: f3
         let mut best: Option<(u32, f32)> = None;
         for (&NetId(id), hurtbox, health, transform, player, trail) in living {
             if !health.alive() || Some(id) == ignore {
+                continue;
+            }
+            // Those in a vehicle well off its way are not worked out. What it was a while ago is not known here.
+            let seat = player.and_then(|player| player.seat).filter(|seat| back == 0 && !seat.remote);
+            if seat.and_then(|seat| world.physics.car_off_ray(seat.vehicle, origin, dir, max.max(through.map_or(0.0, |(_, beyond)| beyond)))).is_some_and(|off| off > CREW_REACH) {
                 continue;
             }
             let Some(body) = body_of(world, id, hurtbox, transform, player, trail, back) else { continue };

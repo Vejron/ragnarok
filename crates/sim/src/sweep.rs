@@ -1,8 +1,11 @@
 //! How a soldier's body is swept over the terrain and along the walls of buildings. Most of what moving soldiers costs is this one query,
 //! and Parry's own runs its general solver (GJK) on every triangle near: this one first
 //! rules out the triangles the body cannot reach, and works out by plain geometry where it meets the
-//! face of one, which is how a soldier stands and walks. Only for an edge or a corner is Parry asked.
+//! face of one, which is how a soldier stands and walks, and by a few steps along the way where it meets an edge or a corner. Only
+//! for a body that has gone through a triangle is Parry asked.
 //! The answers are Parry's, but for a body gliding along flat ground, which Parry now and then stops for nothing.
+//!
+//! `walker.rs` asks the same geometry what a soldier stands on (`apart`, `cells`).
 
 use rapier3d::parry::query::details::cast_shapes_composite_shape_shape;
 use rapier3d::parry::query::{ClosestPoints, Contact, DefaultQueryDispatcher, NonlinearRigidMotion, QueryDispatcher, ShapeCastOptions, ShapeCastStatus, ShapeDistance, ShapeIntersection, Unsupported};
@@ -10,25 +13,31 @@ use rapier3d::parry::shape::{HeightField, Triangle};
 use rapier3d::prelude::*;
 
 /// Past this many cells a sweep is left to Parry, which follows the way cell by cell.
-const MOST_CELLS: isize = 64;
+const MOST_CELLS: usize = 64;
 /// How near two times of impact are the same, metres of the way: a neighbouring triangle in the same plane
 /// is no nearer than the one already met.
 const SAME: f32 = 1e-5;
 /// How clear of a triangle's side the body must pass for it to be ruled out, metres.
 const CLEAR: f32 = 1e-4;
+/// How close to touching an edge counts as touching it, metres, and in how many steps along the way it is found. Each step
+/// goes as far as the body surely can, which takes three or four of them.
+const TOUCHES: f32 = 1e-5;
+const STEPS: usize = 24;
+/// A body whose middle line is this near a triangle has gone through it, metres.
+const THROUGH: f32 = 1e-3;
 
 /// Parry's queries, with this file's for a ball or a capsule swept over a heightfield or along a mesh.
 pub(crate) struct Sweep;
 
 /// A ball, or a capsule: everything within `radius` of the line between `ends`.
-struct Round {
-    ends: [Vector; 2],
-    radius: f32,
+pub(crate) struct Round {
+    pub ends: [Vector; 2],
+    pub radius: f32,
 }
 
 impl Round {
     /// `shape` at `pose`, if it is one.
-    fn of(pose: &Pose, shape: &dyn Shape) -> Option<Self> {
+    pub fn of(pose: &Pose, shape: &dyn Shape) -> Option<Self> {
         if let Some(ball) = shape.as_ball() {
             return Some(Self { ends: [pose.translation; 2], radius: ball.radius });
         }
@@ -100,11 +109,173 @@ fn meet(triangle: &Triangle, round: &Round, pose: &Pose, way: Vector, within: f3
     Met::Perhaps
 }
 
+/// The point of `triangle` nearest to `point`.
+pub(crate) fn nearest(triangle: &Triangle, point: Vector) -> Vector {
+    let (a, b, c) = (triangle.a, triangle.b, triangle.c);
+    let (ab, ac, ap) = (b - a, c - a, point - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = point - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3));
+    }
+    let cp = point - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let whole = va + vb + vc;
+    a + ab * (vb / whole) + ac * (vc / whole)
+}
+
+/// The points of the lines from `a` to `a + along_a` and from `b` to `b + along_b` that are nearest each other.
+fn lines(a: Vector, along_a: Vector, b: Vector, along_b: Vector) -> (Vector, Vector) {
+    let between = a - b;
+    let (aa, bb, ab) = (along_a.length_squared(), along_b.length_squared(), along_a.dot(along_b));
+    let (from_a, from_b) = (along_a.dot(between), along_b.dot(between));
+    if bb <= 1e-12 {
+        return (a + along_a * (-from_a / aa.max(1e-12)).clamp(0.0, 1.0), b);
+    }
+    let across = aa * bb - ab * ab;
+    let s = if across > 1e-12 { ((ab * from_b - from_a * bb) / across).clamp(0.0, 1.0) } else { 0.0 };
+    let t = (ab * s + from_b) / bb;
+    let (s, t) = if (0.0..=1.0).contains(&t) {
+        (s, t)
+    } else {
+        let t = t.clamp(0.0, 1.0);
+        (((ab * t - from_a) / aa.max(1e-12)).clamp(0.0, 1.0), t)
+    };
+    (a + along_a * s, b + along_b * t)
+}
+
+/// The point on the line between `ends` and the point of `triangle` that are nearest each other. The same point twice where the
+/// line goes through it.
+pub(crate) fn apart(triangle: &Triangle, ends: [Vector; 2]) -> (Vector, Vector) {
+    let along = ends[1] - ends[0];
+    let low = nearest(triangle, ends[0]);
+    // Both are convex: with the line going away from the triangle at an end of it, no other point of it is nearer.
+    if (ends[0] - low).dot(along) >= 0.0 {
+        return (ends[0], low);
+    }
+    let high = nearest(triangle, ends[1]);
+    if (ends[1] - high).dot(along) <= 0.0 {
+        return (ends[1], high);
+    }
+    let corners = [triangle.a, triangle.b, triangle.c];
+    let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+    let over = ends.map(|end| normal.dot(end - corners[0]));
+    if over[0] * over[1] < 0.0 {
+        let through = ends[0] + along * (over[0] / (over[0] - over[1]));
+        if holds(&corners, normal, through) {
+            return (through, through);
+        }
+    }
+    let mut best = if ends[0].distance_squared(low) < ends[1].distance_squared(high) { (ends[0], low) } else { (ends[1], high) };
+    for n in 0..3 {
+        let met = lines(ends[0], along, corners[n], corners[(n + 1) % 3] - corners[n]);
+        if met.0.distance_squared(met.1) < best.0.distance_squared(best.1) {
+            best = met;
+        }
+    }
+    best
+}
+
+/// Where `round`, `shape` at `pose`, going along `way` for no longer than `within`, meets an edge or a corner of `triangle`, or `None`
+/// if it is through it already, which is for Parry. It goes on by as much as it surely can towards the nearest point, again and again.
+fn meet_edge(triangle: &Triangle, round: &Round, pose: &Pose, way: Vector, within: f32, target: f32) -> Option<Option<ShapeCastHit>> {
+    let reach = round.radius + target;
+    let mut time = 0.0;
+    for _ in 0..STEPS {
+        let (ours, theirs) = apart(triangle, round.ends.map(|end| end + way * time));
+        let off = ours - theirs;
+        let far = off.length();
+        if far < THROUGH {
+            return None;
+        }
+        let normal = off / far;
+        let closing = -normal.dot(way);
+        // Going straight on, it comes no nearer than this from here: it glides past.
+        if closing * (within - time) <= SAME {
+            return Some(None);
+        }
+        let gap = far - reach;
+        if gap <= TOUCHES {
+            let status = if gap < 0.0 && time == 0.0 { ShapeCastStatus::PenetratingOrWithinTargetDist } else { ShapeCastStatus::Converged };
+            return Some(Some(ShapeCastHit {
+                time_of_impact: time,
+                witness1: theirs,
+                witness2: pose.inverse_transform_point(ours - way * time - normal * round.radius),
+                normal1: normal,
+                normal2: pose.rotation.inverse() * -normal,
+                status,
+                subshape1: 0,
+                subshape2: 0,
+            }));
+        }
+        time += gap / closing;
+        if time > within {
+            return Some(None);
+        }
+    }
+    None
+}
+
 /// Whether `point`, in the plane of the triangle with these `corners` and `normal`, is inside it.
 fn holds(corners: &[Vector; 3], normal: Vector, point: Vector) -> bool {
     let side = |n: usize| normal.dot((corners[(n + 1) % 3] - corners[n]).cross(point - corners[n]));
     let sides = [side(0), side(1), side(2)];
     sides.iter().all(|&side| side >= 0.0) || sides.iter().all(|&side| side <= 0.0)
+}
+
+/// The cells of `ground` between the corners `low` and `high`, first and last rows and columns; `None` where it has none there.
+fn cells(ground: &HeightField, low: Vector, high: Vector) -> Option<[usize; 4]> {
+    let (rows, columns) = ground.num_cells_ij();
+    let (x0, z0) = (ground.x_at(0), ground.z_at(0));
+    let (width, depth) = (ground.x_at(1) - x0, ground.z_at(1) - z0);
+    let span = |from: f32, to: f32, start: f32, size: f32, count: usize| (((from - start) / size).floor().max(0.0) as isize, ((to - start) / size).floor().min(count as f32 - 1.0) as isize);
+    let (j0, j1) = span(low.x, high.x, x0, width, columns);
+    let (i0, i1) = span(low.z, high.z, z0, depth, rows);
+    (i0 <= i1 && j0 <= j1).then_some([i0 as usize, i1 as usize, j0 as usize, j1 as usize])
+}
+
+/// The triangles of cell `i`, `j` of `ground` that may reach between the heights `low` and `high`.
+fn triangles(ground: &HeightField, i: usize, j: usize, low: f32, high: f32) -> impl Iterator<Item = Triangle> {
+    let heights = ground.heights();
+    let corners = [heights[(i, j)], heights[(i + 1, j)], heights[(i, j + 1)], heights[(i + 1, j + 1)]].map(|height| height * ground.scale().y);
+    let past = corners.iter().all(|&height| height < low) || corners.iter().all(|&height| height > high);
+    let (left, right) = if past { (None, None) } else { ground.triangles_at(i, j) };
+    [left, right].into_iter().flatten()
+}
+
+/// Whether `found` holds of any triangle of `ground` between the corners `low` and `high`.
+pub(crate) fn any_of_ground(ground: &HeightField, low: Vector, high: Vector, mut found: impl FnMut(&Triangle) -> bool) -> bool {
+    let Some([i0, i1, j0, j1]) = cells(ground, low, high) else { return false };
+    (i0..=i1).any(|i| (j0..=j1).any(|j| triangles(ground, i, j, low.y, high.y).any(|triangle| found(&triangle))))
+}
+
+/// How `shape` at `pose` meets `triangle`, going along `way` for no longer than `within`.
+fn against(triangle: &Triangle, pose: &Pose, way: Vector, shape: &dyn Shape, round: &Round, within: f32, options: ShapeCastOptions) -> Option<ShapeCastHit> {
+    match meet(triangle, round, pose, way, within, options.target_distance) {
+        Met::Not => None,
+        Met::Face(hit) => Some(hit),
+        Met::Perhaps => meet_edge(triangle, round, pose, way, within, options.target_distance)
+            .unwrap_or_else(|| DefaultQueryDispatcher.cast_shapes(pose, way, triangle, shape, options).ok().flatten()),
+    }
 }
 
 /// The first of `ground` that `shape` at `pose` meets going along `way`; `None` if that is further than is
@@ -114,38 +285,21 @@ fn over_ground(ground: &HeightField, pose: &Pose, way: Vector, shape: &dyn Shape
     let gone = way * options.max_time_of_impact;
     let (low, high) = (round.ends[0].min(round.ends[1]), round.ends[0].max(round.ends[1]));
     let (low, high) = (low.min(low + gone) - reach, high.max(high + gone) + reach);
-    let (rows, columns) = ground.num_cells_ij();
-    let (x0, z0) = (ground.x_at(0), ground.z_at(0));
-    let (width, depth) = (ground.x_at(1) - x0, ground.z_at(1) - z0);
-    let cells = |from: f32, to: f32, start: f32, size: f32, count: usize| (((from - start) / size).floor().max(0.0) as isize, ((to - start) / size).floor().min(count as f32 - 1.0) as isize);
-    let (j0, j1) = cells(low.x, high.x, x0, width, columns);
-    let (i0, i1) = cells(low.z, high.z, z0, depth, rows);
-    if i1 < i0 || j1 < j0 {
-        return Some(None);
-    }
+    let Some([i0, i1, j0, j1]) = cells(ground, low, high) else { return Some(None) };
     if (i1 - i0 + 1).saturating_mul(j1 - j0 + 1) > MOST_CELLS {
         return None;
     }
     // The cell under its middle first, as what it stands on rules out most of the others.
     let middle = (round.ends[0] + round.ends[1]) * 0.5;
-    let under = ((((middle.z - z0) / depth) as isize).clamp(i0, i1), (((middle.x - x0) / width) as isize).clamp(j0, j1));
+    let (x0, z0) = (ground.x_at(0), ground.z_at(0));
+    let (width, depth) = (ground.x_at(1) - x0, ground.z_at(1) - z0);
+    let under = ((((middle.z - z0) / depth) as usize).clamp(i0, i1), (((middle.x - x0) / width) as usize).clamp(j0, j1));
     let others = (i0..=i1).flat_map(|i| (j0..=j1).map(move |j| (i, j))).filter(|&cell| cell != under);
-    let heights = ground.heights();
     let mut first: Option<ShapeCastHit> = None;
     for (i, j) in std::iter::once(under).chain(others) {
-        let (i, j) = (i as usize, j as usize);
-        let corners = [heights[(i, j)], heights[(i + 1, j)], heights[(i, j + 1)], heights[(i + 1, j + 1)]].map(|height| height * ground.scale().y);
-        if corners.iter().all(|&height| height < low.y) || corners.iter().all(|&height| height > high.y) {
-            continue;
-        }
-        let (left, right) = ground.triangles_at(i, j);
-        for triangle in [left, right].into_iter().flatten() {
+        for triangle in triangles(ground, i, j, low.y, high.y) {
             let within = first.map_or(options.max_time_of_impact, |hit| hit.time_of_impact);
-            let hit = match meet(&triangle, round, pose, way, within, options.target_distance) {
-                Met::Not => None,
-                Met::Face(hit) => Some(hit),
-                Met::Perhaps => DefaultQueryDispatcher.cast_shapes(pose, way, &triangle, shape, options).ok().flatten(),
-            };
+            let hit = against(&triangle, pose, way, shape, round, within, options);
             if let Some(hit) = hit.filter(|hit| first.is_none_or(|first| hit.time_of_impact < first.time_of_impact)) {
                 first = Some(hit);
                 if hit.time_of_impact <= 0.0 {
@@ -166,11 +320,7 @@ impl QueryDispatcher for Sweep {
             return Ok(first);
         }
         if let (Some(triangle), Some(round), false) = (g1.as_triangle(), Round::of(pos12, g2), options.stop_at_penetration) {
-            match meet(triangle, &round, pos12, local_vel12, options.max_time_of_impact, options.target_distance) {
-                Met::Not => return Ok(None),
-                Met::Face(hit) => return Ok(Some(hit)),
-                Met::Perhaps => {}
-            }
+            return Ok(against(triangle, pos12, local_vel12, g2, &round, options.max_time_of_impact, options));
         }
         // The walls of a building, a triangle at a time, each to come back here.
         if let Some(walls) = g1.as_trimesh() {
@@ -207,10 +357,15 @@ mod tests {
     use rapier3d::parry::utils::Array2;
     use shared::consts::{CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS, CONTROLLER_OFFSET, PRONE_RADIUS};
 
-    /// How far `shape` at `pose` is from the nearest of `triangles`, metres, up to half a metre; less than nothing inside it.
-    fn apart(triangles: &[Triangle], shape: &dyn Shape, pose: &Pose) -> f32 {
+    /// How far `shape` at `pose` is from the nearest of `triangles`, metres, up to half a metre; less than nothing inside it. Parry's own
+    /// answer is off by a few millimetres now and then.
+    fn clear_of(triangles: &[Triangle], shape: &dyn Shape, pose: &Pose) -> f32 {
+        let round = Round::of(pose, shape).unwrap();
         let near = shape.compute_aabb(pose).loosened(0.5);
-        let gap = |triangle: &Triangle| DefaultQueryDispatcher.contact(pose, triangle, shape, 1.0).unwrap().map_or(0.5, |contact| contact.dist);
+        let gap = |triangle: &Triangle| {
+            let (ours, theirs) = apart(triangle, round.ends);
+            ours.distance(theirs) - round.radius
+        };
         triangles.iter().filter(|triangle| triangle.local_aabb().intersects(&near)).map(gap).fold(0.5, f32::min)
     }
 
@@ -236,7 +391,7 @@ mod tests {
             met += usize::from(ours.is_some());
             let case = format!("from {pose:?} along {way:?} for {}: {ours:?}, and Parry {parrys:?}", options.max_time_of_impact);
             let time = |hit: Option<ShapeCastHit>| hit.map_or(options.max_time_of_impact, |hit| hit.time_of_impact);
-            let at = |time: f32| apart(triangles, &**shape, &(Pose::from_translation(way * time) * pose));
+            let at = |time: f32| clear_of(triangles, &**shape, &(Pose::from_translation(way * time) * pose));
             let same = (time(ours) - time(parrys)).abs() < 3e-3;
             assert!(ours.is_none() || same || at(time(ours)) < CONTROLLER_OFFSET + 1e-3, "stopped short, {case}");
             // Nor did it come nearer on the way, unless it began deep in it, where Parry lets it too.
@@ -252,6 +407,25 @@ mod tests {
         move |least, most| {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             least + (most - least) * (seed >> 8) as f32 / (1u32 << 24) as f32
+        }
+    }
+
+    #[test]
+    fn no_two_points_of_a_line_and_a_triangle_are_nearer_than_the_nearest() {
+        let mut random = dice();
+        for n in 0..4_000 {
+            let mut point = || Vector::new(random(-1.0, 1.0), random(-1.0, 1.0), random(-1.0, 1.0));
+            let triangle = Triangle::new(point(), point(), point());
+            let from = point();
+            // Upright, any way at all, and no line but a point.
+            let ends = [from, [from + Vector::Y, point(), from][n % 3]];
+            let (ours, theirs) = apart(&triangle, ends);
+            let far = ours.distance(theirs);
+            assert!(nearest(&triangle, theirs).distance(theirs) < 1e-4 && (0..=200).any(|k| ends[0].lerp(ends[1], k as f32 / 200.0).distance(ours) < 0.01), "{ours} and {theirs} are not on them");
+            for (i, j, k) in (0..=12).flat_map(|i| (0..=12 - i).flat_map(move |j| (0..=12).map(move |k| (i, j, k)))) {
+                let on = triangle.a + (triangle.b - triangle.a) * (i as f32 / 12.0) + (triangle.c - triangle.a) * (j as f32 / 12.0);
+                assert!(on.distance(ends[0].lerp(ends[1], k as f32 / 12.0)) > far - 1e-4, "{triangle:?} and {ends:?} are nearer than {far}");
+            }
         }
     }
 

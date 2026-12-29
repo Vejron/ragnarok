@@ -4,9 +4,8 @@ How much of the 60 Hz tick (16.7 ms) the server uses, how that is measured from 
 what has been learnt about where its time goes, and how to put a world back after a test. The client's
 side is [PERFORMANCE.md](PERFORMANCE.md).
 
-In short: a full room of 64 players moving and firing costs about 1.5 to 2.5 ms of the tick, a battle or a front
-with all its bots about as much, and fifty real connections fighting in one spot a little over 4 ms. Movement is nearly all of the mechanics' cost,
-world size barely matters, and snapshots are cheap once shedding works out sizes rather than encoding.
+In short: a full room of 64 players moving and firing costs about 1.3 ms of the tick, a battle or a front
+with all its bots about 1, and fifty real connections fighting in one spot about 2. World size barely matters, and snapshots are cheap once shedding works out sizes rather than encoding.
 Always measure a `--release` build: a debug server runs past its tick as soon as a rocket carves a
 building, and says nothing about play.
 
@@ -56,23 +55,23 @@ are in [TRAFFIC.md](TRAFFIC.md).
 
 ## What the costs say
 
-- **Movement is the cost, and it is cheap**: about 15 to 30 µs a player a tick, two `move_shape` calls
-  through the character controller against the static colliders, over 90% of the mechanics.
+- **Movement is cheap**: some 2 to 3 µs a player a tick, two passes of [the walker](#a-soldiers-step) against the
+  colliders near.
 - **World size barely matters.** From a 228-building city to 13,633 buildings and half a million trees the
   cost hardly moves: Rapier's broad phase and per-building colliders keep queries local.
-- **Spreading players out costs a third to a half more movement**, as nothing stays in cache.
 - **Snapshots are 10 to 15 µs a player.** Interest filtering (300 m, with 40 m of hysteresis) keeps each
   player's lists short, and an unchanged entity costs nothing on the wire, so the diff is mostly empty.
   A snapshot call builds the whole room's and runs every second tick.
 - **Per-player snapshot assembly is O(players × world)**, and at 64 players under 1 ms for the room: a
   spatial grid would gain almost nothing until the room is several times larger.
 
-- **In a battle** a third to a half is soldiers on foot, a third or so the vehicles (half of it their wheels' rays,
-  half Rapier's step), and a sixth the bots' minds. The slowest ticks are the
-  first cut of a big building and the new colliders of one that is shot to pieces.
-- **A front costs little more than a battle**, with nearly twice the bots and vehicles: about 2.5 ms a tick against
-  2.2, and some 4 ms in the slowest hundredth of the ticks of either. About 110 of its 240 bots are on foot at a time,
-  and three in four of those stand still, most of them [at rest](#those-who-wait).
+- **In a battle** four tenths are the vehicles (over half of it Rapier's step, the rest mostly the rays of their wheels and what
+  they drive over), a quarter to a third the bots' minds (nearly all of it rays: what they see, and what is in a driver's way), and a
+  tenth the soldiers on foot. The slowest ticks are the first cut of a big building and the new colliders of one that is shot to pieces.
+- **A front costs no more than a battle**, with nearly twice the bots and vehicles: about 1 ms a tick, and some 2.3 ms in the
+  slowest hundredth of the ticks of either. About 95 of its 240 bots are on foot at a time, and most of those stand still,
+  [at rest](#those-who-wait).
+- **The live server's one core takes three to four times as long** as the Mac these were measured on.
 
 ### One trap: a buried character
 
@@ -84,21 +83,40 @@ that is the first thing to check.
 
 ## What has been made cheap
 
-### Sweeping a soldier
+### A soldier's step
 
-A step sweeps the soldier's capsule over the ground and along the walls near it. Parry runs its general solver on every
-triangle around, so `crates/sim/src/sweep.rs` first rules out the ones the body cannot reach and works out
-by plain geometry where it meets a triangle's face; only edges and corners go to the solver. It is given to the
-controller as its `QueryDispatcher`, on the server and in both clients' prediction. The
-controller's own look at whether it stands on something (`detect_grounded_status_and_apply_friction`) always asks
-Parry, and is the biggest single thing in a step: getting at it takes a controller of our own.
+A step sweeps the soldier's capsule over the ground and along the walls near it, and looks at what it stands on. Rapier's
+`KinematicCharacterController` looks in the whole world for each of its half a dozen questions and has Parry answer them,
+with its general solver on every triangle around and, for the ground, the whole contact between the two. The game has a walker of its
+own (`crates/sim/src/walker.rs`), on the server and in both clients' prediction. It follows the same rules, and a test holds
+the two to each other, but
+
+- it looks up what is near once a step (`Around`), for both passes;
+- `crates/sim/src/sweep.rs` rules out the triangles the body cannot reach and works out by plain geometry where it meets a
+  face, an edge or a corner. Parry is asked only about a body that has gone through a triangle, and about a vehicle;
+- whether it stands on something is the nearest points of its middle line and a triangle, and is asked once a step.
+
+A step through Rapier's takes seven times as long.
+
+### What is near a vehicle
+
+A vehicle's wheels each cast a ray, up to fourteen of them, and all of those stay within a few metres. `step_cars` looks up what they may
+meet once and lets them search only that. What a hull drives over is looked up once for its whole length, trees, fences and
+tombstones only (`objects_like`): trying a ball against the walls of a building costs far more, and nothing asked about those.
+A flier's height over the ground is looked for in the piece of the terrain it was over last.
+
+### Whom a bot may see
+
+Every bot looks for an enemy a few times a second. Who is alive, on which side and where is worked out once a tick for all of them
+(`bots/people.rs`), and a look goes only through its enemies within its sight. The costly questions, whether a crop, smoke or a wall
+is between, come last.
 
 ### Those who wait
 
 Most of a front's soldiers guard a checkpoint or wait at an airfield, half a kilometre or more from any enemy. One who is
 told to stay where they are, with nobody near, rests ([BOTS.md](BOTS.md#resting)): `Bots` leaves out their thinking and
 `Movement` their step, and a look at who is near, twice a second, decides whether it stays that way. Without it the tick
-of a front takes 1 ms more, which is 40% of it, nearly all of it movement.
+of a front takes a fifth more, most of it movement.
 
 ### Ground the bots have not walked
 
@@ -264,8 +282,8 @@ ticks ran past 16.7 ms (`TICK_BUDGET_MS`) or a player was dropped for a full out
 ### What it has shown
 
 Fifty players within 120 m on the Umeå world, with 16 vehicles parked, held in every run: on a clean line,
-with 60 ms each way, 30 ms of jitter and 5% loss, and with traffic and bots added. The tick averaged a
-little over 4 ms, nobody was dropped and no input was shed. A player's line down is about 24 kB/s with 35
+with 60 ms each way, 30 ms of jitter and 5% loss, and with traffic and bots added. The tick averaged
+about 2 ms, nobody was dropped and no input was shed. A player's line down is about 24 kB/s with 35
 soldiers and 16 vehicles in sight and a fight going on; rounds in flight and shots are most of it. With 5%
 loss a player still gets 28 to 29 snapshots a second and rebuilds every one.
 
@@ -327,8 +345,7 @@ can be told to reload.
   the nearest thing to a limit; `full_room_tick_cost`'s per-mechanic times are the place to find which.
 - **The worst shelling ticks** are snapshots and movement with the room packed under the shells; `hold`
   (2 to 7 ms on a block's first cut) is the next thing in a first cut.
-- **If it ever needs to go faster**, in order of expected return: narrow the character controller's query
-  filter and reuse the query pipeline across players within a tick; skip rebuilding snapshots for players
+- **If it ever needs to go faster**, in order of expected return: skip rebuilding snapshots for players
   whose view has not changed (a per-region version number); a spatial grid for interest; and only then,
   build snapshots in parallel (the replicas are independent per player). None is worth doing before a
   measurement shows a problem.
