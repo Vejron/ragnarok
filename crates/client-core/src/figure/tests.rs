@@ -1,6 +1,7 @@
 use super::far::{self, FarPoses};
 use super::gait::Drawn;
 use super::turns;
+use shared::consts::{CROUCH_DROP, KNEEL_DROP};
 use rig::{Affine, Local, Mix, Rig, apply, mul};
 use std::f32::consts::FRAC_PI_2;
 
@@ -63,6 +64,24 @@ fn a_squared_trunk_stands_over_the_hips_as_at_rest_whatever_the_legs_turn_them_b
     let mut half = mix.pose(&rig);
     turns::square(&rig, &mut half, hips, pelvis, 0.5);
     assert!(half[pelvis].rotation != locals[pelvis].rotation && half[pelvis].rotation != mix.pose(&rig)[pelvis].rotation);
+}
+
+#[test]
+fn a_crouch_is_drawn_as_low_as_the_server_has_the_body_a_round_meets() {
+    let rig = soldier();
+    let at_rest: Vec<Local> = rig.joints.iter().map(|joint| joint.rest).collect();
+    let rest = rig.placed(&at_rest);
+    for (clip, drop) in [("crouch_idle", KNEEL_DROP), ("pistol_crouch_idle", KNEEL_DROP), ("crouch_fwd", CROUCH_DROP), ("crouch_left", CROUCH_DROP)] {
+        for joint in ["chest", "head"].map(|name| rig.joint(name).unwrap()) {
+            let lower = [0.0, 0.15, 0.3, 0.45].map(|time| {
+                let mut mix = Mix::default();
+                mix.add(rig.clip(clip).unwrap(), time, 1.0);
+                apply(&rest[joint], [0.0; 3])[1] - apply(&rig.placed(&mix.pose(&rig))[joint], [0.0; 3])[1]
+            });
+            let mean = lower.iter().sum::<f32>() / 4.0;
+            assert!((mean - drop).abs() < 0.04, "{clip}: {} is drawn {mean} m lower, not {drop}", rig.joints[joint].name);
+        }
+    }
 }
 
 #[test]

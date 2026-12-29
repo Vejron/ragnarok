@@ -261,7 +261,7 @@ pub struct Gait {
 }
 
 pub const GAIT: Gait = Gait {
-    still: 0.3,
+    still: shared::consts::STILL_SPEED,
     full_step: 1.4,
     walk: 0.4,
     run: 0.6,

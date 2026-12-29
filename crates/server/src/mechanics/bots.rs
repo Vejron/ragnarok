@@ -404,14 +404,22 @@ pub(super) fn left_alone(world: &World, other: u32, player: &Player) -> bool {
     player.surrendered || super::faint::unconscious(world, other) || super::is_noncombatant(world, other) || super::aid::protected(world, other, player)
 }
 
-/// Player `id` as seen from `eye`, if nothing stands between: on foot, their chest; in a vehicle with
+/// The points of `player`, on foot, to aim at, the best first: their chest, as low as a crouch or a knee has it, and
+/// as high as a standing one's, which is the head of someone kneeling behind a wall.
+fn marks(player: &Player) -> [[f32; 3]; 2] {
+    let [x, y, z] = player.character.position;
+    [[x, y + CHEST - player.posture().drop(), z], [x, y + CHEST, z]]
+}
+
+/// Player `id` as seen from `eye`, if nothing stands between: on foot, their chest, or their head over what hides that; in a vehicle with
 /// glass or open sides, their head; in armour, its hull. The vehicle they are in does not hide them.
 pub(crate) fn sighting(world: &World, eye: [f32; 3], id: u32) -> Option<Seen> {
     let player = world.entities.get::<Player>(id)?;
     if player.embodied() {
         let at = player.character.position;
-        let mark = [at[0], at[1] + CHEST, at[2]];
-        return clear_line(world, eye, mark).then_some(Seen { at, mark, vehicle: None, threat: Threat::Infantry });
+        let [chest, head] = marks(player);
+        let mark = [chest, head].into_iter().take(if chest == head { 1 } else { 2 }).find(|&mark| clear_line(world, eye, mark))?;
+        return Some(Seen { at, mark, vehicle: None, threat: Threat::Infantry });
     }
     let vid = player.seat.filter(|seat| !seat.remote)?.vehicle;
     let kind = world.entities.get::<crate::game::Vehicle>(vid)?.kind;
@@ -684,8 +692,10 @@ fn set_down(world: &mut World, id: u32, at: [f32; 3]) -> bool {
 /// to where the shot has to go, closes to where that gun is good (or stands and sidesteps there), and
 /// fires once it has reacted and is on aim.
 #[allow(clippy::too_many_arguments)]
-fn fight(world: &mut World, id: u32, bot: &mut Bot, eye: [f32; 3], slot: u8, distance: f32, dt: f32, away: [f32; 2], advance: bool) -> InputFrame {
+fn fight(world: &mut World, id: u32, bot: &mut Bot, slot: u8, distance: f32, dt: f32, away: [f32; 2], advance: bool) -> InputFrame {
     let Some(player) = world.entities.get::<Player>(id) else { return InputFrame::default() };
+    // Its rounds leave from here, lower than it looks from when it kneels.
+    let (at, eye) = (player.character.position, player.eye());
     let held = player.hands.hotbar[slot as usize];
     let (trigger_held, reloading) = (player.hands.trigger_held, player.hands.reload_left > 0);
     let Some(gun) = def(held.item).copied() else { return InputFrame::default() };
@@ -694,11 +704,10 @@ fn fight(world: &mut World, id: u32, bot: &mut Bot, eye: [f32; 3], slot: u8, dis
     bot.aim.pause = bot.aim.pause.saturating_sub(1);
     new_goal(bot);
 
-    // Where they are by now, from where they were at the last look and how fast they were going. In
-    // a vehicle that is the point of them it saw (their head, or the hull), which `aim_point` takes
-    // for a chest.
+    // Where they are by now, from where they were at the last look and how fast they were going: the
+    // point of them it saw (their chest or head, or the hull), which `aim_point` takes for a standing chest.
     let since = world.tick.wrapping_sub(bot.sight.seen_tick) as f32 / TICK_RATE as f32;
-    let seen = if bot.sight.vehicle.is_some() { [bot.sight.mark[0], bot.sight.mark[1] - CHEST, bot.sight.mark[2]] } else { bot.sight.last_seen };
+    let seen = [bot.sight.mark[0], bot.sight.mark[1] - CHEST, bot.sight.mark[2]];
     let mut now: [f32; 3] = vec3::along(seen, bot.sight.velocity, since);
     // `aim_point` goes for a standing chest, over the back of someone lying down.
     if bot.sight.target.and_then(|target| world.entities.get::<Player>(target)).is_some_and(|target| target.character.prone) {
@@ -754,7 +763,7 @@ fn fight(world: &mut World, id: u32, bot: &mut Bot, eye: [f32; 3], slot: u8, dis
         forward = 127;
     } else {
         // Where it wants to be: settle, aim down the sights, and, if it knows how, keep moving sideways.
-        let pose = nerve::pose(world, bot, held.item, distance);
+        let pose = nerve::pose(world, bot, held.item, distance, at);
         buttons |= BUTTON_ALT | pose;
         // Kneeling or flat it keeps still to shoot; on its feet it sidesteps.
         if bot.aim.skill >= STRAFE_SKILL && pose == 0 {
@@ -1125,7 +1134,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 if turn == Some(false) && bot.sight.sees && !nerve::broken(bot) && let Some(slot) = gun {
                     // While the other half of its squad runs it covers them, and its time to get round the side stands still.
                     bot.flank_left += 1;
-                    return fight(world, id, bot, eye, slot, distance, dt, away, false);
+                    return fight(world, id, bot, slot, distance, dt, away, false);
                 }
                 break 'plan (point, true);
             }
@@ -1151,7 +1160,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                     if bot.bounding {
                         break 'plan (goal, true);
                     }
-                    return fight(world, id, bot, eye, slot, distance, dt, away, false);
+                    return fight(world, id, bot, slot, distance, dt, away, false);
                 }
                 bot.bounding = false;
                 // Standing off: now and then it moves to another spot round them before it fires again.
@@ -1172,7 +1181,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                         bot.shift_wait -= 1;
                     }
                 }
-                return fight(world, id, bot, eye, slot, distance, dt, away, true);
+                return fight(world, id, bot, slot, distance, dt, away, true);
             }
             if bot.sight.sees && distance < CLOSE_IN {
                 // Unarmed and up close: stand and face them.
@@ -1244,7 +1253,7 @@ fn think(world: &mut World, id: u32, bot: &mut Bot, dt: f32, noises: &[Noise], c
                 && evade::harass(world, bot, at, officer) =>
             {
                 bot.slot = slot;
-                return fight(world, id, bot, eye, slot, distance_2d(at, bot.sight.last_seen), dt, away, false);
+                return fight(world, id, bot, slot, distance_2d(at, bot.sight.last_seen), dt, away, false);
             }
             Err(input) => return input,
         },

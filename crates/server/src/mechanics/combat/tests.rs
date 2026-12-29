@@ -1757,9 +1757,19 @@ fn the_parts_of_someone_crouching_lying_or_at_the_wheel_are_where_their_body_is(
     let (mut game, shooter) = bare();
     let (id, centre) = target(&mut game);
     let heart = [-0.02, 0.4, 0.0];
-    crouch(&mut game, id, true);
-    round_at(&mut game, shooter, id, ITEM_AK5, [heart[0], centre + heart[1] - CROUCH_DROP, 10.0], [0.0, 0.0, -1.0]);
-    assert_eq!(part_of(&game, id), PART_HEART, "crouching");
+    let mut low = |forward: i8, up: f32| {
+        game.world.entities.get_mut::<Health>(id).unwrap().hp = PLAYER_MAX_HP;
+        let mut player = game.world.entities.get_mut::<Player>(id).unwrap();
+        player.character.grounded = true;
+        player.input = InputFrame { buttons: BUTTON_CROUCH, forward, ..Default::default() };
+        round_at(&mut game, shooter, id, ITEM_REVOLVER, [heart[0], centre + up, 10.0], [0.0, 0.0, -1.0]);
+        part_of(&game, id)
+    };
+    // As high as they are drawn: the clip `crouch_idle` has the face 0.15 m over the capsule's centre.
+    assert_eq!(low(0, 0.15), PART_FACE, "kneeling");
+    assert_eq!(low(0, heart[1] - KNEEL_DROP), PART_HEART, "kneeling");
+    assert_eq!(low(127, 0.4), PART_FACE, "walking crouched");
+    assert_eq!(low(127, heart[1] - CROUCH_DROP), PART_HEART, "walking crouched");
 
     let (mut game, shooter) = bare();
     let (id, c) = lying(&mut game);
@@ -1992,6 +2002,7 @@ fn target(game: &mut Game) -> (u32, f32) {
     let mut player = game.world.entities.get_mut::<Player>(id).unwrap();
     player.character.position = [0.0, STANDING_Y, 0.0];
     player.character.chute = false;
+    player.character.grounded = true;
     (id, STANDING_Y)
 }
 
@@ -2022,8 +2033,8 @@ fn crouching_lowers_the_head_the_mark_and_the_limbs_with_the_feet_where_they_wer
     let up = crate::mechanics::life::body(&game.world, id, 0).unwrap();
     crouch(&mut game, id, true);
     let down = crate::mechanics::life::body(&game.world, id, 0).unwrap();
-    assert!((up.head_y.unwrap() - down.head_y.unwrap() - CROUCH_DROP).abs() < 1e-5);
-    assert!((up.mark[1] - down.mark[1] - CROUCH_DROP).abs() < 1e-5);
+    assert!((up.head_y.unwrap() - down.head_y.unwrap() - KNEEL_DROP).abs() < 1e-5);
+    assert!((up.mark[1] - down.mark[1] - KNEEL_DROP).abs() < 1e-5);
     let feet = |b: &crate::mechanics::life::Body| b.centre[1] - b.half_height;
     assert!((feet(&up) - feet(&down)).abs() < 1e-5);
     // A point just below the standing hips is above the crouching ones.
@@ -2041,7 +2052,7 @@ fn a_lagging_shooter_hits_the_crouch_they_saw() {
     hold(&mut game, id, &mut seq, 0.0, BUTTON_CROUCH, 4);
     hold(&mut game, id, &mut seq, 0.0, 0, 4);
     let height = |game: &Game, back: u32| crate::mechanics::life::body(&game.world, id, back).unwrap().half_height;
-    let (up, down) = (CAPSULE_HALF_HEIGHT, CAPSULE_HALF_HEIGHT - CROUCH_DROP / 2.0);
+    let (up, down) = (CAPSULE_HALF_HEIGHT, CAPSULE_HALF_HEIGHT - KNEEL_DROP / 2.0);
     assert_eq!(height(&game, 0), up, "on their feet again");
     assert!((1..=8).any(|back| (height(&game, back) - down).abs() < 1e-5), "as they were when the shooter saw them");
 }

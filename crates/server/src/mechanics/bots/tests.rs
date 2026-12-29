@@ -8,13 +8,13 @@ use tokio::sync::{mpsc, oneshot};
 
 /// A flat 200 m square. `wall` adds a long 10 m tall wall across x = 10..12 m, z = -30..30 m.
 fn game(wall: bool) -> Game {
-    if wall { walled([10, -30, 12, 30], 10) } else { on_the_flat(CollisionMesh::default()) }
+    if wall { walled([10, -30, 12, 30], 10.0) } else { on_the_flat(CollisionMesh::default()) }
 }
 
 /// The same with a wall over `[min x, min z, max x, max z]`, `tall` metres high.
-fn walled([x0, z0, x1, z1]: [i32; 4], tall: i32) -> Game {
-    let v = |x: i32, y: i32, z: i32| [x * 100, y * 100, z * 100];
-    let vertices = [0, tall].into_iter().flat_map(|y| [v(x0, y, z0), v(x1, y, z0), v(x1, y, z1), v(x0, y, z1)]).collect();
+fn walled([x0, z0, x1, z1]: [i32; 4], tall: f32) -> Game {
+    let v = |x: i32, y: i32, z: i32| [x * 100, y, z * 100];
+    let vertices = [0, (tall * 100.0) as i32].into_iter().flat_map(|y| [v(x0, y, z0), v(x1, y, z0), v(x1, y, z1), v(x0, y, z1)]).collect();
     let triangles = vec![
         [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6],
         [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2],
@@ -394,8 +394,73 @@ fn it_shoots_from_its_eye_along_its_look() {
         .expect("fired");
     // Kneeling or standing: its eye, wherever that is.
     let eye = game.world.entities.of::<Player>(bot).eye()[1];
-    assert!((shared::quant::from_cm(spawn.y) - eye).abs() < 0.3, "from {} m, eye at {eye} m", shared::quant::from_cm(spawn.y));
+    assert!((shared::quant::from_cm(spawn.y) - eye).abs() < 0.06, "from {} m, eye at {eye} m", shared::quant::from_cm(spawn.y));
     assert!(spawn.vx.unsigned_abs() < spawn.vz.unsigned_abs() / 10, "straight down its look: {spawn:?}");
+}
+
+/// How high over the ground the rounds of a bot kept in `stance` pass someone 12 m off who holds `buttons`, on the
+/// average once its aim has settled, metres.
+fn rounds_pass(stance: u32, buttons: u32) -> f32 {
+    let mut game = game(false);
+    game.world.rng = crate::rng::Rng::from_seed(5);
+    let bot = guard(&mut game, 1.0);
+    // The rifle alone: a grenade would throw them off their feet.
+    arm(&mut game, bot, false);
+    let human = join(&mut game);
+    disarm(&mut game, human);
+    let mut heights = Vec::new();
+    for seq in 1..12 * TICK_RATE {
+        put(&mut game, human, [0.0, -12.0]);
+        game.world.entities.get_mut::<Health>(human).unwrap().hp = PLAYER_MAX_HP;
+        {
+            let mut mind = game.world.entities.get_mut::<Bot>(bot).unwrap();
+            (mind.pose, mind.pose_left, mind.nerve) = (stance, 100, 1.0);
+        }
+        game.handle(Command::Input(human, 0, vec![InputFrame { seq, buttons, ..Default::default() }]));
+        game.world.bullets.clear();
+        game.step();
+        if seq > 4 * TICK_RATE {
+            heights.extend(game.world.bullets.iter().filter(|b| b.shooter == bot).map(|b| {
+                let away = -12.0 - shared::quant::from_cm(b.z);
+                shared::quant::from_cm(b.y) + away * f32::from(b.vy) / f32::from(b.vz)
+            }));
+        }
+    }
+    assert!(heights.len() > 15, "only {} rounds", heights.len());
+    heights.iter().sum::<f32>() / heights.len() as f32
+}
+
+#[test]
+fn its_rounds_go_for_the_chest_whichever_of_them_kneels() {
+    for stance in [0, BUTTON_CROUCH] {
+        for (buttons, chest) in [(0, sim::STANDING_Y + CHEST), (BUTTON_CROUCH, sim::STANDING_Y + CHEST - KNEEL_DROP)] {
+            let height = rounds_pass(stance, buttons);
+            assert!((height - chest).abs() < 0.1, "from stance {stance} at one holding {buttons}: {height} m up, not {chest}");
+        }
+    }
+}
+
+#[test]
+fn behind_a_wall_it_can_see_over_but_not_fire_over_on_its_knee_it_stands_to_fire() {
+    // Between its eye on its knee, 1.15 m up, and on its feet, 1.45 m.
+    let mut game = walled([-10, -3, 10, -2], 1.25);
+    let bot = guard(&mut game, 1.0);
+    arm(&mut game, bot, false);
+    let human = join(&mut game);
+    disarm(&mut game, human);
+    let mut fired = 0;
+    for _ in 0..15 * TICK_RATE {
+        put(&mut game, bot, [0.0, 0.0]);
+        put(&mut game, human, [0.0, -14.0]);
+        game.world.entities.get_mut::<Health>(human).unwrap().hp = PLAYER_MAX_HP;
+        game.step();
+        let buttons = game.world.entities.of::<Player>(bot).input.buttons();
+        if buttons & BUTTON_FIRE != 0 {
+            fired += 1;
+            assert_eq!(buttons & BUTTON_CROUCH, 0, "firing into the wall");
+        }
+    }
+    assert!(fired > 0, "it never fired");
 }
 
 #[test]
@@ -1349,9 +1414,13 @@ fn a_bot_with_a_carl_gustaf_fires_it_at_a_tank_and_never_at_a_soldier() {
     let soldier = join(&mut game);
     disarm(&mut game, soldier);
     put(&mut game, soldier, [0.0, -30.0]);
-    run(&mut game, 6.0);
+    let mut fewest = u8::MAX;
+    for _ in 0..6 * TICK_RATE {
+        game.step();
+        fewest = fewest.min(rounds_left(&game, bot));
+    }
     assert_eq!(game.world.entities.of::<Player>(bot).hands.hotbar[1].count, 3);
-    assert!(rounds_left(&game, bot) < def(ITEM_AK5).unwrap().mag || game.world.entities.of::<Player>(bot).hands.reload_left > 0);
+    assert!(fewest < def(ITEM_AK5).unwrap().mag);
 }
 
 /// Player `id` presses on, as their client would send it.
@@ -1619,7 +1688,7 @@ fn grenades(game: &Game) -> Vec<[f32; 3]> {
 /// Where the grenade bursts that a bot at the origin throws at someone who walks in behind a wall 3 m tall, 14 m off, if it throws one. Somebody of
 /// its own side stands at `friend`.
 fn thrown_over_a_wall(friend: [f32; 2]) -> Option<[f32; 3]> {
-    let mut game = walled([10, -6, 11, 6], 3);
+    let mut game = walled([10, -6, 11, 6], 3.0);
     let bot = guard(&mut game, 0.5);
     game.world.entities.of_mut::<Bot>(bot).toss.wait = 0;
     let human = join(&mut game);
@@ -1711,7 +1780,7 @@ fn a_bot_hears_someone_run_up_behind_it_but_not_creep_nor_through_a_house() {
 #[test]
 fn a_bot_without_orders_stops_at_a_step_and_goes_to_look_at_the_next() {
     // They run along the far side of a wall, near enough to be heard through it.
-    let mut game = walled([5, -30, 6, 30], 4);
+    let mut game = walled([5, -30, 6, 30], 4.0);
     let bot = guard(&mut game, 0.5);
     disarm(&mut game, bot);
     let human = join(&mut game);

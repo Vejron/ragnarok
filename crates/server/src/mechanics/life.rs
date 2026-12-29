@@ -10,7 +10,7 @@ use super::combat::{Blast, position_of, ray_capsule, same_team};
 use crate::entities::{DropOnDeath, Health, Home, Hurtbox, NetId, Posture, Respawn, Respawned, Trail, Transform, With};
 use crate::events;
 use crate::game::{Bot, Damaged, Died, Player, World};
-use shared::consts::{APE_EYE_HEIGHT, APE_HALF_HEIGHT, APE_HEAD_ZONE_Y, BLAST_TAKES_LIMB, CROUCH_DROP, HEAD_ZONE_Y, MAX_REWIND_TICKS, PRONE_CENTRE, PRONE_HURT_HALF_LENGTH, PRONE_HURT_RADIUS, SEATED_CENTRE_DROP, SEATED_HALF_HEIGHT, SEATED_HEAD_ZONE, SEATED_RADIUS, STAND_CENTRE};
+use shared::consts::{APE_EYE_HEIGHT, APE_HALF_HEIGHT, APE_HEAD_ZONE_Y, BLAST_TAKES_LIMB, HEAD_ZONE_Y, MAX_REWIND_TICKS, PRONE_CENTRE, PRONE_HURT_HALF_LENGTH, PRONE_HURT_RADIUS, SEATED_CENTRE_DROP, SEATED_HALF_HEIGHT, SEATED_HEAD_ZONE, SEATED_RADIUS, STAND_CENTRE};
 use shared::protocol::{
     PART_HEAD, PART_NECK, PART_REGION, PART_TORSO, WEAPON_MORTAR, WEAPON_TEAR, WEAPON_TITAN, WEAPON_TORPEDO, DEATH_BLAST, DEATH_BLED, DEATH_BODY, DEATH_HEAD, DEATH_OVERKILL, DEATH_ROADKILL, WEAPON_AUTOCANNON, WEAPON_BOMB, WEAPON_DRONE, WEAPON_EGG, WEAPON_GRENADE, WEAPON_LOITER, WEAPON_ROTARY, WEAPON_MISSILE, WEAPON_GMLRS, WEAPON_ROADKILL, WEAPON_ROCKET,
     WEAPON_AP, WEAPON_SHELL, WEAPON_WRECK,
@@ -114,8 +114,8 @@ fn anchor(world: &World, id: u32, transform: Option<&Transform>, player: Option<
 /// Entity `id`'s body as it was `back` ticks ago, if a round can hit it now: alive, with a `Hurtbox`,
 /// and out in the world (see [`anchor`]). Where it was comes from its `Trail`, and is where it is when
 /// the trail does not go back that far, or had it seated then and standing now or the other way round.
-/// Seated, it is the short capsule from the head down to the waist. Crouched, it is as low at the top
-/// by `CROUCH_DROP`, with the feet where they were and the head and the hit mark lower with it. Lying
+/// Seated, it is the short capsule from the head down to the waist. Crouched or kneeling, it is lower at the top
+/// by `Posture::drop`, with the feet where they were and the head and the hit mark lower with it. Lying
 /// down, it is a capsule on its side, along the way the soldier faces, with the head at the front.
 pub fn body(world: &World, id: u32, back: u32) -> Option<Body> {
     let hurtbox = world.entities.get::<Hurtbox>(id).filter(|_| world.entities.alive(id))?;
@@ -147,7 +147,7 @@ fn body_of(world: &World, id: u32, hurtbox: &Hurtbox, transform: Option<&Transfo
                 let head_y = hurtbox.head.map(|_| upright[1] + APE_HEAD_ZONE_Y);
                 return Some(Body { anchor: at, centre: upright, half_height: APE_HALF_HEIGHT, radius: hurtbox.radius, axis: UP, lying: None, head_y, mark: [upright[0], upright[1] + APE_EYE_HEIGHT, upright[2]], zones: upright, vehicle: None });
             }
-            let drop = if posture == Posture::Crouched { CROUCH_DROP } else { 0.0 };
+            let drop = posture.drop();
             let lowered = |by: f32| [upright[0], upright[1] - by, upright[2]];
             let (half_height, radius) = (hurtbox.half_height - drop / 2.0, hurtbox.radius);
             let zones = lowered(drop);

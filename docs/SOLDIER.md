@@ -55,7 +55,9 @@ same thing.
 
 ### Where a round lands
 
-The hurtbox is one capsule, 0.43 m in radius, 0.3 m shorter while crouched, with the parts 0.3 m lower.
+The hurtbox is one capsule, 0.43 m in radius. A crouch makes it shorter and has the parts as much lower, as
+far as the soldier is drawn (`Posture::drop`): 0.3 m on the move (`CROUCH_DROP`), and 0.54 m once they are
+still and down on one knee (`KNEEL_DROP`). The eye comes down 0.3 m either way.
 Lying down, or knocked down, it is a capsule on its side along the heading, 1.7 m long and 0.76 m thick
 (`PRONE_HURT_HALF_LENGTH`, `PRONE_HURT_RADIUS`), its centre 0.3 m off the ground; the server does not
 know how a ragdoll landed. The capsule is wider than the body, so a round can meet it and pass between

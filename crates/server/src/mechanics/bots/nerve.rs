@@ -94,18 +94,24 @@ pub(super) fn frozen(bot: &Bot) -> bool {
     bot.nerve < FROZEN && bot.temper.courage < 1.0
 }
 
+/// Whether a round fired on one knee at `at` gets to what it last saw of its target, rather than into the wall it looks over.
+fn clear_kneeling(world: &World, bot: &Bot, at: [f32; 3]) -> bool {
+    let eye = [at[0], at[1] + eye_height(BUTTON_CROUCH, false), at[2]];
+    clear_line_past(world, eye, bot.sight.mark, bot.sight.vehicle)
+}
+
 /// The stance it fights in, as buttons: flat when it has broken, or when it is a patient sniper a
 /// long way off; kneeling most of the time past a few metres, the more often the more patient it
-/// is; otherwise on its feet.
+/// is, unless from down there something hides who it fires at from `at`; otherwise on its feet.
 /// It thinks again every few seconds, so its height changes between bursts.
-pub(super) fn pose(world: &mut World, bot: &mut Bot, item: u8, distance: f32) -> u32 {
+pub(super) fn pose(world: &mut World, bot: &mut Bot, item: u8, distance: f32, at: [f32; 3]) -> u32 {
     bot.pose_left = bot.pose_left.saturating_sub(1);
     let pinned = broken(bot);
     if bot.pose_left == 0 || (pinned && bot.pose != BUTTON_PRONE) {
         let roll = world.rng.next_f64() as f32;
         bot.pose = if pinned || (item == ITEM_SNIPER && distance > PRONE_PAST && roll < 0.5 + bot.temper.patience / 2.0) {
             BUTTON_PRONE
-        } else if distance > CROUCH_PAST && roll < KNEEL + KNEEL_PATIENT * bot.temper.patience {
+        } else if distance > CROUCH_PAST && roll < KNEEL + KNEEL_PATIENT * bot.temper.patience && clear_kneeling(world, bot, at) {
             BUTTON_CROUCH
         } else {
             0

@@ -642,7 +642,7 @@ fn spot_from_turret(world: &World, people: &People, id: u32, vid: u32, from: &Lo
             continue;
         }
         let Some(at) = position_of(world, other) else { continue };
-        let mark = if riding.is_some() { at } else { [at[0], at[1] + CHEST, at[2]] };
+        let [mark, head] = if riding.is_some() { [at; 2] } else { marks(player) };
         let distance = vec3::distance(mark, eye);
         if distance > from.helicopters && riding.and_then(|ridden| world.entities.get::<Vehicle>(ridden)).is_some_and(|vehicle| vehicle_def(vehicle.kind).spec.rotor.is_some()) {
             continue;
@@ -671,7 +671,11 @@ fn spot_from_turret(world: &World, people: &People, id: u32, vid: u32, from: &Lo
         if distance > CLOSE_IN && senses::smoke_hides(world, eye, mark) {
             continue;
         }
-        if clear_shot(world, eye, mark, vid, riding) && !(battle && riding.is_none() && distance > ON_FOOT_CLOSE && guns_on(world, id, other) >= GUNS_ON_ONE) {
+        let clear = |mark: &[f32; 3]| clear_shot(world, eye, *mark, vid, riding);
+        let open = Some(mark).filter(clear).or_else(|| Some(head).filter(|&head| head != mark).filter(clear));
+        if let Some(mark) = open
+            && !(battle && riding.is_none() && distance > ON_FOOT_CLOSE && guns_on(world, id, other) >= GUNS_ON_ONE)
+        {
             *found = Some((other, mark, counts));
         }
     }

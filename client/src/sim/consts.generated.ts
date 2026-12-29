@@ -1549,8 +1549,14 @@ export const EYE_HEIGHT = 0.6
 /** How far a crouch lowers the eye. The capsule keeps its size, so collision is unchanged. */
 export const CROUCH_EYE_DROP = 0.3
 
-/** How far a crouch lowers the top of the hurtbox, with the head zone and the hips: as far as the eye. */
+/** How far a crouch lowers the top of the hurtbox, with the head zone and the hips, on the move: as far as the eye. */
 export const CROUCH_DROP = CROUCH_EYE_DROP
+
+/** How far it lowers them once the soldier is still and down on one knee, as the clip `crouch_idle` draws them. */
+export const KNEEL_DROP = 0.54
+
+/** Slower than this a soldier on foot is drawn standing or kneeling still rather than stepping, m/s. */
+export const STILL_SPEED = 0.3
 
 /**
  * Lying down, the hurtbox is a capsule on its side along the heading, the head at the front: this far

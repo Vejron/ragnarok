@@ -692,9 +692,18 @@ impl Player {
         match (c.prone, c.lying()) {
             (true, _) => Posture::Lying { yaw: c.yaw },
             (false, true) => Posture::Down { yaw: c.yaw },
+            _ if self.crouched() && self.kneels() => Posture::Kneeling,
             _ if self.crouched() => Posture::Crouched,
             _ => Posture::Upright,
         }
+    }
+
+    /// Whether a crouch has the soldier down on one knee, as they are drawn once they are still. A drone's pilot kneels
+    /// wherever they steer it; someone on skis tucks, and on a ski lift they sit.
+    fn kneels(&self) -> bool {
+        let c = &self.character;
+        let still = self.input.forward == 0 && self.input.strafe == 0 && c.knock[0].hypot(c.knock[1]) < STILL_SPEED;
+        self.seat.is_some() || (still && c.grounded && !c.skis && self.lift.is_none())
     }
 
     /// Where the soldier's eye is, for the stance they are in.

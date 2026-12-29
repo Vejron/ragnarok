@@ -69,6 +69,8 @@ fn a_launch_spends_the_drone_and_puts_the_player_at_its_controls() {
     // The body is still out there, kneeling, and its drone is listed with a full, linked battery.
     let body = game.seen(id).expect("the pilot's body is listed");
     assert_ne!(body.flags.unwrap().flags & shared::protocol::FLAG_CROUCHING, 0);
+    game.world.entities.get_mut::<Player>(id).unwrap().input.forward = 127;
+    assert_eq!(game.world.entities.of::<Player>(id).posture(), crate::entities::Posture::Kneeling, "whichever way they steer it");
     let listed = game.seen(vid).unwrap();
     let thrust = listed.thrust.expect("a drone sends its battery");
     assert!(thrust.air > 250 && thrust.flags & THRUST_LINKED != 0, "{thrust:?}");

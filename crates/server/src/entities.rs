@@ -79,11 +79,25 @@ impl Hurtbox {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Posture {
     Upright,
+    /// Low on the move, or in the air.
     Crouched,
+    /// Crouched and still: down on one knee, lower yet.
+    Kneeling,
     /// On its belly, its head towards `yaw`.
     Lying { yaw: f32 },
     /// Knocked down: as low as lying, but still at the height the point it hangs from is on its feet.
     Down { yaw: f32 },
+}
+
+impl Posture {
+    /// How much lower than on their feet it has someone's head, chest and hips, metres. Lying down is another shape altogether.
+    pub fn drop(self) -> f32 {
+        match self {
+            Posture::Crouched => shared::consts::CROUCH_DROP,
+            Posture::Kneeling => shared::consts::KNEEL_DROP,
+            Posture::Upright | Posture::Lying { .. } | Posture::Down { .. } => 0.0,
+        }
+    }
 }
 
 /// Where it was at the end of each of the last few ticks, newest last, under the tick number a snapshot
