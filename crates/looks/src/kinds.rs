@@ -188,16 +188,9 @@ impl KindLook {
 /// The paints of a car whose own kind names none: bright colours handed out by id.
 pub const BODY_COLOURS: &[u32] = &[0xff9f1c, 0x2ec4b6, 0xe71d36, 0x5aa9e6, 0xb5e48c, 0xf15bb5, 0xffd23f, 0x9d4edd];
 
-/// The tanks' camouflage, the Swedish M90: a light olive base under khaki, dark green and a violet
-/// black, laid on in that order. One fresh, one sun-faded and one dusty.
-const TANK_CAMO: &[[u32; 4]] = &[
-    [0x7b7b3a, 0x9a9278, 0x4e5034, 0x3b3640],
-    [0x82814f, 0xa29b84, 0x575a3e, 0x433f48],
-    [0x88855d, 0xa9a189, 0x5e5f46, 0x4a464d],
-];
-
-/// The Strv 104's, the Strv 122's and the Strf 90's M90, faint: a mid green under a brown with some pink in it, a dark
-/// green and a violet grey, all nearly as dark as each other. One fresh, one a little browner and one a little paler.
+/// The tanks' camouflage, the Swedish M90, faint: a mid green under a brown with some pink in it, a dark green and a
+/// violet grey, laid on in that order and all nearly as dark as each other. One fresh, one a little browner and one a
+/// little paler.
 const FAINT_CAMO: &[[u32; 4]] = &[
     [0x696f56, 0x6f665a, 0x5d634d, 0x5c5659],
     [0x6b6d55, 0x6f6457, 0x5f614d, 0x5d5757],
@@ -240,7 +233,7 @@ pub const KINDS: &[KindLook] = &[
     gunned(KIND_PLANE, Paint::Modelled, Slide::gun(0.05, 0.05)).marking(0.12).propelled(PLANE_PROP),
     plain(KIND_WALKER, Paint::Coats(&[0x7d8a8f, 0x8f8a7d, 0x6e7a73, 0x857c72])).firing(&muzzles::BEAM),
     // The Strv S has no turret: its driver aims the hull and fires.
-    tank(KIND_STRV, TANK_CAMO, 0.5).marking(0.62).closed(EVERY).tracked(&tracks::CAST_STEEL),
+    tank(KIND_STRV, FAINT_CAMO, 0.5).marking(0.62).closed(EVERY).tracked(&tracks::CAST_STEEL).clean(),
     unlit(KIND_MORTAR, Paint::Modelled).firing(&muzzles::MORTAR),
     // Bare brushed steel, whoever drives it.
     plain(KIND_ROADSTER, Paint::Coats(&[0xb9bdc1])).marking(0.26),
@@ -264,7 +257,7 @@ pub const KINDS: &[KindLook] = &[
     plain(KIND_TITAN, Paint::Modelled).firing(&muzzles::ROTARY).closed(EVERY),
     plain(KIND_BUS, Paint::Coats(BODY_COLOURS)).marking(0.3).closed(EVERY),
     // The 20 mm barrel kicks back a short way. In the army's plain dark grey-green, with no camouflage over it.
-    tank(KIND_PBV, TANK_CAMO, 0.1).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY).tracked(&tracks::LIGHT_STEEL).plainly(&[0x546156]),
+    tank(KIND_PBV, FAINT_CAMO, 0.1).firing(&muzzles::AUTOCANNON).marking(0.38).closed(EVERY).tracked(&tracks::LIGHT_STEEL).plainly(&[0x546156]),
     // The Pbv 302's dark grey-green, whoever drives it. Its mortars run back along their barrels, at one speed, and no
     // further than the drum they stand in still shuts the turret's face.
     gunned(KIND_AMV, Paint::Coats(&[0x546156]), Some(Slide { stroke: 0.14, seconds: 0.35, eased: false, along: true })).firing(&muzzles::MORTAR).marking(0.4).closed(0b101),

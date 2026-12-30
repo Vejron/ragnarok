@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { Geometry, Mesh, boxGeometry } from '@ragnarok/engine'
-import { creaseData } from '@/render/creases'
-import { parseStrvModel, StrvModel } from '@/render/strvs'
+import { Geometry, Group, Mesh, boxGeometry } from '@ragnarok/engine'
+import { creaseData, markCreases } from '@/render/creases'
+import { Cb90Model, parseCb90Model } from '@/render/cb90'
 import { CarModel, parseCarModel } from '@/render/car'
 import { HeliModel, parseHeliModel } from '@/render/heli'
+import { litMaterial } from '@/render/lit'
 
 const glb = (file: string) => {
   const bytes = readFileSync(resolve(process.cwd(), `public/models/${file}.glb`))
@@ -124,9 +125,9 @@ describe('the creases a weathered model wears', () => {
     expect(nearestCrease(g, 1, point)).toBeCloseTo(0.25, 3)
   })
 
-  it('every part of a weathered tank is marked, and each tank is worn as its own id says', async () => {
-    await parseStrvModel(glb('strvs'))
-    const one = new StrvModel(1), two = new StrvModel(2)
+  it('every part of a weathered boat is marked, and each boat is worn as its own id says', async () => {
+    await parseCb90Model(glb('cb90'))
+    const one = new Cb90Model(1), two = new Cb90Model(2)
     expect(wearsOf(one.root)).toHaveLength(1)
     expect(wearsOf(one.root)[0]).not.toBe(wearsOf(two.root)[0])
     let marked = 0
@@ -139,19 +140,18 @@ describe('the creases a weathered model wears', () => {
     expect(marked).toBeGreaterThan(3)
   })
 
-  it('a tank’s wheels are weathered without creases, so their coarse rings chip in no sawtooth', async () => {
-    await parseStrvModel(glb('strvs'))
-    const tank = new StrvModel(1)
-    let wheels = 0
-    tank.root.traverse((node) => {
-      if (!(node instanceof Mesh) || !node.geometry.custom) return
-      let at: typeof node.parent = node
-      while (at && !at.name.startsWith('wheel_')) at = at.parent
-      if (!at) return
-      wheels++
-      expect(edgesOf(node.geometry).flat().some((e) => e.crease || e.inward)).toBe(false)
-    })
-    expect(wheels).toBeGreaterThan(10)
+  it('a wheel is weathered without creases, so its coarse rings chip in no sawtooth', () => {
+    const hull = new Mesh(boxGeometry(2, 2, 2), litMaterial({}))
+    const tyre = new Mesh(boxGeometry(1, 1, 1), litMaterial({}))
+    const wheel = new Group(), root = new Group()
+    wheel.name = 'wheel_L_0'
+    wheel.add(tyre)
+    root.add(hull)
+    root.add(wheel)
+    markCreases(root)
+    const creased = (mesh: Mesh) => edgesOf(mesh.geometry).flat().some((e) => e.crease || e.inward)
+    expect(creased(hull)).toBe(true)
+    expect(creased(tyre)).toBe(false)
   })
 
   it('a jeep and the gunship, worn in its own picture, are not weathered', async () => {

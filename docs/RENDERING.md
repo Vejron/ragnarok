@@ -153,7 +153,7 @@ The style is flat and bright, not physically based.
   hard spot, whole however clear the pane. A cracked or holed part mirrors nothing, and a lit window's
   lamp shows under the mirror. The Quest draws glass alike (`glazed` in `shaders/frame.slang`).
 - **Weathered vehicles** (`Material.weathering`, `MAT_WEATHERED`, `engine/src/materials/weathered.wgsl.ts`).
-  The military kinds (the Strv S and the CB 90) wear the field: paint
+  The military kind with no baked surface (the CB 90) wears the field: paint
   chipped to primer and to steel in stretches along their outward edges, the steel rusting, grime and rust
   streaked down upright faces, dirt and shut-out light in inward creases, rust pooled where a crease looks
   up, and dust on what faces up. It needs no texture or uvs. `markCreases`
@@ -171,7 +171,7 @@ The style is flat and bright, not physically based.
   and how it takes the light in two pictures beside its `.glb`, both of two channels and neither with any
   colour, so paint and scars go on as before: the normal's x and y, and how open to the sky each point
   is (ambient occlusion) with how rough it is. A kind with one is drawn clean: it is not weathered as well.
-  The Bv 206, the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2, the Camel, the army jeep and the Titan have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
+  The Bv 206, the Strf 90, the Pbv 302, the Strv 104, the Strv S, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2, the Camel, the army jeep and the Titan have them ([VEHICLES.md](VEHICLES.md#baked-surfaces)
   says how they are made).
   - *Openness* dims the hemisphere light and the sky's share of the rim, and by `SURFACE_SHUT` the sun a
     little too, so that it reads on a sunny day.
@@ -179,7 +179,7 @@ The style is flat and bright, not physically based.
     along it. The spot fades out softly, as satin paint's does. It is the toy look's highlight, not a physical one.
   - *The relief* is drawn steeper than it is (`SURFACE_RELIEF`), as the sun's fall-off is soft.
   - *Its slot* is the one the ground's stones use, so a lit material reads no more textures than before.
-  - *Camouflage* under it (the Strv 104's, the Strv 122's and the Strf 90's) is the material's `map`, sampled at the geometry's custom x and y
+  - *Camouflage* under it (the Strv 104's, the Strv S's, the Strv 122's and the Strf 90's) is the material's `map`, sampled at the geometry's custom x and y
     (`Material.mapCustom`, `MAT_MAP_CUSTOM`), as the uvs are the surface's.
   - *The files* are KTX2 (ETC1S). `loadSurface` has a worker unpack them (`basis.worker.ts`) to BC5, or to
     plain texels on a GPU without it (`readsBlocks`), every level of detail made beforehand (`LevelData`).

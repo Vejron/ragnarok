@@ -273,7 +273,8 @@ when held on. The turret is a weightless solid cylinder on the ring, and can be 
 seat. The driver aims by pivoting the hull and elevating the barrel (`Aim::Bore`), and fires the
 tank's shells. Quicker and lower than the tank; its long glacis lies so flat that level shots skid
 off, and from ahead only a plunging shot or one through the sight gets in. Model:
-`tools/vehicles/build_strvs.py` (`strvs.glb`).
+`tools/vehicles/build_strvs.py` (`strvs.glb`), measured off pictures of the real one, with a
+[baked surface](VEHICLES.md#baked-surfaces) under a faint M90 camouflage and no wear.
 
 ### Strv 122
 

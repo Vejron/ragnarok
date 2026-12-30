@@ -698,8 +698,8 @@ dark (`nightAt`), 15 % by day, out while a car's front lamps are smashed (`LIGHT
 A model's bolts, seams, ribs and rounded edges, how open to the sky each point of it is and how rough can be
 baked into two pictures beside its `.glb`, `<kind>.normal.ktx2` and `<kind>.surface.ktx2`, by
 `tools/vehicles/surface.py`. The browser draws by them ([RENDERING.md](RENDERING.md#look-toy-shading)); the Bv 206,
-the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2, the Camel, the army jeep and the Titan have them. Their builders are the examples (`build_bv206.py`,
-`build_strf.py`, `build_pbv.py`, `build_tank.py`, `build_strv122.py`, `build_rg32.py`, `build_amv.py`, `build_himars.py`, `build_huey.py`, `build_pe2.py`, `build_plane.py`, `build_army_jeep.py` and `build_titan.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
+the Strf 90, the Pbv 302, the Strv 104, the Strv S, the Strv 122, the RG-32, the AMV, the HIMARS, the Huey, the Pe-2, the Camel, the army jeep and the Titan have them. Their builders are the examples (`build_bv206.py`,
+`build_strf.py`, `build_pbv.py`, `build_tank.py`, `build_strvs.py`, `build_strv122.py`, `build_rg32.py`, `build_amv.py`, `build_himars.py`, `build_huey.py`, `build_pe2.py`, `build_plane.py`, `build_army_jeep.py` and `build_titan.py`, "Its surface"; the hollow bodies are made with `Body` in `body.py`):
 
 - What is seen from its edge or casts a shadow is a solid; the rest is in the pictures. They have no colour, so
   what is of another colour on a flat wall (the rubber round a door, a grille, a red cross) is a flat face just off
@@ -735,7 +735,7 @@ the Strf 90, the Pbv 302, the Strv 104, the Strv 122, the RG-32, the AMV, the HI
 
 Two pictures of 1024 and 512 texels come to about 250 KB. Camouflage lies beside them:
 the paint's uvs are the baked surface's, so its place on the camo is in the geometry's custom attribute (`boxCustom`
-in `render/camo.ts`, `Material.mapCustom`). The Strv 104, the Strv 122 and the Strf 90 have both; the Pbv 302 and the AMV have a plain coat
+in `render/camo.ts`, `Material.mapCustom`). The Strv 104, the Strv S, the Strv 122 and the Strf 90 have both; the Pbv 302 and the AMV have a plain coat
 (`KindLook::plainly`). All of them are drawn clean, with no weathering (`KindLook::clean`), which would hide the detail.
 
 ## Damage

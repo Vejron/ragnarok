@@ -14,6 +14,7 @@ import { parsePe2Model, PE2_SURFACE, Pe2Model } from '@/render/pe2'
 import { parsePlaneModel, PLANE_SURFACE, PlaneModel } from '@/render/plane'
 import { Rg32Model } from '@/render/rg32'
 import { STRF_SURFACE, StrfModel, parseStrfModel } from '@/render/strf'
+import { STRV_SURFACE, StrvModel, parseStrvModel } from '@/render/strvs'
 import { STRV122_SURFACE, Strv122Model, parseStrv122Model } from '@/render/strv122'
 import { TANK_SURFACE, TankModel, parseTankModel } from '@/render/tank'
 import { parseTitanModel, TITAN_SURFACE, TitanModel } from '@/render/titan'
@@ -44,6 +45,7 @@ const BAKED = [
   { file: 'strf', surface: STRF_SURFACE, model: () => new StrfModel(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'pbv', surface: PBV_SURFACE, model: () => new PbvModel(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'tank', surface: TANK_SURFACE, model: () => new TankModel(1), hull: 'hull', wheel: 'wheel_L_1' },
+  { file: 'strvs', surface: STRV_SURFACE, model: () => new StrvModel(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'strv122', surface: STRV122_SURFACE, model: () => new Strv122Model(1), hull: 'hull', wheel: 'wheel_L_1' },
   { file: 'rg32', surface: RG32_SURFACE, model: () => new Rg32Model(1), hull: 'body', wheel: 'wheel_FL' },
   { file: 'amv', surface: AMV_SURFACE, model: () => new AmvModel(1), hull: 'body', wheel: 'wheel_FL' },
@@ -62,6 +64,7 @@ beforeAll(async () => {
   await parseStrfModel(read('public/models/strf.glb').buffer)
   await parsePbvModel(read('public/models/pbv.glb').buffer)
   await parseTankModel(read('public/models/tank.glb').buffer)
+  await parseStrvModel(read('public/models/strvs.glb').buffer)
   await parseStrv122Model(read('public/models/strv122.glb').buffer)
   await parseCarModel('rg32', read('public/models/rg32.glb').buffer)
   await parseCarModel('amv', read('public/models/amv.glb').buffer)

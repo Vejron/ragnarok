@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { boxOf } from './helpers'
+import { boxOf, drawnTriangleCount } from './helpers'
 import { parseStrvModel, StrvModel } from '@/render/strvs'
 import { STRV_BARREL_LENGTH, STRV_GUN_PIVOT } from '@/sim/consts'
 
@@ -27,6 +27,12 @@ describe('StrvModel', () => {
     expect(direction.x).toBeCloseTo(0, 3)
     const bounds = boxOf(named(tank, 'gun'))
     expect(bounds.min.z).toBeLessThan(STRV_GUN_PIVOT[2] - STRV_BARREL_LENGTH * 0.9 * Math.cos(0.25))
+    tank.dispose()
+  })
+
+  it('stays low-poly', () => {
+    const tank = new StrvModel(1)
+    expect(drawnTriangleCount(tank.root)).toBeLessThan(5200)
     tank.dispose()
   })
 })
