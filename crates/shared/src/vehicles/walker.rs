@@ -188,6 +188,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: WALKER_GUN_COOLDOWN_TICKS,
     spread: WALKER_GUN_SPREAD,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: 0.0,
     ammo: None,
     needs: &[Need::Upright],

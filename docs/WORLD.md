@@ -54,6 +54,7 @@ fetches. It wipes the `tiles/` next to `--out` and writes the manifest last.
 | `--no-minimap` | Skip `minimap.webp` (the overview the settings page shows) and the [map tiles](#map-tiles). |
 | `--maptiles world.msgpack` | Only redraw that world's map (`minimap.webp` and `maptiles/`) from its tiles as they are, and exit: a second or two. A world whose `area.json` lays a print over its map needs a whole import. |
 | `--synthetic` | Offline procedural grid city with hills and a few trees. Needs no network at all. |
+| `--proving` | [The proving ground](#the-proving-ground): a small made-up world to try things on. Needs no network either. |
 | `--fetch-osm sweden` | Download Geofabrik's extract (or take a local `.osm.pbf`), index it into `.cache/osm/` and exit. See [Local OpenStreetMap extract](#local-openstreetmap-extract). |
 | `--overpass url,url` | Overpass endpoints, tried in order (six mirrors by default; the public ones are often busy). |
 | `--overpass-chunk m` | Ask Overpass for squares of about this many metres (default 2000) and merge, so a city-sized box does not time out. Each square is cached, so an interrupted run resumes. |
@@ -77,6 +78,7 @@ What works with which credentials:
 | **Editor worlds** | `worlds/<name>/` (`area.json` and `scenario.json` committed, the generated files git-ignored) | the map editor, or `osm-import --area` | playing a chosen part of the map; what is deployed |
 | **Dev** | `client/public/dev/` (git-ignored): 2816 m square around 63.83976, 20.31514 (Mariehem, Umeå), 121 tiles, ground every 1 m | `scripts/world-dev.sh` | quick to import, load and stream |
 | **Big** | `client/public/world.msgpack`, `tiles/`, `minimap.webp` (git-ignored): 8.6 km square, Backen to Nydala | `scripts/world.sh` | checking things at full scale |
+| **Proving ground** | `worlds/proving/` (`area.json` committed, the generated files git-ignored): 768 m square, 9 tiles, ground every 0.5 m | `scripts/proving-ground.sh` | trying vehicles and new things, away from the worlds that are played |
 | **Fixture** | `fixtures/world/` (committed): a small synthetic city | `--synthetic --out fixtures/world/world.msgpack` | server and client tests only |
 
 They never touch each other's files, and all of them share the download cache, which they only ever
@@ -102,6 +104,31 @@ cd client && VITE_WORLD_BASE=/dev/ npm run dev
 Flags after the script name go to the importer, and a later `--center`/`--half` wins, so
 `scripts/world-dev.sh --center 63.8225,20.235 --half 750` is a smaller world somewhere else, still in
 `client/public/dev/`.
+
+### The proving ground
+
+```sh
+scripts/proving-ground.sh             # generates the world if it is not there, then runs the server on it
+cd client && VITE_WORLD_BASE=/worlds/proving/ npm run dev
+```
+
+It takes the usual ports, so stop any other server and client first. `RAGNAROK_PARK=<kind>:<x>,<z>` in front
+of the script parks one more vehicle, and `--remake` generates the world anew. It is made up by
+`crates/osm-import/src/proving.rs`, with nothing downloaded, and comes out the same every time. There are no
+bots, traffic or police, since it has no `scenario.json`. Its `area.json` lists no tiles, so the map editor
+cannot generate over it.
+
+In metres from the crossing in the middle, x to the east and z to the south:
+
+| Area | Where | What |
+|---|---|---|
+| Start | x 40 to 100, z -22 | The spawn, and every tracked vehicle in a row from the west: a Strv 104 at the head of the first lane, a Strv S, another Strv 104, a Strf 90, a Strv 122 at the head of the second lane, a Pbv 302 and a Bv 206 |
+| Rough lane | x 40, northwards | Ripples 0.25 m high from z -50, bumps of 0.35 m under one track at a time from -105, humps of 1 m from -180, and a ditch 1 m deep at -260 |
+| Step lane | x 80, northwards | Steps of 0.3, 0.5 and 0.8 m at z -60, -105 and -150, and a side slope of 15° from -215 to -270 |
+| Hills | north-west | 10° at (-190, -130), 20° at (-120, -280) and 30° at (-285, -285), the highest 25 m |
+| Wood | x 130 to 370, z -370 to -40 | About 1,600 trees |
+| Village | along z 130, x 80 to 215 | A street with eight houses, their gardens and fences |
+| Free field | x -260 to -60, z 60 to 260 | Flat, empty and fenced in: the place to put new things |
 
 ### Painting a world in the map editor
 

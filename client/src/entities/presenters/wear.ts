@@ -1,22 +1,29 @@
 import { Vector3, type Node } from '@ragnarok/engine'
-import { DAMAGE_TURRET, FLAG_WRECKED, TURRET_GONE } from '@/net/codec'
-import { GONE, PART_ENGINE, PART_LEG_LEFT, PART_LEG_RIGHT, PART_TAIL_ROTOR, PART_WING_LEFT, PART_WING_RIGHT, partState } from '@/sim/armor'
+import { DAMAGE_TURRET, DAMAGE_WHEELS_OFF, FLAG_WRECKED, TURRET_GONE } from '@/net/codec'
+import { GONE, PART_ENGINE, PART_LEG_LEFT, PART_LEG_RIGHT, PART_TAIL_ROTOR, PART_TRACK_LEFT, PART_WING_LEFT, PART_WING_RIGHT, partState } from '@/sim/armor'
 import { vehicleDef } from '@/sim/vehicles'
-import { WEAR } from '@/render/looks'
+import { lookOf, WEAR } from '@/render/looks'
 import { Bv206Model } from '@/render/bv206'
 import { CarModel, type VehicleModel } from '@/render/car'
+import { LaidTrack } from '@/render/laidtrack'
 import { PlaneModel } from '@/render/plane'
 import { RotorModel } from '@/render/rotor'
 import { SkuaModel } from '@/render/skua'
 import { TankModel } from '@/render/tank'
+import { throwNode } from '@/render/thrown'
 import { WalkerModel } from '@/render/walker'
 import type { Frame, Presenter } from '../presenter'
 import type { Entity } from '../units'
 import type { Sampled } from '../others'
-import type { VehicleWorld, Vehicles } from './vehicles'
+import type { Placed, VehicleWorld, Vehicles } from './vehicles'
 
 /** A vehicle with no motion on record. */
 const STILL = new Vector3()
+
+/** A tracked vehicle backing faster than this, m/s, has a track that is shot off run out ahead of it. */
+const BACKING = 0.5
+/** How far up the middle of a road wheel that was thrown off comes to rest, metres: on its side or leaning. */
+const WHEEL_REST = 0.25
 
 /** What comes off a vehicle when it goes up, and how hard (`looks::wear::WRECK_*`). */
 const { wreckPieces: WRECK_PIECES, wreckOut: WRECK_OUT, wreckUp: WRECK_UP, wreckSpin: WRECK_SPIN } = WEAR
@@ -48,7 +55,8 @@ function wreckPieces(model: VehicleModel): Node[] {
 /**
  * What a vehicle's hurts look like (`damage`, and `flags` once it is a wreck): a car's dents, cracks, parts coming off and burnt paint,
  * a tank's turret thrown clear when it is shot off, and a plane's wing, a walker's leg or a helicopter's
- * tail rotor torn away when it is gone, each put back when it is repaired. When it goes up, every piece
+ * tail rotor torn away when it is gone, each put back when it is repaired. A track that is broken runs off its wheels
+ * and is left lying on the ground until it is mended, and the road wheels hit with it are thrown off. When it goes up, every piece
  * still on it (`WRECK_PIECES`: turrets, wings, propellers, rotors, legs, doors and wheels; every part of a
  * Skua) is blown clear at once, and put back when it is renewed.
  */
@@ -59,6 +67,8 @@ export class Wear implements Presenter<Frame> {
   private readonly lost = new Map<number, Set<string>>()
   /** The nodes each wrecked vehicle had blown off when it went up, to put back when it is renewed. */
   private readonly blown = new Map<number, Set<string>>()
+  /** The tracks off each tracked vehicle, left then right: whether each is, and what of it lies on the ground. */
+  private readonly trackless = new Map<number, { model: VehicleModel; sides: { off: boolean; laid: LaidTrack[] }[] }>()
 
   constructor(private readonly world: VehicleWorld, private readonly vehicles: Vehicles) {}
 
@@ -88,6 +98,7 @@ export class Wear implements Presenter<Frame> {
       if (wrecked || (vehicleDef(placed.kind).shedsTurret && placed.damage[DAMAGE_TURRET] === TURRET_GONE)) this.shedTurret(id)
       else if (this.shed.delete(id)) model.setTurret(true)
     }
+    if (model instanceof TankModel || model instanceof Bv206Model) this.runningGear(id, model, placed, frame.dt)
     if (wrecked) this.blowApart(id, model)
     else this.putBack(id, model)
     const blown = this.blown.get(id)
@@ -109,6 +120,52 @@ export class Wear implements Presenter<Frame> {
     this.shed.delete(id)
     this.lost.delete(id)
     this.blown.delete(id)
+    this.gather(id)
+  }
+
+  /**
+   * Takes off the tracks vehicle `id` has lost and the road wheels that went with them, and puts them back once
+   * they are mended. A track lost while the vehicle is in sight is left lying where it came off, and a wheel is thrown.
+   */
+  private runningGear(id: number, model: TankModel | Bv206Model, placed: Placed, dt: number) {
+    let known = this.trackless.get(id)
+    const seen = known?.model === model
+    if (!known || !seen) {
+      this.gather(id)
+      this.trackless.set(id, (known = { model, sides: [{ off: false, laid: [] }, { off: false, laid: [] }] }))
+    }
+    const fx = this.vehicles.fx(id)
+    const look = lookOf(placed.kind).tracks
+    known.sides.forEach((side, index) => {
+      const off = partState(placed.damage, PART_TRACK_LEFT + index) === GONE
+      if (off && !side.off && seen && look) {
+        model.root.updateMatrixWorld(true)
+        const speed = fx?.forwardSpeed ?? 0
+        model.running.forEach((gear, car) => {
+          const track = gear.trackOf(index)
+          // Behind it, or ahead of one that backs; clear of its other car on one built of two.
+          const behind = model.running.length > 1 ? car > 0 : speed > -BACKING
+          if (track) side.laid.push(new LaidTrack(this.world.root, track.part, track.mesh, look, speed, behind ? 1 : -1, this.world.fx().groundAt))
+        })
+        this.world.sounds.turretOff([placed.x, placed.y, placed.z])
+      }
+      if (!off) for (const laid of side.laid.splice(0)) laid.dispose()
+      side.off = off
+      let wheels = placed.damage[DAMAGE_WHEELS_OFF + index] ?? 0
+      for (const gear of model.running) {
+        for (const wheel of gear.setOff(index, off, wheels & ((1 << gear.roadWheels) - 1))) {
+          if (seen) throwNode(model.root, wheel, this.world.debris, { away: new Vector3(index === 0 ? -1 : 1, 0.6, 0), velocity: fx?.velocity ?? STILL, rest: WHEEL_REST })
+        }
+        wheels >>= gear.roadWheels
+      }
+      for (const laid of side.laid) laid.update(dt)
+    })
+  }
+
+  /** Takes away the tracks vehicle `id` has left on the ground. */
+  private gather(id: number) {
+    for (const { laid } of this.trackless.get(id)?.sides ?? []) for (const track of laid) track.dispose()
+    this.trackless.delete(id)
   }
 
   /** Blows vehicle `id` apart as it goes up, once: each of its `wreckPieces` still on it is thrown clear, out from its middle and up. */

@@ -13,12 +13,15 @@ pub const TANK_WHEEL_RADIUS: f32 = 0.45;
 pub const TANK_TRACK_HALF: f32 = 1.4;
 /// Z of the three axles, front first.
 pub const TANK_AXLES_Z: [f32; 3] = [-2.6, 0.0, 2.6];
+/// Z of the road wheels the model draws on either side, front first, metres.
+pub const TANK_WHEELS_Z: [f32; 6] = [-2.275, -1.405, -0.41, 0.465, 1.395, 2.275];
 /// Where the hull's centre settles over flat ground, metres: measured by `scripted_drive_matches_fixture`.
 /// A whole number of centimetres, as a snapshot carries it: a settled tank's prediction then starts
 /// from where the server has it.
 pub const TANK_RIDE_HEIGHT: f32 = 1.13;
 pub const TANK_HARD_POINT_Y: f32 = -0.3;
-pub const TANK_SUSPENSION_REST: f32 = 0.44;
+/// It sinks 18 cm into its soft springs (`Springs::TANK`) under its own weight.
+pub const TANK_SUSPENSION_REST: f32 = 0.5576;
 pub const TANK_MAX_SPEED: f32 = 12.0;
 /// Yaw rate at full stick, rad/s.
 pub const TANK_TURN_RATE: f32 = 1.1;
@@ -94,8 +97,8 @@ const ARMOR: Armor = Armor {
     // The engine at the back with the fuel ahead of it, the gearbox in the nose, the rounds racked
     // along the right of the fighting compartment, the driver front left and the gunner in the turret.
     modules: &[
-        Module::new(Part::TrackLeft, [-1.4, -0.3, 0.0], [0.3, 0.33, 3.8], 60),
-        Module::new(Part::TrackRight, [1.4, -0.3, 0.0], [0.3, 0.33, 3.8], 60),
+        Module::new(Part::TrackLeft, [-1.4, -0.3, 0.0], [0.3, 0.33, 3.8], 60).over(&TANK_WHEELS_Z),
+        Module::new(Part::TrackRight, [1.4, -0.3, 0.0], [0.3, 0.33, 3.8], 60).over(&TANK_WHEELS_Z),
         Module::new(Part::Engine, [0.0, 0.0, 2.6], [1.0, 0.45, 0.9], 90),
         Module::new(Part::Fuel, [0.0, -0.3, 1.5], [1.1, 0.25, 0.3], 60),
         Module::new(Part::Transmission, [0.0, -0.2, -3.0], [0.9, 0.3, 0.35], 90),
@@ -160,7 +163,7 @@ pub(super) const TANK: VehicleDef = VehicleDef {
         swim: None,
         bow: 0.0,
         profile: PROFILE,
-        springs: Springs::FIRM,
+        springs: Springs::TANK,
         airframe: None,
         rotor: None,
         gait: None,
@@ -177,6 +180,10 @@ pub(super) const TANK: VehicleDef = VehicleDef {
     folds: NO_FOLD,
 };
 
+/// How fast the cannon tips the hull back when it fires, rad/s: its nose or its side comes up about 4 degrees, and it
+/// is still again within two seconds. Faster across the hull, which is half as wide as it is long and swings back sooner.
+const TANK_SHOT_ROCK: [f32; 2] = [0.7, 1.1];
+
 /// The cannon, then the roof gun, which reads the turret's yaw as of this tick, then the smoke
 /// dischargers on the turret's cheeks.
 const MOUNTS: &[MountDef] = &[
@@ -189,11 +196,12 @@ const MOUNTS: &[MountDef] = &[
         cooldown: SHELL_COOLDOWN_TICKS,
         spread: 0.0,
         recoil: SHELL_RECOIL,
+        rock: TANK_SHOT_ROCK,
         heat: 0.0,
         ammo: None,
         needs: &[Need::Turret, Need::Breech],
         show: Show::Turret,
-        eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
+        eye: Some(Eye { back: TANK_AIM_BACK, up: GUNNER_UP, inside: None }),
         sight: true,
         stand_in: Some(0),
     },
@@ -206,6 +214,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: TANK_MG_COOLDOWN_TICKS,
         spread: TANK_MG_SPREAD,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: TANK_MG_HEAT,
         ammo: None,
         needs: &[Need::Turret],

@@ -220,6 +220,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: ION_GUN_COOLDOWN_TICKS,
     spread: ION_GUN_SPREAD,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: ION_GUN_HEAT,
     ammo: None,
     needs: &[],

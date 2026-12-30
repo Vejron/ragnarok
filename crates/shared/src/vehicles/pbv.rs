@@ -18,10 +18,13 @@ pub const PBV_TRACK_HALF: f32 = 1.24;
 /// Z of the three axles, front first, metres: set well out towards the ends of the hull, so that its
 /// tail stays off the ground on a steep climb.
 pub const PBV_AXLES_Z: [f32; 3] = [-2.0, 0.0, 2.0];
+/// Z of the road wheels the model draws on either side, front first, metres.
+pub const PBV_WHEELS_Z: [f32; 5] = [-1.62, -0.88, -0.13, 0.62, 1.36];
 /// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const PBV_RIDE_HEIGHT: f32 = 1.1;
 pub const PBV_HARD_POINT_Y: f32 = -0.3;
-pub const PBV_SUSPENSION_REST: f32 = 0.44;
+/// It sinks 12 cm into its springs (`Springs::SHORT_TANK`) under its own weight.
+pub const PBV_SUSPENSION_REST: f32 = 0.4935;
 /// Top speed on the flat, m/s (66 km/h).
 pub const PBV_MAX_SPEED: f32 = 18.3;
 /// Yaw rate at full stick, rad/s.
@@ -90,8 +93,8 @@ const ARMOR: Armor = Armor {
     // the engine under the floor behind them, the rounds beside the gunner, fuel under the floor at the
     // back, and the troops on benches there.
     modules: &[
-        Module::new(Part::TrackLeft, [-1.24, -0.4, 0.0], [0.2, 0.3, 2.675], 45),
-        Module::new(Part::TrackRight, [1.24, -0.4, 0.0], [0.2, 0.3, 2.675], 45),
+        Module::new(Part::TrackLeft, [-1.24, -0.4, 0.0], [0.2, 0.3, 2.675], 45).over(&PBV_WHEELS_Z),
+        Module::new(Part::TrackRight, [1.24, -0.4, 0.0], [0.2, 0.3, 2.675], 45).over(&PBV_WHEELS_Z),
         Module::new(Part::Engine, [0.3, -0.35, -0.3], [0.6, 0.3, 0.7], 70),
         Module::new(Part::Transmission, [0.0, -0.2, -2.15], [0.85, 0.25, 0.2], 70),
         Module::new(Part::Fuel, [0.0, -0.5, 1.4], [0.9, 0.15, 0.5], 45),
@@ -157,7 +160,7 @@ pub(super) const PBV: VehicleDef = VehicleDef {
         swim: Some(Swim { draft: PBV_DRAFT, speed: PBV_SWIM_SPEED, thrust: PBV_SWIM_THRUST, turn: PBV_SWIM_TURN }),
         bow: 0.0,
         profile: PROFILE,
-        springs: Springs::FIRM,
+        springs: Springs::SHORT_TANK,
         airframe: None,
         rotor: None,
         gait: None,
@@ -184,11 +187,12 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: PBV_CANNON_COOLDOWN_TICKS,
     spread: PBV_CANNON_SPREAD,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: PBV_CANNON_HEAT,
     ammo: None,
     needs: &[Need::Turret, Need::Breech],
     show: Show::Turret,
-    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
+    eye: Some(Eye { back: TANK_AIM_BACK, up: GUNNER_UP, inside: None }),
     sight: true,
     stand_in: Some(0),
 }];

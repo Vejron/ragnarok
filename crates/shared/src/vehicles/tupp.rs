@@ -132,6 +132,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: TUPP_LASER_HIT_TICKS,
     spread: 0.0,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: 0.0,
     ammo: None,
     needs: &[Need::Upright],

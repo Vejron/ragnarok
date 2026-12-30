@@ -742,9 +742,12 @@ pub const SMOKE_CANISTER_RADIUS: f32 = 0.08;
 /// Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
 /// this far above that, looking along the look. The middle of the screen is that ray, and the server
 /// points the gun at what the ray meets (`MountDef::eye`), so a round goes where the reticle is.
-/// A gunner's: a tank's, an RG-32's, a helicopter's nose gun, a plane's rear gun, a Pak's.
+/// A gunner's: an RG-32's, a helicopter's nose gun, a plane's rear gun, a Pak's.
 pub const GUNNER_BACK: f32 = 6.5;
 pub const GUNNER_UP: f32 = 2.6;
+/// Behind the turret's gun of a tank or a tracked carrier, as high as any gunner's, the driver's view too when they
+/// are alone: far enough back that a look from the side shows the road wheels and the tracks.
+pub const TANK_AIM_BACK: f32 = 10.0;
 /// Over the shoulder of the gunner on a tank's roof.
 pub const ROOF_AIM_BACK: f32 = 3.5;
 pub const ROOF_AIM_UP: f32 = 1.2;

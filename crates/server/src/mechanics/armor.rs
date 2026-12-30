@@ -24,7 +24,7 @@ use sim::Strike;
 use shared::armor::{Box3, Module, PARTS, Part, PenKind, State, Zone, pack};
 use shared::consts::*;
 use shared::mounts::Need;
-use shared::protocol::{ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_TURRET, DAMAGE_WHEELS, HullMark, MARK_GLANCE, MARK_HEAVY, MARK_HOLE, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, ShotEvent, TURRET_GONE, WEAPON_TURRET, WEAPON_WRECK, WHEEL_GONE};
+use shared::protocol::{ARMOR_BLOCKED, ARMOR_PIERCED, ARMOR_RICOCHET, ARMOR_SLIT, BURNING, DAMAGE_FIRE, DAMAGE_PARTS, DAMAGE_TURRET, DAMAGE_WHEELS, DAMAGE_WHEELS_OFF, HullMark, MARK_GLANCE, MARK_HEAVY, MARK_HOLE, MARK_PIERCED, MARK_SCUFF, MARK_VITAL, ShotEvent, TURRET_GONE, WEAPON_TURRET, WEAPON_WRECK, WHEEL_GONE};
 use shared::quant::{to_cm, to_cm_i16};
 use shared::vehicles::{Role, vehicle_def};
 
@@ -304,6 +304,11 @@ const TRACK_SPLASH_SHARE: f32 = 0.5;
 /// A shell that strikes a track does it this, plus this much per mm of its calibre, beyond its burst.
 const TRACK_HIT: f32 = 20.0;
 const TRACK_PER_CALIBRE: f32 = 0.5;
+/// The shell that breaks a track where it strikes it, and any that strikes it there afterwards, takes off the
+/// nearest road wheel still on within this many metres along the hull; one of at least `BIG_CALIBRE` mm, a
+/// tank gun's, the nearest two: both, when it lands between them.
+const WHEEL_REACH: f32 = 0.7;
+const BIG_CALIBRE: f32 = 75.0;
 /// Burning fuel takes one health every this many ticks.
 const BURN_EVERY: u32 = 10;
 
@@ -427,6 +432,14 @@ pub fn sync_parts(world: &mut World, vid: u32) {
     vehicle.damage[DAMAGE_PARTS] = low;
     vehicle.damage[DAMAGE_PARTS + 1] = high;
     vehicle.damage[DAMAGE_FIRE] = if burning { BURNING } else { 0 };
+    // A track that is put back on goes on over all its wheels.
+    for module in armor.modules {
+        if let (Some(off), Some(part)) = (track_slot(module.part), module.part.slot())
+            && vehicle.parts[part] > 0
+        {
+            vehicle.damage[off] = 0;
+        }
+    }
 }
 
 /// Takes `amount` off part `slot` of vehicle `vid`. A part that is finished off does what it does:
@@ -539,7 +552,32 @@ pub fn on_outside(world: &mut World, vid: u32, at: [f32; 3], calibre: f32, damag
         }
     }
     done.add(track_splash(world, vid, at, damage, attacker, except));
+    wheels_off(world, vid, at, calibre);
     done
+}
+
+/// The road wheels a shell of `calibre` that struck vehicle `vid` at `at` (the hull frame) takes off with the
+/// track it struck, if that is broken: `WHEEL_REACH`.
+fn wheels_off(world: &mut World, vid: u32, at: [f32; 3], calibre: f32) {
+    let Some(mut vehicle) = world.entities.get_mut::<Vehicle>(vid) else { return };
+    for module in vehicle_def(vehicle.kind).armor.modules.iter().filter(|module| !module.wheels.is_empty() && module.at.holds(at, 0.15)) {
+        let Some(slot) = track_slot(module.part).filter(|_| module.part.slot().is_some_and(|slot| vehicle.parts[slot] == 0)) else { continue };
+        for _ in 0..if calibre >= BIG_CALIBRE { 2 } else { 1 } {
+            let gap = |wheel: usize| (module.wheels[wheel] - at[2]).abs();
+            let on = (0..module.wheels.len()).filter(|wheel| vehicle.damage[slot] & (1 << wheel) == 0 && gap(*wheel) <= WHEEL_REACH);
+            let Some(wheel) = on.min_by(|&a, &b| gap(a).total_cmp(&gap(b))) else { break };
+            vehicle.damage[slot] |= 1 << wheel;
+        }
+    }
+}
+
+/// Which slot of a vehicle's damage has the road wheels off under track `part` (`DAMAGE_WHEELS_OFF`).
+fn track_slot(part: Part) -> Option<usize> {
+    match part {
+        Part::TrackLeft => Some(DAMAGE_WHEELS_OFF),
+        Part::TrackRight => Some(DAMAGE_WHEELS_OFF + 1),
+        _ => None,
+    }
 }
 
 /// A round of any calibre that struck vehicle `vid` at world point `point` for `damage`: a frail part

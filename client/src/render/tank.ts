@@ -5,7 +5,7 @@ import { MATTE, litMaterial } from './lit'
 import { boxCustom, boxUvs, camoTexture } from './camo'
 import { markCreases, weatherVehicle } from './creases'
 import { RunningGear } from './runninggear'
-import { KIND_TANK, TANK_TRACK_HALF } from '@/sim/consts'
+import { KIND_TANK, TANK_RIDE_HEIGHT, TANK_TRACK_HALF, TANK_WHEEL_RADIUS } from '@/sim/consts'
 import type { Pintle, Turret } from '@/entities/units'
 import type { VehicleModel } from './car'
 import { assetUrl } from '@/assets'
@@ -25,11 +25,15 @@ export interface TankLayout {
   wheelRadius: number
   trackHalf: number
   surface?: Surface
+  /** How high in the hull's frame the physics has a road wheel's middle on flat ground, for a kind whose wheels are drawn riding their springs. */
+  settled?: number
 }
 
 /** What its surface is baked into: plain until it has loaded. */
 export const TANK_SURFACE = plainSurface()
-const TANK_LAYOUT: TankLayout = { kind: KIND_TANK, wheelRadius: WHEEL_RADIUS, trackHalf: TANK_TRACK_HALF, surface: TANK_SURFACE }
+const TANK_LAYOUT: TankLayout = { kind: KIND_TANK, wheelRadius: WHEEL_RADIUS, trackHalf: TANK_TRACK_HALF, surface: TANK_SURFACE, settled: TANK_WHEEL_RADIUS - TANK_RIDE_HEIGHT }
+
+const NO_HUBS = new Float32Array(0)
 
 let asset: Node | null = null
 
@@ -94,6 +98,8 @@ export class TankModel implements VehicleModel {
   private readonly roofMount: Node | null
   private readonly roofGun: Node | null
   private readonly gear: RunningGear
+  /** What it runs on, one for each of its cars, front first. */
+  readonly running: readonly RunningGear[]
   private readonly paint: Material
   /** This tank's own copies of the model's other lit materials, weathered as it is. */
   private readonly worn: Material[]
@@ -121,7 +127,8 @@ export class TankModel implements VehicleModel {
     this.gunRest = this.gun.position.z
     this.roofMount = model.getObjectByName('mg') ?? null
     this.roofGun = model.getObjectByName('mg_gun') ?? null
-    this.gear = new RunningGear(model, look.tracks, layout.wheelRadius, layout.trackHalf)
+    this.gear = new RunningGear(model, look.tracks, layout.wheelRadius, layout.trackHalf, '', layout.settled)
+    this.running = [this.gear]
   }
 
   /**
@@ -150,6 +157,16 @@ export class TankModel implements VehicleModel {
   /** Draws its wheels for an eye `metres` off (`RunningGear.setDistance`). */
   setDistance(metres: number) {
     this.gear.setDistance(metres)
+  }
+
+  /** Where its road wheels are, to read their springs under; empty for one whose wheels are not drawn on them, or too far off to see it. */
+  get hubPoints(): Float32Array {
+    return this.gear.rides ? this.gear.hubPoints : NO_HUBS
+  }
+
+  /** Lets its road wheels ride their springs, and its tracks with them (`RunningGear.setHeights`). */
+  setHeights(heights: ArrayLike<number> | null, dt: number) {
+    this.gear.setHeights(heights, dt)
   }
 
   /** Points the roof gun: its angles are from the turret. */

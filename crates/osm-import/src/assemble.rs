@@ -610,7 +610,7 @@ fn push_triangles(mesh: &mut CollisionMesh, shared: &mut HashMap<[i32; 3], u32>,
 /// tracks on them; `unmarked` are the decks with no road of their own
 /// or a road that is drawn already, and are built like road bridges, but draw no road. No rocks or shrubs are made up inside `mapped`, an orienteering map's outline.
 #[allow(clippy::too_many_arguments)]
-fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collections::BTreeSet<(u16, u16)>>, buildings: Vec<Footprint>, roads: Vec<(Vec<P>, f64, u8)>, paints: &[Lanes], strips: usize, bridges: Vec<(Vec<P>, f64, u8, Pylons, Deck)>, rails: Vec<(Vec<P>, f64, u8)>, unmarked: Vec<(Vec<P>, f64, u8, Pylons, Deck)>, railway: Railway, ski: Vec<Vec<P>>, covers: Vec<(u8, Vec<Vec<P>>)>, trees: Vec<(P, u8, f64, f64, bool)>, mapped: &[P], ground: Ground, water: Placed) -> Built {
+pub(crate) fn assemble(frame: Frame, half: f64, tile_size: f64, mask: Option<&std::collections::BTreeSet<(u16, u16)>>, buildings: Vec<Footprint>, roads: Vec<(Vec<P>, f64, u8)>, paints: &[Lanes], strips: usize, bridges: Vec<(Vec<P>, f64, u8, Pylons, Deck)>, rails: Vec<(Vec<P>, f64, u8)>, unmarked: Vec<(Vec<P>, f64, u8, Pylons, Deck)>, railway: Railway, ski: Vec<Vec<P>>, covers: Vec<(u8, Vec<Vec<P>>)>, trees: Vec<(P, u8, f64, f64, bool)>, mapped: &[P], ground: Ground, water: Placed) -> Built {
     let inner = half - EDGE_MARGIN;
     let mut manifest = Manifest {
         version: WORLD_VERSION,
@@ -2814,7 +2814,7 @@ fn every(points: &[[i32; 2]], step: f32) -> Vec<[i32; 2]> {
 /// each deck's line and width, `bridge::flush_top`). A guard rail is cut where its foot would drop
 /// more steeply than any road climbs (`GUARDRAIL_STEEPEST`): it would be down in a cutting with no
 /// deck over it.
-fn lay_lines(built: &mut Built, lines: &[(u8, Vec<P>)], decks: &[(Vec<P>, f64)], half: f64, tile_size: f64, ground: &Ground) {
+pub(crate) fn lay_lines(built: &mut Built, lines: &[(u8, Vec<P>)], decks: &[(Vec<P>, f64)], half: f64, tile_size: f64, ground: &Ground) {
     let inner = half - EDGE_MARGIN;
     let Built { manifest, tiles, .. } = built;
     let foot = |x: f64, z: f64| {

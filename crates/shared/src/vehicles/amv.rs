@@ -196,6 +196,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: AMV_COOLDOWN_TICKS,
     spread: 0.0,
     recoil: AMV_RECOIL,
+    rock: MountDef::STEADY,
     heat: 0.0,
     ammo: Some(Ammo { full: AMV_ROUNDS, refill: Refill::Reload(AMV_RELOAD_TICKS) }),
     needs: &[Need::Breech],

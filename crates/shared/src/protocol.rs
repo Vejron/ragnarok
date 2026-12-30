@@ -797,15 +797,19 @@ impl InputFrame {
 }
 
 /// Indices into a vehicle's damage: the four sides of the body, then the wheels front left,
-/// front right, rear left, rear right (a tank's and a helicopter's wheels are never hurt).
+/// front right, rear left, rear right (a helicopter's wheels are never hurt, and a tracked kind's have
+/// `DAMAGE_WHEELS_OFF`).
 pub const DAMAGE_FRONT: usize = 0;
 pub const DAMAGE_REAR: usize = 1;
 pub const DAMAGE_LEFT: usize = 2;
 pub const DAMAGE_RIGHT: usize = 3;
 pub const DAMAGE_WHEELS: usize = 4;
-/// A tank's slot 4 (its wheels are never hurt): `TURRET_GONE` once the turret has been shot off.
+/// A tank's slot 4: `TURRET_GONE` once the turret has been shot off.
 pub const DAMAGE_TURRET: usize = 4;
 pub const TURRET_GONE: u8 = 255;
+/// Slots 5 and 6 of a tracked kind: which road wheels have been shot off under its left track and its
+/// right, a bit each, the front one lowest (`armor::Module::wheels`). None is off while its track is on.
+pub const DAMAGE_WHEELS_OFF: usize = 5;
 /// Slots 8 and 9, after a car's wheels: the state of each of a vehicle's parts, engine to fuel, two
 /// bits each (`armor::pack`).
 pub const DAMAGE_PARTS: usize = 8;

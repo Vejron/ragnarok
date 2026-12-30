@@ -40,7 +40,7 @@ from mathutils import Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import MATERIALS, Part, arg, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
+from common import MATERIALS, Part, arg, export, fit_sprocket, material, track, track_loops, track_points, tracked_preview, tracked_wheels
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = arg("--out", os.path.normpath(os.path.join(HERE, "../../client/public/models/strvs.glb")))
@@ -143,7 +143,7 @@ track_objects = []
 # The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
 track_wheels, SPROCKET_TEETH, TRACK_LINKS = fit_sprocket([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], 0, TRACK_THICKNESS, TRACK_PITCH)
 SPROCKET = track_wheels[0]
-track_outer, track_inner = track_loops(track_wheels, TRACK_THICKNESS)
+track_outer, track_inner = track_points(*track_loops(track_wheels, TRACK_THICKNESS), ROAD_WHEELS)
 for side in (-1, 1):
     # The sponson over the track, flush with the track's outer edge, and the flotation screen's lip along its top.
     x0, x1 = sorted((side * (BODY_HALF - 0.08), side * HALF_WIDTH))

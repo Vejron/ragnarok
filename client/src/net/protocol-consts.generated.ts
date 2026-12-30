@@ -438,7 +438,8 @@ export const PROJECTILE_TORPEDO = 18
 
 /**
  * Indices into a vehicle's damage: the four sides of the body, then the wheels front left,
- * front right, rear left, rear right (a tank's and a helicopter's wheels are never hurt).
+ * front right, rear left, rear right (a helicopter's wheels are never hurt, and a tracked kind's have
+ * `DAMAGE_WHEELS_OFF`).
  */
 export const DAMAGE_FRONT = 0
 export const DAMAGE_REAR = 1
@@ -446,9 +447,15 @@ export const DAMAGE_LEFT = 2
 export const DAMAGE_RIGHT = 3
 export const DAMAGE_WHEELS = 4
 
-/** A tank's slot 4 (its wheels are never hurt): `TURRET_GONE` once the turret has been shot off. */
+/** A tank's slot 4: `TURRET_GONE` once the turret has been shot off. */
 export const DAMAGE_TURRET = 4
 export const TURRET_GONE = 255
+
+/**
+ * Slots 5 and 6 of a tracked kind: which road wheels have been shot off under its left track and its
+ * right, a bit each, the front one lowest (`armor::Module::wheels`). None is off while its track is on.
+ */
+export const DAMAGE_WHEELS_OFF = 5
 
 /**
  * Slots 8 and 9, after a car's wheels: the state of each of a vehicle's parts, engine to fuel, two

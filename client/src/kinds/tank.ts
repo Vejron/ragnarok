@@ -3,7 +3,7 @@
 import { KIND_TANK } from '@/net/codec'
 import { loadTankModel, TankModel } from '@/render/tank'
 import { TANK_DISTANCE } from '@/render/scene'
-import { SHELL_COOLDOWN_TICKS, TANK_BARREL_MAX, TANK_HALF_EXTENTS, TANK_TRACK_HALF, TANK_BARREL_MIN, TANK_MG_PITCH_MAX, TANK_MG_PITCH_MIN, TANK_MG_YAW_LIMIT } from '@/sim/consts'
+import { GUNNER_UP, SHELL_COOLDOWN_TICKS, TANK_AIM_BACK, TANK_BARREL_MAX, TANK_HALF_EXTENTS, TANK_TRACK_HALF, TANK_BARREL_MIN, TANK_MG_PITCH_MAX, TANK_MG_PITCH_MIN, TANK_MG_YAW_LIMIT } from '@/sim/consts'
 import { TRACK_WHEELS } from '@/sim/slip'
 import { DRIVE, type VehicleKind } from './kind'
 
@@ -16,7 +16,7 @@ export const TANK: VehicleKind = {
     reload: SHELL_COOLDOWN_TICKS,
     seats: [
       { rig: DRIVE, role: 'driver', board: 'E: drive the tank', chase: true, standIn: 1, gauges: ['boost'] },
-      { rig: { name: 'gun', hull: [Math.PI, TANK_BARREL_MIN, TANK_BARREL_MAX] }, role: 'gunner', board: 'E: man the gun', sight: true, gauges: ['ammo'] },
+      { rig: { name: 'gun', hull: [Math.PI, TANK_BARREL_MIN, TANK_BARREL_MAX], eye: [TANK_AIM_BACK, GUNNER_UP] }, role: 'gunner', board: 'E: man the gun', sight: true, gauges: ['ammo'] },
       { rig: { name: 'pintle', limit: TANK_MG_YAW_LIMIT, pitch: [TANK_MG_PITCH_MIN, TANK_MG_PITCH_MAX] }, role: 'roofgunner', board: 'E: man the machine gun', gauges: ['pintle'] },
     ],
   },

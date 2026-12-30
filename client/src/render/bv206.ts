@@ -1,6 +1,6 @@
 import { Group, Mesh, Quaternion, Vector3, type Material, type Node } from '@ragnarok/engine'
 import { assetUrl } from '@/assets'
-import { BV206_BEND, BV206_JOINT, BV206_TRACK_HALF, KIND_BV206 } from '@/sim/consts'
+import { BV206_BEND, BV206_JOINT, BV206_REAR_AT, BV206_RIDE_HEIGHT, BV206_TRACK_HALF, BV206_WHEEL_RADIUS, KIND_BV206 } from '@/sim/consts'
 import type { Turn } from '@/sim/rear'
 import { vehicleDef } from '@/sim/vehicles'
 import type { VehicleModel } from './car'
@@ -17,6 +17,8 @@ export const BV206_MODEL_URL = assetUrl('models/bv206.glb')
 
 /** Radius of the road wheels in the model (`WHEEL_RADIUS` in build_bv206.py). */
 const WHEEL_RADIUS = 0.19
+/** How high in its car's frame the physics has a road wheel's middle on flat ground, metres. */
+const SETTLED = BV206_WHEEL_RADIUS - BV206_RIDE_HEIGHT
 /** How solid its windows are, 0..1 (`models::seen_through` on the Quest). */
 const GLASS_OPACITY = 0.35
 
@@ -43,7 +45,7 @@ export async function loadBv206Model(url = BV206_MODEL_URL) {
 /**
  * The Bv 206: two cars on tracks with a joint between them. The rear one is the node `rear`, whose
  * origin is the joint, so turning that node bends the vehicle; each car's wheels and tracks roll with
- * its own movement. Both are hollow, and whoever is aboard shows through the windows (`Riders`); its
+ * its own movement, and ride the ground under it. Both are hollow, and whoever is aboard shows through the windows (`Riders`); its
  * front doors and the ward's back door swing on their hinges.
  */
 export class Bv206Model implements VehicleModel {
@@ -57,6 +59,10 @@ export class Bv206Model implements VehicleModel {
   readonly dash: Dash
   private readonly paint: Material
   private readonly gear: { front: RunningGear; rear: RunningGear }
+  /** What it runs on, one for each of its cars, front first. */
+  readonly running: readonly RunningGear[]
+  /** Where each car's road wheels are, `x` then `z` in that car's own frame, to read their springs under (`Motor.wheelHeights`). */
+  readonly hubPoints: { front: Float32Array; rear: Float32Array }
   private readonly at = new Vector3()
 
   constructor(id: number) {
@@ -71,7 +77,12 @@ export class Bv206Model implements VehicleModel {
     this.dash = new Dash(this.root, BV206_BEND)
     this.doors = new HungDoors(this.root, model, vehicleDef(KIND_BV206).doors)
     const { tracks } = lookOf(KIND_BV206)
-    this.gear = { front: new RunningGear(model, tracks, WHEEL_RADIUS, BV206_TRACK_HALF), rear: new RunningGear(model, tracks, WHEEL_RADIUS, BV206_TRACK_HALF, 'rear_') }
+    const gear = (prefix: string) => new RunningGear(model, tracks, WHEEL_RADIUS, BV206_TRACK_HALF, prefix, SETTLED)
+    this.gear = { front: gear(''), rear: gear('rear_') }
+    this.running = [this.gear.front, this.gear.rear]
+    // The rear car's nodes are placed from the joint, and its springs from its own middle.
+    const behind = BV206_REAR_AT[2] - BV206_JOINT[2]
+    this.hubPoints = { front: this.gear.front.hubPoints, rear: this.gear.rear.hubPoints.map((at, index) => (index % 2 ? at - behind : at)) }
   }
 
   /** Bends it at the joint: how its rear car is turned against the front one. Set before `update`. */
@@ -96,6 +107,16 @@ export class Bv206Model implements VehicleModel {
   setDistance(metres: number) {
     this.gear.front.setDistance(metres)
     this.gear.rear.setDistance(metres)
+  }
+
+  /** Whether its wheels are drawn on their springs, near enough to see. */
+  get rides() {
+    return this.gear.front.rides
+  }
+
+  /** Lets the road wheels of one of its cars ride their springs, and its tracks with them (`RunningGear.setHeights`). */
+  setHeights(car: 'front' | 'rear', heights: ArrayLike<number> | null, dt: number) {
+    this.gear[car].setHeights(heights, dt)
   }
 
   /** Frees what this one owns; the model's geometry and other materials are shared by every Bv 206. */

@@ -178,7 +178,7 @@ function frontLamps(model: Node): Vector3 | null {
  * of the way to where its spring has it. Short enough to keep up with a kerb at speed, long enough
  * that a pose correction never jerks it.
  */
-const WHEEL_FOLLOW = 0.04
+export const WHEEL_FOLLOW = 0.04
 /** Bodies whose runners or track are not drawn on springs. */
 const RIGID: ReadonlySet<CarKind> = new Set(['snowmobile', 'snowracer'])
 

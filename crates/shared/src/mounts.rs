@@ -22,6 +22,9 @@ pub struct MountDef {
     pub spread: f32,
     /// How hard the hull is shoved back along the barrel when it fires (0 for not at all).
     pub recoil: f32,
+    /// How fast a round tips the hull back from where the barrel points, rad/s, so that it rocks on its springs:
+    /// fired along the hull, and across it (`STEADY` for one that is only shoved).
+    pub rock: [f32; 2],
     /// Heat a round puts in the barrels, of 255 at which they jam; 0 for a gun that never heats.
     pub heat: f32,
     /// What it carries, for a mount that can run out.
@@ -52,6 +55,11 @@ pub struct Eye {
     /// Where its gunner looks from in first person instead, in the hull frame, metres: a seat in a glass
     /// nose. `None` for the sight's eye over the pivot (`SIGHT_EYE_UP`).
     pub inside: Option<[f32; 3]>,
+}
+
+impl MountDef {
+    /// Firing it does not tip the hull (`rock`).
+    pub const STEADY: [f32; 2] = [0.0; 2];
 }
 
 /// How the occupant's look turns a mount. Yaw is relative to the hull, + turns left; pitch + is up.

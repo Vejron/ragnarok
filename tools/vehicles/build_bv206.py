@@ -59,7 +59,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import surface
 from body import Body, between, cut, section
-from common import MATERIALS, Shell, arg, argv, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
+from common import MATERIALS, Shell, arg, argv, export, fit_sprocket, material, track, track_loops, track_points, tracked_preview, tracked_wheels
 from surface import box_of, rounded
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -442,7 +442,7 @@ def running_gear(sprocket_y, origin, prefix="", parent=None):
     sprocket, idler = (y, SPROCKET_HEIGHT + z, SPROCKET_RADIUS), (y - IDLER_BACK, IDLER_HEIGHT + z, IDLER_RADIUS)
     # The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
     circles, teeth, links = fit_sprocket([sprocket, *((r, AXLE + z, WHEEL_RADIUS) for r in road), idler], 0, TRACK_THICKNESS, TRACK_PITCH)
-    outer, inner = track_loops(circles, TRACK_THICKNESS)
+    outer, inner = track_points(*track_loops(circles, TRACK_THICKNESS), road)
     tracks = [track(f"{prefix}track_{label}", outer, inner, side * TRACK_X, TRACK_WIDTH, DARK, links, parent=parent) for side, label in ((-1, "L"), (1, "R"))]
     return tracks + tracked_wheels(TRACK_X, AXLE + z, WHEEL_RADIUS, WHEEL_DEPTH, road, circles[0], idler, outer, links, TRACK_THICKNESS, teeth, DARK, WHEEL, METAL, prefix, parent, small=True, cog=AMBER)
 

@@ -237,6 +237,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: PLANE_REAR_COOLDOWN_TICKS,
         spread: PLANE_GUN_SPREAD,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: PLANE_REAR_HEAT,
         ammo: None,
         needs: &[],
@@ -254,6 +255,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: PE2_GUN_COOLDOWN_TICKS,
         spread: PBV_CANNON_SPREAD,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: PE2_GUN_HEAT,
         ammo: None,
         needs: &[],
@@ -271,6 +273,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: PE2_BOMB_COOLDOWN_TICKS,
         spread: 0.0,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: 0.0,
         ammo: Some(Ammo { full: PE2_BOMBS, refill: Refill::Regrow(PE2_BOMB_REGROW_TICKS) }),
         // The bombs only let go in the air, where they have room to fall clear.

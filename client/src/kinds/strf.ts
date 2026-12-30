@@ -3,7 +3,7 @@
 import { KIND_STRF } from '@/net/codec'
 import { STRF_DISTANCE } from '@/render/scene'
 import { loadStrfModel, StrfModel } from '@/render/strf'
-import { STRF_BARREL_MAX, STRF_BARREL_MIN, STRF_CANNON_COOLDOWN_TICKS, STRF_HALF_EXTENTS, STRF_TRACK_HALF } from '@/sim/consts'
+import { GUNNER_UP, TANK_AIM_BACK, STRF_BARREL_MAX, STRF_BARREL_MIN, STRF_CANNON_COOLDOWN_TICKS, STRF_HALF_EXTENTS, STRF_TRACK_HALF } from '@/sim/consts'
 import { STRF_TRACKS } from '@/sim/slip'
 import type { SeatView } from '@/seats'
 import { DRIVE, type VehicleKind } from './kind'
@@ -21,7 +21,7 @@ export const STRF: VehicleKind = {
     seats: [
       { rig: DRIVE, role: 'driver', board: 'E: drive the Strf 90', chase: true, standIn: 1, gauges: ['boost'] },
       // The turret turns all the way round; the gauges show the round loaded (AP or HE) and the barrel's heat.
-      { rig: { name: 'gun', hull: [Math.PI, STRF_BARREL_MIN, STRF_BARREL_MAX] }, role: 'gunner', board: 'E: man the cannon', sight: true, gauges: ['ammo', 'heat'] },
+      { rig: { name: 'gun', hull: [Math.PI, STRF_BARREL_MIN, STRF_BARREL_MAX], eye: [TANK_AIM_BACK, GUNNER_UP] }, role: 'gunner', board: 'E: man the cannon', sight: true, gauges: ['ammo', 'heat'] },
       TROOP,
       TROOP,
     ],

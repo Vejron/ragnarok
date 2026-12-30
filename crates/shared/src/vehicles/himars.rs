@@ -164,6 +164,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: HIMARS_COOLDOWN_TICKS,
     spread: 0.0,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: 0.0,
     ammo: Some(Ammo { full: HIMARS_ROCKETS, refill: Refill::Reload(HIMARS_RELOAD_TICKS) }),
     needs: &[Need::Breech],

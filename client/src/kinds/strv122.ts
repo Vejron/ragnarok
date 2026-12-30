@@ -3,7 +3,7 @@
 import { KIND_STRV122 } from '@/net/codec'
 import { loadStrv122Model, Strv122Model } from '@/render/strv122'
 import { STRV122_DISTANCE } from '@/render/scene'
-import { SHELL_COOLDOWN_TICKS, STRV122_BARREL_MAX, STRV122_BARREL_MIN, STRV122_HALF_EXTENTS, STRV122_MG_PITCH_MAX, STRV122_MG_PITCH_MIN, STRV122_MG_YAW_LIMIT, STRV122_TRACK_HALF } from '@/sim/consts'
+import { GUNNER_UP, SHELL_COOLDOWN_TICKS, TANK_AIM_BACK, STRV122_BARREL_MAX, STRV122_BARREL_MIN, STRV122_HALF_EXTENTS, STRV122_MG_PITCH_MAX, STRV122_MG_PITCH_MIN, STRV122_MG_YAW_LIMIT, STRV122_TRACK_HALF } from '@/sim/consts'
 import { STRV122_TRACKS } from '@/sim/slip'
 import { DRIVE, type VehicleKind } from './kind'
 
@@ -16,7 +16,7 @@ export const STRV122: VehicleKind = {
     reload: SHELL_COOLDOWN_TICKS,
     seats: [
       { rig: DRIVE, role: 'driver', board: 'E: drive the Strv 122', chase: true, standIn: 1, gauges: ['boost'] },
-      { rig: { name: 'gun', hull: [Math.PI, STRV122_BARREL_MIN, STRV122_BARREL_MAX] }, role: 'gunner', board: 'E: man the gun', sight: true, gauges: ['ammo'] },
+      { rig: { name: 'gun', hull: [Math.PI, STRV122_BARREL_MIN, STRV122_BARREL_MAX], eye: [TANK_AIM_BACK, GUNNER_UP] }, role: 'gunner', board: 'E: man the gun', sight: true, gauges: ['ammo'] },
       { rig: { name: 'pintle', limit: STRV122_MG_YAW_LIMIT, pitch: [STRV122_MG_PITCH_MIN, STRV122_MG_PITCH_MAX] }, role: 'roofgunner', board: 'E: man the machine gun', gauges: ['pintle'] },
     ],
   },

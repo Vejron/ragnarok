@@ -16,10 +16,13 @@ pub const STRV122_WHEEL_RADIUS: f32 = 0.36;
 pub const STRV122_TRACK_HALF: f32 = 1.38;
 /// Z of the three axles the physics rides on, front first. The model draws seven road wheels between.
 pub const STRV122_AXLES_Z: [f32; 3] = [-2.7, 0.0, 2.7];
+/// Z of the road wheels the model draws on either side, front first, metres.
+pub const STRV122_WHEELS_Z: [f32; 7] = [-2.32, -1.55, -0.78, 0.25, 1.0, 1.78, 2.55];
 /// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const STRV122_RIDE_HEIGHT: f32 = 1.18;
 pub const STRV122_HARD_POINT_Y: f32 = -0.3;
-pub const STRV122_SUSPENSION_REST: f32 = 0.58;
+/// It sinks 18 cm into its springs (`Springs::TANK`) under its own weight.
+pub const STRV122_SUSPENSION_REST: f32 = 0.6976;
 /// Top speed on the flat, m/s (about 61 km/h): quicker than the Strv 104 for its far more powerful engine.
 pub const STRV122_MAX_SPEED: f32 = 17.0;
 /// Yaw rate at full stick, rad/s: a slower pivot than the lighter tanks.
@@ -95,8 +98,8 @@ const ARMOR: Armor = Armor {
     // The engine and gearbox at the back with the fuel ahead of them, the hull's rounds front left, the
     // driver front right, and the gunner and the gun's breech in the turret.
     modules: &[
-        Module::new(Part::TrackLeft, [-1.38, -0.3, 0.0], [0.31, 0.33, 3.86], 70),
-        Module::new(Part::TrackRight, [1.38, -0.3, 0.0], [0.31, 0.33, 3.86], 70),
+        Module::new(Part::TrackLeft, [-1.38, -0.3, 0.0], [0.31, 0.33, 3.86], 70).over(&STRV122_WHEELS_Z),
+        Module::new(Part::TrackRight, [1.38, -0.3, 0.0], [0.31, 0.33, 3.86], 70).over(&STRV122_WHEELS_Z),
         Module::new(Part::Engine, [0.0, 0.0, 2.6], [1.2, 0.5, 1.0], 100),
         Module::new(Part::Transmission, [0.0, -0.2, 3.5], [1.0, 0.3, 0.25], 100),
         Module::new(Part::Fuel, [0.0, -0.35, 1.3], [1.2, 0.25, 0.4], 70),
@@ -161,7 +164,7 @@ pub(super) const STRV122: VehicleDef = VehicleDef {
         swim: None,
         bow: 0.0,
         profile: PROFILE,
-        springs: Springs::FIRM,
+        springs: Springs::TANK,
         airframe: None,
         rotor: None,
         gait: None,
@@ -190,11 +193,12 @@ const MOUNTS: &[MountDef] = &[
         cooldown: SHELL_COOLDOWN_TICKS,
         spread: 0.0,
         recoil: SHELL_RECOIL,
+        rock: MountDef::STEADY,
         heat: 0.0,
         ammo: None,
         needs: &[Need::Turret, Need::Breech],
         show: Show::Turret,
-        eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
+        eye: Some(Eye { back: TANK_AIM_BACK, up: GUNNER_UP, inside: None }),
         sight: true,
         stand_in: Some(0),
     },
@@ -207,6 +211,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: STRV122_MG_COOLDOWN_TICKS,
         spread: STRV122_MG_SPREAD,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: STRV122_MG_HEAT,
         ammo: None,
         needs: &[Need::Turret],

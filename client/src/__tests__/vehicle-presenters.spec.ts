@@ -10,8 +10,9 @@ import { Vehicles, type Driven, type VehicleWorld } from '@/entities/presenters/
 import { Wear } from '@/entities/presenters/wear'
 import { Emblems } from '@/entities/presenters/emblems'
 import { SceneFeed } from './snapshots'
-import { DAMAGE_PARTS, DAMAGE_TURRET, FLAG_WRECKED, KIND_PLANE, KIND_SKUA, KIND_TANK, TURRET_GONE } from '@/net/codec'
+import { DAMAGE_PARTS, DAMAGE_TURRET, DAMAGE_WHEELS_OFF, FLAG_WRECKED, KIND_PLANE, KIND_SKUA, KIND_TANK, TURRET_GONE } from '@/net/codec'
 import type { Components } from '@/net/components.generated'
+import { GONE, PART_TRACK_LEFT } from '@/sim/armor'
 import { TEAM_BLUE, TEAM_RED } from '@/sim/consts'
 import { battleModel, parseBattleModel } from '@/render/battle'
 import { Particles } from '@/render/particles'
@@ -181,6 +182,26 @@ describe('the vehicle presenters', () => {
     wear.shedTurret(3)
     expect(log.filter((line) => line === 'turret thrown')).toHaveLength(1)
     expect(log.filter((line) => line === 'fire')).toHaveLength(2)
+  })
+
+  it('leave a broken track lying where it came off and throw the wheel hit with it, and put both back once it is mended', () => {
+    const broken = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    broken[DAMAGE_WHEELS_OFF] = 0b10
+    broken[DAMAGE_PARTS] = GONE << (2 * PART_TRACK_LEFT)
+    const { log, store, vehicles, world, draw } = harness()
+    const off = () => [world.root.children.filter((node) => node.name === 'laid track').length, log.filter((line) => line === 'turret thrown').length]
+    const shown = (id: number) => ['track_L', 'track_R', 'wheel_L_0', 'wheel_L_1'].map((name) => vehicles.model(id)!.root.getObjectByName(name)!.visible)
+    store.push(10, new Map([[3, tank(1)], [4, tank(20, { damage: broken })]]))
+    draw(10)
+    // One first seen so is without them, and what came off it is not there.
+    expect([shown(3), shown(4), off()]).toEqual([[true, true, true, true], [false, true, true, false], [0, 0]])
+    store.push(12, new Map([[3, tank(1, { damage: broken })], [4, tank(20, { damage: broken })]]))
+    draw(12)
+    draw(12.5)
+    expect([shown(3), off()]).toEqual([[false, true, true, false], [1, 1]])
+    store.push(14, new Map([[3, tank(1)], [4, tank(20)]]))
+    draw(14)
+    expect([shown(3), shown(4), off()]).toEqual([[true, true, true, true], [true, true, true, true], [0, 1]])
   })
 
   it('blow a tank’s turret clear once as it goes up, and put it back when it is renewed', () => {

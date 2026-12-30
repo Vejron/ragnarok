@@ -2,7 +2,7 @@ import type { Node } from '@ragnarok/engine'
 import { loadSurface, plainSurface } from './baked'
 import { boxCustom } from './camo'
 import { TankModel, boxPaint, parseTankAsset, type TankLayout } from './tank'
-import { KIND_STRF, STRF_TRACK_HALF } from '@/sim/consts'
+import { KIND_STRF, STRF_RIDE_HEIGHT, STRF_TRACK_HALF, STRF_WHEEL_RADIUS } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
 export const STRF_MODEL_URL = assetUrl('models/strf.glb')
@@ -12,7 +12,7 @@ const WHEEL_RADIUS = 0.3
 /** What its surface is baked into: plain until it has loaded. */
 export const STRF_SURFACE = plainSurface()
 /** Its camo and its gun's slide are its kind's look (`looks.ts`). */
-const LAYOUT: TankLayout = { kind: KIND_STRF, wheelRadius: WHEEL_RADIUS, trackHalf: STRF_TRACK_HALF, surface: STRF_SURFACE }
+const LAYOUT: TankLayout = { kind: KIND_STRF, wheelRadius: WHEEL_RADIUS, trackHalf: STRF_TRACK_HALF, surface: STRF_SURFACE, settled: STRF_WHEEL_RADIUS - STRF_RIDE_HEIGHT }
 
 let asset: Node | null = null
 

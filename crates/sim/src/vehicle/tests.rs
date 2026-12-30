@@ -96,14 +96,14 @@ const SCRIPTED_CHECKPOINTS: [(u8, u32, [f32; 3]); 16] = [
     (KIND_SPORTS, 210, [4.3031, 0.4166, -33.5761]),
     (KIND_SPORTS, 300, [42.5857, 0.4161, -25.1887]),
     (KIND_SPORTS, 480, [90.4080, 0.4166, -73.0642]),
-    (KIND_TANK, 90, [0.0, 1.1300, -0.9490]),
-    (KIND_TANK, 210, [0.5394, 1.1300, -17.9451]),
-    (KIND_TANK, 300, [10.8795, 1.1300, -28.9229]),
-    (KIND_TANK, 480, [23.1090, 1.1300, -38.4465]),
-    (KIND_STRV, 90, [0.0000, 1.2000, -1.1390]),
-    (KIND_STRV, 210, [0.8057, 1.2000, -22.6697]),
-    (KIND_STRV, 300, [16.8312, 1.2000, -33.1654]),
-    (KIND_STRV, 480, [38.4407, 1.2000, -39.3431]),
+    (KIND_TANK, 90, [0.0, 1.1149, -0.9490]),
+    (KIND_TANK, 210, [0.5314, 1.1300, -17.9473]),
+    (KIND_TANK, 300, [10.8839, 1.1300, -28.9169]),
+    (KIND_TANK, 480, [22.9521, 1.1266, -38.2565]),
+    (KIND_STRV, 90, [0.0000, 1.2036, -1.1237]),
+    (KIND_STRV, 210, [0.8003, 1.1999, -22.5804]),
+    (KIND_STRV, 300, [16.8667, 1.2000, -33.0459]),
+    (KIND_STRV, 480, [38.7809, 1.2000, -39.6077]),
 ];
 
 #[test]
@@ -2507,6 +2507,44 @@ fn a_tanks_parts_take_its_power_speed_and_turn() {
     assert_eq!(with(Part::Breech, State::Gone), CarCondition::NEW);
 }
 
+/// How a tracked `kind` drives with its left track broken and the road wheels in `off` gone from under it.
+fn trackless(kind: u8, off: u8) -> CarCondition {
+    use shared::armor::{PARTS, Part, State, pack};
+    let mut states = [State::Sound; PARTS];
+    states[Part::TrackLeft.slot().unwrap()] = State::Gone;
+    let mut damage = [0; DAMAGE_SLOTS];
+    damage[DAMAGE_PARTS..DAMAGE_PARTS + 2].copy_from_slice(&pack(states));
+    damage[DAMAGE_WHEELS_OFF] = off;
+    CarCondition::of(kind, vehicle_hp(kind), damage)
+}
+
+#[test]
+fn a_tracked_hull_sinks_over_the_road_wheels_it_has_lost_creeps_no_faster_and_rises_as_they_are_put_back() {
+    for kind in [KIND_TANK, KIND_STRV122, KIND_STRV, KIND_STRF, KIND_PBV, KIND_BV206] {
+        let [hx, _, hz] = shared::vehicles::vehicle_def(kind).spec.half_extents;
+        let corner = |pose: &CarPose, x: f32, z: f32| pose.world_point([x * hx, 0.0, z * hz])[1];
+        // How far each front corner sinks with the road wheels in `off` gone, and how far it then creeps in five seconds.
+        let without = |off: u8| {
+            let mut physics = Physics::new(&flat()).unwrap();
+            physics.add_car(1, kind, [0.0, 1.3, 0.0], 0.0);
+            let sound = run(&mut physics, CarControls::IDLE, 480);
+            physics.set_car_condition(1, trackless(kind, off));
+            let low = run(&mut physics, CarControls::IDLE, 240);
+            assert!(low.up_y > 0.99, "{kind}: it stands: {low:?}");
+            physics.set_car_condition(1, CarCondition::NEW);
+            let back = run(&mut physics, CarControls::IDLE, 240);
+            assert!((corner(&back, -1.0, -1.0) - corner(&sound, -1.0, -1.0)).abs() < 0.01, "{kind}: it rises again: {back:?}");
+            physics.set_car_condition(1, trackless(kind, off));
+            let gone = run(&mut physics, CarControls { throttle: 1.0, ..CarControls::IDLE }, 300);
+            ([-1.0, 1.0].map(|x| corner(&sound, x, -1.0) - corner(&low, x, -1.0)), back.position[2] - gone.position[2])
+        };
+        let (level, creeps) = without(0);
+        assert!(level.iter().all(|sunk| sunk.abs() < 0.01), "{kind}: a track gone leaves it level: {level:?}");
+        let (sunk, limps) = without(1);
+        assert!(sunk[0] > 0.05 && sunk[0] < 0.3 && sunk[1] < sunk[0] / 2.0, "{kind}: its front left corner is down: {sunk:?}");
+        assert!(limps < creeps * 1.3 + 0.5, "{kind}: {limps} m against {creeps} m");
+    }
+}
 
 fn with_seaplane() -> Physics {
     let mut physics = Physics::new(&airfield()).unwrap();
@@ -4569,5 +4607,49 @@ fn every_aeroplane_with_wheels_glides_in_and_stops_on_a_runway() {
         let nose = stopped.world_dir([0.0, 0.0, -1.0]);
         let sits = if kind == KIND_CARGO_PLANE { nose[1].abs() < 0.03 } else { nose[1] > 0.15 };
         assert!(stopped.position[0].abs() < 6.0 && stopped.up_y > 0.95 && sits, "kind {kind}: {stopped:?}");
+    }
+}
+
+#[test]
+fn a_tanks_drawn_wheels_go_through_a_tree_as_the_tank_does_and_a_cars_do_not() {
+    use shared::world::{ObjId, TREE_PINE, Tree};
+    for (kind, ride) in [(KIND_TANK, TANK_RIDE_HEIGHT), (KIND_JEEP, JEEP_RIDE_HEIGHT)] {
+        let spec = shared::vehicles::vehicle_def(kind).spec;
+        let hub = [spec.track_half, spec.axles[0]];
+        // A trunk right under its front right wheel.
+        let tree = Tree { x: (hub[0] * 100.0) as i32, z: (hub[1] * 100.0) as i32, base: 0, height: 1600, crown: 250, kind: TREE_PINE, solid: true };
+        let height = |trees: Vec<Tree>| {
+            let tree_ids = (0..trees.len() as u32).map(|index| ObjId { col: 0, row: 0, index }).collect();
+            let physics = Physics::new(&WorldFile { trees, tree_ids, ..flat() }).unwrap();
+            let mut out = [f32::NAN];
+            physics.wheel_heights(kind, [0.0, ride, 0.0], [0.0, 0.0, 0.0, 1.0], std::iter::once(hub), &mut out);
+            out[0]
+        };
+        let (open, on_tree) = (height(Vec::new()), height(vec![tree]));
+        assert_eq!((on_tree - open).abs() < 0.001, kind == KIND_TANK, "kind {kind}: {on_tree} at the tree, {open} on open ground");
+    }
+}
+
+#[test]
+fn a_parked_vehicle_that_has_long_stood_still_neither_hops_when_nudged_nor_minds_which_way_it_drives_off() {
+    for kind in [KIND_TANK, KIND_STRV122, KIND_JEEP, KIND_BV206] {
+        let parked = || {
+            let mut physics = Physics::new(&flat()).unwrap();
+            physics.add_car(1, kind, [0.0, 1.5, 0.0], 0.0);
+            let pose = run(&mut physics, COAST, 60 * 10);
+            (physics, pose)
+        };
+        let (mut physics, stood) = parked();
+        let speed = vec3::length(physics.car_motion(1).unwrap().linvel);
+        assert!(speed < 0.1, "kind {kind} has a speed of {speed} at rest");
+        // A nudge that would lift it a centimetre by itself.
+        physics.kick_car(1, [0.0, 0.4, 0.0]);
+        let highest = (0..60).map(|_| run(&mut physics, COAST, 1).position[1]).fold(f32::MIN, f32::max);
+        assert!(highest - stood.position[1] < 0.06, "kind {kind} hops {} m", highest - stood.position[1]);
+        for throttle in [1.0, -1.0] {
+            let (mut physics, _) = parked();
+            let off = run(&mut physics, CarControls { throttle, ..COAST }, 60);
+            assert!(off.forward_speed * throttle > 1.0, "kind {kind} drives off at throttle {throttle}: {off:?}");
+        }
     }
 }

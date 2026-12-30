@@ -626,6 +626,28 @@ fn a_shell_low_on_the_flank_breaks_that_track() {
 }
 
 #[test]
+fn a_shell_that_breaks_a_track_takes_off_the_road_wheels_it_lands_on_and_a_near_miss_none() {
+    let off = |game: &Game, vid: u32| game.world.entities.of::<Vehicle>(vid).damage[shared::protocol::DAMAGE_WHEELS_OFF..][..2].to_vec();
+    let wheels = &shared::consts::TANK_WHEELS_Z;
+    // Right on the second wheel on the left, and between the third and the fourth on the right.
+    for (side, at, gone) in [(0, wheels[1], 0b10), (1, (wheels[2] + wheels[3]) / 2.0, 0b1100)] {
+        let mut game = game();
+        let vid = of_kind(&game, KIND_TANK);
+        let out = if side == 0 { -1.0 } else { 1.0 };
+        shoot_at(&mut game, vid, [out * 1.7, -0.3, at], [out, 0.0, 0.0]);
+        let mut expected = vec![0, 0];
+        expected[side] = gone;
+        assert_eq!(off(&game, vid), expected);
+    }
+    // A blast beside it breaks the track and leaves the wheels.
+    let mut game = game();
+    let vid = of_kind(&game, KIND_TANK);
+    let beside = game.world.physics.car_pose(vid).unwrap().world_point([-2.0, -0.3, wheels[1]]);
+    super::blast_parts(&mut game.world, vid, beside, 250.0, None);
+    assert_eq!((part(&game, vid, Part::TrackLeft), off(&game, vid)), (0, vec![0, 0]));
+}
+
+#[test]
 fn a_shell_into_the_ammunition_cooks_it_off() {
     let mut game = game();
     let vid = of_kind(&game, KIND_TANK);

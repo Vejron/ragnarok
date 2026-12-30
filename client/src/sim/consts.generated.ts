@@ -1079,10 +1079,16 @@ export const SMOKE_CANISTER_RADIUS = 0.08
  * Where the camera behind a mounted gun sits: this far back from the gun's pivot along the look, and
  * this far above that, looking along the look. The middle of the screen is that ray, and the server
  * points the gun at what the ray meets (`MountDef::eye`), so a round goes where the reticle is.
- * A gunner's: a tank's, an RG-32's, a helicopter's nose gun, a plane's rear gun, a Pak's.
+ * A gunner's: an RG-32's, a helicopter's nose gun, a plane's rear gun, a Pak's.
  */
 export const GUNNER_BACK = 6.5
 export const GUNNER_UP = 2.6
+
+/**
+ * Behind the turret's gun of a tank or a tracked carrier, as high as any gunner's, the driver's view too when they
+ * are alone: far enough back that a look from the side shows the road wheels and the tracks.
+ */
+export const TANK_AIM_BACK = 10.0
 
 /** Over the shoulder of the gunner on a tank's roof. */
 export const ROOF_AIM_BACK = 3.5
@@ -2780,10 +2786,18 @@ export const BV206_TRACK_HALF = 0.625
 /** Z of either car's two axles from its own middle, front first, metres: its first road wheel and its last. */
 export const BV206_AXLES_Z = [-0.7, 0.6] as const
 
+/**
+ * Z of the road wheels the model draws on either side with the vehicle straight, front first, metres:
+ * four of the front car's and four of the rear one's.
+ */
+export const BV206_WHEELS_Z = [-0.7, -0.21, 0.19, 0.605, 3.012, 3.502, 3.902, 4.317] as const
+
 /** Where the front car's middle settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const BV206_RIDE_HEIGHT = 1.26
 export const BV206_HARD_POINT_Y = -0.74
-export const BV206_SUSPENSION_REST = 0.35
+
+/** Each car sinks 18 cm into its soft springs under its own weight. */
+export const BV206_SUSPENSION_REST = 0.434
 
 /** Top speed on the flat, m/s (54 km/h). */
 export const BV206_MAX_SPEED = 15.0
@@ -4052,10 +4066,15 @@ export const PBV_TRACK_HALF = 1.24
  */
 export const PBV_AXLES_Z = [-2.0, 0.0, 2.0] as const
 
+/** Z of the road wheels the model draws on either side, front first, metres. */
+export const PBV_WHEELS_Z = [-1.62, -0.88, -0.13, 0.62, 1.36] as const
+
 /** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const PBV_RIDE_HEIGHT = 1.1
 export const PBV_HARD_POINT_Y = -0.3
-export const PBV_SUSPENSION_REST = 0.44
+
+/** It sinks 12 cm into its springs (`Springs::SHORT_TANK`) under its own weight. */
+export const PBV_SUSPENSION_REST = 0.4935
 
 /** Top speed on the flat, m/s (66 km/h). */
 export const PBV_MAX_SPEED = 18.3
@@ -5312,10 +5331,15 @@ export const STRF_TRACK_HALF = 1.33
 /** Z of the three axles, front first, metres. */
 export const STRF_AXLES_Z = [-2.3, 0.0, 2.3] as const
 
+/** Z of the road wheels the model draws on either side, front first, metres. */
+export const STRF_WHEELS_Z = [-2.08, -1.4, -0.73, -0.08, 0.58, 1.23, 1.9] as const
+
 /** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const STRF_RIDE_HEIGHT = 1.1
 export const STRF_HARD_POINT_Y = -0.3
-export const STRF_SUSPENSION_REST = 0.44
+
+/** It sinks 12 cm into its springs (`Springs::SHORT_TANK`) under its own weight. */
+export const STRF_SUSPENSION_REST = 0.4935
 
 /** Top speed on the flat, m/s (about 70 km/h). */
 export const STRF_MAX_SPEED = 19.0
@@ -5386,10 +5410,15 @@ export const STRV_TRACK_HALF = 1.36
 /** Z of the three axles, front first. */
 export const STRV_AXLES_Z = [-2.4, 0.0, 2.4] as const
 
+/** Z of the road wheels the model draws on either side, front first, metres. */
+export const STRV_WHEELS_Z = [-1.5, -0.5, 0.5, 1.5] as const
+
 /** Where the hull's centre settles over flat ground, metres: measured by `scripted_drive_matches_fixture`. */
 export const STRV_RIDE_HEIGHT = 1.2
 export const STRV_HARD_POINT_Y = -0.3
-export const STRV_SUSPENSION_REST = 0.46
+
+/** It sinks 12 cm into its springs (`Springs::SHORT_TANK`) under its own weight. */
+export const STRV_SUSPENSION_REST = 0.5135
 export const STRV_MAX_SPEED = 16.0
 
 /** Yaw rate at full stick, rad/s. */
@@ -5429,10 +5458,15 @@ export const STRV122_TRACK_HALF = 1.38
 /** Z of the three axles the physics rides on, front first. The model draws seven road wheels between. */
 export const STRV122_AXLES_Z = [-2.7, 0.0, 2.7] as const
 
+/** Z of the road wheels the model draws on either side, front first, metres. */
+export const STRV122_WHEELS_Z = [-2.32, -1.55, -0.78, 0.25, 1.0, 1.78, 2.55] as const
+
 /** Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`. */
 export const STRV122_RIDE_HEIGHT = 1.18
 export const STRV122_HARD_POINT_Y = -0.3
-export const STRV122_SUSPENSION_REST = 0.58
+
+/** It sinks 18 cm into its springs (`Springs::TANK`) under its own weight. */
+export const STRV122_SUSPENSION_REST = 0.6976
 
 /** Top speed on the flat, m/s (about 61 km/h): quicker than the Strv 104 for its far more powerful engine. */
 export const STRV122_MAX_SPEED = 17.0
@@ -5593,6 +5627,9 @@ export const TANK_TRACK_HALF = 1.4
 /** Z of the three axles, front first. */
 export const TANK_AXLES_Z = [-2.6, 0.0, 2.6] as const
 
+/** Z of the road wheels the model draws on either side, front first, metres. */
+export const TANK_WHEELS_Z = [-2.275, -1.405, -0.41, 0.465, 1.395, 2.275] as const
+
 /**
  * Where the hull's centre settles over flat ground, metres: measured by `scripted_drive_matches_fixture`.
  * A whole number of centimetres, as a snapshot carries it: a settled tank's prediction then starts
@@ -5600,7 +5637,9 @@ export const TANK_AXLES_Z = [-2.6, 0.0, 2.6] as const
  */
 export const TANK_RIDE_HEIGHT = 1.13
 export const TANK_HARD_POINT_Y = -0.3
-export const TANK_SUSPENSION_REST = 0.44
+
+/** It sinks 18 cm into its soft springs (`Springs::TANK`) under its own weight. */
+export const TANK_SUSPENSION_REST = 0.5576
 export const TANK_MAX_SPEED = 12.0
 
 /** Yaw rate at full stick, rad/s. */

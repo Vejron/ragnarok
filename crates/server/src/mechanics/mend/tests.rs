@@ -85,10 +85,12 @@ fn in_a_battle_a_persons_vehicle_mends_once_it_has_been_left_alone_and_its_track
     let full = game.world.entities.of::<Health>(vid).max;
     game.world.entities.of_mut::<Health>(vid).hp = 1;
     crate::mechanics::for_tests::hit_part(&mut game.world, vid, track, 200.0, None);
+    game.world.entities.of_mut::<Vehicle>(vid).damage[shared::protocol::DAMAGE_WHEELS_OFF] = 0b11;
     let part = |game: &Game| game.world.entities.of::<Vehicle>(vid).parts[track];
     run(&mut game, VEHICLE_DELAY - 0.2);
     assert_eq!((hp(&game, vid), part(&game)), (1, 0), "not while the hurt is fresh");
     run(&mut game, 0.2 + VEHICLE_SECONDS / 2.0);
+    assert_eq!(game.world.entities.of::<Vehicle>(vid).damage[shared::protocol::DAMAGE_WHEELS_OFF], 0, "its road wheels are back under it");
     assert!((i32::from(hp(&game, vid)) - 1 - i32::from(full) / 2).abs() <= 2 && part(&game) > 20, "half way: {} and {}", hp(&game, vid), part(&game));
     // With nobody in it, it stays as it is.
     crate::mechanics::alight(&mut game.world, id);

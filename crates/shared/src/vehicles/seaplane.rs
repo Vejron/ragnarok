@@ -177,6 +177,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: PLANE_REAR_COOLDOWN_TICKS,
         spread: PLANE_GUN_SPREAD,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: PLANE_REAR_HEAT,
         ammo: None,
         needs: &[Need::Clear(PLANE_REAR_DEAD_ZONE)],
@@ -194,6 +195,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: PBV_CANNON_COOLDOWN_TICKS,
         spread: PBV_CANNON_SPREAD,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: PBV_CANNON_HEAT,
         ammo: None,
         needs: &[],
@@ -211,6 +213,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: PLANE_BOMB_COOLDOWN_TICKS,
         spread: 0.0,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: 0.0,
         ammo: Some(Ammo { full: PLANE_BOMBS, refill: Refill::Regrow(PLANE_BOMB_REGROW_TICKS) }),
         // The rack only lets go in the air, where the bomb has room to fall clear.

@@ -56,7 +56,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import surface
-from common import MATERIALS, Part, Shell, arg, argv, between, convex, disc, export, finish, fit_sprocket, material, ring, sheet, tidy, track, track_loops, tracked_preview, tracked_wheels
+from common import MATERIALS, Part, Shell, arg, argv, between, convex, disc, export, finish, fit_sprocket, material, ring, sheet, tidy, track, track_loops, track_points, tracked_preview, tracked_wheels
 from mg import MUZZLE, machine_gun, machine_gun_detail
 from surface import Wall, box_of, rounded
 
@@ -329,7 +329,7 @@ track_objects = []
 # The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
 track_wheels, SPROCKET_TEETH, TRACK_LINKS = fit_sprocket([IDLER, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), SPROCKET], len(ROAD_WHEELS) + 1, TRACK_THICKNESS, TRACK_PITCH)
 SPROCKET = track_wheels[len(ROAD_WHEELS) + 1]
-track_outer, track_inner = track_loops(track_wheels, TRACK_THICKNESS)
+track_outer, track_inner = track_points(*track_loops(track_wheels, TRACK_THICKNESS), ROAD_WHEELS)
 for s in (-1, 1):
     track_objects.append(track(f"track_{'L' if s < 0 else 'R'}", track_outer, track_inner, s * TRACK_X, TRACK_WIDTH, DARK, TRACK_LINKS))
 hull_obj = finish(hull, on_hull)

@@ -222,6 +222,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: TANK_MG_COOLDOWN_TICKS,
     spread: TANK_MG_SPREAD,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: TANK_MG_HEAT,
     ammo: None,
     needs: &[Need::Breech],

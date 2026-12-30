@@ -223,6 +223,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: HELI_ROCKET_COOLDOWN_TICKS,
         spread: 0.0,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: 0.0,
         ammo: None,
         needs: &[],

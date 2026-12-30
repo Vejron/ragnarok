@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Mesh, Quaternion, Vector3, type Node } from '@ragnarok/engine'
+import { Group, Mesh, Quaternion, Vector3, type Node } from '@ragnarok/engine'
 import { describe, expect, it } from 'vitest'
 import { parseTankAsset } from '@/render/tank'
 import { lookOf } from '@/render/looks'
+import { LaidTrack } from '@/render/laidtrack'
 import { RunningGear } from '@/render/runninggear'
 import { linksPerMetre } from '@/render/tracks'
 import { KIND_BV206, KIND_PBV, KIND_STRF, KIND_STRV, KIND_STRV122, KIND_TANK } from '@/net/codec'
+import { BV206_WHEELS_Z, PBV_WHEELS_Z, STRF_WHEELS_Z, STRV122_WHEELS_Z, STRV_WHEELS_Z, TANK_WHEELS_Z } from '@/sim/consts'
 
 /** Each tracked model and its links' pitch, metres, as its builder's `TRACK_PITCH` has it; each car of one built of two, by what its nodes' names start with. */
 const TRACKED = [
@@ -115,6 +117,8 @@ describe('tracks', () => {
         const sprocket = sprocketOf(part, side, prefix)
         expect(Number.isInteger(sprocket.userData.teeth)).toBe(true)
         const along = teethAlongLinks(part, side, prefix)
+        // Its meshes turn with it, not once more by themselves.
+        for (const mesh of sprocket.children) expect(mesh.rotation.x).toBeCloseTo(0)
         // Every tooth round the half of the sprocket the track lies on, each with four corners at its end on each of two rings.
         expect(along.length).toBeGreaterThan((sprocket.userData.teeth as number) * 2)
         for (const share of along) {
@@ -143,5 +147,90 @@ describe('tracks', () => {
       expect(Math.min(...u)).toBe(0)
       expect(links).toBeCloseTo(Math.round(links), 4)
     }
+  })
+
+  it('bends under a road wheel that rides up, with the wheel and no other, and stays on the sprocket and the idler', async () => {
+    for (const { file, kind, prefix = '' } of TRACKED) {
+      const asset = await load(file)
+      const [part, other] = [asset.clone(), asset.clone()]
+      const settled = -0.7
+      const road = (root: Node) => {
+        const wheels: Node[] = []
+        root.traverse((node) => {
+          // Not the sprocket or the idler, nor the meshes a wheel of several materials is made of.
+          if (node.name.startsWith(`${prefix}wheel_L_`) && node.userData.gearing === undefined && !node.parent!.name.startsWith(`${prefix}wheel_L_`)) wheels.push(node)
+        })
+        return wheels.sort((a, b) => a.position.z - b.position.z)
+      }
+      const [wheels, still] = [road(part), road(other)]
+      const gear = new RunningGear(part, lookOf(kind).tracks, reachOf(wheels[2]!), 1, prefix, settled)
+      expect(gear.hubPoints.length, file).toBe(wheels.length * 4)
+      const [before, wheel, after] = wheels.slice(1, 4) as [Node, Node, Node]
+      const home = wheel.position.y
+      // The third wheel on the left has the ground 10 cm up under it.
+      const heights = Array.from({ length: wheels.length * 2 }, (_, i) => settled + (gear.hubPoints[i * 2] === Math.fround(wheel.position.x) && gear.hubPoints[i * 2 + 1] === Math.fround(wheel.position.z) ? 0.1 : 0))
+      for (let frame = 0; frame < 60; frame++) gear.setHeights(heights, 1 / 60)
+      expect(wheel.position.y - home).toBeCloseTo(0.1, 3)
+      expect(before.position.y).toBe(still[1]!.position.y)
+      const positions = (root: Node, side: string) => (root.getObjectByName(`${prefix}track_${side}`) as Mesh).geometry.positions
+      const [bent, flat] = [positions(part, 'L'), positions(other, 'L')]
+      let under = 0
+      for (let i = 0; i < flat.length; i += 3) {
+        const [y, z] = [flat[i + 1]!, flat[i + 2]!]
+        const up = bent[i + 1]! - y
+        if (y < home && Math.abs(z - wheel.position.z) < 0.01) {
+          under++
+          expect(up, file).toBeCloseTo(0.1, 3)
+        } else if (y > home || z < before.position.z || z > after.position.z) {
+          expect(up, file).toBeCloseTo(0, 5)
+        }
+      }
+      expect(under, `${file} has points under its wheels`).toBeGreaterThan(0)
+      // The other track, and every other one's, lie as they were.
+      expect(positions(part, 'R')).toEqual(positions(other, 'R'))
+      gear.dispose()
+    }
+  })
+
+  it('has its road wheels where the server takes them off, front first, on both sides', async () => {
+    const places = [['tank', TANK_WHEELS_Z], ['strvs', STRV_WHEELS_Z], ['strf', STRF_WHEELS_Z], ['pbv', PBV_WHEELS_Z], ['strv122', STRV122_WHEELS_Z], ['bv206', BV206_WHEELS_Z]] as const
+    for (const [file, wheels] of places) {
+      const model = await load(file)
+      const gears = TRACKED.filter((tracked) => tracked.file === file).map(({ kind, prefix = '' }) => new RunningGear(model, lookOf(kind).tracks, 0.3, 1, prefix, -0.7))
+      model.updateMatrixWorld(true)
+      for (const side of [0, 1]) {
+        // Every wheel off, each in turn from the front.
+        const nodes = gears.flatMap((gear) => Array.from({ length: gear.roadWheels }, (_, wheel) => gear.setOff(side, true, (2 << wheel) - 1)[0]!))
+        expect(nodes.map((node) => +node.getWorldPosition(new Vector3()).z.toFixed(3)), file).toEqual([...wheels])
+        for (const node of nodes) expect([node.visible, Math.sign(node.position.x)]).toEqual([false, side ? 1 : -1])
+      }
+    }
+  })
+
+  it('shot off, lies along the ground from under the front wheel out behind, its tread down', async () => {
+    const model = await load('tank')
+    model.position.set(5, 1.6, 0)
+    model.updateMatrixWorld(true)
+    const part = model.getObjectByName('track_L') as Mesh
+    const ground = (_: number, z: number) => 0.5 + z * 0.05
+    const root = new Group()
+    const laid = new LaidTrack(root, part.geometry, part, lookOf(KIND_TANK).tracks!, 0, 1, ground)
+    for (let frame = 0; frame < 90; frame++) laid.update(1 / 60)
+    const { geometry, position } = root.children[0] as Mesh
+    const p = geometry.positions
+    let [front, back] = [Infinity, -Infinity]
+    for (let i = 0; i < p.length; i += 3) {
+      const [x, y, z] = [p[i]! + position.x, p[i + 1]! + position.y, p[i + 2]! + position.z]
+      expect(y - ground(x, z)).toBeGreaterThan(0)
+      expect(y - ground(x, z)).toBeLessThan(0.15)
+      front = Math.min(front, z)
+      back = Math.max(back, z)
+    }
+    expect(front).toBeCloseTo(TANK_WHEELS_Z[0]!, 0)
+    expect(back - front).toBeCloseTo(Math.max(...part.geometry.uvs!.filter((_, i) => i % 2 === 0)) / linksPerMetre(part.geometry), 2)
+    // The tread is the half of the link's texture past 0.5, and nothing else has a v of 1.
+    for (let i = 0; i < p.length / 3; i++) if (geometry.uvs![i * 2 + 1] === 1) expect(geometry.normals![i * 3 + 1]).toBeLessThan(-0.9)
+    laid.dispose()
+    expect(root.children).toEqual([])
   })
 })

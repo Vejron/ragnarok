@@ -52,8 +52,8 @@ const HEN_FOOT = 0.4
 
 /** How far from the camera a car's wheels are drawn riding their springs, metres; further off they hang at rest. */
 const SPRUNG_REACH = 80
-/** Where each wheel's spring holds it this frame, for the car being drawn: room for an eight-wheeler. */
-const HEIGHTS = new Float32Array(8)
+/** Where each wheel's spring holds it this frame, for the car being drawn: room for a tank's twelve road wheels. */
+const HEIGHTS = new Float32Array(16)
 
 /** Damage parts of a vehicle that is not hurt. */
 const UNHURT: readonly number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -405,6 +405,14 @@ export class Vehicles implements Presenter<Frame> {
       // Its wheels are drawn plain from far off.
       const camera = this.world.fx().camera
       model.setDistance(Math.hypot(x - camera.x, y - camera.y, z - camera.z))
+    }
+    // A tank's road wheels ride their springs too, and its tracks bend with them.
+    if (model instanceof TankModel) model.setHeights(model.hubPoints.length > 0 ? this.heights(kind, model.hubPoints, drawnAt, drawnTurn) : null, frame.dt)
+    if (model instanceof Bv206Model) {
+      // Each of its cars stands on its own.
+      const rear = model.rides ? rearOf(kind, ...drawnAt, drawnTurn, bend) : null
+      model.setHeights('front', model.rides ? this.heights(kind, model.hubPoints.front, drawnAt, drawnTurn) : null, frame.dt)
+      model.setHeights('rear', rear && this.heights(kind, model.hubPoints.rear, [rear.x, rear.y, rear.z], rear.rotation), frame.dt)
     }
     if ((model instanceof PlaneModel || model instanceof RotorModel) && model.cockpit) {
       const pilot = this.world.piloting?.() === id

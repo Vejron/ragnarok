@@ -58,7 +58,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import surface
-from common import MATERIALS, Part, Shell, arg, argv, convex, export, fit_sprocket, material, track, track_loops, tracked_preview, tracked_wheels
+from common import MATERIALS, Part, Shell, arg, argv, convex, export, fit_sprocket, material, track, track_loops, track_points, tracked_preview, tracked_wheels
 from surface import Wall, box_of
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -346,7 +346,7 @@ track_objects = []
 # The sprocket is made the size at which a whole number of links lie round it, so that its teeth stay between them.
 track_wheels, SPROCKET_TEETH, TRACK_LINKS = fit_sprocket([SPROCKET, *((y, TRACK_Z, WHEEL_RADIUS) for y in ROAD_WHEELS), IDLER], 0, TRACK_THICKNESS, TRACK_PITCH)
 SPROCKET = track_wheels[0]
-track_outer, track_inner = track_loops(track_wheels, TRACK_THICKNESS)
+track_outer, track_inner = track_points(*track_loops(track_wheels, TRACK_THICKNESS), ROAD_WHEELS)
 # The guard behind each track, a plate curving down.
 FLAP = [(-2.49, GUARD_Z), (-2.64, -0.115), (-2.75, -0.21), (-2.8, -0.42)]
 for s in (-1, 1):

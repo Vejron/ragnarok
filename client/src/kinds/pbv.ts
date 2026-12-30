@@ -6,7 +6,7 @@
 import { KIND_PBV } from '@/net/codec'
 import { PBV_DISTANCE } from '@/render/scene'
 import { loadPbvModel, PbvModel } from '@/render/pbv'
-import { PBV_BARREL_MAX, PBV_BARREL_MIN, PBV_CANNON_COOLDOWN_TICKS, PBV_HALF_EXTENTS, PBV_TRACK_HALF } from '@/sim/consts'
+import { GUNNER_UP, TANK_AIM_BACK, PBV_BARREL_MAX, PBV_BARREL_MIN, PBV_CANNON_COOLDOWN_TICKS, PBV_HALF_EXTENTS, PBV_TRACK_HALF } from '@/sim/consts'
 import { PBV_TRACKS } from '@/sim/slip'
 import type { SeatView } from '@/seats'
 import { DRIVE, type VehicleKind } from './kind'
@@ -24,7 +24,7 @@ export const PBV: VehicleKind = {
     seats: [
       { rig: DRIVE, role: 'driver', board: 'E: drive the Pbv 302', chase: true, standIn: 1, gauges: ['boost'] },
       // The turret turns all the way round; the gauge shows the barrel's heat.
-      { rig: { name: 'gun', hull: [Math.PI, PBV_BARREL_MIN, PBV_BARREL_MAX] }, role: 'gunner', board: 'E: man the cannon', sight: true, gauges: ['heat'] },
+      { rig: { name: 'gun', hull: [Math.PI, PBV_BARREL_MIN, PBV_BARREL_MAX], eye: [TANK_AIM_BACK, GUNNER_UP] }, role: 'gunner', board: 'E: man the cannon', sight: true, gauges: ['heat'] },
       TROOP,
       TROOP,
     ],

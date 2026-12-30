@@ -212,7 +212,7 @@ pub enum Part {
     /// Gone, the tracks are not driven.
     Transmission,
     /// Outside the hull, on its flank: a shell that bursts on it or beside it breaks it, armour or not.
-    /// Broken, that side is not driven and the vehicle can hardly turn.
+    /// Broken, it comes off: that side is not driven and the vehicle can hardly turn.
     TrackLeft,
     TrackRight,
     /// Gone, the gun cannot fire.
@@ -287,11 +287,15 @@ pub struct Module {
     pub hp: u8,
     /// It turns with the turret, and goes with it.
     pub turret: bool,
+    /// The road wheels a track runs under, as they are drawn: the Z of each, front first, metres, those of a
+    /// rear car after the front one's. A shell that breaks the track can take them off (`DAMAGE_WHEELS_OFF`).
+    /// Empty for every other part.
+    pub wheels: &'static [f32],
 }
 
 impl Module {
     pub const fn new(part: Part, centre: [f32; 3], half: [f32; 3], hp: u8) -> Module {
-        Module { part, at: Box3::new(centre, half), hp, turret: false }
+        Module { part, at: Box3::new(centre, half), hp, turret: false, wheels: &[] }
     }
 
     pub const fn crew(seat: u8, centre: [f32; 3], half: [f32; 3]) -> Module {
@@ -300,6 +304,11 @@ impl Module {
 
     pub const fn in_turret(self) -> Module {
         Module { turret: true, ..self }
+    }
+
+    /// A track over the road wheels at `wheels`.
+    pub const fn over(self, wheels: &'static [f32]) -> Module {
+        Module { wheels, ..self }
     }
 }
 

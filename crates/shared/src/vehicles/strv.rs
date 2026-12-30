@@ -16,10 +16,13 @@ pub const STRV_WHEEL_RADIUS: f32 = 0.5;
 pub const STRV_TRACK_HALF: f32 = 1.36;
 /// Z of the three axles, front first.
 pub const STRV_AXLES_Z: [f32; 3] = [-2.4, 0.0, 2.4];
+/// Z of the road wheels the model draws on either side, front first, metres.
+pub const STRV_WHEELS_Z: [f32; 4] = [-1.5, -0.5, 0.5, 1.5];
 /// Where the hull's centre settles over flat ground, metres: measured by `scripted_drive_matches_fixture`.
 pub const STRV_RIDE_HEIGHT: f32 = 1.2;
 pub const STRV_HARD_POINT_Y: f32 = -0.3;
-pub const STRV_SUSPENSION_REST: f32 = 0.46;
+/// It sinks 12 cm into its springs (`Springs::SHORT_TANK`) under its own weight.
+pub const STRV_SUSPENSION_REST: f32 = 0.5135;
 pub const STRV_MAX_SPEED: f32 = 16.0;
 /// Yaw rate at full stick, rad/s.
 pub const STRV_TURN_RATE: f32 = 1.5;
@@ -54,8 +57,8 @@ const ARMOR: Armor = Armor {
     ],
     // The engine and gearbox at the back, fuel under the middle, the gun's magazine behind its one crew.
     modules: &[
-        Module::new(Part::TrackLeft, [-1.36, -0.35, 0.0], [0.34, 0.35, 3.52], 60),
-        Module::new(Part::TrackRight, [1.36, -0.35, 0.0], [0.34, 0.35, 3.52], 60),
+        Module::new(Part::TrackLeft, [-1.36, -0.35, 0.0], [0.34, 0.35, 3.52], 60).over(&STRV_WHEELS_Z),
+        Module::new(Part::TrackRight, [1.36, -0.35, 0.0], [0.34, 0.35, 3.52], 60).over(&STRV_WHEELS_Z),
         Module::new(Part::Engine, [0.0, 0.0, 2.6], [1.1, 0.45, 0.8], 90),
         Module::new(Part::Transmission, [0.0, -0.3, 3.25], [1.0, 0.3, 0.2], 90),
         Module::new(Part::Fuel, [0.0, -0.35, 1.5], [1.2, 0.3, 0.3], 60),
@@ -115,7 +118,7 @@ pub(super) const STRV: VehicleDef = VehicleDef {
         swim: None,
         bow: 0.0,
         profile: PROFILE,
-        springs: Springs::FIRM,
+        springs: Springs::SHORT_TANK,
         airframe: None,
         rotor: None,
         gait: None,
@@ -143,6 +146,7 @@ const MOUNTS: &[MountDef] = &[
         cooldown: SHELL_COOLDOWN_TICKS,
         spread: 0.0,
         recoil: SHELL_RECOIL,
+        rock: MountDef::STEADY,
         heat: 0.0,
         ammo: None,
         needs: &[Need::Breech],

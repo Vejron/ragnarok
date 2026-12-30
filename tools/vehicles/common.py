@@ -102,6 +102,30 @@ def track_links(outer, links):
     return around
 
 
+# How far to either side of a road wheel's middle the track lies flat under it, metres, when it bends with the
+# wheels (`track_points`; `FLAT` in the browser's `render/tracks.ts`).
+TRACK_FLAT = 0.15
+
+
+def track_points(outer, inner, road):
+    """The loops of `track_loops` with points along the run on the ground as well, under each road wheel (at the
+    y's `road`) and `TRACK_FLAT` to either side of it, so that the clients can bend the track there as the wheels
+    ride up and down. The shape stays what it was."""
+    low = min(z for _, z in outer)
+    points = []
+    for i, (a, b) in enumerate(zip(outer, inner)):
+        points.append((a, b))
+        j = (i + 1) % len(outer)
+        if abs(a[1] - low) > 1e-6 or abs(outer[j][1] - low) > 1e-6:
+            continue
+        run = outer[j][0] - a[0]
+        shares = sorted((y + d - a[0]) / run for y in road for d in (-TRACK_FLAT, 0.0, TRACK_FLAT))
+        for t in shares:
+            if 0.01 < t < 0.99:
+                points.append(tuple(tuple(p + (q - p) * t for p, q in zip(loop[i], loop[j])) for loop in (outer, inner)))
+    return [a for a, _ in points], [b for _, b in points]
+
+
 def fit_sprocket(circles, index, thickness, pitch, steps=TRACK_STEPS):
     """The wheels a track runs round, `circles` (y, z, radius), with the sprocket, the one at `index`,
     resized by a centimetre or so to where a whole number of links lie round a full turn of it; that

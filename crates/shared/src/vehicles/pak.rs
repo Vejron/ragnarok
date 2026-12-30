@@ -122,6 +122,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: SHELL_COOLDOWN_TICKS,
     spread: 0.0,
     recoil: PAK_RECOIL,
+    rock: MountDef::STEADY,
     heat: 0.0,
     ammo: None,
     needs: &[Need::Untowed, Need::Breech],

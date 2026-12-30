@@ -76,14 +76,20 @@ pub(super) struct RearCar {
 
 impl RearCar {
     /// Sets its wheels going as the front car's are: `engine` is the push the whole engine gives as a
-    /// share of what its spec has, `brake` and `drag` the brakes as impulses per kilogram.
-    pub fn drive(&mut self, mass: f32, engine: f32, brake: f32, sides: [f32; 2]) {
+    /// share of what its spec has, `brake` and `drag` the brakes as impulses per kilogram, `springs` how much
+    /// of each spring is left under its left side and its right, by axle.
+    pub fn drive(&mut self, mass: f32, engine: f32, brake: f32, sides: [f32; 2], springs: [[f32; 2]; 2]) {
         let spec = self.rear.spec;
         let push = engine * spec.engine_force / road_wheels(spec) as f32;
+        let dragging = dragging(&self.controller, spec);
         for (index, wheel) in self.controller.wheels_mut().iter_mut().enumerate() {
             let side = sides[index % 2];
             wheel.engine_force = push * side;
-            wheel.brake = mass * brake.max((1.0 - side) * BROKEN_TRACK_DRAG * BRAKE_PER_KG);
+            wheel.brake = mass * brake.max((1.0 - side) * BROKEN_TRACK_DRAG * BRAKE_PER_KG * dragging[index % 2]);
+            // Not a track's end wheels, which come after the road wheels.
+            if let Some(&left) = springs[index % 2].get(index / 2) {
+                weaken(wheel, &spec.springs, left);
+            }
         }
     }
 

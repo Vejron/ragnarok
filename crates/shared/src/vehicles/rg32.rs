@@ -164,6 +164,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: RG32_MG_COOLDOWN_TICKS,
     spread: RG32_MG_SPREAD,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: RG32_MG_HEAT,
     ammo: None,
     needs: &[],

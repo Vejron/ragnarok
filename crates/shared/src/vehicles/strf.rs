@@ -17,10 +17,13 @@ pub const STRF_WHEEL_RADIUS: f32 = 0.42;
 pub const STRF_TRACK_HALF: f32 = 1.33;
 /// Z of the three axles, front first, metres.
 pub const STRF_AXLES_Z: [f32; 3] = [-2.3, 0.0, 2.3];
+/// Z of the road wheels the model draws on either side, front first, metres.
+pub const STRF_WHEELS_Z: [f32; 7] = [-2.08, -1.4, -0.73, -0.08, 0.58, 1.23, 1.9];
 /// Where the hull's centre settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const STRF_RIDE_HEIGHT: f32 = 1.1;
 pub const STRF_HARD_POINT_Y: f32 = -0.3;
-pub const STRF_SUSPENSION_REST: f32 = 0.44;
+/// It sinks 12 cm into its springs (`Springs::SHORT_TANK`) under its own weight.
+pub const STRF_SUSPENSION_REST: f32 = 0.4935;
 /// Top speed on the flat, m/s (about 70 km/h).
 pub const STRF_MAX_SPEED: f32 = 19.0;
 /// Yaw rate at full stick, rad/s.
@@ -79,8 +82,8 @@ const ARMOR: Armor = Armor {
     // The engine front right with the gearbox ahead of it, the driver front left, fuel under the
     // turret basket, the rounds in the basket, and the troops on benches in the back.
     modules: &[
-        Module::new(Part::TrackLeft, [-1.33, -0.35, 0.0], [0.27, 0.3, 3.275], 50),
-        Module::new(Part::TrackRight, [1.33, -0.35, 0.0], [0.27, 0.3, 3.275], 50),
+        Module::new(Part::TrackLeft, [-1.33, -0.35, 0.0], [0.27, 0.3, 3.275], 50).over(&STRF_WHEELS_Z),
+        Module::new(Part::TrackRight, [1.33, -0.35, 0.0], [0.27, 0.3, 3.275], 50).over(&STRF_WHEELS_Z),
         Module::new(Part::Engine, [0.7, 0.0, -2.0], [0.7, 0.4, 0.75], 80),
         Module::new(Part::Transmission, [0.3, -0.1, -2.7], [0.9, 0.25, 0.2], 80),
         Module::new(Part::Fuel, [0.0, -0.4, -0.4], [1.1, 0.2, 0.5], 50),
@@ -145,7 +148,7 @@ pub(super) const STRF: VehicleDef = VehicleDef {
         swim: None,
         bow: 0.0,
         profile: PROFILE,
-        springs: Springs::FIRM,
+        springs: Springs::SHORT_TANK,
         airframe: None,
         rotor: None,
         gait: None,
@@ -172,11 +175,12 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: STRF_CANNON_COOLDOWN_TICKS,
     spread: STRF_CANNON_SPREAD,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: STRF_CANNON_HEAT,
     ammo: None,
     needs: &[Need::Turret, Need::Breech],
     show: Show::Turret,
-    eye: Some(Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None }),
+    eye: Some(Eye { back: TANK_AIM_BACK, up: GUNNER_UP, inside: None }),
     sight: true,
     stand_in: Some(0),
 }];

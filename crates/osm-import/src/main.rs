@@ -6,6 +6,7 @@
 //!     cargo run -p osm-import -- --center 59.3167,18.0613 --half 300
 //!     cargo run -p osm-import -- --bbox 59.3140,18.0560,59.3195,18.0665
 //!     cargo run -p osm-import -- --synthetic                   # offline grid city, with hills
+//!     cargo run -p osm-import -- --proving --out worlds/proving/world.msgpack   # the proving ground
 //!     cargo run -p osm-import -- --dem m708_75.tif             # elevation from a local DTM GeoTIFF
 //!     LM_USER=… LM_PASS=… cargo run -p osm-import              # elevation fetched from Lantmäteriet
 //!     cargo run -p osm-import -- --cell 0                      # flat ground, no elevation
@@ -20,7 +21,7 @@
 //! Credentials, data sources and the cache are described in `WORLD.md`.
 
 use osm_import::region::{Place, Region};
-use osm_import::{assemble, bushes, cache, canopy, channel, condition, dem, detail, grid, ground, ign, lidar, maptiles, minimap, network, osm, overpass, paint, pbf, progress, roof, sidepaths, species, trees, water};
+use osm_import::{assemble, bushes, cache, canopy, channel, condition, dem, detail, grid, ground, ign, lidar, maptiles, minimap, network, osm, overpass, paint, pbf, progress, proving, roof, sidepaths, species, trees, water};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use std::path::PathBuf;
@@ -102,6 +103,10 @@ struct Args {
     /// Skip OpenStreetMap and generate a procedural grid city (works offline).
     #[arg(long)]
     synthetic: bool,
+    /// Skip OpenStreetMap and generate the proving ground (`proving`): lanes of obstacles, hills, a wood,
+    /// a village and an empty field, on 0.5 m ground unless `--cell` says otherwise.
+    #[arg(long, conflicts_with = "synthetic")]
+    proving: bool,
     /// Overpass API endpoints, tried in order (the public servers are often busy).
     #[arg(long, value_delimiter = ',', default_value = "https://overpass-api.de/api/interpreter,https://lz4.overpass-api.de/api/interpreter,https://overpass.openstreetmap.fr/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter")]
     overpass: Vec<String>,
@@ -551,7 +556,7 @@ fn main() -> Result<()> {
         Some(path) => area_options(path)?,
         None => AreaOptions::default(),
     };
-    args.cell = args.cell_arg.or(options.cell).unwrap_or(DEFAULT_CELL);
+    args.cell = args.cell_arg.or(options.cell).unwrap_or(if args.proving { proving::CELL } else { DEFAULT_CELL });
     let winter = match options.theme.as_deref() {
         None => false,
         Some("winter") => true,
@@ -597,6 +602,9 @@ fn main() -> Result<()> {
             detail::bake(&mut built, &coarse, datum, args.detail, hills, hills);
         }
         built
+    } else if args.proving {
+        let (ground, _) = ground::build(proving::HALF, args.tile, args.cell, |x, z| Some(proving::height(x, z)), |_, _, height| height)?;
+        proving::build(args.tile, ground)
     } else {
         let area = match &args.area {
             Some(path) => {

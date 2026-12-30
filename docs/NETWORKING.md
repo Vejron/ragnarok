@@ -182,7 +182,7 @@ An `update` is `[id u32, set u32, (cleared u32), fields…]`:
 | 18 | `projectile` | set | What is in flight (`PROJECTILE_*`) |
 | 19 | `pickup` | set | What lies on the ground (`ITEM_*`) |
 | 20 | `seated` | set | Sitting in seat `seat` of `vehicle` (0 drives), and how far through getting in or out by the seat's door. The client learns its own seat from it |
-| 22 | `damage` | set | A vehicle's sides, wheels and parts, and whether it is burning; absent while unhurt |
+| 22 | `damage` | set | A vehicle's sides, wheels and parts, a tracked kind's road wheels that are off (`DAMAGE_WHEELS_OFF`), and whether it is burning; absent while unhurt |
 | 23 | `limbs` | set | The limbs a dead body lies without; absent while whole, as everyone alive is |
 | 24 | `carry` | set | `CARRY_*`: the backpack, skis, a headlamp, poling, a parcel |
 | 25 | `pintle` | set | A machine gun on a turret's roof |

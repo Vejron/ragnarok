@@ -390,6 +390,28 @@ fn the_gun_reloads_between_shots_and_a_soldier_far_away_is_unharmed() {
 }
 
 #[test]
+fn a_tank_rocks_back_from_its_gun_whichever_way_it_fires_and_sways_to_rest() {
+    for turned in [0.0, 1.5, 3.0] {
+        let (mut game, gunner, vid, mut seq) = crewed();
+        let look = game.world.physics.car_pose(vid).unwrap().yaw() + turned;
+        // How far the hull leans away from where the gun points, radians.
+        let lean = |game: &Game| vec3::dot(game.world.physics.car_pose(vid).unwrap().world_dir([0.0, 1.0, 0.0]), [look.sin(), 0.0, look.cos()]);
+        aim_and_hold(&mut game, gunner, &mut seq, look, 0.0, 0, 180);
+        assert!(lean(&game).abs() < 0.005, "level before it fires");
+        let mut leans = Vec::new();
+        for tick in 0..240 {
+            aim_and_hold(&mut game, gunner, &mut seq, look, 0.0, if tick < 3 { BUTTON_FIRE } else { 0 }, 1);
+            leans.push(lean(&game));
+        }
+        assert_eq!(turret(&game, vid).shots, 1);
+        let (back, forth) = (leans.iter().fold(0.0f32, |a, b| a.max(*b)), leans.iter().fold(0.0f32, |a, b| a.min(*b)));
+        assert!(back > 0.02 && back < 0.15, "turned {turned}: it leans back {back}");
+        assert!(forth < -0.005, "turned {turned}: and sways forward again {forth}");
+        assert!(leans[200..].iter().all(|lean| lean.abs() < 0.005), "turned {turned}: at rest again after three seconds");
+    }
+}
+
+#[test]
 fn a_lone_tank_driver_aims_and_fires_the_turret() {
     let mut game = game();
     let (driver, _inbox) = join(&mut game);
@@ -455,7 +477,7 @@ fn a_shell_takes_time_falls_and_lands_where_the_reticle_is() {
     // Down at the ground some way ahead, inside the zero; the barrel comes up to throw the shell onto it.
     let pitch = -0.05;
     aim_and_hold(&mut game, gunner, &mut seq, pose.yaw(), pitch, 0, 120);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: TANK_AIM_BACK, up: GUNNER_UP, inside: None });
     assert!(range > 50.0 && range < MOUNT_ZERO_RANGE && miss < 0.1, "laid on it: {miss} m off at {range} m");
     assert!(turret(&game, vid).pitch > pitch + 0.02, "raised above the look for the fall: {:?}", turret(&game, vid));
     let ahead = look(pose.yaw(), pitch);
@@ -921,6 +943,7 @@ fn a_mount_made_of_parts_no_vehicle_has_works() {
         cooldown: 10,
         spread: 0.0,
         recoil: 0.0,
+        rock: MountDef::STEADY,
         heat: 0.0,
         ammo: Some(Ammo { full: 2, refill: Refill::Regrow(TICK_RATE) }),
         needs: &[],
@@ -1181,7 +1204,7 @@ fn past_the_zero_a_shell_falls_short_of_the_reticle_and_the_gunner_aims_high() {
     let (mut game, gunner, vid, mut seq) = crewed();
     let hull = game.world.physics.car_pose(vid).unwrap().yaw();
     aim_and_hold(&mut game, gunner, &mut seq, hull, -0.02, 0, 120);
-    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: GUNNER_BACK, up: GUNNER_UP, inside: None });
+    let (miss, range) = reticle_miss(&game, vid, 0, gunner, Eye { back: TANK_AIM_BACK, up: GUNNER_UP, inside: None });
     assert!(range > 150.0, "far off: {range} m");
     // Only the first `MOUNT_ZERO_RANGE` of the fall is made up for: at 200 m about 10 m of it is not.
     assert!(miss > 4.0 && miss < 20.0, "it falls short: {miss} m at {range} m");

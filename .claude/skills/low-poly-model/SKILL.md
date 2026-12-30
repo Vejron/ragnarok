@@ -108,7 +108,7 @@ Build only the masses that make the silhouette: the hull, the turret, the gun an
 - **Scale:** build at real size.
 
 **Running gear and moving parts:**
-- **Tracked running gear:** use `fit_sprocket`, `track_loops`, `track` and `tracked_wheels`, on the measured wheel positions. Keep the game's wheel radius if both clients roll wheels at that size; a few centimetres from the source is invisible. Staggered wheels are drawn alike on both sides, halfway between.
+- **Tracked running gear:** use `fit_sprocket`, `track_loops`, `track_points` (so that the track can bend with the wheels), `track` and `tracked_wheels`, on the measured wheel positions. Keep the game's wheel radius if both clients roll wheels at that size; a few centimetres from the source is invisible. Staggered wheels are drawn alike on both sides, halfway between.
 - **Node names:** a part the game moves keeps its name and origin (`turret` on the ring, `gun` on the trunnions, `mg`, `mg_gun`, `wheel_*`). The add-vehicle skill lists what the game looks up.
 
 ## 6. Then the details

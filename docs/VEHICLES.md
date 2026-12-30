@@ -152,6 +152,13 @@ the controls into wheel settings each tick.
 - **Brakes.** The throttle against the travel brakes (`BRAKE_PER_KG`), then reverses. The handbrake (jump)
   brakes the rear wheels, or all of a tracked kind's. With no pedal `COAST_BRAKE_PER_KG` stands in for
   rolling resistance. An empty vehicle holds its handbrake.
+- **Springs.** `Spec::springs` (a `Springs`) says how stiff they are, how they are damped and how far they give.
+  `Springs::FIRM` keeps a hull level; the tracked kinds ride `Springs::TANK`, or the firmer `Springs::SHORT_TANK`
+  under a shorter hull, and sway on after a bump, squat as they pull away and dip as they brake. How far a hull
+  sinks and sways goes by its wheels: the Bv 206 has the same ride on four a car. The softer they are, the
+  further `suspension_rest` has to stand out for the same ride height.
+- **At rest** a vehicle sleeps. Its springs still push on it then, so the speed they give it is cleared each
+  tick, and any throttle wakes it.
 - **Steering.** The front wheels turn at `STEER_RATE` (7 rad/s), straighten `STEER_RETURN` (1.5×) faster, or
   ease over `Spec::steer_time`. The lock is `steer_lock / (1 + speed / steer_fade)`. With several
   `steer_axles` the rear ones steer less so every wheel rolls round one point.
@@ -230,9 +237,10 @@ spin. It holds the rate asked for, none included, so a side slope does not swing
 
 - **End wheels.** Each track has a ray-cast wheel at the nose and the tail riding `TRACK_END_CLEAR` (0.25 m)
   over flat ground: they touch nothing on the flat and lift that end where the ground rises, so the engine
-  (shared over the road wheels) pulls it up a step or a hump.
+  (shared over the road wheels) pulls it up a step or a hump. They are `Springs::FIRM` whatever the road wheels are.
 - **Belly.** Friction `HEAVY_HULL_FRICTION` (0.1, against 0.4), so it slides over what it touches. Its
-  wheel rays skip the trees its hull goes through. The AMV, `heavy` on wheels, has both. A broken track drags (`BROKEN_TRACK_DRAG`).
+  wheel rays skip the trees its hull goes through. The AMV, `heavy` on wheels, has both. A broken track drags (`BROKEN_TRACK_DRAG`), as hard on the
+  wheels it has left as on all of them.
 - **Ride heights** such as `TANK_RIDE_HEIGHT` are whole centimetres, as snapshots carry positions: a hull
   settled half a centimetre off drifted from the server over seconds of hard driving.
 
@@ -278,6 +286,8 @@ health, `damage` and parts), and the driver's client from the snapshot before ea
 - **Wheels.** With `wear = damage / 255`, a wheel toes out `TOE_MAX × wear` (0.12 rad), so the car pulls,
   and loses grip (`WHEEL_GRIP_LOSS`, `WHEEL_SLIP_LOSS`). At 255 it has come off: a `LOST_WHEEL_RADIUS` stub
   with no drive, brake or spring, and that corner drags.
+- **Springs.** `springs` is what each of a tracked kind's springs has left: a road wheel shot off is part of the
+  nearest axle's, so the hull sinks at that corner. The track's end wheels stay, and catch it.
 - **Shed parts.** `lift` (each wing's share), `tail` and `shed` feed flight and walking
   ([parts that come off](#parts-that-come-off)).
 
@@ -340,7 +350,7 @@ sides.
 
 `Gunnery` (`crates/server/src/mechanics/gunnery.rs`) works every `VehicleDef::mounts` row alike, never
 branching on the kind. A `MountDef` names the seat that works it, its `Aim`, muzzle, what it fires (`Fire`,
-with its `Pen`), cooldown, spread, recoil, heat, ammunition, `needs` (`Need::Breech`) and the camera behind
+with its `Pen`), cooldown, spread, recoil, rock, heat, ammunition, `needs` (`Need::Breech`) and the camera behind
 it (`Eye`). Arming a vehicle is a row of data; [VEHICLE-KINDS.md](VEHICLE-KINDS.md) says what each carries.
 
 - The gunner's look is a world direction, so a turret holds its aim as the hull turns (stabilised), slewing
@@ -349,9 +359,14 @@ it (`Eye`). Arming a vehicle is a row of data; [VEHICLE-KINDS.md](VEHICLE-KINDS.
   empty: a tank's lone driver aims with the mouse while driving with W/S/A/D (`standIn`, `crewedSeatView` on
   the client). A bot alone in it does so only while it stands still, since it steers with its look
   ([BOTS.md](BOTS.md#tank-crews)).
+- **The camera behind a gun** is `GUNNER_BACK` and `GUNNER_UP` from it unless its mount's `Eye` and its seat's
+  `eye` (`client/src/kinds/`) both say otherwise: behind the turret of a tank or a tracked carrier it stands
+  further back (`TANK_AIM_BACK`), so that a look from the side shows the wheels and tracks.
 - **Shells** are projectiles (`projectiles.rs`), falling under gravity and bursting at the first thing they
   meet; a ray from the turret ring to the muzzle catches a barrel poked into a wall. They are not
-  lag-compensated or predicted. `MountDef::recoil` kicks the hull back (`Physics::kick_car`).
+  lag-compensated or predicted. `MountDef::recoil` kicks the hull back (`Physics::kick_car`), and
+  `MountDef::rock` tips it away from where the barrel points (`Physics::spin_car`), so that it sways on its
+  springs: the Strv 104's cannon does.
 - A gun with `Fire::Shell::alt` swaps AP and HE with Q (`BUTTON_AMMO`), taking a reload; `TURRET_ALT` says
   which is loaded. A roof gun is replicated in `pintle` beside the main gun's `turret`.
 
@@ -653,8 +668,19 @@ drawn car's own stand-in solid, are not seen.
 
 - **Browser.** The `Vehicles` presenter asks `Motor.wheelHeights` within `SPRUNG_REACH` (80 m) and
   `CarModel.setHeights` moves each `pivot_*`, easing over `WHEEL_FOLLOW` (0.04 s).
+- **Tracks.** In the browser a tracked kind's road wheels ride too (`TankLayout.settled`), those of the Bv 206's
+  rear car on that car's own pose (`rearOf`), and each track bends with them: `RunningGear.setHeights` lifts
+  the wheels, and `BendingTrack` (`render/tracks.ts`) moves the corners round a wheel with it and those between
+  two wheels with both. The sprocket, the idler and the top run stay on the hull. The models have corners for it
+  either side of every wheel (`track_points` in `tools/vehicles/common.py`). The riding fades out over the last
+  10 m before `FAR_WHEELS`, where the plain wheels take over.
+- **A track shot off** (browser). `RunningGear.setOff` draws that side without its track and the road wheels lost with
+  it: the others stand on the ground and roll, and the sprocket and the idler are still. The `Wear` presenter throws
+  the wheels and lays a `LaidTrack` (`render/laidtrack.ts`): the run under the wheels stays, the rest runs off over the
+  far end and lies out behind (ahead of one backing, and of a Bv 206's front car), following the ground, until the track is
+  mended or the vehicle goes. A vehicle first seen without its track leaves nothing.
 - **Quest.** `Turning::ride` and `Turning::moved` in `crates/quest/src/spin.rs`.
-- **Not sprung:** tracked road wheels (in a belt baked into the hull), the snowmobile and snowracer (`RIGID`),
+- **Not sprung:** tracked road wheels on the Quest, the snowmobile and snowracer (`RIGID`),
   landing gear and towed guns.
 
 ## Headlights
@@ -816,6 +842,11 @@ server's mobility.
 - A round of 20 mm or more through a plate throws 2 to 8 fragments in a 26° cone; they never set off the
   ammunition. Crew are hurt through the normal path, credited to the shooter.
 - A shell of 20 mm or more bursting within 1.5 m of a track hurts it, armour or not.
+- **Road wheels.** The shell that breaks a track where it strikes it, or strikes it there later, takes off the
+  nearest road wheel still on within `WHEEL_REACH` (0.7 m), and a tank gun's (`BIG_CALIBRE`) the nearest two: both,
+  when it lands between them. `Module::wheels` (`<KIND>_WHEELS_Z`, checked against the model) is where they are, and
+  `DAMAGE_WHEELS_OFF` which are off, a bit each. A near miss breaks the track alone, and a mended track has them
+  all back.
 - A turret has its own health (`TANK_TURRET_HP`): a strike on it is the turret's, the hull feels the splash.
 
 | Part | Hurt | Gone |
@@ -850,12 +881,15 @@ into its tank set it alight. Open and glazed crews are not parts; they are hit a
 
 In a [battle](GAME-MODES.md#people-in-it) a vehicle with a person in it mends (`mechanics/mend.rs`) once it has
 gone 12 s (`VEHICLE_DELAY`) without being hurt: its hull, its turret and its parts, from nothing to whole in
-`VEHICLE_SECONDS` (90 s). A track or an engine shot to pieces works again as soon as it has begun to mend. A turret
+`VEHICLE_SECONDS` (90 s). A track or an engine shot to pieces works again as soon as it has begun to mend, the track with all its road
+wheels. A turret
 that has come off stays off, and a wreck stays a wreck. An aircraft standing on an airfield's apron mends too,
 whoever flies it, in 25 s (`mechanics/apron.rs`, [GAME-MODES.md](GAME-MODES.md#the-airfield)). Elsewhere only a
 [car wash](#the-car-wash) mends one.
 
 ### Parts that come off
+
+A track and its road wheels come off as [above](#parts-and-crew). Other parts:
 
 | Part | Health | Gone |
 |---|---|---|

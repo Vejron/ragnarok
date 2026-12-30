@@ -2,7 +2,7 @@ import type { Node } from '@ragnarok/engine'
 import { loadSurface, plainSurface } from './baked'
 import { boxCustom } from './camo'
 import { TankModel, boxPaint, parseTankAsset, type TankLayout } from './tank'
-import { KIND_STRV122, STRV122_TRACK_HALF } from '@/sim/consts'
+import { KIND_STRV122, STRV122_RIDE_HEIGHT, STRV122_TRACK_HALF, STRV122_WHEEL_RADIUS } from '@/sim/consts'
 import { assetUrl } from '@/assets'
 
 export const STRV122_MODEL_URL = assetUrl('models/strv122.glb')
@@ -12,7 +12,7 @@ const WHEEL_RADIUS = 0.36
 /** What its surface is baked into: plain until it has loaded. */
 export const STRV122_SURFACE = plainSurface()
 /** Its camo and its gun's slide are its kind's look (`looks.ts`). */
-const LAYOUT: TankLayout = { kind: KIND_STRV122, wheelRadius: WHEEL_RADIUS, trackHalf: STRV122_TRACK_HALF, surface: STRV122_SURFACE }
+const LAYOUT: TankLayout = { kind: KIND_STRV122, wheelRadius: WHEEL_RADIUS, trackHalf: STRV122_TRACK_HALF, surface: STRV122_SURFACE, settled: STRV122_WHEEL_RADIUS - STRV122_RIDE_HEIGHT }
 
 let asset: Node | null = null
 

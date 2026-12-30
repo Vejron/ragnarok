@@ -865,6 +865,11 @@ pub struct Springs {
 impl Springs {
     /// What every car rode on before there was a choice: stiff, with a short travel.
     pub const FIRM: Springs = Springs { stiffness: 25.0, compression: 2.2, damping: 3.0, travel: 0.3 };
+    /// A heavy tank's torsion bars: soft and long, so its hull floats over the ground, dips its nose under
+    /// the brake and squats as it pulls away, and sways about once a second, twice or so, before it settles.
+    pub const TANK: Springs = Springs { stiffness: 9.0, compression: 0.6, damping: 0.9, travel: 0.42 };
+    /// As `TANK` for a shorter hull, which would dip further under the same brake: firmer, and swaying a little faster.
+    pub const SHORT_TANK: Springs = Springs { stiffness: 14.0, compression: 0.75, damping: 1.12, travel: 0.36 };
 }
 
 /// How a wheeled kind skims over water: held up on the surface above `plane_speed`, sinking below

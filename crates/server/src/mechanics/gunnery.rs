@@ -147,6 +147,11 @@ fn work(world: &mut World, vid: u32, def: &MountDef, mut mount: Mount, pose: &Ca
         // The hull is shoved back along the barrel, level, so it does not dig in.
         world.physics.kick_car(vid, [-dir[0] * def.recoil, 0.0, -dir[2] * def.recoil]);
     }
+    if def.rock != MountDef::STEADY {
+        // The barrel is high over its middle, so the side it fires over lifts: the nose, firing ahead.
+        let [right, _, back] = pose.local_dir(dir);
+        world.physics.spin_car(vid, [-back * def.rock[0], 0.0, right * def.rock[1]]);
+    }
     mount.shots = mount.shots.wrapping_add(1);
     mount.cooldown = def.cooldown;
     heat_up(&mut mount.heat, &mut mount.jammed, def.heat);

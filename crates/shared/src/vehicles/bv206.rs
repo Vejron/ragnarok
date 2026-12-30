@@ -17,10 +17,14 @@ pub const BV206_WHEEL_RADIUS: f32 = 0.26;
 pub const BV206_TRACK_HALF: f32 = 0.625;
 /// Z of either car's two axles from its own middle, front first, metres: its first road wheel and its last.
 pub const BV206_AXLES_Z: [f32; 2] = [-0.7, 0.6];
+/// Z of the road wheels the model draws on either side with the vehicle straight, front first, metres:
+/// four of the front car's and four of the rear one's.
+pub const BV206_WHEELS_Z: [f32; 8] = [-0.7, -0.21, 0.19, 0.605, 3.012, 3.502, 3.902, 4.317];
 /// Where the front car's middle settles over flat ground, metres: measured by `ride_heights_differ_between_cars`.
 pub const BV206_RIDE_HEIGHT: f32 = 1.26;
 pub const BV206_HARD_POINT_Y: f32 = -0.74;
-pub const BV206_SUSPENSION_REST: f32 = 0.35;
+/// Each car sinks 18 cm into its soft springs under its own weight.
+pub const BV206_SUSPENSION_REST: f32 = 0.434;
 /// Top speed on the flat, m/s (54 km/h).
 pub const BV206_MAX_SPEED: f32 = 15.0;
 /// How fast the rams bend it at full stick, rad/s, and how far, radians (45 degrees: by
@@ -60,8 +64,8 @@ const WARD: &[[f32; 2]] = &[[-1.5, 0.7], [-1.35, 0.9], [1.35, 0.9], [1.5, 0.7], 
 const ARMOR: Armor = Armor {
     plates: GLAZED.plates,
     modules: &[
-        Module::new(Part::TrackLeft, [-0.625, -0.65, 1.94], [0.31, 0.3, 3.44], 45),
-        Module::new(Part::TrackRight, [0.625, -0.65, 1.94], [0.31, 0.3, 3.44], 45),
+        Module::new(Part::TrackLeft, [-0.625, -0.65, 1.94], [0.31, 0.3, 3.44], 45).over(&BV206_WHEELS_Z),
+        Module::new(Part::TrackRight, [0.625, -0.65, 1.94], [0.31, 0.3, 3.44], 45).over(&BV206_WHEELS_Z),
         Module::new(Part::Engine, [0.0, -0.2, -1.1], [0.4, 0.3, 0.35], 70),
         Module::new(Part::Transmission, [0.0, -0.6, 0.0], [0.3, 0.2, 0.7], 80),
         Module::new(Part::Fuel, [0.0, -0.3, 1.2], [0.6, 0.2, 0.25], 60),
@@ -110,7 +114,8 @@ const REAR_CAR: Spec = Spec {
     swim: Some(Swim { draft: BV206_DRAFT, speed: BV206_SWIM_SPEED, thrust: BV206_SWIM_THRUST, turn: 0.0 }),
     bow: 0.0,
     profile: WARD,
-    springs: Springs::FIRM,
+    // As a tank's (`Springs::TANK`), on the four wheels of a car rather than a tank's six.
+    springs: Springs { stiffness: 13.5, compression: 0.9, damping: 1.35, travel: 0.42 },
     airframe: None,
     rotor: None,
     gait: None,

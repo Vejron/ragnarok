@@ -1,4 +1,4 @@
-import { Texture, type Geometry, type Material, type PixelData } from '@ragnarok/engine'
+import { Texture, type Geometry, type Material, type Mesh, type PixelData } from '@ragnarok/engine'
 import { smoothstep } from '@/math'
 import { litMaterial, MATTE } from './lit'
 import type { Tracks } from './looks'
@@ -15,6 +15,7 @@ import type { Tracks } from './looks'
 const ENDS: readonly [number, number] = [0, 0.125]
 const INSIDE: readonly [number, number] = [0.125, 0.5]
 const TREAD: readonly [number, number] = [0.5, 1]
+export const TRACK_BANDS = { ends: ENDS, inside: INSIDE, tread: TREAD }
 
 /** Texels along one link and across all three bands. */
 const ALONG = 64
@@ -192,4 +193,102 @@ export function linksPerMetre(geometry: Geometry): number {
   if (!Number.isFinite(found)) throw new Error('a track part has no edge round its loop')
   perMetre.set(geometry, found)
   return found
+}
+
+/** How far to either side of a road wheel's middle the track lies flat under it, metres (`TRACK_FLAT` in tools/vehicles/common.py). */
+const FLAT = 0.15
+/** How far past a road wheel's rim the track lying round it reaches, metres: its own thickness and a little. */
+const ROUND = 0.1
+
+/** A road wheel a track lies under: its axle's height and place along the hull, and its radius, metres. */
+export interface RoadWheel {
+  y: number
+  z: number
+  radius: number
+}
+
+/** The corners of a track part that ride with its road wheels: each one's index, the two wheels it lies between, and how much of the second it follows. */
+interface Riding {
+  corners: Uint32Array
+  wheels: Uint8Array
+  shares: Float32Array
+  /** The corners from the first to the last of them, which are sent again when they move. */
+  first: number
+  count: number
+}
+
+/**
+ * Which corners of a track part ride with `wheels` (front first): those round a wheel go with it, those on the
+ * run between two go partly with either, and the rest, up over the sprocket and the idler and back along the
+ * top, stay with the hull.
+ */
+function riding(geometry: Geometry, wheels: readonly RoadWheel[]): Riding {
+  const corners: number[] = [], between: number[] = [], shares: number[] = []
+  const p = geometry.positions
+  const last = wheels.length - 1
+  for (let i = 0; i < p.length / 3; i++) {
+    const y = p[i * 3 + 1]!, z = p[i * 3 + 2]!
+    let next = wheels.findIndex((wheel) => wheel.z >= z)
+    if (next < 0) next = last
+    const at = Math.max(next - 1, 0)
+    const before = wheels[at]!, after = wheels[next]!
+    if (z < wheels[0]!.z || z > wheels[last]!.z) {
+      // Past the end wheels only what lies round them rides.
+      const end = z < wheels[0]!.z ? 0 : last
+      const wheel = wheels[end]!
+      if (Math.hypot(y - wheel.y, z - wheel.z) > wheel.radius + ROUND) continue
+      corners.push(i)
+      between.push(end, end)
+      shares.push(0)
+      continue
+    }
+    if (y > before.y) continue
+    const run = after.z - before.z - 2 * FLAT
+    corners.push(i)
+    between.push(at, next)
+    shares.push(run > 0 ? Math.min(Math.max((z - before.z - FLAT) / run, 0), 1) : 0)
+  }
+  const first = corners[0] ?? 0
+  return { corners: Uint32Array.from(corners), wheels: Uint8Array.from(between), shares: Float32Array.from(shares), first, count: (corners[corners.length - 1] ?? -1) + 1 - first }
+}
+
+const ridings = new WeakMap<Geometry, Riding>()
+
+/**
+ * One vehicle's track bending with its road wheels. Its part of the model is shared by every vehicle of the
+ * kind until its own wheels first leave where they are modelled, and is a copy of its own from then on.
+ */
+export class BendingTrack {
+  private readonly shared: Geometry
+  private own: Geometry | null = null
+
+  /** `wheels` are the road wheels on this side, front first, as modelled. */
+  constructor(private readonly mesh: Mesh, private readonly wheels: readonly RoadWheel[]) {
+    this.shared = mesh.geometry
+  }
+
+  /** Lays the track under its wheels, each `lifts` metres up from where it is modelled (down, below 0). */
+  bend(lifts: ArrayLike<number>) {
+    let ride = ridings.get(this.shared)
+    if (!ride) ridings.set(this.shared, (ride = riding(this.shared, this.wheels)))
+    if (!this.own) {
+      this.own = this.shared.clone()
+      // It hangs and rides up outside the box it was modelled in.
+      this.own.bounds.radius += 0.3
+      this.mesh.geometry = this.own
+    }
+    const rest = this.shared.positions, p = this.own.positions
+    for (let k = 0; k < ride.corners.length; k++) {
+      const i = ride.corners[k]! * 3 + 1
+      const a = lifts[ride.wheels[k * 2]!]!, b = lifts[ride.wheels[k * 2 + 1]!]!
+      p[i] = rest[i]! + a + (b - a) * ride.shares[k]!
+    }
+    // Out of view nothing takes what changed, so it is asked for once.
+    if (this.own.dirtyRanges.length === 0) this.own.needsUpdateRange(ride.first, ride.count)
+  }
+
+  /** Frees its own copy. */
+  dispose() {
+    this.own?.dispose()
+  }
 }

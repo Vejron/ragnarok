@@ -17,13 +17,14 @@
 use shared::vec3;
 use super::stream::Obstacle;
 use super::{Obj, Physics, RAY_FLOOR, TERRAIN_TOP};
-use rapier3d::control::{DynamicRayCastVehicleController, WheelTuning};
+use rapier3d::control::{DynamicRayCastVehicleController, Wheel, WheelTuning};
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::pipeline::QueryPipelineMut;
 use rapier3d::prelude::*;
 use shared::consts::*;
+use shared::vehicles::Springs;
 use shared::armor::{Part, State, unpack};
-use shared::protocol::{DAMAGE_PARTS, DAMAGE_SLOTS, DAMAGE_WHEELS, THRUST_AIR, THRUST_BOOST, THRUST_BRAKE, THRUST_GLIDE, THRUST_LIFT, THRUST_LOW_ROTOR, WHEEL_GONE, is_drone, vehicle_hp};
+use shared::protocol::{DAMAGE_PARTS, DAMAGE_SLOTS, DAMAGE_WHEELS, DAMAGE_WHEELS_OFF, THRUST_AIR, THRUST_BOOST, THRUST_BRAKE, THRUST_GLIDE, THRUST_LIFT, THRUST_LOW_ROTOR, WHEEL_GONE, is_drone, vehicle_hp};
 
 
 mod boat;
@@ -200,6 +201,8 @@ pub struct CarControls {
 /// How worn a vehicle is, which both ends' physics apply: the engine's power, the share of its top
 /// speed and turn rate it has left, how much each side (left, right) is driven, and the state of a
 /// car's four wheels (front left, front right, rear left, rear right; 0 sound, 255 come off).
+/// `springs` is how much of each spring a tracked kind has left under its left side and its right, for the road
+/// wheels shot off there: by axle, a rear car's after the front one's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarCondition {
     pub power: f32,
@@ -207,6 +210,7 @@ pub struct CarCondition {
     pub turn: f32,
     pub sides: [f32; 2],
     pub wheels: [u8; 4],
+    pub springs: [[f32; TRACK_AXLES]; 2],
     /// It has no health left: a ship's hull fills, and it sinks.
     pub wrecked: bool,
     /// The share of its lift a plane's wings on either side (left, right) give: 1 sound, none gone.
@@ -218,6 +222,9 @@ pub struct CarCondition {
     pub shed: [bool; 2],
     pub sheds: Option<Role>,
 }
+
+/// The most axles a tracked vehicle's hull rides on, over both cars of one built of two.
+const TRACK_AXLES: usize = 4;
 
 /// A hurt engine's share of its power and of the top speed.
 const ENGINE_HURT: f32 = 0.6;
@@ -233,7 +240,7 @@ const WING_HURT: f32 = 0.7;
 const TAIL_HURT: f32 = 0.6;
 
 impl CarCondition {
-    pub const NEW: CarCondition = CarCondition { power: 1.0, speed: 1.0, turn: 1.0, sides: [1.0; 2], wheels: [0; 4], wrecked: false, lift: [1.0; 2], tail: 1.0, shed: [false; 2], sheds: None };
+    pub const NEW: CarCondition = CarCondition { power: 1.0, speed: 1.0, turn: 1.0, sides: [1.0; 2], wheels: [0; 4], springs: [[1.0; TRACK_AXLES]; 2], wrecked: false, lift: [1.0; 2], tail: 1.0, shed: [false; 2], sheds: None };
 
     /// From a vehicle's health and damage as the snapshot carries them. The engine keeps full power
     /// down to half health and loses up to half of it below. A vehicle's parts (its damage slots
@@ -268,7 +275,9 @@ impl CarCondition {
                 Part::Engine | Part::Transmission => condition.power = 0.0,
                 Part::TrackLeft | Part::TrackRight if hurt => condition.speed *= TRACK_HURT,
                 Part::TrackLeft | Part::TrackRight => {
-                    condition.sides[usize::from(module.part == Part::TrackRight)] = 0.0;
+                    let side = usize::from(module.part == Part::TrackRight);
+                    condition.sides[side] = 0.0;
+                    condition.springs[side] = springs_left(&def.spec, module.wheels, damage[DAMAGE_WHEELS_OFF + side]);
                     condition.speed *= TRACK_BROKEN_SPEED;
                     condition.turn *= TRACK_BROKEN_TURN;
                 }
@@ -597,6 +606,38 @@ fn road_wheels(spec: &Spec) -> usize {
     2 * spec.axles.len()
 }
 
+/// How much of each spring under one side of a tracked vehicle is left with the road wheels in `off` shot off
+/// (`DAMAGE_WHEELS_OFF`): each of its wheels, at `wheels` along the hull (`armor::Module::wheels`), is part of the
+/// nearest axle's.
+fn springs_left(spec: &Spec, wheels: &[f32], off: u8) -> [f32; TRACK_AXLES] {
+    let behind = spec.rear.as_ref();
+    let axles = || spec.axles.iter().copied().chain(behind.into_iter().flat_map(|rear| rear.spec.axles.iter().map(|z| z + rear.at[2])));
+    let (mut hung, mut on) = ([0.0_f32; TRACK_AXLES], [0.0_f32; TRACK_AXLES]);
+    for (wheel, z) in wheels.iter().enumerate() {
+        let Some((axle, _)) = axles().enumerate().min_by(|a, b| (a.1 - z).abs().total_cmp(&(b.1 - z).abs())) else { continue };
+        hung[axle] += 1.0;
+        on[axle] += if off & (1 << wheel) == 0 { 1.0 } else { 0.0 };
+    }
+    std::array::from_fn(|axle| if hung[axle] > 0.0 { on[axle] / hung[axle] } else { 1.0 })
+}
+
+/// How many times over each wheel on the ground under either side (left, right) drags there when that side's track
+/// is broken, so that the side drags as hard on the wheels it has left as on all of them.
+fn dragging(controller: &DynamicRayCastVehicleController, spec: &Spec) -> [f32; 2] {
+    let mut down = [0.0_f32; 2];
+    for (index, wheel) in controller.wheels().iter().enumerate() {
+        down[index % 2] += f32::from(u8::from(wheel.wheel_suspension_force > 0.0));
+    }
+    down.map(|down| if down > 0.0 { (spec.axles.len() as f32 / down).max(1.0) } else { 1.0 })
+}
+
+/// Leaves `wheel` with the share `left` of the spring its kind hangs it on.
+fn weaken(wheel: &mut Wheel, springs: &Springs, left: f32) {
+    wheel.suspension_stiffness = springs.stiffness * left;
+    wheel.damping_compression = springs.compression * left;
+    wheel.damping_relaxation = springs.damping * left;
+}
+
 /// The side grip a wheel `z` along the hull is hung with. Rapier's wheels each push back a fifth of their
 /// sideways slip as if the whole mass were over them, so far out on a light, short hull a pair pushes back
 /// several times what it slips and throws the tail from side to side. The wheels of an aeroplane that rolls get only the
@@ -908,7 +949,14 @@ fn running_gear(spec: &Spec, heavy: bool, body: RigidBodyHandle) -> DynamicRayCa
         let [_, hy, hz] = spec.half_extents;
         let ride = ride_height(spec);
         let rest = (hy + ride - TRACK_END_CLEAR - spec.wheel_radius).max(0.0);
-        let end = WheelTuning { max_suspension_travel: rest, ..tuning };
+        // Firm whatever the road wheels ride on: they are there to lift the hull, not to float it.
+        let end = WheelTuning {
+            suspension_stiffness: Springs::FIRM.stiffness,
+            suspension_compression: Springs::FIRM.compression,
+            suspension_damping: Springs::FIRM.damping,
+            max_suspension_travel: rest,
+            ..tuning
+        };
         for z in [-hz, hz] {
             for side in [-1.0, 1.0] {
                 controller.add_wheel(Vector::new(side * spec.track_half, hy, z), Vector::new(0.0, -1.0, 0.0), Vector::new(1.0, 0.0, 0.0), rest, spec.wheel_radius, &end);
@@ -1237,6 +1285,14 @@ impl Physics {
     /// plane's wing, a walker's leg), and they come back when it is put right.
     pub fn set_car_condition(&mut self, id: u32, condition: CarCondition) {
         let Some(car) = self.cars.get_mut(&id) else { return };
+        // One standing asleep sinks where its wheels have come off, and rises as they are put back.
+        if car.condition.springs != condition.springs {
+            for handle in car.bodies() {
+                if let Some(body) = self.bodies.get_mut(handle) {
+                    body.wake_up(true);
+                }
+            }
+        }
         car.condition = condition;
         if let Some(role) = condition.sheds {
             set_shed(&mut self.colliders, car.spec, &car.extra, role, condition.shed);
@@ -1306,6 +1362,14 @@ impl Physics {
         if matches!(car.spec.lift, Lift::Rotor | Lift::Walker | Lift::Drone | Lift::Loiter(_) | Lift::Missile(_) | Lift::Fighter(_) | Lift::Dive | Lift::Boat(_)) {
             car.flight = controls;
             return;
+        }
+        // Rapier's wheels wake a vehicle that stands asleep to drive ahead, but not to reverse.
+        if controls.throttle != 0.0 {
+            for handle in car.bodies() {
+                if let Some(body) = self.bodies.get_mut(handle).filter(|body| body.is_sleeping()) {
+                    body.wake_up(true);
+                }
+            }
         }
         let Some(body) = self.bodies.get(car.body) else { return };
         let mass = body.mass();
@@ -1415,8 +1479,9 @@ impl Physics {
             && let Some(behind) = self.bodies.get(rear.body)
         {
             let share = engine * wheels as f32 / spec.engine_force;
-            rear.drive(behind.mass(), share, (brake / mass).max(handbrake / mass), condition.sides);
+            rear.drive(behind.mass(), share, (brake / mass).max(handbrake / mass), condition.sides, condition.springs.map(|left| [left[spec.axles.len()], left[spec.axles.len() + 1]]));
         }
+        let dragging = dragging(&car.controller, spec);
         for (index, wheel) in car.controller.wheels_mut().iter_mut().enumerate() {
             let front = index < front_wheels;
             // Only a car's four wheels take damage. A wrecked one points off to its own side and grips less.
@@ -1431,7 +1496,7 @@ impl Physics {
             let side = condition.sides[index % 2];
             let push = if !driven(index) { 0.0 } else if front { share } else { share * (1.0 - SPIN_LOSS * spin * turn_share) };
             wheel.engine_force = if gone { 0.0 } else { engine * push * side };
-            let drag = (1.0 - side) * BROKEN_TRACK_DRAG * BRAKE_PER_KG * mass;
+            let drag = (1.0 - side) * BROKEN_TRACK_DRAG * BRAKE_PER_KG * mass * dragging[index % 2];
             wheel.brake = if gone { 0.0 } else if front { brake } else { brake.max(handbrake).max(drag) };
             // Locked front wheels slide whichever way they point; locked rear ones keep the grip they
             // had, so the car ploughs straight on rather than swapping ends.
@@ -1443,6 +1508,8 @@ impl Physics {
             if index < road_wheels(spec) {
                 wheel.radius = if gone { LOST_WHEEL_RADIUS } else { spec.wheel_radius };
                 wheel.suspension_rest_length = if gone { 0.0 } else { spec.suspension_rest };
+                // An eight-wheeler has as many axles as a tracked vehicle of two cars.
+                weaken(wheel, &spec.springs, condition.springs[index % 2][index / 2]);
             }
         }
     }
@@ -1656,6 +1723,12 @@ impl Physics {
                 controller.update_vehicle(dt, QueryPipelineMut { bvh: &self.wheels_near, ..queries });
                 for (leaf, _) in near {
                     self.wheels_near.remove(leaf);
+                }
+                // One at rest sleeps, and does not move, but its springs still push up on it each tick: piled up as speed,
+                // that would throw it off the ground as soon as anything woke it, the higher the softer they are.
+                if let Some(chassis) = self.bodies.get_mut(controller.chassis).filter(|chassis| chassis.is_sleeping()) {
+                    chassis.set_linvel(Vector::ZERO, false);
+                    chassis.set_angvel(Default::default(), false);
                 }
             }
             if car.spec.roll > 0.0 {
@@ -2225,7 +2298,7 @@ impl Physics {
         let rest = spec.suspension_rest;
         let stand_ins: Vec<RigidBodyHandle> = self.obstacles.values().flat_map(Obstacle::bodies).collect();
         let ground = |_: ColliderHandle, collider: &Collider| collider.parent().is_none_or(|body| !stand_ins.contains(&body));
-        let filter = QueryFilter::exclude_dynamic().groups(super::vehicle_groups(false)).predicate(&ground);
+        let filter = QueryFilter::exclude_dynamic().groups(super::vehicle_groups(heavy(kind))).predicate(&ground);
         let queries = self.broad_phase.as_query_pipeline(self.narrow_phase.query_dispatcher(), &self.bodies, &self.colliders, filter);
         for (height, [x, z]) in out.iter_mut().zip(hubs) {
             let hard = Vector::from(position) + turn * Vector::new(x, spec.hard_point(z), z);

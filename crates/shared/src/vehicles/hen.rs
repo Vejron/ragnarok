@@ -146,6 +146,7 @@ const MOUNTS: &[MountDef] = &[MountDef {
     cooldown: HEN_EGG_COOLDOWN_TICKS,
     spread: 0.0,
     recoil: 0.0,
+    rock: MountDef::STEADY,
     heat: 0.0,
     ammo: Some(Ammo { full: HEN_EGGS, refill: Refill::Regrow(HEN_EGG_REGROW_TICKS) }),
     needs: &[Need::Upright],
